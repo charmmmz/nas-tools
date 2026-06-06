@@ -2,6 +2,8 @@ import { LayoutNavbarButton } from "./button.js"; export { LayoutNavbarButton };
 import { html, nothing } from "../../utility/lit-core.min.js";
 import { CustomElement } from "../../utility/utility.js";
 
+const repoUrl = "https://forgejo.charmmmz.xyz/Charm/nas-tools";
+
 // name: 服务原名
 // page: 导航路径
 // icon: 项目图标
@@ -569,7 +571,7 @@ export class LayoutNavbar extends CustomElement {
     this.layout_userpris = navbar_list.map((item) => (item.name));
     this._active_name = "";
     this._update_appversion = "";
-    this._update_url = "https://github.com/jxxghp/nas-tools";
+    this._update_url = repoUrl;
     this._is_update = false;
     this.classList.add("navbar","navbar-vertical","navbar-expand-lg","lit-navbar-fixed","lit-navbar","lit-navbar-hide-scrollbar");
   }
@@ -614,7 +616,7 @@ export class LayoutNavbar extends CustomElement {
             url = ret.url;
             break;
           case 2:
-            url = "https://github.com/jxxghp/nas-tools/commits/master"
+            url = ret.url || `${repoUrl}/commits/branch/main`;
             break;
         }
         if (url) {

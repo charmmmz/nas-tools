@@ -7,6 +7,9 @@ from app.utils.types import MediaType
 from config import Config
 from version import APP_VERSION
 
+FORGEJO_REPO_URL = "https://forgejo.charmmmz.xyz/Charm/nas-tools"
+FORGEJO_API_REPO_URL = "https://forgejo.charmmmz.xyz/api/v1/repos/Charm/nas-tools"
+
 
 class WebUtils:
 
@@ -45,15 +48,16 @@ class WebUtils:
         获取最新版本号
         """
         try:
-            version_res = RequestUtils(proxies=Config().get_proxies()).get_res(
-                "https://api.github.com/repos/jxxghp/nas-tools/releases/latest")
             commit_res = RequestUtils(proxies=Config().get_proxies()).get_res(
-                "https://api.github.com/repos/jxxghp/nas-tools/commits/master")
-            if version_res and commit_res:
-                ver_json = version_res.json()
+                f"{FORGEJO_API_REPO_URL}/branches/main")
+            if commit_res:
                 commit_json = commit_res.json()
-                version = f"{ver_json['tag_name']} {commit_json['sha'][:7]}"
-                url = ver_json["html_url"]
+                latest_commit = commit_json.get("commit") or {}
+                commit_id = latest_commit.get("id")
+                if not commit_id:
+                    return None, None, False
+                version = f"{APP_VERSION} {commit_id[:7]}"
+                url = latest_commit.get("url") or f"{FORGEJO_REPO_URL}/commits/branch/main"
                 return version, url, True
         except Exception as e:
             ExceptionUtils.exception_traceback(e)
