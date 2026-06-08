@@ -451,18 +451,22 @@ class SearchKeyword(ClientResource):
 
 @search.route('/result')
 class SearchResult(ClientResource):
-    @staticmethod
-    def post():
+    parser = reqparse.RequestParser()
+    parser.add_argument('search_id', type=str, help='搜索结果集ID', location='form')
+
+    @search.doc(parser=parser)
+    def post(self):
         """
         查询搜索结果
         """
-        return WebAction().api_action(cmd='get_search_result')
+        return WebAction().api_action(cmd='get_search_result', data=self.parser.parse_args())
 
 
 @download.route('/search')
 class DownloadSearch(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('id', type=str, help='搜索结果ID', location='form', required=True)
+    parser.add_argument('search_id', type=str, help='搜索结果集ID', location='form')
     parser.add_argument('dir', type=str, help='保存目录', location='form')
     parser.add_argument('setting', type=str, help='下载设置', location='form')
 

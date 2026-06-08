@@ -976,14 +976,45 @@
 <script type="text/javascript">
 
   //搜索
+  function wait_search_result(search_id, title, retry_count) {
+    retry_count = retry_count || 0;
+    ajax_post("search_state", {"search_id": search_id}, function (ret) {
+      if (ret.code === -99 && retry_count < 120) {
+        setTimeout(function () {
+          wait_search_result(search_id, title, retry_count + 1);
+        }, 1000);
+        return;
+      }
+      if (ret.code !== 0) {
+        hide_refresh_process();
+        show_fail_modal(ret.msg || "搜索任务不存在");
+        return;
+      }
+      if (ret.state === "finished") {
+        hide_refresh_process();
+        if (ret.code === 0 && (ret.retcode === undefined || ret.retcode === 0)) {
+          navmenu('search?s=' + title + '&search_id=' + search_id);
+        } else if (ret.code === 0 && ret.retcode !== undefined && ret.retcode !== 0) {
+          show_fail_modal(ret.msg || "搜索失败");
+        } else {
+          show_fail_modal(ret.msg || "搜索失败");
+        }
+      } else {
+        setTimeout(function () {
+          wait_search_result(search_id, title);
+        }, 1000);
+      }
+    }, true, false);
+  }
+
   function media_search(tmdbid, title, type) {
-    const param = {"tmdbid": tmdbid, "search_word": title, "media_type": type};
+    const param = {"tmdbid": tmdbid, "search_word": title, "media_type": type, "async": true};
     show_refresh_process("正在搜索 " + title + " ...", "search");
     ajax_post("search", param, function (ret) {
-      hide_refresh_process();
       if (ret.code === 0) {
-        navmenu('search?s=' + title)
+        wait_search_result(ret.search_id, title);
       } else {
+        hide_refresh_process();
         show_fail_modal(ret.msg);
       }
     }, true, false);
@@ -1185,13 +1216,13 @@
   //搜索
   function search_mediainfo_media(tmdbid, title, typestr) {
     hide_mediainfo_modal();
-    const param = {"tmdbid": tmdbid, "search_word": title, "media_type": typestr};
+    const param = {"tmdbid": tmdbid, "search_word": title, "media_type": typestr, "async": true};
     show_refresh_process("正在搜索 " + title + " ...", "search");
     ajax_post("search", param, function (ret) {
-      hide_refresh_process();
       if (ret.code === 0) {
-        navmenu('search?s=' + title);
+        wait_search_result(ret.search_id, title);
       } else {
+        hide_refresh_process();
         show_fail_modal(ret.msg);
       }
     }, true, false);
@@ -1736,14 +1767,14 @@
       "sp_state": sp_state,
       "rule": search_rule
     };
-    const param = {"search_word": keyword, "filters": filters, "unident": true};
+    const param = {"search_word": keyword, "filters": filters, "unident": true, "async": true};
     $("#modal-search-advanced").modal("hide");
     show_refresh_process(`正在搜索 ${keyword} ...`, "search");
     ajax_post("search", param, function (ret) {
-      hide_refresh_process();
       if (ret.code === 0) {
-        navmenu(`search?s=${keyword}`);
+        wait_search_result(ret.search_id, keyword);
       } else {
+        hide_refresh_process();
         show_fail_modal(ret.msg,function () {
           $("#modal-search-advanced").modal("show");
         });

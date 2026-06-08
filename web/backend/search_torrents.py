@@ -13,6 +13,7 @@ from app.sites import Sites
 from app.subscribe import Subscribe
 from app.utils import StringUtils, Torrent
 from app.utils.types import SearchType, IndexerType
+from app.search_result_scope import new_search_id
 from config import Config
 from web.backend.web_utils import WebUtils
 
@@ -20,7 +21,7 @@ SEARCH_MEDIA_CACHE = {}
 SEARCH_MEDIA_TYPE = {}
 
 
-def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, media_type=None):
+def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, media_type=None, search_id=None):
     """
     WEB资源搜索
     :param content: 关键字文本，可以包括 类型、标题、季、集、年份等信息，使用 空格分隔，也支持种子的命名格式
@@ -30,10 +31,11 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
     :param media_type: 媒体类型，配合tmdbid传入
     :return: 错误码，错误原因，成功时直接插入数据库
     """
+    search_id = search_id or new_search_id()
     mtype, key_word, season_num, episode_num, year, content = StringUtils.get_keyword_from_string(content)
     if not key_word:
         log.info("【Web】%s 检索关键字有误！" % content)
-        return -1, "%s 未识别到搜索关键字！" % content
+        return -1, "%s 未识别到搜索关键字！" % content, search_id
     # 类型
     if media_type:
         mtype = media_type
@@ -149,12 +151,12 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
                                               in_from=SearchType.WEB)
     # 清空缓存结果
     dbhepler = DbHelper()
-    dbhepler.delete_all_search_torrents()
+    dbhepler.delete_all_search_torrents(search_id=search_id)
     # 结束进度
     search_process.end('search')
     if len(media_list) == 0:
         log.info("【Web】%s 未检索到任何资源" % content)
-        return 1, "%s 未检索到任何资源" % content
+        return 1, "%s 未检索到任何资源" % content, search_id
     else:
         log.info("【Web】共检索到 %s 个有效资源" % len(media_list))
         # 插入数据库
@@ -163,8 +165,9 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
                                                                   str(x.seeders).rjust(10, '0')), reverse=True)
         dbhepler.insert_search_results(media_items=media_list,
                                        ident_flag=ident_flag,
-                                       title=content)
-        return 0, ""
+                                       title=content,
+                                       search_id=search_id)
+        return 0, "", search_id
 
 
 def search_media_by_message(input_str, in_from: SearchType, user_id, user_name=None):

@@ -15,7 +15,7 @@ class DbHelper:
     _db = MainDb()
 
     @DbPersist(_db)
-    def insert_search_results(self, media_items: list, title=None, ident_flag=True):
+    def insert_search_results(self, media_items: list, title=None, ident_flag=True, search_id=None):
         """
         将返回信息插入数据库
         """
@@ -31,6 +31,7 @@ class DbHelper:
                 mtype = "ANI"
             data_list.append(
                 SEARCHRESULTINFO(
+                    SEARCH_ID=search_id,
                     TORRENT_NAME=media_item.org_string,
                     ENCLOSURE=media_item.enclosure,
                     DESCRIPTION=media_item.description,
@@ -64,17 +65,23 @@ class DbHelper:
                 ))
         self._db.insert(data_list)
 
-    def get_search_result_by_id(self, dl_id):
+    def get_search_result_by_id(self, dl_id, search_id=None):
         """
         根据ID从数据库中查询检索结果的一条记录
         """
-        return self._db.query(SEARCHRESULTINFO).filter(SEARCHRESULTINFO.ID == dl_id).all()
+        query = self._db.query(SEARCHRESULTINFO).filter(SEARCHRESULTINFO.ID == dl_id)
+        if search_id:
+            query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
+        return query.all()
 
-    def get_search_results(self, ):
+    def get_search_results(self, search_id=None):
         """
         查询检索结果的所有记录
         """
-        return self._db.query(SEARCHRESULTINFO).all()
+        query = self._db.query(SEARCHRESULTINFO)
+        if search_id:
+            query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
+        return query.all()
 
     def is_torrent_rssd(self, enclosure):
         """
@@ -100,11 +107,14 @@ class DbHelper:
         return True if ret > 0 else False
 
     @DbPersist(_db)
-    def delete_all_search_torrents(self, ):
+    def delete_all_search_torrents(self, search_id=None):
         """
         删除所有搜索的记录
         """
-        self._db.query(SEARCHRESULTINFO).delete()
+        query = self._db.query(SEARCHRESULTINFO)
+        if search_id:
+            query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
+        query.delete()
 
     @DbPersist(_db)
     def insert_rss_torrents(self, media_info):

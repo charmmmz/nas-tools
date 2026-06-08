@@ -43,6 +43,7 @@ from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, DownloaderType, SyncType, MediaType, MovieTypes, TvTypes
 from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
+from app.search_result_scope import finish_search_task, get_search_task, new_search_id, start_search_task
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
 
@@ -57,6 +58,7 @@ class WebAction:
         self._actions = {
             "sch": self.__sch,
             "search": self.__search,
+            "search_state": self.__search_state,
             "download": self.__download,
             "download_link": self.__download_link,
             "download_torrent": self.__download_torrent,
@@ -451,14 +453,54 @@ class WebAction:
             else:
                 media_type = MediaType.TV
         if search_word:
-            ret, ret_msg = search_medias_for_web(content=search_word,
-                                                 ident_flag=ident_flag,
-                                                 filters=filters,
-                                                 tmdbid=tmdbid,
-                                                 media_type=media_type)
+            search_id = new_search_id()
+            if data.get("async"):
+                start_search_task(search_id=search_id, keyword=search_word)
+                ThreadHelper().start_thread(WebAction.__run_async_search,
+                                            (search_id, search_word, ident_flag, filters, tmdbid, media_type))
+                return {"code": 0, "search_id": search_id, "state": "running"}
+            ret, ret_msg, search_id = search_medias_for_web(content=search_word,
+                                                            ident_flag=ident_flag,
+                                                            filters=filters,
+                                                            tmdbid=tmdbid,
+                                                            media_type=media_type,
+                                                            search_id=search_id)
             if ret != 0:
-                return {"code": ret, "msg": ret_msg}
+                return {"code": ret, "msg": ret_msg, "search_id": search_id}
+            return {"code": 0, "search_id": search_id}
         return {"code": 0}
+
+    @staticmethod
+    def __run_async_search(search_id, search_word, ident_flag, filters, tmdbid, media_type):
+        try:
+            ret, ret_msg, _ = search_medias_for_web(content=search_word,
+                                                    ident_flag=ident_flag,
+                                                    filters=filters,
+                                                    tmdbid=tmdbid,
+                                                    media_type=media_type,
+                                                    search_id=search_id)
+            finish_search_task(search_id=search_id, code=ret, msg=ret_msg)
+        except Exception as err:
+            ExceptionUtils.exception_traceback(err)
+            finish_search_task(search_id=search_id, code=-1, msg=str(err))
+
+    @staticmethod
+    def __search_state(data):
+        """
+        查询后台资源搜索状态
+        """
+        search_id = data.get("search_id") if data else None
+        task = get_search_task(search_id)
+        if not task:
+            return {"code": 1, "msg": "搜索任务不存在"}
+        return {
+            "code": 0,
+            "search_id": task.get("search_id"),
+            "keyword": task.get("keyword"),
+            "state": task.get("state"),
+            "retcode": task.get("code"),
+            "msg": task.get("msg"),
+        }
 
     def __download(self, data):
         """
@@ -467,7 +509,8 @@ class WebAction:
         dl_id = data.get("id")
         dl_dir = data.get("dir")
         dl_setting = data.get("setting")
-        results = self.dbhelper.get_search_result_by_id(dl_id)
+        search_id = data.get("search_id")
+        results = self.dbhelper.get_search_result_by_id(dl_id, search_id=search_id)
         for res in results:
             media = Media().get_media_info(title=res.TORRENT_NAME, subtitle=res.DESCRIPTION)
             if not media:
@@ -3507,7 +3550,8 @@ class WebAction:
         查询所有搜索结果
         """
         SearchResults = {}
-        res = self.dbhelper.get_search_results()
+        search_id = data.get("search_id") if data else None
+        res = self.dbhelper.get_search_results(search_id=search_id)
         total = len(res)
         for item in res:
             # 质量(来源、效果)、分辨率

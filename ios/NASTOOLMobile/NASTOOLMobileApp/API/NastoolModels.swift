@@ -93,6 +93,54 @@ struct NastoolCommandResponse: Decodable, Equatable {
     let message: String?
     let msg: String?
     let retmsg: String?
+    let searchID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case retcode
+        case success
+        case message
+        case msg
+        case retmsg
+        case searchID = "search_id"
+        case data
+    }
+
+    enum DataCodingKeys: String, CodingKey {
+        case searchID = "search_id"
+    }
+
+    init(
+        code: Int?,
+        retcode: Int?,
+        success: Bool?,
+        message: String?,
+        msg: String?,
+        retmsg: String?,
+        searchID: String? = nil
+    ) {
+        self.code = code
+        self.retcode = retcode
+        self.success = success
+        self.message = message
+        self.msg = msg
+        self.retmsg = retmsg
+        self.searchID = searchID
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let dataContainer = try? container.nestedContainer(keyedBy: DataCodingKeys.self, forKey: .data)
+
+        code = try? container.decode(Int.self, forKey: .code)
+        retcode = try? container.decode(Int.self, forKey: .retcode)
+        success = try? container.decode(Bool.self, forKey: .success)
+        message = try? container.decode(String.self, forKey: .message)
+        msg = try? container.decode(String.self, forKey: .msg)
+        retmsg = try? container.decode(String.self, forKey: .retmsg)
+        searchID = (try? container.decode(String.self, forKey: .searchID))
+            ?? (try? dataContainer?.decode(String.self, forKey: .searchID))
+    }
 
     var isSuccess: Bool {
         if let success {

@@ -4,7 +4,7 @@ import Observation
 protocol SearchAPI: Sendable {
     func fetchMediaCandidates(keyword: String, source: String?) async throws -> NastoolResultResponse<[MediaCandidate]>
     func searchKeyword(_ keyword: String, quickMode: Bool, tmdbID: String?, mediaType: String?) async throws -> NastoolCommandResponse
-    func fetchSearchResults() async throws -> SearchResultsResponse
+    func fetchSearchResults(searchID: String?) async throws -> SearchResultsResponse
     func downloadSearchResult(id: String, directory: String?, setting: String?) async throws -> NastoolCommandResponse
 }
 
@@ -68,7 +68,7 @@ final class SearchStore {
                 return
             }
 
-            let response = try await api.fetchSearchResults()
+            let response = try await api.fetchSearchResults(searchID: command.searchID)
             results = response.result.values.sorted { lhs, rhs in
                 lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
             }

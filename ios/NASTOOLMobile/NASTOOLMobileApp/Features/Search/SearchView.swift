@@ -391,7 +391,7 @@ private struct PreviewSearchAPI: SearchAPI {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 
-    func fetchSearchResults() async throws -> SearchResultsResponse {
+    func fetchSearchResults(searchID: String?) async throws -> SearchResultsResponse {
         let data = Data("""
         {
           "code": 0,

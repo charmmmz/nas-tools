@@ -81,6 +81,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(api.searchedRequests, [
             SearchAPISpy.SearchRequest(keyword: "Arrival", quickMode: false, tmdbID: "101", mediaType: "电影")
         ])
+        XCTAssertEqual(api.fetchedSearchResultIDs, ["search-123"])
         XCTAssertEqual(store.results.map(\.title), ["Arrival"])
         XCTAssertEqual(store.candidates, [])
         XCTAssertEqual(store.selectedCandidate?.id, "101")
@@ -109,6 +110,7 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
 
     var mediaCandidateKeywords: [String] = []
     var searchedRequests: [SearchRequest] = []
+    var fetchedSearchResultIDs: [String?] = []
     var downloadedIDs: [String] = []
     var candidates: [MediaCandidate] = []
     var results = SearchResultsResponse(code: 0, total: 0, result: [:])
@@ -127,19 +129,20 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
             throw error
         }
         searchedRequests.append(SearchRequest(keyword: keyword, quickMode: quickMode, tmdbID: tmdbID, mediaType: mediaType))
-        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil, searchID: "search-123")
     }
 
-    func fetchSearchResults() async throws -> SearchResultsResponse {
+    func fetchSearchResults(searchID: String?) async throws -> SearchResultsResponse {
         if let error {
             throw error
         }
+        fetchedSearchResultIDs.append(searchID)
         return results
     }
 
     func downloadSearchResult(id: String, directory: String?, setting: String?) async throws -> NastoolCommandResponse {
         downloadedIDs.append(id)
-        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil, searchID: nil)
     }
 }
 

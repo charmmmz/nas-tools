@@ -204,8 +204,13 @@ final class NastoolAPIClient: @unchecked Sendable {
         )
     }
 
-    func fetchSearchResults() async throws -> SearchResultsResponse {
-        try await postForm(path: "/api/v1/search/result")
+    func fetchSearchResults(searchID: String? = nil) async throws -> SearchResultsResponse {
+        try await postForm(
+            path: "/api/v1/search/result",
+            fields: [
+                "search_id": searchID
+            ]
+        )
     }
 
     func downloadSearchResult(id: String, directory: String? = nil, setting: String? = nil) async throws -> NastoolCommandResponse {

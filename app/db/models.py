@@ -327,6 +327,7 @@ class SEARCHRESULTINFO(Base):
     __tablename__ = 'SEARCH_RESULT_INFO'
 
     ID = Column(Integer, Sequence('ID'), primary_key=True)
+    SEARCH_ID = Column(Text, index=True)
     TORRENT_NAME = Column(Text)
     ENCLOSURE = Column(Text)
     DESCRIPTION = Column(Text)

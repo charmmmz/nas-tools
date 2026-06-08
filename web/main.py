@@ -276,7 +276,8 @@ def search():
     else:
         pris = ""
     # 结果
-    res = WebAction().get_search_result()
+    search_id = request.args.get("search_id") or request.args.get("sid")
+    res = WebAction().get_search_result({"search_id": search_id} if search_id else None)
     SearchResults = res.get("result")
     Count = res.get("total")
     return render_template("search.html",
