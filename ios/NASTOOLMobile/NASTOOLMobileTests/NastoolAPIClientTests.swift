@@ -238,6 +238,79 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.data.page, 2)
     }
 
+    func testFetchHomeFeedPostsRecommendTraktFilter() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "filter=trakt&group=recommend&language=zh-CN&page=1"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "group": "recommend",
+                "filter": "trakt",
+                "region": null,
+                "page": 1,
+                "has_more": false,
+                "items": []
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+
+        XCTAssertEqual(response.data.group, .recommend)
+        XCTAssertEqual(response.data.filter, .trakt)
+    }
+
+    func testFetchHomeFeedThrowsServerMessageForFailedEnvelopeWithoutData() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            let data = Data("""
+            {
+              "code": 1,
+              "success": false,
+              "msg": "首页分组无效"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        do {
+            _ = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+            XCTFail("Expected server message error")
+        } catch let error as NastoolAPIError {
+            XCTAssertEqual(error, .serverMessage("首页分组无效"))
+        }
+    }
+
     func testFetchHomeFeedRetriesFallbackTokenAfterAuthorizationFailureEnvelope() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]

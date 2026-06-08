@@ -104,7 +104,7 @@ final class NastoolAPIClient: @unchecked Sendable {
             throw NastoolAPIError.httpStatus(httpResponse.statusCode)
         }
         if let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
-           status.isAuthorizationFailure {
+           status.isFailure {
             throw NastoolAPIError.serverMessage(status.displayMessage)
         }
         return try decoder.decode(Response.self, from: data)
@@ -341,6 +341,10 @@ private struct NastoolEnvelopeStatus: Decodable {
     let message: String?
     let msg: String?
     let retmsg: String?
+
+    var isFailure: Bool {
+        isAuthorizationFailure || code.map { $0 != 0 } == true || success == false
+    }
 
     var isAuthorizationFailure: Bool {
         code == 401 || code == 403

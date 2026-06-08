@@ -294,6 +294,7 @@ struct SearchResultsResponse: Decodable {
 }
 
 enum HomeFeedGroup: String, CaseIterable, Codable, Identifiable {
+    case recommend
     case trending
     case popular
 
@@ -301,6 +302,8 @@ enum HomeFeedGroup: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
+        case .recommend:
+            "Recommend"
         case .trending:
             "Trending"
         case .popular:
@@ -310,6 +313,7 @@ enum HomeFeedGroup: String, CaseIterable, Codable, Identifiable {
 }
 
 enum HomeFeedFilter: String, CaseIterable, Codable, Identifiable {
+    case trakt
     case today
     case week
     case streaming
@@ -319,6 +323,8 @@ enum HomeFeedFilter: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
+        case .trakt:
+            "Trakt"
         case .today:
             "Today"
         case .week:

@@ -26,6 +26,7 @@ final class HomeStoreTests: XCTestCase {
             regionStorage: InMemoryHomeRegionStorage()
         )
 
+        store.select(group: .trending)
         await store.loadInitial()
 
         XCTAssertEqual(api.requests, [
@@ -33,6 +34,27 @@ final class HomeStoreTests: XCTestCase {
         ])
         XCTAssertEqual(store.items.map(\.id), ["1"])
         XCTAssertNil(store.errorMessage)
+    }
+
+    func testInitialLoadDefaultsToRecommendWithoutRegion() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "Recommended Movie")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+
+        XCTAssertEqual(store.selectedGroup, .recommend)
+        XCTAssertEqual(store.selectedFilter, .trakt)
+        XCTAssertTrue(store.filters.isEmpty)
+        XCTAssertEqual(api.requests, [
+            HomeAPISpy.Request(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+        ])
+        XCTAssertEqual(store.items.map(\.title), ["Recommended Movie"])
     }
 
     func testPopularStreamingUsesAutomaticSystemRegion() async {

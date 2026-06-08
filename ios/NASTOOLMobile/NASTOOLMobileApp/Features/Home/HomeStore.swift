@@ -90,8 +90,8 @@ final class HomeStore {
     private let regionStorage: HomeRegionStorage
     private var loadGeneration = 0
 
-    var selectedGroup: HomeFeedGroup = .trending
-    var selectedFilter: HomeFeedFilter = .today
+    var selectedGroup: HomeFeedGroup = .recommend
+    var selectedFilter: HomeFeedFilter = .trakt
     var regionSelection: HomeRegionSelection {
         didSet {
             regionStorage.saveRegionCode(regionSelection.storedRegionCode)
@@ -128,6 +128,8 @@ final class HomeStore {
 
     var filters: [HomeFeedFilter] {
         switch selectedGroup {
+        case .recommend:
+            []
         case .trending:
             [.today, .week]
         case .popular:
@@ -150,7 +152,7 @@ final class HomeStore {
 
     var requestRegion: String? {
         switch selectedGroup {
-        case .trending:
+        case .recommend, .trending:
             nil
         case .popular:
             effectiveRegion
@@ -237,6 +239,8 @@ final class HomeStore {
 
     private func defaultFilter(for group: HomeFeedGroup) -> HomeFeedFilter {
         switch group {
+        case .recommend:
+            .trakt
         case .trending:
             .today
         case .popular:

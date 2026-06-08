@@ -67,13 +67,15 @@ struct HomeView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Home")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isShowingRegionSheet = true
-                } label: {
-                    Image(systemName: "globe")
+            if store.selectedGroup == .popular {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isShowingRegionSheet = true
+                    } label: {
+                        Image(systemName: "globe")
+                    }
+                    .accessibilityLabel("Region")
                 }
-                .accessibilityLabel("Region")
             }
         }
         .refreshable {
@@ -159,20 +161,25 @@ private struct HomeHeader: View {
             }
             .pickerStyle(.segmented)
 
-            HStack(spacing: 10) {
-                Picker("Filter", selection: $filterSelection) {
-                    ForEach(filters) { filter in
-                        Text(filter.title).tag(filter)
+            if !filters.isEmpty || isRegionScoped {
+                HStack(spacing: 10) {
+                    if !filters.isEmpty {
+                        Picker("Filter", selection: $filterSelection) {
+                            ForEach(filters) { filter in
+                                Text(filter.title).tag(filter)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    if isRegionScoped {
+                        Button(action: onRegionTap) {
+                            Label(regionTitle, systemImage: "globe")
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Region \(regionTitle)")
                     }
                 }
-                .pickerStyle(.segmented)
-
-                Button(action: onRegionTap) {
-                    Label(regionTitle, systemImage: "globe")
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Region \(regionTitle)")
-                .opacity(isRegionScoped ? 1 : 0.55)
             }
         }
         .padding(.horizontal)

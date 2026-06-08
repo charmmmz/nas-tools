@@ -2384,16 +2384,19 @@ class WebAction:
         移动端首页海报墙数据。
         """
         data = data or {}
-        group = (data.get("group") or "trending").lower()
-        filter_key = (data.get("filter") or "today").lower()
+        group = (data.get("group") or "recommend").lower()
+        default_filter = "trakt" if group == "recommend" else "today"
+        filter_key = (data.get("filter") or default_filter).lower()
         page = int(data.get("page") or 1)
         region = (data.get("region") or "").upper()
         language = WebAction.__normalize_tmdb_language(data.get("language"))
 
-        if group not in ["trending", "popular"]:
+        if group not in ["recommend", "trending", "popular"]:
             return {"code": 1, "msg": "首页分组无效"}
-        if filter_key not in ["today", "week", "streaming", "theaters"]:
+        if filter_key not in ["trakt", "today", "week", "streaming", "theaters"]:
             return {"code": 1, "msg": "首页筛选无效"}
+        if group == "recommend" and filter_key != "trakt":
+            return {"code": 1, "msg": "推荐筛选无效"}
         if group == "trending" and filter_key not in ["today", "week"]:
             return {"code": 1, "msg": "趋势筛选无效"}
         if group == "popular" and filter_key not in ["streaming", "theaters"]:
@@ -2406,7 +2409,23 @@ class WebAction:
         media = Media()
         if language and getattr(media, "tmdb", None):
             media.tmdb.language = language
-        if group == "trending":
+        if group == "recommend":
+            region = ""
+            service = RecommendationService(media_factory=lambda: media)
+            movie_items = service.get_recommend({
+                "type": "TRAKT",
+                "subtype": "movie",
+                "page": page,
+                "params": {}
+            }).get("Items") or []
+            show_items = service.get_recommend({
+                "type": "TRAKT",
+                "subtype": "show",
+                "page": page,
+                "params": {}
+            }).get("Items") or []
+            items = WebAction.__interleave_media_items(movie_items, show_items)
+        elif group == "trending":
             region = ""
             time_window = "day" if filter_key == "today" else "week"
             movie_items = media.get_tmdb_trending(MediaType.MOVIE, time_window, page=page)
@@ -2431,16 +2450,17 @@ class WebAction:
             }
             items = media.get_tmdb_discover(MediaType.MOVIE, params=params, page=page)
 
-        filetransfer = FileTransfer()
-        for res in items:
-            fav, rssid = filetransfer.get_media_exists_flag(mtype=res.get("type"),
-                                                            title=res.get("title"),
-                                                            year=res.get("year"),
-                                                            mediaid=res.get("id"))
-            res.update({
-                "fav": fav,
-                "rssid": rssid
-            })
+        if group != "recommend":
+            filetransfer = FileTransfer()
+            for res in items:
+                fav, rssid = filetransfer.get_media_exists_flag(mtype=res.get("type"),
+                                                                title=res.get("title"),
+                                                                year=res.get("year"),
+                                                                mediaid=res.get("id"))
+                res.update({
+                    "fav": fav,
+                    "rssid": rssid
+                })
 
         return {
             "code": 0,

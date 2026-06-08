@@ -46,9 +46,92 @@ class FakeMedia:
         }]
 
 
+class FakeRecommendationService:
+    def __init__(self, *args, **kwargs):
+        self.calls = []
+
+    def get_recommend(self, data):
+        self.calls.append(dict(data))
+        if data.get("subtype") == "movie":
+            return {
+                "code": 0,
+                "Items": [
+                    {
+                        "id": 11,
+                        "tmdbid": 11,
+                        "title": "Trakt Movie 1",
+                        "type": "MOV",
+                        "media_type": "电影",
+                        "year": "2026",
+                        "vote": 8.2,
+                        "image": "/movie-1.jpg",
+                        "overview": "Movie overview",
+                        "fav": False,
+                        "rssid": ""
+                    },
+                    {
+                        "id": 12,
+                        "tmdbid": 12,
+                        "title": "Trakt Movie 2",
+                        "type": "MOV",
+                        "media_type": "电影",
+                        "year": "2026",
+                        "vote": 7.9,
+                        "image": "/movie-2.jpg",
+                        "overview": "Movie 2 overview",
+                        "fav": True,
+                        "rssid": "rss-12"
+                    }
+                ]
+            }
+        return {
+            "code": 0,
+            "Items": [
+                {
+                    "id": 21,
+                    "tmdbid": 21,
+                    "title": "Trakt Show 1",
+                    "type": "TV",
+                    "media_type": "电视剧",
+                    "year": "2026",
+                    "vote": 8.5,
+                    "image": "/show-1.jpg",
+                    "overview": "Show overview",
+                    "fav": False,
+                    "rssid": ""
+                }
+            ]
+        }
+
+
 class MobileHomeFeedTest(TestCase):
     def setUp(self):
         self.action = object.__new__(WebAction)
+
+    def test_recommend_uses_trakt_movie_and_show_recommendations(self):
+        fake_service = FakeRecommendationService()
+
+        with patch("web.action.RecommendationService", return_value=fake_service), \
+                patch("web.action.Media", return_value=FakeMedia()):
+            response = self.action.get_mobile_home({
+                "group": "recommend",
+                "page": 1,
+                "language": "zh-CN"
+            })
+
+        self.assertEqual(response["code"], 0)
+        self.assertEqual(response["group"], "recommend")
+        self.assertEqual(response["filter"], "trakt")
+        self.assertEqual(response["region"], "")
+        self.assertEqual([item["title"] for item in response["items"]], [
+            "Trakt Movie 1",
+            "Trakt Show 1",
+            "Trakt Movie 2"
+        ])
+        self.assertEqual(fake_service.calls, [
+            {"type": "TRAKT", "subtype": "movie", "page": 1, "params": {}},
+            {"type": "TRAKT", "subtype": "show", "page": 1, "params": {}}
+        ])
 
     def test_trending_today_uses_movie_and_tv_day_endpoints(self):
         fake_media = FakeMedia()
