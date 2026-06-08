@@ -5,7 +5,8 @@ protocol SearchAPI: Sendable {
     func fetchMediaCandidates(keyword: String, source: String?) async throws -> NastoolResultResponse<[MediaCandidate]>
     func searchKeyword(_ keyword: String, quickMode: Bool, tmdbID: String?, mediaType: String?) async throws -> NastoolCommandResponse
     func fetchSearchResults(searchID: String?) async throws -> SearchResultsResponse
-    func downloadSearchResult(id: String, directory: String?, setting: String?) async throws -> NastoolCommandResponse
+    func fetchSearchHistory() async throws -> SearchHistoryResponse
+    func downloadSearchResult(id: String, searchID: String?, directory: String?, setting: String?) async throws -> NastoolCommandResponse
 }
 
 extension NastoolAPIClient: SearchAPI {}
@@ -18,13 +19,37 @@ final class SearchStore {
     var query = ""
     private(set) var candidates: [MediaCandidate] = []
     private(set) var selectedCandidate: MediaCandidate?
+    private(set) var histories: [SearchHistoryItem] = []
+    private(set) var selectedHistory: SearchHistoryItem?
     private(set) var results: [SearchMediaResult] = []
     private(set) var isSearching = false
     private(set) var downloadingIDs: Set<String> = []
     var errorMessage: String?
+    private var activeSearchID: String?
 
     init(api: SearchAPI) {
         self.api = api
+    }
+
+    func loadHistory() async {
+        isSearching = true
+        defer { isSearching = false }
+
+        do {
+            let response = try await api.fetchSearchHistory()
+            histories = response.result
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func showHistory() {
+        selectedCandidate = nil
+        selectedHistory = nil
+        results = []
+        candidates = []
+        activeSearchID = nil
     }
 
     func submitSearch() async {
@@ -45,7 +70,9 @@ final class SearchStore {
             let response = try await api.fetchMediaCandidates(keyword: trimmedKeyword, source: "tmdb")
             candidates = response.result
             selectedCandidate = nil
+            selectedHistory = nil
             results = []
+            activeSearchID = nil
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -74,6 +101,27 @@ final class SearchStore {
             }
             candidates = []
             selectedCandidate = candidate
+            selectedHistory = nil
+            activeSearchID = command.searchID
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func openHistory(_ history: SearchHistoryItem) async {
+        isSearching = true
+        defer { isSearching = false }
+
+        do {
+            let response = try await api.fetchSearchResults(searchID: history.searchID)
+            results = response.result.values.sorted { lhs, rhs in
+                lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            }
+            candidates = []
+            selectedCandidate = nil
+            selectedHistory = history
+            activeSearchID = history.searchID
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -93,7 +141,7 @@ final class SearchStore {
         defer { downloadingIDs.remove(id) }
 
         do {
-            let response = try await api.downloadSearchResult(id: id, directory: nil, setting: nil)
+            let response = try await api.downloadSearchResult(id: id, searchID: activeSearchID, directory: nil, setting: nil)
             guard response.isSuccess else {
                 errorMessage = response.message ?? response.msg ?? response.retmsg ?? "Download failed."
                 return

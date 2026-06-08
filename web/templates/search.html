@@ -6,17 +6,61 @@
     <div class="row align-items-center">
       <div class="col">
         <h2 class="page-title text-nowrap">
-          资源搜索
+          {% if SearchId %}资源搜索结果{% else %}资源搜索历史{% endif %}
         </h2>
-        {% if Results|length > 0 %}
+        {% if SearchId and Results|length > 0 %}
         <div class="text-muted mt-1">共搜索到 {{ Count }} 条记录</div>
+        {% elif not SearchId and SearchHistories|length > 0 %}
+        <div class="text-muted mt-1">共 {{ SearchHistories|length }} 次搜索</div>
         {% endif %}
       </div>
+      {% if SearchId %}
+      <div class="col-auto">
+        <a href="javascript:navmenu('search')" class="btn">
+          返回搜索历史
+        </a>
+      </div>
+      {% endif %}
     </div>
   </div>
 </div>
 <!-- 业务页面代码 -->
-{% if Count > 0 and Results|length > 0 %}
+{% if not SearchId %}
+  {% if SearchHistories|length > 0 %}
+  <div class="page-body">
+    <div class="container-xl">
+      <div class="card">
+        <div class="list-group list-group-flush">
+          {% for History in SearchHistories %}
+          <a href="javascript:navmenu('search?search_id={{ History.search_id }}')" class="list-group-item list-group-item-action">
+            <div class="row align-items-center g-3">
+              <div class="col-auto">
+                {% if History.poster %}
+                <span class="avatar avatar-lg rounded" style="background-image: url('{{ History.poster }}')"></span>
+                {% else %}
+                <span class="avatar avatar-lg rounded">{{ SVG.search("text-muted") }}</span>
+                {% endif %}
+              </div>
+              <div class="col text-truncate">
+                <div class="strong text-truncate">{{ History.title }}</div>
+                <div class="text-muted text-truncate">
+                  {{ History.media_count }} 个媒体 / {{ History.torrent_count }} 个种子 / {{ History.site_count }} 个站点
+                </div>
+              </div>
+              <div class="col-auto d-none d-md-block">
+                <span class="badge bg-blue-lt">#{{ History.latest_id }}</span>
+              </div>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  {{ OOPS.empty('没有搜索历史', '搜索到资源后会显示在这里。') }}
+  {% endif %}
+{% elif Count > 0 and Results|length > 0 %}
   <div class="page-body">
     <div class="container-xl">
       <div class="d-grid gap-3" id="media_cards">

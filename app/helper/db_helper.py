@@ -83,6 +83,16 @@ class DbHelper:
             query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
         return query.all()
 
+    def get_search_history_items(self):
+        """
+        查询有结果集标识的检索结果记录，用于聚合搜索历史。
+        """
+        return self._db.query(SEARCHRESULTINFO) \
+            .filter(SEARCHRESULTINFO.SEARCH_ID.isnot(None)) \
+            .filter(SEARCHRESULTINFO.SEARCH_ID != "") \
+            .order_by(SEARCHRESULTINFO.ID.desc()) \
+            .all()
+
     def is_torrent_rssd(self, enclosure):
         """
         查询RSS是否处理过，根据下载链接

@@ -32,6 +32,61 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(response.result["Arrival"]?.id, "101")
     }
 
+    func testSearchHistoryResponseDecodesApiActionWrappedResult() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "success": true,
+          "message": "",
+          "data": {
+            "total": 1,
+            "result": [
+              {
+                "search_id": "search-123",
+                "title": "Arrival (2016)",
+                "media_count": 1,
+                "torrent_count": 12,
+                "site_count": 2,
+                "latest_id": 99,
+                "poster": "/arrival.jpg"
+              }
+            ]
+          }
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(SearchHistoryResponse.self, from: data)
+
+        XCTAssertEqual(response.total, 1)
+        XCTAssertEqual(response.result.first?.id, "search-123")
+        XCTAssertEqual(response.result.first?.title, "Arrival (2016)")
+        XCTAssertEqual(response.result.first?.torrentCount, 12)
+    }
+
+    func testLoadHistoryListsSearchHistory() async throws {
+        let api = SearchAPISpy()
+        api.histories = SearchHistoryResponse(code: 0, total: 1, result: [
+            SearchHistoryItem(
+                searchID: "search-123",
+                title: "Arrival (2016)",
+                mediaCount: 1,
+                torrentCount: 12,
+                siteCount: 2,
+                latestID: 99,
+                posterPath: "/arrival.jpg"
+            )
+        ])
+        let store = SearchStore(api: api)
+
+        await store.loadHistory()
+
+        XCTAssertEqual(api.fetchHistoryCallCount, 1)
+        XCTAssertEqual(store.histories.map(\.searchID), ["search-123"])
+        XCTAssertEqual(store.results, [])
+        XCTAssertFalse(store.isSearching)
+        XCTAssertNil(store.errorMessage)
+    }
+
     func testSubmitSearchLoadsMediaCandidatesBeforeResourceSearch() async throws {
         let api = SearchAPISpy()
         api.candidates = [
@@ -89,14 +144,50 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
+    func testSelectingHistoryLoadsScopedResults() async throws {
+        let api = SearchAPISpy()
+        let result = try makeSearchResult(id: "202", title: "Dune")
+        api.results = SearchResultsResponse(code: 0, total: 1, result: ["Dune": result])
+        let store = SearchStore(api: api)
+        let history = SearchHistoryItem(
+            searchID: "search-456",
+            title: "Dune (2021)",
+            mediaCount: 1,
+            torrentCount: 8,
+            siteCount: 1,
+            latestID: 55,
+            posterPath: "/dune.jpg"
+        )
+
+        await store.openHistory(history)
+
+        XCTAssertEqual(api.fetchedSearchResultIDs, ["search-456"])
+        XCTAssertEqual(store.results.map(\.title), ["Dune"])
+        XCTAssertEqual(store.selectedHistory?.searchID, "search-456")
+        XCTAssertEqual(store.candidates, [])
+        XCTAssertNil(store.selectedCandidate)
+    }
+
     func testDownloadSelectedResultCallsAPI() async throws {
         let api = SearchAPISpy()
         let result = try makeSearchResult(id: "202", title: "Dune")
         let store = SearchStore(api: api)
+        let history = SearchHistoryItem(
+            searchID: "search-456",
+            title: "Dune (2021)",
+            mediaCount: 1,
+            torrentCount: 8,
+            siteCount: 1,
+            latestID: 55,
+            posterPath: "/dune.jpg"
+        )
 
+        await store.openHistory(history)
         await store.download(result)
 
-        XCTAssertEqual(api.downloadedIDs, ["202"])
+        XCTAssertEqual(api.downloadedRequests, [
+            SearchAPISpy.DownloadRequest(id: "202", searchID: "search-456")
+        ])
     }
 }
 
@@ -108,11 +199,18 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
         let mediaType: String?
     }
 
+    struct DownloadRequest: Equatable {
+        let id: String
+        let searchID: String?
+    }
+
     var mediaCandidateKeywords: [String] = []
     var searchedRequests: [SearchRequest] = []
+    var fetchHistoryCallCount = 0
     var fetchedSearchResultIDs: [String?] = []
-    var downloadedIDs: [String] = []
+    var downloadedRequests: [DownloadRequest] = []
     var candidates: [MediaCandidate] = []
+    var histories = SearchHistoryResponse(code: 0, total: 0, result: [])
     var results = SearchResultsResponse(code: 0, total: 0, result: [:])
     var error: Error?
 
@@ -122,6 +220,14 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
         }
         mediaCandidateKeywords.append(keyword)
         return NastoolResultResponse(code: 0, success: true, message: nil, msg: nil, total: candidates.count, result: candidates)
+    }
+
+    func fetchSearchHistory() async throws -> SearchHistoryResponse {
+        if let error {
+            throw error
+        }
+        fetchHistoryCallCount += 1
+        return histories
     }
 
     func searchKeyword(_ keyword: String, quickMode: Bool, tmdbID: String?, mediaType: String?) async throws -> NastoolCommandResponse {
@@ -140,8 +246,8 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
         return results
     }
 
-    func downloadSearchResult(id: String, directory: String?, setting: String?) async throws -> NastoolCommandResponse {
-        downloadedIDs.append(id)
+    func downloadSearchResult(id: String, searchID: String?, directory: String?, setting: String?) async throws -> NastoolCommandResponse {
+        downloadedRequests.append(DownloadRequest(id: id, searchID: searchID))
         return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil, searchID: nil)
     }
 }

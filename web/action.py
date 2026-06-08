@@ -43,7 +43,7 @@ from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, DownloaderType, SyncType, MediaType, MovieTypes, TvTypes
 from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
-from app.search_result_scope import finish_search_task, get_search_task, new_search_id, start_search_task
+from app.search_result_scope import build_search_history, finish_search_task, get_search_task, new_search_id, start_search_task
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
 
@@ -165,6 +165,7 @@ class WebAction:
             "get_library_spacesize": self.get_library_spacesize,
             "get_library_mediacount": self.get_library_mediacount,
             "get_library_playhistory": self.get_library_playhistory,
+            "get_search_history": self.get_search_history,
             "get_search_result": self.get_search_result,
             "search_media_infos": self.search_media_infos,
             "get_movie_rss_list": self.get_movie_rss_list,
@@ -3754,6 +3755,13 @@ class WebAction:
                                           key=se_sort,
                                           reverse=True)
         return {"code": 0, "total": total, "result": SearchResults}
+
+    def get_search_history(self, data=None):
+        """
+        查询按搜索结果集聚合的资源搜索历史。
+        """
+        histories = build_search_history(self.dbhelper.get_search_history_items())
+        return {"code": 0, "total": len(histories), "result": histories}
 
     @staticmethod
     def search_media_infos(data):

@@ -462,6 +462,16 @@ class SearchResult(ClientResource):
         return WebAction().api_action(cmd='get_search_result', data=self.parser.parse_args())
 
 
+@search.route('/history')
+class SearchHistory(ClientResource):
+    @staticmethod
+    def post():
+        """
+        查询资源搜索历史
+        """
+        return WebAction().api_action(cmd='get_search_history')
+
+
 @download.route('/search')
 class DownloadSearch(ClientResource):
     parser = reqparse.RequestParser()

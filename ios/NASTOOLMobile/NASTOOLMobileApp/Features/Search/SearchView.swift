@@ -26,6 +26,16 @@ struct SearchView: View {
                 }
             }
 
+            if store.selectedHistory != nil || store.selectedCandidate != nil {
+                Section {
+                    Button {
+                        store.showHistory()
+                    } label: {
+                        Label("Search History", systemImage: "clock.arrow.circlepath")
+                    }
+                }
+            }
+
             if !store.candidates.isEmpty {
                 Section("Media Matches") {
                     ForEach(store.candidates) { candidate in
@@ -35,6 +45,21 @@ struct SearchView: View {
                             }
                         } label: {
                             MediaCandidateRow(candidate: candidate, imageBaseURL: imageBaseURL)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                Section("Search History") {
+                    ForEach(store.histories) { history in
+                        Button {
+                            Task {
+                                await store.openHistory(history)
+                            }
+                        } label: {
+                            SearchHistoryRow(history: history, imageBaseURL: imageBaseURL)
                         }
                         .buttonStyle(.plain)
                     }
@@ -63,7 +88,7 @@ struct SearchView: View {
                 }
             }
 
-            if !store.isSearching && store.candidates.isEmpty && store.results.isEmpty {
+            if !store.isSearching && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
                 ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
             }
         }
@@ -73,6 +98,9 @@ struct SearchView: View {
             Task {
                 await store.submitSearch()
             }
+        }
+        .task {
+            await store.loadHistory()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -89,6 +117,9 @@ struct SearchView: View {
     }
 
     private var resourceSectionTitle: String {
+        if let title = store.selectedHistory?.title {
+            return title
+        }
         if let title = store.selectedCandidate?.title {
             return "Resources for \(title)"
         }
@@ -102,11 +133,46 @@ struct SearchView: View {
         if !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "No Media Matches"
         }
-        return "Search Movies or TV"
+        return "No Search History"
     }
 
     private var emptySystemImage: String {
-        store.selectedCandidate == nil ? "magnifyingglass" : "tray"
+        store.selectedCandidate == nil && store.selectedHistory == nil ? "clock.arrow.circlepath" : "tray"
+    }
+}
+
+private struct SearchHistoryRow: View {
+    let history: SearchHistoryItem
+    let imageBaseURL: URL?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            PosterThumbnail(path: history.posterPath, baseURL: imageBaseURL, width: 56, height: 84)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(history.title)
+                    .font(.headline)
+                    .lineLimit(2)
+
+                Text(historySubtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .padding(.top, 4)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var historySubtitle: String {
+        "\(history.mediaCount) media / \(history.torrentCount) torrents / \(history.siteCount) sites"
     }
 }
 
@@ -391,6 +457,20 @@ private struct PreviewSearchAPI: SearchAPI {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 
+    func fetchSearchHistory() async throws -> SearchHistoryResponse {
+        SearchHistoryResponse(code: 0, total: 1, result: [
+            SearchHistoryItem(
+                searchID: "preview-search",
+                title: "Example Movie (2024)",
+                mediaCount: 1,
+                torrentCount: 1,
+                siteCount: 1,
+                latestID: 1,
+                posterPath: "/poster.jpg"
+            )
+        ])
+    }
+
     func fetchSearchResults(searchID: String?) async throws -> SearchResultsResponse {
         let data = Data("""
         {
@@ -440,7 +520,7 @@ private struct PreviewSearchAPI: SearchAPI {
         return try JSONDecoder().decode(SearchResultsResponse.self, from: data)
     }
 
-    func downloadSearchResult(id: String, directory: String?, setting: String?) async throws -> NastoolCommandResponse {
+    func downloadSearchResult(id: String, searchID: String?, directory: String?, setting: String?) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 }

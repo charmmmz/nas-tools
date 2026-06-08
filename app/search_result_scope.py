@@ -17,6 +17,74 @@ def new_search_id():
     return uuid.uuid4().hex
 
 
+def build_search_history(items):
+    """
+    按搜索结果集聚合有资源结果的搜索历史。
+    """
+    histories = {}
+    ordered_items = sorted(items or [], key=lambda item: getattr(item, "ID", 0) or 0, reverse=True)
+
+    for item in ordered_items:
+        search_id = getattr(item, "SEARCH_ID", None)
+        if not search_id:
+            continue
+
+        history = histories.setdefault(search_id, {
+            "search_id": search_id,
+            "latest_id": getattr(item, "ID", 0) or 0,
+            "torrent_count": 0,
+            "media_count": 0,
+            "site_count": 0,
+            "sites": [],
+            "title": "",
+            "poster": getattr(item, "POSTER", None) or "",
+            "backdrop": getattr(item, "IMAGE", None) or "",
+            "_media_keys": set(),
+            "_sites": set(),
+            "_first_title": _format_search_history_title(item),
+        })
+
+        history["torrent_count"] += 1
+        history["latest_id"] = max(history["latest_id"], getattr(item, "ID", 0) or 0)
+
+        media_key = (
+            getattr(item, "TITLE", None) or "",
+            getattr(item, "YEAR", None) or "",
+            getattr(item, "TYPE", None) or "",
+            getattr(item, "TMDBID", None) or "",
+        )
+        if media_key not in history["_media_keys"]:
+            history["_media_keys"].add(media_key)
+            history["media_count"] += 1
+
+        site = getattr(item, "SITE", None)
+        if site:
+            history["_sites"].add(site)
+
+    result = []
+    for history in histories.values():
+        first_title = history.pop("_first_title") or history["search_id"]
+        history.pop("_media_keys", None)
+        sites = sorted(history.pop("_sites", set()))
+        history["sites"] = sites
+        history["site_count"] = len(sites)
+        if history["media_count"] > 1:
+            history["title"] = f"{first_title} 等 {history['media_count']} 个媒体"
+        else:
+            history["title"] = first_title
+        result.append(history)
+
+    return sorted(result, key=lambda item: item.get("latest_id") or 0, reverse=True)
+
+
+def _format_search_history_title(item):
+    title = getattr(item, "TITLE", None) or getattr(item, "TORRENT_NAME", None) or ""
+    year = getattr(item, "YEAR", None)
+    if title and year:
+        return f"{title} ({year})"
+    return title
+
+
 def ensure_search_result_scope_schema(db_location):
     """
     兜底保证旧库具备按搜索轮次隔离结果所需的字段和索引。

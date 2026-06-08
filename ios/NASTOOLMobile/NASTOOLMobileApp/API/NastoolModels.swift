@@ -293,6 +293,98 @@ struct SearchResultsResponse: Decodable {
     }
 }
 
+struct SearchHistoryResponse: Decodable {
+    let code: Int
+    let total: Int?
+    let result: [SearchHistoryItem]
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case total
+        case result
+        case data
+    }
+
+    init(code: Int, total: Int?, result: [SearchHistoryItem]) {
+        self.code = code
+        self.total = total
+        self.result = result
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let dataContainer = try? container.nestedContainer(keyedBy: CodingKeys.self, forKey: .data)
+
+        code = try container.decode(Int.self, forKey: .code)
+        total = (try? container.decode(Int.self, forKey: .total))
+            ?? (try? dataContainer?.decode(Int.self, forKey: .total))
+
+        if let topLevelResult = try? container.decode([SearchHistoryItem].self, forKey: .result) {
+            result = topLevelResult
+        } else if let nestedResult = try? dataContainer?.decode([SearchHistoryItem].self, forKey: .result) {
+            result = nestedResult
+        } else {
+            result = try container.decode([SearchHistoryItem].self, forKey: .result)
+        }
+    }
+}
+
+struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
+    let searchID: String
+    let title: String
+    let mediaCount: Int
+    let torrentCount: Int
+    let siteCount: Int
+    let latestID: Int?
+    let posterPath: String?
+    let backdropPath: String?
+
+    var id: String { searchID }
+
+    enum CodingKeys: String, CodingKey {
+        case searchID = "search_id"
+        case title
+        case mediaCount = "media_count"
+        case torrentCount = "torrent_count"
+        case siteCount = "site_count"
+        case latestID = "latest_id"
+        case posterPath = "poster"
+        case backdropPath = "backdrop"
+    }
+
+    init(
+        searchID: String,
+        title: String,
+        mediaCount: Int,
+        torrentCount: Int,
+        siteCount: Int,
+        latestID: Int? = nil,
+        posterPath: String? = nil,
+        backdropPath: String? = nil
+    ) {
+        self.searchID = searchID
+        self.title = title
+        self.mediaCount = mediaCount
+        self.torrentCount = torrentCount
+        self.siteCount = siteCount
+        self.latestID = latestID
+        self.posterPath = posterPath
+        self.backdropPath = backdropPath
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        searchID = try container.decodeFlexibleString(forKey: .searchID)
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? searchID
+        mediaCount = try container.decodeFlexibleIntIfPresent(forKey: .mediaCount) ?? 0
+        torrentCount = try container.decodeFlexibleIntIfPresent(forKey: .torrentCount) ?? 0
+        siteCount = try container.decodeFlexibleIntIfPresent(forKey: .siteCount) ?? 0
+        latestID = try container.decodeFlexibleIntIfPresent(forKey: .latestID)
+        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
+    }
+}
+
 enum HomeFeedGroup: String, CaseIterable, Codable, Identifiable {
     case recommend
     case trending

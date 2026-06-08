@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 from app.search_result_scope import (
+    build_search_history,
     ensure_search_result_scope_schema,
     finish_search_task,
     get_search_task,
@@ -89,3 +90,56 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn('id="search_download_search_id"', navigation)
         self.assertIn('"search_id": search_id', navigation)
         self.assertIn("torrent.search_id", search)
+
+    def test_search_page_lists_histories_when_no_search_id(self):
+        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
+
+        self.assertIn("SearchHistories", search)
+        self.assertIn("History.search_id", search)
+        self.assertIn("navmenu('search?search_id=", search)
+
+    def test_search_history_api_is_registered(self):
+        apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
+        action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+
+        self.assertIn("@search.route('/history')", apiv1)
+        self.assertIn("get_search_history", action)
+
+
+class SearchResultHistoryTest(TestCase):
+    def test_build_search_history_groups_scoped_results_by_latest_id(self):
+        items = [
+            SimpleNamespace(
+                ID=1, SEARCH_ID="search-a", TITLE="Arrival", YEAR="2016", TYPE="MOV",
+                SITE="SiteA", POSTER="/arrival.jpg", IMAGE="/arrival-bg.jpg"
+            ),
+            SimpleNamespace(
+                ID=2, SEARCH_ID="search-a", TITLE="Arrival", YEAR="2016", TYPE="MOV",
+                SITE="SiteB", POSTER="/arrival.jpg", IMAGE="/arrival-bg.jpg"
+            ),
+            SimpleNamespace(
+                ID=3, SEARCH_ID=None, TITLE="Legacy", YEAR="", TYPE="", SITE="SiteC",
+                POSTER="", IMAGE=""
+            ),
+            SimpleNamespace(
+                ID=4, SEARCH_ID="search-b", TITLE="Dune", YEAR="2021", TYPE="MOV",
+                SITE="SiteA", POSTER="/dune.jpg", IMAGE="/dune-bg.jpg"
+            ),
+            SimpleNamespace(
+                ID=5, SEARCH_ID="search-b", TITLE="Dune Part Two", YEAR="2024", TYPE="MOV",
+                SITE="SiteA", POSTER="/dune2.jpg", IMAGE="/dune2-bg.jpg"
+            ),
+        ]
+
+        history = build_search_history(items)
+
+        self.assertEqual([item["search_id"] for item in history], ["search-b", "search-a"])
+        self.assertEqual(history[0]["title"], "Dune Part Two (2024) 等 2 个媒体")
+        self.assertEqual(history[0]["torrent_count"], 2)
+        self.assertEqual(history[0]["media_count"], 2)
+        self.assertEqual(history[0]["site_count"], 1)
+        self.assertEqual(history[0]["latest_id"], 5)
+        self.assertEqual(history[0]["poster"], "/dune2.jpg")
+        self.assertEqual(history[1]["title"], "Arrival (2016)")
+        self.assertEqual(history[1]["torrent_count"], 2)
+        self.assertEqual(history[1]["site_count"], 2)

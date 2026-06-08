@@ -277,12 +277,21 @@ def search():
         pris = ""
     # 结果
     search_id = request.args.get("search_id") or request.args.get("sid")
-    res = WebAction().get_search_result({"search_id": search_id} if search_id else None)
-    SearchResults = res.get("result")
-    Count = res.get("total")
+    SearchHistories = []
+    if search_id:
+        res = WebAction().get_search_result({"search_id": search_id})
+        SearchResults = res.get("result")
+        Count = res.get("total")
+    else:
+        res = WebAction().get_search_history()
+        SearchHistories = res.get("result")
+        SearchResults = {}
+        Count = 0
     return render_template("search.html",
                            UserPris=str(pris).split(","),
                            Count=Count,
+                           SearchHistories=SearchHistories,
+                           SearchId=search_id,
                            Results=SearchResults,
                            SiteDict=Indexer().get_indexer_hash_dict(),
                            UPCHAR=chr(8593))
