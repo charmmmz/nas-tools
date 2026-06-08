@@ -3618,6 +3618,7 @@ class WebAction:
             # 种子信息
             torrent_item = {
                 "id": item.ID,
+                "search_id": item.SEARCH_ID,
                 "seeders": item.SEEDERS,
                 "enclosure": item.ENCLOSURE,
                 "site": item.SITE,

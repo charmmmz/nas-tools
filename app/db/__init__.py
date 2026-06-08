@@ -6,6 +6,7 @@ from .main_db import DbPersist
 from .media_db import MediaDb
 from alembic.config import Config as AlembicConfig
 from alembic.command import upgrade as alembic_upgrade
+from app.search_result_scope import ensure_search_result_scope_schema
 
 
 def init_db():
@@ -39,6 +40,10 @@ def update_db():
         alembic_cfg.set_main_option('script_location', script_location)
         alembic_cfg.set_main_option('sqlalchemy.url', f"sqlite:///{db_location}")
         alembic_upgrade(alembic_cfg, 'head')
+    except Exception as e:
+        print(str(e))
+    try:
+        ensure_search_result_scope_schema(db_location)
     except Exception as e:
         print(str(e))
     log.console('数据库更新完成')

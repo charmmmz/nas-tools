@@ -671,6 +671,7 @@
 <div class="modal modal-blur fade" id="modal-search-download" tabindex="-1" role="dialog" aria-hidden="true">
   <div class="modal-dialog modal-md modal-dialog-centered" role="document">
     <input type="hidden" id="search_download_id">
+    <input type="hidden" id="search_download_search_id">
     <input type="hidden" id="search_download_name">
     <div class="modal-content">
       <div class="modal-body">
@@ -972,8 +973,16 @@
 
 </script>
 
-<!-- 媒体弹窗 -->
-<script type="text/javascript">
+  <!-- 媒体弹窗 -->
+  <script type="text/javascript">
+
+  function build_search_result_page(title, search_id) {
+    let page = 'search?s=' + encodeURIComponent(title || "");
+    if (search_id) {
+      page = page + '&search_id=' + encodeURIComponent(search_id || "");
+    }
+    return page;
+  }
 
   //搜索
   function wait_search_result(search_id, title, retry_count) {
@@ -993,7 +1002,7 @@
       if (ret.state === "finished") {
         hide_refresh_process();
         if (ret.code === 0 && (ret.retcode === undefined || ret.retcode === 0)) {
-          navmenu('search?s=' + title + '&search_id=' + search_id);
+          navmenu(build_search_result_page(title, search_id));
         } else if (ret.code === 0 && ret.retcode !== undefined && ret.retcode !== 0) {
           show_fail_modal(ret.msg || "搜索失败");
         } else {
@@ -1667,8 +1676,9 @@
   }
 
   // 显示下载提示框
-  function show_download_modal(id, name, site=undefined, func=undefined, show_type=undefined) {
+  function show_download_modal(id, name, site=undefined, func=undefined, show_type=undefined, search_id=undefined) {
     $("#search_download_id").val(id);
+    $("#search_download_search_id").val(search_id || "");
     $("#search_download_name").val(name);
     $("#search_download_message").text(`新增下载 ${name}`);
     // 根据下载设置刷新下载目录选项
@@ -1709,11 +1719,12 @@
   //点击链接下载
   function download_link() {
     const id = $("#search_download_id").val();
+    const search_id = $("#search_download_search_id").val();
     const name = $("#search_download_name").val();
     const dir = $("#search_download_dir").val();
     const setting = $("#search_download_setting").val();
     $("#modal-search-download").modal('hide');
-    ajax_post("download", {"id": id, "dir": dir, "setting": setting}, function (ret) {
+    ajax_post("download", {"id": id, "search_id": search_id, "dir": dir, "setting": setting}, function (ret) {
       if (ret.retcode === 0) {
         show_success_modal(`${name} 添加下载成功！`);
       } else {

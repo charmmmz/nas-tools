@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+import os
+import sqlite3
 import uuid
 from threading import RLock
 
@@ -13,6 +15,30 @@ def new_search_id():
     生成一次资源搜索的结果集标识。
     """
     return uuid.uuid4().hex
+
+
+def ensure_search_result_scope_schema(db_location):
+    """
+    兜底保证旧库具备按搜索轮次隔离结果所需的字段和索引。
+    """
+    if not db_location or not os.path.exists(db_location):
+        return
+
+    with sqlite3.connect(db_location) as conn:
+        table = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='SEARCH_RESULT_INFO'"
+        ).fetchone()
+        if not table:
+            return
+
+        columns = {row[1] for row in conn.execute("PRAGMA table_info('SEARCH_RESULT_INFO')")}
+        if "SEARCH_ID" not in columns:
+            conn.execute('ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_ID" TEXT')
+
+        conn.execute(
+            'CREATE INDEX IF NOT EXISTS "ix_SEARCH_RESULT_INFO_SEARCH_ID" '
+            'ON "SEARCH_RESULT_INFO" ("SEARCH_ID")'
+        )
 
 
 def search_result_matches(item, search_id=None):

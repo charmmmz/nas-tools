@@ -16,18 +16,36 @@ depends_on = None
 
 
 def upgrade() -> None:
-    try:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if "SEARCH_RESULT_INFO" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("SEARCH_RESULT_INFO")}
+    indexes = {index["name"] for index in inspector.get_indexes("SEARCH_RESULT_INFO")}
+
+    if "SEARCH_ID" not in columns:
         with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.add_column(sa.Column('SEARCH_ID', sa.Text, nullable=True))
+
+    if 'ix_SEARCH_RESULT_INFO_SEARCH_ID' not in indexes:
+        with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.create_index('ix_SEARCH_RESULT_INFO_SEARCH_ID', ['SEARCH_ID'])
-    except Exception as e:
-        print(str(e))
 
 
 def downgrade() -> None:
-    try:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if "SEARCH_RESULT_INFO" not in inspector.get_table_names():
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("SEARCH_RESULT_INFO")}
+    indexes = {index["name"] for index in inspector.get_indexes("SEARCH_RESULT_INFO")}
+
+    if 'ix_SEARCH_RESULT_INFO_SEARCH_ID' in indexes:
         with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.drop_index('ix_SEARCH_RESULT_INFO_SEARCH_ID')
+
+    if "SEARCH_ID" in columns:
+        with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.drop_column('SEARCH_ID')
-    except Exception as e:
-        print(str(e))
