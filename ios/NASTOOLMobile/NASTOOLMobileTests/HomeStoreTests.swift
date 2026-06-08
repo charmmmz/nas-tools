@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 @testable import NASTOOLMobile
 
@@ -14,6 +15,80 @@ final class HomeStoreTests: XCTestCase {
 
     func testUnspecifiedDetailActionsUseVerticalLayout() {
         XCTAssertEqual(HomeDetailActionLayout.preferred(for: nil), .vertical)
+    }
+
+    func testDetailPaddedContentWidthStaysInsideContainer() {
+        XCTAssertEqual(HomeDetailLayout.contentWidth(for: 390), 358)
+        XCTAssertEqual(HomeDetailLayout.contentWidth(for: 31), 0)
+    }
+
+    func testDetailCompactActionButtonWidthFitsTwoButtons() {
+        XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 358), 174)
+        XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 8), 0)
+    }
+
+    func testDetailHeroFitsPosterFallbackWhenBackdropIsMissing() {
+        XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: true), .fill)
+        XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: false), .fit)
+    }
+
+    func testDetailThemeSeedIsStableAndPosterSpecific() {
+        let first = makeItem(id: "1", title: "First", posterPath: "/first.jpg")
+        let same = makeItem(id: "1", title: "First", posterPath: "/first.jpg")
+        let second = makeItem(id: "2", title: "Second", posterPath: "/second.jpg")
+
+        XCTAssertEqual(HomeDetailTheme.seed(for: first), HomeDetailTheme.seed(for: same))
+        XCTAssertNotEqual(HomeDetailTheme.seed(for: first), HomeDetailTheme.seed(for: second))
+    }
+
+    func testDetailThemeSamplesAverageColorFromImageData() throws {
+        let data = try XCTUnwrap(makePNGData(red: 0.82, green: 0.12, blue: 0.10))
+        let color = try XCTUnwrap(HomeDetailTheme.averageColor(from: data))
+
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        XCTAssertTrue(color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha))
+        XCTAssertTrue(hue < 0.05 || hue > 0.95)
+        XCTAssertGreaterThan(saturation, 0.6)
+        XCTAssertGreaterThan(brightness, 0.7)
+    }
+
+    func testHomePosterRatingUsesExplicitRatingBadges() {
+        let item = makeItem(
+            id: "1",
+            title: "Rated",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.4, maxValue: 10, displayText: "7.4"),
+                HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
+                HomeMediaRating(source: "trakt", label: "Trakt", value: 8.2, maxValue: 10, displayText: "8.2")
+            ]
+        )
+
+        let badges = HomePosterRating.badges(for: item)
+
+        XCTAssertEqual(badges.map(\.source), ["tmdb", "rotten_tomatoes", "trakt"])
+        XCTAssertEqual(badges.map(\.title), ["TMDB 7.4", "RT 86%", "Trakt 8.2"])
+    }
+
+    func testHomePosterRatingFallsBackToLegacyVote() {
+        let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
+
+        let badges = HomePosterRating.badges(for: item)
+
+        XCTAssertEqual(badges.map(\.source), ["vote"])
+        XCTAssertEqual(badges.map(\.title), ["8.1"])
+    }
+
+    func testHomePosterRatingHidesEmptyOrZeroScores() {
+        XCTAssertTrue(HomePosterRating.badges(for: makeItem(id: "1", title: "Zero", voteText: "0")).isEmpty)
+        XCTAssertTrue(HomePosterRating.badges(for: makeItem(id: "2", title: "Empty", voteText: "")).isEmpty)
+        XCTAssertTrue(HomePosterRating.badges(for: makeItem(id: "3", title: "Missing", voteText: nil)).isEmpty)
+    }
+
+    func testPosterLayoutUsesFullPosterAspectRatio() {
+        XCTAssertEqual(HomePosterLayout.posterAspectRatio, 2.0 / 3.0)
     }
 
     func testInitialLoadUsesTrendingTodayWithoutRegion() async {
@@ -199,15 +274,31 @@ private final class InMemoryHomeRegionStorage: HomeRegionStorage {
     }
 }
 
-private func makeItem(id: String, title: String) -> HomePosterItem {
+private func makeItem(
+    id: String,
+    title: String,
+    voteText: String? = "8.1",
+    ratings: [HomeMediaRating] = [],
+    posterPath: String = "/poster.jpg"
+) -> HomePosterItem {
     HomePosterItem(
         id: id,
         title: title,
         type: "MOV",
         mediaType: "电影",
         year: "2026",
-        voteText: "8.1",
-        posterPath: "/poster.jpg",
+        voteText: voteText,
+        ratings: ratings,
+        posterPath: posterPath,
         overview: "Overview"
     )
+}
+
+private func makePNGData(red: CGFloat, green: CGFloat, blue: CGFloat) -> Data? {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+    let image = renderer.image { context in
+        UIColor(red: red, green: green, blue: blue, alpha: 1).setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+    }
+    return image.pngData()
 }

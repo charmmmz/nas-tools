@@ -151,7 +151,8 @@ class RecommendationServiceTest(TestCase):
         cache = MemoryPosterCache({
             "poster:trakt:电影:123": {
                 "image": "https://image.tmdb.org/t/p/w500/cached.jpg",
-                "tmdbid": 123
+                "tmdbid": 123,
+                "detail_hydrated": True
             }
         })
         service = RecommendationService(media_factory=lambda: media,
@@ -171,6 +172,53 @@ class RecommendationServiceTest(TestCase):
 
         self.assertEqual(cards[0]["image"], "https://image.tmdb.org/t/p/w500/cached.jpg")
         self.assertEqual(media.tmdb_info_calls, [])
+
+    def test_legacy_poster_cache_is_upgraded_without_replacing_cached_image(self):
+        media = FakeMedia()
+
+        def get_tmdb_info(mtype, tmdbid):
+            media.tmdb_info_calls.append((mtype, tmdbid))
+            return {
+                "poster_path": "/poster-%s.jpg" % tmdbid,
+                "backdrop_path": "/backdrop-%s.jpg" % tmdbid,
+                "vote_average": 7.3
+            }
+
+        media.get_tmdb_info = get_tmdb_info
+        cache = MemoryPosterCache({
+            "poster:trakt:电影:123": {
+                "image": "https://image.tmdb.org/t/p/w500/cached.jpg",
+                "tmdbid": 123
+            }
+        })
+        service = RecommendationService(media_factory=lambda: media,
+                                        poster_cache=cache,
+                                        max_workers=1)
+
+        cards = service.normalize_items([{
+            "id": 123,
+            "title": "Movie",
+            "year": "2026",
+            "type": "MOV",
+            "media_type": "电影",
+            "image": "",
+            "overview": "",
+            "site": "Trakt"
+        }], source="trakt")
+
+        self.assertEqual(cards[0]["image"], "https://image.tmdb.org/t/p/w500/cached.jpg")
+        self.assertEqual(cards[0]["backdrop"], "https://image.tmdb.org/t/p/original/backdrop-123.jpg")
+        self.assertEqual(cards[0]["ratings"], [{
+            "source": "tmdb",
+            "label": "TMDB",
+            "value": 7.3,
+            "max": 10,
+            "display": "7.3"
+        }])
+        self.assertEqual(media.tmdb_info_calls, [(MediaType.MOVIE, 123)])
+        self.assertTrue(cache.values["poster:trakt:电影:123"]["detail_hydrated"])
+        self.assertEqual(cache.values["poster:trakt:电影:123"]["image"],
+                         "https://image.tmdb.org/t/p/w500/cached.jpg")
 
     def test_cache_failure_does_not_block_tmdb_poster_hydration(self):
         media = FakeMedia()

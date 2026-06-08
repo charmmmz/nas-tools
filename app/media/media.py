@@ -11,6 +11,7 @@ from lxml import etree
 import log
 from app.helper import MetaHelper
 from app.media.meta.metainfo import MetaInfo
+from app.media.ratings import build_rating
 from app.media.tmdbv3api import TMDb, Search, Movie, TV, Person, Find, TMDbException, Discover, Trending, Episode, Genre
 from app.utils import PathUtils, EpisodeFormat, RequestUtils, NumberUtils, StringUtils, cacheman
 from app.utils.types import MediaType, MatchMode
@@ -942,6 +943,7 @@ class Media:
                 'media_type': media_type,
                 'year': year,
                 'vote': vote,
+                'ratings': [rating for rating in [build_rating("tmdb", vote)] if rating],
                 'image': image,
                 'backdrop': backdrop,
                 'overview': overview

@@ -128,6 +128,13 @@ class MobileHomeFeedTest(TestCase):
             "Trakt Show 1",
             "Trakt Movie 2"
         ])
+        self.assertEqual(response["items"][0]["ratings"], [{
+            "source": "trakt",
+            "label": "Trakt",
+            "value": 8.2,
+            "max": 10,
+            "display": "8.2"
+        }])
         self.assertEqual(fake_service.calls, [
             {"type": "TRAKT", "subtype": "movie", "page": 1, "params": {}},
             {"type": "TRAKT", "subtype": "show", "page": 1, "params": {}}
@@ -152,6 +159,13 @@ class MobileHomeFeedTest(TestCase):
             ("tv", "day", 1)
         ])
         self.assertEqual([item["type"] for item in response["items"]], ["MOV", "TV"])
+        self.assertEqual(response["items"][0]["ratings"], [{
+            "source": "tmdb",
+            "label": "TMDB",
+            "value": 8.1,
+            "max": 10,
+            "display": "8.1"
+        }])
         filetransfer_cls.return_value.get_media_exists_flag.assert_any_call(
             mtype="MOV",
             title="movie title",

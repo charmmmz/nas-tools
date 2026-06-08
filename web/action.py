@@ -25,6 +25,7 @@ from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     MetaHelper, DisplayHelper, WordsHelper, CookieCloudHelper
 from app.indexer import Indexer
 from app.media import Category, Media, Bangumi, DouBan, Trakt
+from app.media.ratings import ensure_card_ratings
 from app.media.recommendation import RecommendationService
 from app.media.meta import MetaInfo, MetaBase
 from app.mediaserver import MediaServer
@@ -2462,6 +2463,9 @@ class WebAction:
                     "fav": fav,
                     "rssid": rssid
                 })
+        default_rating_source = "trakt" if group == "recommend" else "tmdb"
+        for res in items:
+            ensure_card_ratings(card=res, default_source=default_rating_source)
 
         return {
             "code": 0,

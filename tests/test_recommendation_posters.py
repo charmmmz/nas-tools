@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import quote
 
 from app.media import recommendation
-from app.media.recommendation import hydrate_recommendation_posters
+from app.media.recommendation import RecommendationService, hydrate_recommendation_posters
 
 
 class RecommendationPosterHydrationTest(TestCase):
@@ -29,6 +29,108 @@ class RecommendationPosterHydrationTest(TestCase):
 
         self.assertEqual(cards[0]["image"], "https://image.tmdb.org/t/p/w500/poster.jpg")
         media.get_tmdb_info.assert_called_once()
+
+    def test_trakt_card_hydrates_backdrop_and_ratings_from_tmdb_detail(self):
+        media = Mock()
+        media.get_tmdb_info.return_value = {
+            "poster_path": "/poster.jpg",
+            "backdrop_path": "/backdrop.jpg",
+            "vote_average": 7.4,
+            "external_ids": {
+                "imdb_id": "tt1234567"
+            }
+        }
+        cards = [{
+            "id": 123,
+            "type": "MOV",
+            "media_type": "电影",
+            "title": "Movie",
+            "year": "2026",
+            "vote": 8.2,
+            "image": "",
+            "site": "Trakt",
+        }]
+
+        hydrate_recommendation_posters(cards, source="trakt", media=media)
+
+        self.assertEqual(cards[0]["image"], "https://image.tmdb.org/t/p/w500/poster.jpg")
+        self.assertEqual(cards[0]["backdrop"], "https://image.tmdb.org/t/p/original/backdrop.jpg")
+        self.assertEqual(cards[0]["imdbid"], "tt1234567")
+        self.assertEqual(cards[0]["ratings"], [
+            {
+                "source": "trakt",
+                "label": "Trakt",
+                "value": 8.2,
+                "max": 10,
+                "display": "8.2"
+            },
+            {
+                "source": "tmdb",
+                "label": "TMDB",
+                "value": 7.4,
+                "max": 10,
+                "display": "7.4"
+            }
+        ])
+        media.get_tmdb_info.assert_called_once()
+
+    def test_trakt_card_merges_optional_external_ratings(self):
+        media = Mock()
+        media.get_tmdb_info.return_value = {
+            "poster_path": "/poster.jpg",
+            "backdrop_path": "/backdrop.jpg",
+            "vote_average": 7.4,
+            "external_ids": {
+                "imdb_id": "tt1234567"
+            }
+        }
+        service = RecommendationService(
+            media_factory=lambda: media,
+            poster_cache=recommendation.ProcessPosterCache(),
+            max_workers=1,
+            ratings_provider=lambda imdbid, mtype: [{
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86,
+                "max": 100,
+                "display": "86%"
+            }]
+        )
+
+        cards = service.normalize_items([{
+            "id": 123,
+            "type": "MOV",
+            "media_type": "电影",
+            "title": "Movie",
+            "year": "2026",
+            "vote": 8.2,
+            "image": "",
+            "site": "Trakt",
+        }], source="trakt")
+
+        self.assertEqual(cards[0]["ratings"], [
+            {
+                "source": "trakt",
+                "label": "Trakt",
+                "value": 8.2,
+                "max": 10,
+                "display": "8.2"
+            },
+            {
+                "source": "tmdb",
+                "label": "TMDB",
+                "value": 7.4,
+                "max": 10,
+                "display": "7.4"
+            },
+            {
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86,
+                "max": 100,
+                "display": "86%"
+            }
+        ])
 
     def test_trakt_card_reuses_cached_tmdb_poster(self):
         media = Mock()

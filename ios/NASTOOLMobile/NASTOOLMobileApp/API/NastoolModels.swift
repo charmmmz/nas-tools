@@ -459,6 +459,58 @@ struct HomeFeedPayload: Decodable, Equatable {
     }
 }
 
+struct HomeMediaRating: Decodable, Equatable, Hashable {
+    let source: String
+    let label: String
+    let value: Double?
+    let maxValue: Double?
+    let displayText: String
+
+    enum CodingKeys: String, CodingKey {
+        case source
+        case label
+        case value
+        case maxValue = "max"
+        case displayText = "display"
+    }
+
+    init(
+        source: String,
+        label: String,
+        value: Double? = nil,
+        maxValue: Double? = nil,
+        displayText: String
+    ) {
+        self.source = source
+        self.label = label
+        self.value = value
+        self.maxValue = maxValue
+        self.displayText = displayText
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        source = try container.decodeIfPresent(String.self, forKey: .source) ?? ""
+        label = try container.decodeIfPresent(String.self, forKey: .label) ?? source.uppercased()
+        value = try container.decodeFlexibleDoubleIfPresent(forKey: .value)
+        maxValue = try container.decodeFlexibleDoubleIfPresent(forKey: .maxValue)
+        displayText = try container.decodeFlexibleStringIfPresent(forKey: .displayText)
+            ?? HomeMediaRating.defaultDisplayText(for: value)
+            ?? ""
+    }
+
+    private static func defaultDisplayText(for value: Double?) -> String? {
+        guard let value else {
+            return nil
+        }
+        let rounded = (value * 10).rounded() / 10
+        if rounded == rounded.rounded() {
+            return String(Int(rounded))
+        }
+        return String(format: "%.1f", rounded)
+    }
+}
+
 struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
     let id: String
     let tmdbID: String
@@ -467,6 +519,7 @@ struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
     let mediaType: String?
     let year: String?
     let voteText: String?
+    let ratings: [HomeMediaRating]
     let posterPath: String?
     let backdropPath: String?
     let overview: String?
@@ -481,6 +534,7 @@ struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
         case mediaType = "media_type"
         case year
         case vote
+        case ratings
         case posterPath = "image"
         case backdropPath = "backdrop"
         case overview
@@ -496,6 +550,7 @@ struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
         mediaType: String? = nil,
         year: String? = nil,
         voteText: String? = nil,
+        ratings: [HomeMediaRating] = [],
         posterPath: String? = nil,
         backdropPath: String? = nil,
         overview: String? = nil,
@@ -509,6 +564,7 @@ struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
         self.mediaType = mediaType
         self.year = year
         self.voteText = voteText
+        self.ratings = ratings
         self.posterPath = posterPath
         self.backdropPath = backdropPath
         self.overview = overview
@@ -525,6 +581,7 @@ struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
         mediaType = try container.decodeIfPresent(String.self, forKey: .mediaType)
         year = try container.decodeFlexibleStringIfPresent(forKey: .year)
         voteText = try container.decodeFlexibleStringIfPresent(forKey: .vote)
+        ratings = try container.decodeIfPresent([HomeMediaRating].self, forKey: .ratings) ?? []
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)

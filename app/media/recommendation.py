@@ -10,9 +10,10 @@ from lxml import etree
 
 import log
 from app.media.media import Media
+from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.utils import RequestUtils
 from app.utils.types import MediaType
-from config import TMDB_IMAGE_W500_URL
+from config import TMDB_IMAGE_ORIGINAL_URL, TMDB_IMAGE_W500_URL
 
 __OG_IMAGE_XPATH = (
     "//meta[translate(@property, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', "
@@ -101,7 +102,8 @@ class RecommendationService:
                  search_provider=None,
                  downloaded_provider=None,
                  poster_cache=None,
-                 max_workers=4):
+                 max_workers=4,
+                 ratings_provider=None):
         self._media_factory = media_factory or Media
         self._douban_factory = douban_factory or self.__default_douban
         self._trakt_factory = trakt_factory or self.__default_trakt
@@ -111,6 +113,7 @@ class RecommendationService:
         self._downloaded_provider = downloaded_provider
         self._poster_cache = poster_cache or RecommendationPosterCache()
         self._max_workers = max(1, int(max_workers or 1))
+        self._ratings_provider = ratings_provider or fetch_external_ratings
 
     @staticmethod
     def __default_douban():
@@ -281,6 +284,7 @@ class RecommendationService:
         if not card.get("orgid"):
             card["orgid"] = source_id
         card["year"] = str(card.get("year") or "")
+        ensure_card_ratings(card=card, default_source=source)
         return card
 
     def __hydrate_posters(self, cards, source):
@@ -317,18 +321,38 @@ class RecommendationService:
         tmdbid = int(tmdbid)
         mtype = _card_media_type(card)
         cache_key = _poster_cache_key(source="trakt", mtype=mtype, media_id=tmdbid)
-        if self.__apply_cached_poster(card, cache_key):
+        cached = self.__apply_cached_poster(card, cache_key)
+        cached_image = card.get("image") if cached else ""
+        if cached and (cached.get("detail_hydrated") or card.get("backdrop")):
             return
         tmdbinfo = self._media_factory().get_tmdb_info(mtype=mtype, tmdbid=tmdbid)
         poster_url = _tmdb_poster_url((tmdbinfo or {}).get("poster_path"))
+        backdrop_url = _tmdb_backdrop_url((tmdbinfo or {}).get("backdrop_path"))
         if not poster_url:
             poster_url = _get_tmdb_web_poster(mtype=mtype, tmdbid=tmdbid)
-        if poster_url:
+        if poster_url and not cached_image:
             card["image"] = poster_url
-            card["tmdbid"] = tmdbid
+        if backdrop_url:
+            card["backdrop"] = backdrop_url
+        external_ids = (tmdbinfo or {}).get("external_ids") or {}
+        if external_ids.get("imdb_id"):
+            card["imdbid"] = external_ids.get("imdb_id")
+        card["tmdbid"] = tmdbid
+        tmdb_rating = build_rating("tmdb", (tmdbinfo or {}).get("vote_average"))
+        if tmdb_rating:
+            card["ratings"] = merge_ratings(card.get("ratings"), [tmdb_rating])
+        if card.get("imdbid"):
+            external_ratings = self._ratings_provider(card.get("imdbid"), mtype)
+            if external_ratings:
+                card["ratings"] = merge_ratings(card.get("ratings"), external_ratings)
+        if poster_url or backdrop_url or tmdb_rating:
             self.__set_cached_poster(cache_key, {
-                "image": poster_url,
-                "tmdbid": tmdbid
+                "image": card.get("image"),
+                "backdrop": card.get("backdrop"),
+                "tmdbid": tmdbid,
+                "imdbid": card.get("imdbid"),
+                "ratings": card.get("ratings"),
+                "detail_hydrated": True
             })
 
     def __hydrate_douban_poster(self, card):
@@ -370,9 +394,15 @@ class RecommendationService:
             cached = {"image": cached}
         if cached.get("image"):
             card["image"] = cached.get("image")
+        if cached.get("backdrop"):
+            card["backdrop"] = cached.get("backdrop")
         if cached.get("tmdbid"):
             card["tmdbid"] = cached.get("tmdbid")
-        return bool(cached.get("image"))
+        if cached.get("imdbid"):
+            card["imdbid"] = cached.get("imdbid")
+        if cached.get("ratings"):
+            card["ratings"] = merge_ratings(card.get("ratings"), cached.get("ratings"))
+        return cached if cached.get("image") else None
 
     def __set_cached_poster(self, cache_key, value):
         if isinstance(value, dict):
@@ -427,6 +457,14 @@ def _tmdb_poster_url(poster_path):
     if str(poster_path).startswith("http"):
         return poster_path
     return TMDB_IMAGE_W500_URL % poster_path
+
+
+def _tmdb_backdrop_url(backdrop_path):
+    if not backdrop_path:
+        return ""
+    if str(backdrop_path).startswith("http"):
+        return backdrop_path
+    return TMDB_IMAGE_ORIGINAL_URL % backdrop_path
 
 
 def __get_cached_poster(cache_key):

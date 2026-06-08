@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 
 typealias HomeViewAPI = HomeAPI & HomeDetailAPI
 
 struct HomeView: View {
     @State private var store: HomeStore
     @State private var isShowingRegionSheet = false
+    @State private var selectedItem: HomePosterItem?
 
     private let detailAPI: any HomeDetailAPI
     private let imageBaseURL: URL?
@@ -45,7 +47,9 @@ struct HomeView: View {
                     HomePosterWall(
                         items: store.items,
                         imageBaseURL: imageBaseURL,
-                        detailAPI: detailAPI,
+                        onSelect: { item in
+                            selectedItem = item
+                        },
                         onLastItemAppear: {
                             Task {
                                 await store.loadMore()
@@ -90,6 +94,16 @@ struct HomeView: View {
                 effectiveRegion: store.effectiveRegion,
                 onSelect: selectRegion
             )
+        }
+        .sheet(item: $selectedItem) { item in
+            HomeMediaDetailView(
+                item: item,
+                api: detailAPI,
+                imageBaseURL: imageBaseURL
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(28)
         }
     }
 
@@ -191,7 +205,7 @@ private struct HomePosterWall: View {
 
     let items: [HomePosterItem]
     let imageBaseURL: URL?
-    let detailAPI: any HomeDetailAPI
+    let onSelect: (HomePosterItem) -> Void
     let onLastItemAppear: () -> Void
 
     var body: some View {
@@ -201,17 +215,12 @@ private struct HomePosterWall: View {
             ForEach(columns.indices, id: \.self) { columnIndex in
                 LazyVStack(spacing: 12) {
                     ForEach(columns[columnIndex]) { item in
-                        NavigationLink {
-                            HomeMediaDetailView(
-                                item: item,
-                                api: detailAPI,
-                                imageBaseURL: imageBaseURL
-                            )
+                        Button {
+                            onSelect(item)
                         } label: {
                             HomePosterCard(
                                 item: item,
-                                imageBaseURL: imageBaseURL,
-                                posterHeight: posterHeight(for: item, columnCount: columnCount)
+                                imageBaseURL: imageBaseURL
                             )
                         }
                         .buttonStyle(.plain)
@@ -231,48 +240,68 @@ private struct HomePosterWall: View {
         horizontalSizeClass == .regular ? 3 : 2
     }
 
-    private func posterHeight(for item: HomePosterItem, columnCount: Int) -> CGFloat {
-        let seed = item.id.unicodeScalars.reduce(0) { partial, scalar in
-            partial + Int(scalar.value)
-        }
-        let compactHeights: [CGFloat] = [214, 246, 282]
-        let regularHeights: [CGFloat] = [244, 284, 326]
-        let heights = columnCount == 2 ? compactHeights : regularHeights
-        return heights[seed % heights.count]
-    }
-
     private static func makeColumns(items: [HomePosterItem], count: Int) -> [[HomePosterItem]] {
         guard count > 1 else {
             return [items]
         }
 
         var columns = Array(repeating: [HomePosterItem](), count: count)
-        var heights = Array(repeating: 0, count: count)
 
-        for item in items {
-            let shortestColumn = heights.enumerated().min { lhs, rhs in
-                lhs.element < rhs.element
-            }?.offset ?? 0
-            columns[shortestColumn].append(item)
-            heights[shortestColumn] += item.id.unicodeScalars.reduce(210) { partial, scalar in
-                partial + Int(scalar.value % 41)
-            }
+        for (index, item) in items.enumerated() {
+            columns[index % count].append(item)
         }
 
         return columns
     }
 }
 
+enum HomePosterLayout {
+    static let posterAspectRatio: CGFloat = 2.0 / 3.0
+}
+
+struct HomePosterRatingBadge: Equatable, Hashable, Identifiable {
+    let source: String
+    let title: String
+
+    var id: String { "\(source)-\(title)" }
+}
+
+enum HomePosterRating {
+    static func badges(for item: HomePosterItem, limit: Int = 3) -> [HomePosterRatingBadge] {
+        let explicitBadges = item.ratings.compactMap { rating -> HomePosterRatingBadge? in
+            let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !displayText.isEmpty, displayText != "0" else {
+                return nil
+            }
+            let label = rating.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = label.isEmpty ? displayText : "\(label) \(displayText)"
+            return HomePosterRatingBadge(source: rating.source, title: title)
+        }
+        if !explicitBadges.isEmpty {
+            return Array(explicitBadges.prefix(max(0, limit)))
+        }
+
+        guard let voteText = item.voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !voteText.isEmpty,
+              voteText != "0" else {
+            return []
+        }
+        return [HomePosterRatingBadge(source: "vote", title: voteText)]
+    }
+}
+
 private struct HomePosterCard: View {
     let item: HomePosterItem
     let imageBaseURL: URL?
-    let posterHeight: CGFloat
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            HomeRemoteImage(path: item.posterPath, baseURL: imageBaseURL)
-                .frame(height: posterHeight)
-                .clipped()
+            HomeRemoteImage(
+                path: item.posterPath,
+                baseURL: imageBaseURL,
+                contentMode: .fit
+            )
+            .aspectRatio(HomePosterLayout.posterAspectRatio, contentMode: .fit)
 
             LinearGradient(
                 colors: [.clear, .black.opacity(0.82)],
@@ -284,10 +313,6 @@ private struct HomePosterCard: View {
                 HStack(spacing: 6) {
                     if let year = item.year, !year.isEmpty {
                         Text(year)
-                    }
-                    if let voteText = item.voteText, !voteText.isEmpty, voteText != "0" {
-                        Label(voteText, systemImage: "star.fill")
-                            .labelStyle(.titleAndIcon)
                     }
                 }
                 .font(.caption2.weight(.semibold))
@@ -311,11 +336,37 @@ private struct HomePosterCard: View {
             }
             .padding(10)
         }
+        .overlay(alignment: .topTrailing) {
+            let badges = HomePosterRating.badges(for: item)
+            if !badges.isEmpty {
+                VStack(alignment: .trailing, spacing: 4) {
+                    ForEach(badges) { badge in
+                        HomePosterRatingBadgeView(badge: badge)
+                    }
+                }
+                .padding(7)
+            }
+        }
         .background(Color.secondary.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 9, y: 5)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct HomePosterRatingBadgeView: View {
+    let badge: HomePosterRatingBadge
+
+    var body: some View {
+        Text(badge.title)
+            .font(.caption2.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.78)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.64), in: Capsule())
     }
 }
 
@@ -328,9 +379,104 @@ enum HomeDetailActionLayout: Equatable {
     }
 }
 
-private struct HomeMediaDetailView: View {
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+enum HomeDetailLayout {
+    static let horizontalInset: CGFloat = 16
+    static let compactActionSpacing: CGFloat = 10
 
+    static func contentWidth(for containerWidth: CGFloat) -> CGFloat {
+        max(0, containerWidth - horizontalInset * 2)
+    }
+
+    static func compactActionButtonWidth(for contentWidth: CGFloat) -> CGFloat {
+        max(0, (contentWidth - compactActionSpacing) / 2)
+    }
+
+    static func heroImageContentMode(hasBackdrop: Bool) -> HomeRemoteImageContentMode {
+        hasBackdrop ? .fill : .fit
+    }
+}
+
+enum HomeDetailTheme {
+    static func seed(for item: HomePosterItem) -> Double {
+        let source = [
+            item.backdropPath,
+            item.posterPath,
+            item.tmdbID,
+            item.id,
+            item.title
+        ]
+        .compactMap { $0 }
+        .joined(separator: "|")
+
+        let hash = source.unicodeScalars.reduce(5381) { partial, scalar in
+            ((partial << 5) &+ partial) &+ Int(scalar.value)
+        }
+        return Double(abs(hash % 360)) / 360
+    }
+
+    static func gradientColors(for item: HomePosterItem) -> [Color] {
+        let seed = seed(for: item)
+        let primary = Color(hue: seed, saturation: 0.58, brightness: 0.24)
+        let secondary = Color(hue: seed.rotated(by: 0.08), saturation: 0.46, brightness: 0.18)
+        let accent = Color(hue: seed.rotated(by: 0.18), saturation: 0.62, brightness: 0.13)
+        return [primary, secondary, accent, .black]
+    }
+
+    static func averageColor(from data: Data) -> UIColor? {
+        guard let image = UIImage(data: data), let cgImage = image.cgImage else {
+            return nil
+        }
+
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(
+            data: &pixel,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        context.interpolationQuality = .medium
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+
+        return UIColor(
+            red: CGFloat(pixel[0]) / 255,
+            green: CGFloat(pixel[1]) / 255,
+            blue: CGFloat(pixel[2]) / 255,
+            alpha: 1
+        )
+    }
+
+    static func gradientColors(from data: Data) -> [Color]? {
+        guard let color = averageColor(from: data) else {
+            return nil
+        }
+
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
+            return nil
+        }
+
+        let adjustedSaturation = max(0.38, min(0.76, saturation))
+        let adjustedBrightness = max(0.12, min(0.30, brightness * 0.42))
+
+        return [
+            Color(hue: Double(hue), saturation: Double(adjustedSaturation), brightness: Double(adjustedBrightness + 0.08)),
+            Color(hue: Double(hue).rotated(by: 0.08), saturation: Double(adjustedSaturation * 0.82), brightness: Double(adjustedBrightness)),
+            Color(hue: Double(hue).rotated(by: 0.16), saturation: Double(adjustedSaturation), brightness: Double(max(0.10, adjustedBrightness - 0.04))),
+            .black
+        ]
+    }
+}
+
+private struct HomeMediaDetailView: View {
     let item: HomePosterItem
     let api: any HomeDetailAPI
     let imageBaseURL: URL?
@@ -340,30 +486,46 @@ private struct HomeMediaDetailView: View {
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var isShowingAlert = false
+    @State private var sampledThemeColors: [Color]?
 
     var body: some View {
         GeometryReader { proxy in
-            ScrollView {
-                detailContent
-                    .frame(width: proxy.size.width, alignment: .leading)
+            let containerWidth = proxy.size.width
+
+            ZStack(alignment: .top) {
+                themedBackground
+                    .ignoresSafeArea()
+
+                ScrollView {
+                    detailContent(containerWidth: containerWidth)
+                        .frame(width: containerWidth, alignment: .leading)
+                }
+                .scrollIndicators(.hidden)
             }
         }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle(item.title)
-        .navigationBarTitleDisplayMode(.inline)
         .alert(alertTitle, isPresented: $isShowingAlert) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(alertMessage)
         }
+        .task(id: item.id) {
+            await loadThemeColors()
+        }
     }
 
-    private var detailContent: some View {
-        VStack(alignment: .leading, spacing: 18) {
+    private func detailContent(containerWidth: CGFloat) -> some View {
+        let contentWidth = HomeDetailLayout.contentWidth(for: containerWidth)
+        let hasBackdrop = !(item.backdropPath?.isEmpty ?? true)
+
+        return VStack(alignment: .leading, spacing: 18) {
             ZStack(alignment: .bottomLeading) {
-                HomeRemoteImage(path: item.backdropPath ?? item.posterPath, baseURL: imageBaseURL)
+                HomeRemoteImage(
+                    path: hasBackdrop ? item.backdropPath : item.posterPath,
+                    baseURL: imageBaseURL,
+                    contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: hasBackdrop)
+                )
                     .frame(maxWidth: .infinity)
-                    .frame(height: 340)
+                    .frame(height: 260)
                     .clipped()
 
                 LinearGradient(
@@ -388,8 +550,10 @@ private struct HomeMediaDetailView: View {
                 .padding()
             }
             .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, HomeDetailLayout.horizontalInset)
 
-            actionButtons
+            actionButtons(contentWidth: contentWidth)
 
             if let overview = item.overview, !overview.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -397,35 +561,61 @@ private struct HomeMediaDetailView: View {
                         .font(.headline)
                     Text(overview)
                         .font(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.72))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
+                .foregroundStyle(.white)
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(.horizontal, HomeDetailLayout.horizontalInset)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 16)
         .padding(.bottom, 24)
     }
 
-    private var actionButtons: some View {
-        Group {
-            switch HomeDetailActionLayout.preferred(for: horizontalSizeClass) {
-            case .horizontal:
-                HStack(spacing: 12) {
-                    searchButton
-                    subscriptionButton
-                }
-            case .vertical:
-                VStack(spacing: 12) {
-                    searchButton
-                    subscriptionButton
-                }
-            }
+    private func actionButtons(contentWidth: CGFloat) -> some View {
+        let buttonWidth = HomeDetailLayout.compactActionButtonWidth(for: contentWidth)
+
+        return HStack(spacing: HomeDetailLayout.compactActionSpacing) {
+            searchButton
+                .frame(width: buttonWidth)
+            subscriptionButton
+                .frame(width: buttonWidth)
         }
-        .frame(maxWidth: .infinity)
-        .controlSize(.large)
-        .padding(.horizontal)
+        .frame(width: contentWidth)
+        .controlSize(.regular)
+        .padding(.horizontal, HomeDetailLayout.horizontalInset)
+    }
+
+    private var themedBackground: some View {
+        LinearGradient(
+            colors: sampledThemeColors ?? HomeDetailTheme.gradientColors(for: item),
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        .overlay(.black.opacity(0.28))
+    }
+
+    private func loadThemeColors() async {
+        guard let url = HomeImageURLResolver.resolvedURL(
+            path: item.backdropPath ?? item.posterPath,
+            baseURL: imageBaseURL
+        ) else {
+            return
+        }
+
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            guard let colors = HomeDetailTheme.gradientColors(from: data) else {
+                return
+            }
+            await MainActor.run {
+                sampledThemeColors = colors
+            }
+        } catch {
+            return
+        }
     }
 
     @ViewBuilder
@@ -434,7 +624,7 @@ private struct HomeMediaDetailView: View {
             ProgressView()
                 .frame(maxWidth: .infinity)
         } else {
-            Label("Search Resources", systemImage: "magnifyingglass")
+            Label("搜索", systemImage: "magnifyingglass")
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .frame(maxWidth: .infinity)
@@ -492,7 +682,7 @@ private struct HomeMediaDetailView: View {
     }
 
     private var subscriptionButtonTitle: String {
-        item.rssID == nil ? "Add Subscription" : "Subscribed"
+        item.rssID == nil ? "订阅" : "已订阅"
     }
 
     private func searchResources() async {
@@ -663,44 +853,8 @@ private struct HomeEmptyState: View {
     }
 }
 
-private struct HomeRemoteImage: View {
-    let path: String?
-    let baseURL: URL?
-
-    var body: some View {
-        Group {
-            if let url = resolvedURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    case .failure:
-                        placeholder
-                    case .empty:
-                        ProgressView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    @unknown default:
-                        placeholder
-                    }
-                }
-            } else {
-                placeholder
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.secondary.opacity(0.14))
-    }
-
-    private var placeholder: some View {
-        Image(systemName: "film")
-            .font(.largeTitle)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var resolvedURL: URL? {
+enum HomeImageURLResolver {
+    static func resolvedURL(path: String?, baseURL: URL?) -> URL? {
         guard let path, !path.isEmpty else {
             return nil
         }
@@ -718,6 +872,76 @@ private struct HomeRemoteImage: View {
             return components.url
         }
         return URL(string: path, relativeTo: baseURL)?.absoluteURL
+    }
+}
+
+enum HomeRemoteImageContentMode: Equatable {
+    case fill
+    case fit
+}
+
+private struct HomeRemoteImage: View {
+    let path: String?
+    let baseURL: URL?
+    let contentMode: HomeRemoteImageContentMode
+
+    init(
+        path: String?,
+        baseURL: URL?,
+        contentMode: HomeRemoteImageContentMode = .fill
+    ) {
+        self.path = path
+        self.baseURL = baseURL
+        self.contentMode = contentMode
+    }
+
+    var body: some View {
+        Group {
+            if let url = resolvedURL {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        renderedImage(image)
+                    case .failure:
+                        placeholder
+                    case .empty:
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    @unknown default:
+                        placeholder
+                    }
+                }
+            } else {
+                placeholder
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.secondary.opacity(0.14))
+    }
+
+    @ViewBuilder
+    private func renderedImage(_ image: Image) -> some View {
+        switch contentMode {
+        case .fill:
+            image
+                .resizable()
+                .scaledToFill()
+        case .fit:
+            image
+                .resizable()
+                .scaledToFit()
+        }
+    }
+
+    private var placeholder: some View {
+        Image(systemName: "film")
+            .font(.largeTitle)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var resolvedURL: URL? {
+        HomeImageURLResolver.resolvedURL(path: path, baseURL: baseURL)
     }
 }
 
@@ -753,6 +977,13 @@ private extension AddSubscriptionRequest.MediaType {
         default:
             return nil
         }
+    }
+}
+
+private extension Double {
+    func rotated(by offset: Double) -> Double {
+        let value = self + offset
+        return value - floor(value)
     }
 }
 

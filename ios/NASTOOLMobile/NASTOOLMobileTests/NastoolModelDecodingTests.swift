@@ -182,6 +182,22 @@ final class NastoolModelDecodingTests: XCTestCase {
                 "media_type": "电影",
                 "year": "2016",
                 "vote": 7.6,
+                "ratings": [
+                  {
+                    "source": "tmdb",
+                    "label": "TMDB",
+                    "value": 7.6,
+                    "max": 10,
+                    "display": "7.6"
+                  },
+                  {
+                    "source": "rotten_tomatoes",
+                    "label": "RT",
+                    "value": 86,
+                    "max": 100,
+                    "display": "86%"
+                  }
+                ],
                 "image": "https://image.tmdb.org/t/p/w500/poster.jpg",
                 "backdrop": "https://image.tmdb.org/t/p/w500/backdrop.jpg",
                 "overview": "A movie.",
@@ -202,6 +218,9 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(response.data.items.first?.id, "101")
         XCTAssertEqual(response.data.items.first?.tmdbID, "101")
         XCTAssertEqual(response.data.items.first?.voteText, "7.6")
+        XCTAssertEqual(response.data.items.first?.ratings.map(\.source), ["tmdb", "rotten_tomatoes"])
+        XCTAssertEqual(response.data.items.first?.ratings.first?.displayText, "7.6")
+        XCTAssertEqual(response.data.items.first?.ratings.last?.displayText, "86%")
         XCTAssertTrue(response.data.items.first?.isFavorite == true)
     }
 
