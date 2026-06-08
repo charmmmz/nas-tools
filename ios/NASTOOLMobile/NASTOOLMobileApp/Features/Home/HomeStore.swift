@@ -216,8 +216,23 @@ final class HomeStore {
             }
             errorMessage = nil
         } catch {
+            if Self.isCancellation(error) {
+                return
+            }
             errorMessage = error.localizedDescription
         }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+
+        if let urlError = error as? URLError {
+            return urlError.code == .cancelled
+        }
+
+        return false
     }
 
     private func defaultFilter(for group: HomeFeedGroup) -> HomeFeedFilter {

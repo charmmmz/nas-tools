@@ -8,6 +8,25 @@ from app.utils import TokenCache
 from config import Config
 
 
+def extract_authorization_value(auth_header):
+    """
+    Return the actual credential from Authorization.
+    Supports both raw values and "Bearer <value>".
+    """
+    if not auth_header:
+        return ""
+    return str(auth_header).split()[-1].strip()
+
+
+def is_api_key_authorized(auth_header):
+    """
+    Check whether an Authorization value matches the configured API key.
+    """
+    auth = extract_authorization_value(auth_header)
+    api_key = Config().get_config("security").get("api_key")
+    return bool(auth and api_key and auth == api_key)
+
+
 def require_auth(func):
     """
     API安全认证
@@ -16,10 +35,8 @@ def require_auth(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
         auth = request.headers.get("Authorization")
-        if auth:
-            auth = str(auth).split()[-1]
-            if auth == Config().get_config("security").get("api_key"):
-                return func(*args, **kwargs)
+        if is_api_key_authorized(auth):
+            return func(*args, **kwargs)
         return {
             "code": 401,
             "success": False,
@@ -103,6 +120,9 @@ def login_required(func):
             }
 
         token = request.headers.get("Authorization", default=None)
+        if is_api_key_authorized(token):
+            return func(*args, **kwargs)
+        token = extract_authorization_value(token)
         if not token:
             return auth_failed()
         latest_token = TokenCache.get(token)

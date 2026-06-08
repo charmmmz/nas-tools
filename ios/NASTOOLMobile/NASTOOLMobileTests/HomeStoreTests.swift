@@ -1,8 +1,21 @@
+import SwiftUI
 import XCTest
 @testable import NASTOOLMobile
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
+    func testCompactDetailActionsUseVerticalLayout() {
+        XCTAssertEqual(HomeDetailActionLayout.preferred(for: .compact), .vertical)
+    }
+
+    func testRegularDetailActionsUseHorizontalLayout() {
+        XCTAssertEqual(HomeDetailActionLayout.preferred(for: .regular), .horizontal)
+    }
+
+    func testUnspecifiedDetailActionsUseVerticalLayout() {
+        XCTAssertEqual(HomeDetailActionLayout.preferred(for: nil), .vertical)
+    }
+
     func testInitialLoadUsesTrendingTodayWithoutRegion() async {
         let api = HomeAPISpy()
         api.pages = [[makeItem(id: "1", title: "Trending Movie")]]
@@ -91,6 +104,23 @@ final class HomeStoreTests: XCTestCase {
 
         XCTAssertEqual(api.requests.map(\.page), [1, 2])
         XCTAssertEqual(store.items.map(\.id), ["1", "2"])
+    }
+
+    func testCancelledInitialLoadDoesNotSurfaceError() async {
+        let api = HomeAPISpy()
+        api.error = URLError(.cancelled)
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertTrue(store.items.isEmpty)
     }
 }
 

@@ -312,7 +312,18 @@ private struct HomePosterCard: View {
     }
 }
 
+enum HomeDetailActionLayout: Equatable {
+    case horizontal
+    case vertical
+
+    static func preferred(for horizontalSizeClass: UserInterfaceSizeClass?) -> HomeDetailActionLayout {
+        horizontalSizeClass == .regular ? .horizontal : .vertical
+    }
+}
+
 private struct HomeMediaDetailView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     let item: HomePosterItem
     let api: any HomeDetailAPI
     let imageBaseURL: URL?
@@ -324,53 +335,11 @@ private struct HomeMediaDetailView: View {
     @State private var isShowingAlert = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                ZStack(alignment: .bottomLeading) {
-                    HomeRemoteImage(path: item.backdropPath ?? item.posterPath, baseURL: imageBaseURL)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 340)
-                        .clipped()
-
-                    LinearGradient(
-                        colors: [.black.opacity(0.05), .black.opacity(0.86)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title)
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(3)
-                            .minimumScaleFactor(0.72)
-
-                        Text(detailSubtitle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.82))
-                            .lineLimit(2)
-                    }
-                    .padding()
-                }
-                .frame(maxWidth: .infinity)
-
-                actionButtons
-
-                if let overview = item.overview, !overview.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Overview")
-                            .font(.headline)
-                        Text(overview)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                }
+        GeometryReader { proxy in
+            ScrollView {
+                detailContent
+                    .frame(width: proxy.size.width, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 24)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(item.title)
@@ -382,20 +351,100 @@ private struct HomeMediaDetailView: View {
         }
     }
 
-    private var actionButtons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                searchButton
-                subscriptionButton
-            }
+    private var detailContent: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ZStack(alignment: .bottomLeading) {
+                HomeRemoteImage(path: item.backdropPath ?? item.posterPath, baseURL: imageBaseURL)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 340)
+                    .clipped()
 
-            VStack(spacing: 12) {
-                searchButton
-                subscriptionButton
+                LinearGradient(
+                    colors: [.black.opacity(0.05), .black.opacity(0.86)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(item.title)
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.72)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(detailSubtitle)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(2)
+                }
+                .padding()
+            }
+            .frame(maxWidth: .infinity)
+
+            actionButtons
+
+            if let overview = item.overview, !overview.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Overview")
+                        .font(.headline)
+                    Text(overview)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 24)
+    }
+
+    private var actionButtons: some View {
+        Group {
+            switch HomeDetailActionLayout.preferred(for: horizontalSizeClass) {
+            case .horizontal:
+                HStack(spacing: 12) {
+                    searchButton
+                    subscriptionButton
+                }
+            case .vertical:
+                VStack(spacing: 12) {
+                    searchButton
+                    subscriptionButton
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
         .controlSize(.large)
         .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private var searchButtonLabel: some View {
+        if isSearching {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+        } else {
+            Label("Search Resources", systemImage: "magnifyingglass")
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var subscriptionButtonLabel: some View {
+        if isSubscribing {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+        } else {
+            Label(subscriptionButtonTitle, systemImage: "bookmark")
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private var searchButton: some View {
@@ -404,17 +453,10 @@ private struct HomeMediaDetailView: View {
                 await searchResources()
             }
         } label: {
-            if isSearching {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            } else {
-                Label("Search Resources", systemImage: "magnifyingglass")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .frame(maxWidth: .infinity)
-            }
+            searchButtonLabel
         }
         .buttonStyle(.borderedProminent)
+        .frame(maxWidth: .infinity)
         .disabled(isSearching)
     }
 
@@ -424,17 +466,10 @@ private struct HomeMediaDetailView: View {
                 await addSubscription()
             }
         } label: {
-            if isSubscribing {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            } else {
-                Label(subscriptionButtonTitle, systemImage: "bookmark")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .frame(maxWidth: .infinity)
-            }
+            subscriptionButtonLabel
         }
         .buttonStyle(.bordered)
+        .frame(maxWidth: .infinity)
         .disabled(isSubscribing || item.rssID != nil)
     }
 

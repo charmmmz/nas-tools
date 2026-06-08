@@ -5,31 +5,43 @@ final class NastoolAPIClient: @unchecked Sendable {
 
     private let session: URLSession
     private let token: String?
+    private let fallbackToken: String?
     private let decoder: JSONDecoder
 
     init(
         baseURL: URL,
         session: URLSession = .shared,
         token: String? = nil,
+        fallbackToken: String? = nil,
         decoder: JSONDecoder = JSONDecoder()
     ) {
         self.baseURL = baseURL
         self.session = session
         self.token = token
+        self.fallbackToken = fallbackToken
         self.decoder = decoder
     }
 
     func withToken(_ token: String) -> NastoolAPIClient {
-        NastoolAPIClient(baseURL: baseURL, session: session, token: token, decoder: decoder)
+        NastoolAPIClient(baseURL: baseURL, session: session, token: token, fallbackToken: fallbackToken, decoder: decoder)
     }
 
     func makeFormRequest(path: String, fields: [String: String?] = [:], includeAuth: Bool = true) throws -> URLRequest {
+        try makeFormRequest(path: path, fields: fields, includeAuth: includeAuth, authorization: token)
+    }
+
+    private func makeFormRequest(
+        path: String,
+        fields: [String: String?],
+        includeAuth: Bool,
+        authorization: String?
+    ) throws -> URLRequest {
         var request = URLRequest(url: try endpointURL(path: path))
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if includeAuth, let token, !token.isEmpty {
-            request.setValue(token, forHTTPHeaderField: "Authorization")
+        if includeAuth, let authorization, !authorization.isEmpty {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
         request.httpBody = formEncoded(fields: fields)
         return request
@@ -66,13 +78,34 @@ final class NastoolAPIClient: @unchecked Sendable {
         fields: [String: String?] = [:],
         includeAuth: Bool = true
     ) async throws -> Response {
-        let request = try makeFormRequest(path: path, fields: fields, includeAuth: includeAuth)
+        let request = try makeFormRequest(path: path, fields: fields, includeAuth: includeAuth, authorization: token)
+        do {
+            return try await perform(request: request)
+        } catch let error as NastoolAPIError {
+            guard includeAuth, case .serverMessage = error, let fallbackAuthorization else {
+                throw error
+            }
+            let fallbackRequest = try makeFormRequest(
+                path: path,
+                fields: fields,
+                includeAuth: includeAuth,
+                authorization: fallbackAuthorization
+            )
+            return try await perform(request: fallbackRequest)
+        }
+    }
+
+    private func perform<Response: Decodable>(request: URLRequest) async throws -> Response {
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NastoolAPIError.invalidResponse
         }
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw NastoolAPIError.httpStatus(httpResponse.statusCode)
+        }
+        if let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
+           status.isAuthorizationFailure {
+            throw NastoolAPIError.serverMessage(status.displayMessage)
         }
         return try decoder.decode(Response.self, from: data)
     }
@@ -287,10 +320,35 @@ final class NastoolAPIClient: @unchecked Sendable {
         allowed.remove(charactersIn: ":#[]@!$&'()*+,;=")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
+
+    private var fallbackAuthorization: String? {
+        let primary = token?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = fallbackToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let fallback, !fallback.isEmpty, fallback != primary else {
+            return nil
+        }
+        return fallback
+    }
 }
 
 private struct WebSocketEventEnvelope: Decodable {
     let type: String
+}
+
+private struct NastoolEnvelopeStatus: Decodable {
+    let code: Int?
+    let success: Bool?
+    let message: String?
+    let msg: String?
+    let retmsg: String?
+
+    var isAuthorizationFailure: Bool {
+        code == 401 || code == 403
+    }
+
+    var displayMessage: String {
+        message ?? msg ?? retmsg ?? "Authorization failed."
+    }
 }
 
 private extension String {

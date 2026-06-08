@@ -237,6 +237,59 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.data.filter, .streaming)
         XCTAssertEqual(response.data.page, 2)
     }
+
+    func testFetchHomeFeedRetriesFallbackTokenAfterAuthorizationFailureEnvelope() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "api-key",
+            fallbackToken: "jwt-token"
+        )
+
+        var authorizations: [String?] = []
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+
+            if authorizations.count == 1 {
+                let data = Data("""
+                {
+                  "code": 403,
+                  "success": false,
+                  "message": "安全认证未通过，请检查Token"
+                }
+                """.utf8)
+                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+            }
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "group": "trending",
+                "filter": "today",
+                "region": null,
+                "page": 1,
+                "has_more": false,
+                "items": []
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeFeed(group: .trending, filter: .today, region: nil, language: "zh-CN", page: 1)
+
+        XCTAssertEqual(response.code, 0)
+        XCTAssertEqual(response.data.group, .trending)
+        XCTAssertEqual(authorizations, ["api-key", "jwt-token"])
+    }
 }
 
 private final class MockURLProtocol: URLProtocol {

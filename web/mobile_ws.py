@@ -59,12 +59,14 @@ def encode_ws_message(message):
 
 def is_websocket_authorized():
     from app.utils import TokenCache
-    from web.security import generate_access_token, identify
+    from web.security import extract_authorization_value, generate_access_token, identify, is_api_key_authorized
 
     token = request.headers.get("Authorization", default=None) or request.args.get("token", default=None)
+    if is_api_key_authorized(token):
+        return True
+    token = extract_authorization_value(token)
     if not token:
         return False
-    token = str(token).split()[-1]
     latest_token = TokenCache.get(token)
     if not latest_token:
         return False

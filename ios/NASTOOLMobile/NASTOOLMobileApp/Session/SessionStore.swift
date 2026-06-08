@@ -19,6 +19,7 @@ struct StoredCredentials: Codable, Equatable, Sendable {
 final class SessionStore {
     private let credentialStore: CredentialStore
     private let loginHandler: (URL, String, String) async throws -> LoginResponse
+    private var preferAPIKeyForAuthorization = true
 
     private(set) var credentials: StoredCredentials?
     private(set) var isLoading = false
@@ -32,7 +33,12 @@ final class SessionStore {
         guard let credentials else {
             return nil
         }
-        return NastoolAPIClient(baseURL: credentials.serverURL, token: credentials.token)
+        let authorization = authorizationTokens(for: credentials)
+        return NastoolAPIClient(
+            baseURL: credentials.serverURL,
+            token: authorization.primary,
+            fallbackToken: authorization.fallback
+        )
     }
 
     init(
@@ -47,6 +53,7 @@ final class SessionStore {
 
     func restore() throws {
         credentials = try credentialStore.load()
+        preferAPIKeyForAuthorization = true
     }
 
     func login(serverURL: URL, username: String, password: String) async {
@@ -68,6 +75,7 @@ final class SessionStore {
                 username: response.data.user.username
             )
             try credentialStore.save(credentials)
+            preferAPIKeyForAuthorization = false
             self.credentials = credentials
         } catch {
             errorMessage = error.localizedDescription
@@ -77,6 +85,26 @@ final class SessionStore {
     func logout() throws {
         try credentialStore.delete()
         credentials = nil
+        preferAPIKeyForAuthorization = true
         errorMessage = nil
+    }
+
+    private func authorizationTokens(for credentials: StoredCredentials) -> (primary: String, fallback: String?) {
+        let token = credentials.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = credentials.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if preferAPIKeyForAuthorization {
+            let primary = apiKey.isEmpty ? token : apiKey
+            return (primary, usableFallback(token, primary: primary))
+        }
+        let primary = token.isEmpty ? apiKey : token
+        return (primary, usableFallback(apiKey, primary: primary))
+    }
+
+    private func usableFallback(_ fallback: String, primary: String) -> String? {
+        guard !fallback.isEmpty, fallback != primary else {
+            return nil
+        }
+        return fallback
     }
 }
