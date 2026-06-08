@@ -99,8 +99,19 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("SearchHistories", search)
         self.assertIn("History.search_id", search)
         self.assertIn("History.search_time", search)
+        self.assertIn("搜索历史", search)
+        self.assertNotIn("资源搜索历史", search)
         self.assertIn("navmenu('search?search_id=", search)
         self.assertNotIn("#{{ History.latest_id }}", search)
+
+    def test_search_history_navigation_copy_keeps_legacy_permission_name(self):
+        navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
+        users = (ROOT_DIR / "web/templates/setting/users.html").read_text(encoding="utf-8")
+
+        self.assertIn('name: "资源搜索"', navbar)
+        self.assertIn('also: "搜索历史"', navbar)
+        self.assertIn('value="资源搜索"', users)
+        self.assertIn(">搜索历史</span>", users)
 
     def test_search_history_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")

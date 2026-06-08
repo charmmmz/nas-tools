@@ -92,7 +92,7 @@ struct SearchView: View {
                 ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
             }
         }
-        .navigationTitle("Search")
+        .navigationTitle("Search History")
         .searchable(text: $store.query, prompt: "Movie or TV title")
         .onSubmit(of: .search) {
             Task {

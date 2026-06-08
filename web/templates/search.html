@@ -6,7 +6,7 @@
     <div class="row align-items-center">
       <div class="col">
         <h2 class="page-title text-nowrap">
-          {% if SearchId %}资源搜索结果{% else %}资源搜索历史{% endif %}
+          {% if SearchId %}资源搜索结果{% else %}搜索历史{% endif %}
         </h2>
         {% if SearchId and Results|length > 0 %}
         <div class="text-muted mt-1">共搜索到 {{ Count }} 条记录</div>

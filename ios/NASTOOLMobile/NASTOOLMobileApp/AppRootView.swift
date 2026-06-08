@@ -16,7 +16,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .downloads:
             "Downloads"
         case .search:
-            "Search"
+            "Search History"
         case .subscriptions:
             "Subscriptions"
         case .settings:
