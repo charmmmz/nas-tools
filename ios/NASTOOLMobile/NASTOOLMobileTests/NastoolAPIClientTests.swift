@@ -222,6 +222,7 @@ final class NastoolAPIClientTests: XCTestCase {
                     "media_count": 1,
                     "torrent_count": 12,
                     "site_count": 2,
+                    "search_time": "2026-06-09 20:10:00",
                     "latest_id": 99,
                     "poster": "/arrival.jpg"
                   }
@@ -236,6 +237,7 @@ final class NastoolAPIClientTests: XCTestCase {
         let response = try await client.fetchSearchHistory()
 
         XCTAssertEqual(response.result.first?.searchID, "search-123")
+        XCTAssertEqual(response.result.first?.searchTime, "2026-06-09 20:10:00")
         XCTAssertEqual(response.result.first?.torrentCount, 12)
     }
 

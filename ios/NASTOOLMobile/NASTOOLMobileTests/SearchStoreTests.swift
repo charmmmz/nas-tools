@@ -47,6 +47,7 @@ final class SearchStoreTests: XCTestCase {
                 "media_count": 1,
                 "torrent_count": 12,
                 "site_count": 2,
+                "search_time": "2026-06-09 20:10:00",
                 "latest_id": 99,
                 "poster": "/arrival.jpg"
               }
@@ -60,6 +61,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(response.total, 1)
         XCTAssertEqual(response.result.first?.id, "search-123")
         XCTAssertEqual(response.result.first?.title, "Arrival (2016)")
+        XCTAssertEqual(response.result.first?.searchTime, "2026-06-09 20:10:00")
         XCTAssertEqual(response.result.first?.torrentCount, 12)
     }
 

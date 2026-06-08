@@ -28,9 +28,17 @@ def upgrade() -> None:
         with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.add_column(sa.Column('SEARCH_ID', sa.Text, nullable=True))
 
+    if "SEARCH_TIME" not in columns:
+        with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
+            batch_op.add_column(sa.Column('SEARCH_TIME', sa.Text, nullable=True))
+
     if 'ix_SEARCH_RESULT_INFO_SEARCH_ID' not in indexes:
         with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.create_index('ix_SEARCH_RESULT_INFO_SEARCH_ID', ['SEARCH_ID'])
+
+    if 'ix_SEARCH_RESULT_INFO_SEARCH_TIME' not in indexes:
+        with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
+            batch_op.create_index('ix_SEARCH_RESULT_INFO_SEARCH_TIME', ['SEARCH_TIME'])
 
 
 def downgrade() -> None:
@@ -46,6 +54,14 @@ def downgrade() -> None:
         with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.drop_index('ix_SEARCH_RESULT_INFO_SEARCH_ID')
 
+    if 'ix_SEARCH_RESULT_INFO_SEARCH_TIME' in indexes:
+        with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
+            batch_op.drop_index('ix_SEARCH_RESULT_INFO_SEARCH_TIME')
+
     if "SEARCH_ID" in columns:
         with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
             batch_op.drop_column('SEARCH_ID')
+
+    if "SEARCH_TIME" in columns:
+        with op.batch_alter_table("SEARCH_RESULT_INFO") as batch_op:
+            batch_op.drop_column('SEARCH_TIME')

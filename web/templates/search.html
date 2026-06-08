@@ -44,11 +44,11 @@
               <div class="col text-truncate">
                 <div class="strong text-truncate">{{ History.title }}</div>
                 <div class="text-muted text-truncate">
-                  {{ History.media_count }} 个媒体 / {{ History.torrent_count }} 个种子 / {{ History.site_count }} 个站点
+                  <span class="d-md-none">{{ History.search_time or '旧记录' }} / </span>{{ History.torrent_count }} 个种子 / {{ History.site_count }} 个站点
                 </div>
               </div>
               <div class="col-auto d-none d-md-block">
-                <span class="badge bg-blue-lt">#{{ History.latest_id }}</span>
+                <span class="badge bg-blue-lt">{{ History.search_time or '旧记录' }}</span>
               </div>
             </div>
           </a>

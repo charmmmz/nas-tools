@@ -172,7 +172,14 @@ private struct SearchHistoryRow: View {
     }
 
     private var historySubtitle: String {
-        "\(history.mediaCount) media / \(history.torrentCount) torrents / \(history.siteCount) sites"
+        var parts: [String] = []
+        if let searchTime = history.searchTime?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !searchTime.isEmpty {
+            parts.append(searchTime)
+        }
+        parts.append("\(history.torrentCount) torrents")
+        parts.append("\(history.siteCount) sites")
+        return parts.joined(separator: " / ")
     }
 }
 

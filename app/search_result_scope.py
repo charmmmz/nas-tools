@@ -22,7 +22,11 @@ def build_search_history(items):
     按搜索结果集聚合有资源结果的搜索历史。
     """
     histories = {}
-    ordered_items = sorted(items or [], key=lambda item: getattr(item, "ID", 0) or 0, reverse=True)
+    ordered_items = sorted(
+        items or [],
+        key=lambda item: (getattr(item, "SEARCH_TIME", None) or "", getattr(item, "ID", 0) or 0),
+        reverse=True,
+    )
 
     for item in ordered_items:
         search_id = getattr(item, "SEARCH_ID", None)
@@ -32,6 +36,7 @@ def build_search_history(items):
         history = histories.setdefault(search_id, {
             "search_id": search_id,
             "latest_id": getattr(item, "ID", 0) or 0,
+            "search_time": getattr(item, "SEARCH_TIME", None) or "",
             "torrent_count": 0,
             "media_count": 0,
             "site_count": 0,
@@ -46,6 +51,9 @@ def build_search_history(items):
 
         history["torrent_count"] += 1
         history["latest_id"] = max(history["latest_id"], getattr(item, "ID", 0) or 0)
+        item_search_time = getattr(item, "SEARCH_TIME", None) or ""
+        if item_search_time > history["search_time"]:
+            history["search_time"] = item_search_time
 
         media_key = (
             getattr(item, "TITLE", None) or "",
@@ -74,7 +82,11 @@ def build_search_history(items):
             history["title"] = first_title
         result.append(history)
 
-    return sorted(result, key=lambda item: item.get("latest_id") or 0, reverse=True)
+    return sorted(
+        result,
+        key=lambda item: (item.get("search_time") or "", item.get("latest_id") or 0),
+        reverse=True,
+    )
 
 
 def _format_search_history_title(item):
@@ -100,12 +112,21 @@ def ensure_search_result_scope_schema(db_location):
             return
 
         columns = {row[1] for row in conn.execute("PRAGMA table_info('SEARCH_RESULT_INFO')")}
-        if "SEARCH_ID" not in columns:
-            conn.execute('ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_ID" TEXT')
+        missing_columns = {
+            "SEARCH_ID": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_ID" TEXT',
+            "SEARCH_TIME": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_TIME" TEXT',
+        }
+        for column, sql in missing_columns.items():
+            if column not in columns:
+                conn.execute(sql)
 
         conn.execute(
             'CREATE INDEX IF NOT EXISTS "ix_SEARCH_RESULT_INFO_SEARCH_ID" '
             'ON "SEARCH_RESULT_INFO" ("SEARCH_ID")'
+        )
+        conn.execute(
+            'CREATE INDEX IF NOT EXISTS "ix_SEARCH_RESULT_INFO_SEARCH_TIME" '
+            'ON "SEARCH_RESULT_INFO" ("SEARCH_TIME")'
         )
 
 

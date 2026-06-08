@@ -335,6 +335,7 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
     let mediaCount: Int
     let torrentCount: Int
     let siteCount: Int
+    let searchTime: String?
     let latestID: Int?
     let posterPath: String?
     let backdropPath: String?
@@ -347,6 +348,7 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         case mediaCount = "media_count"
         case torrentCount = "torrent_count"
         case siteCount = "site_count"
+        case searchTime = "search_time"
         case latestID = "latest_id"
         case posterPath = "poster"
         case backdropPath = "backdrop"
@@ -358,6 +360,7 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         mediaCount: Int,
         torrentCount: Int,
         siteCount: Int,
+        searchTime: String? = nil,
         latestID: Int? = nil,
         posterPath: String? = nil,
         backdropPath: String? = nil
@@ -367,6 +370,7 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         self.mediaCount = mediaCount
         self.torrentCount = torrentCount
         self.siteCount = siteCount
+        self.searchTime = searchTime
         self.latestID = latestID
         self.posterPath = posterPath
         self.backdropPath = backdropPath
@@ -379,6 +383,7 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         mediaCount = try container.decodeFlexibleIntIfPresent(forKey: .mediaCount) ?? 0
         torrentCount = try container.decodeFlexibleIntIfPresent(forKey: .torrentCount) ?? 0
         siteCount = try container.decodeFlexibleIntIfPresent(forKey: .siteCount) ?? 0
+        searchTime = try container.decodeIfPresent(String.self, forKey: .searchTime)
         latestID = try container.decodeFlexibleIntIfPresent(forKey: .latestID)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)

@@ -55,7 +55,7 @@ class SearchResultScopeTest(TestCase):
 
 
 class SearchResultSchemaGuardTest(TestCase):
-    def test_ensure_search_result_scope_schema_adds_missing_column_and_index(self):
+    def test_ensure_search_result_scope_schema_adds_missing_columns_and_indexes(self):
         with tempfile.NamedTemporaryFile(suffix=".db") as db_file:
             with sqlite3.connect(db_file.name) as conn:
                 conn.execute("""
@@ -72,7 +72,9 @@ class SearchResultSchemaGuardTest(TestCase):
                 indexes = {row[1] for row in conn.execute("PRAGMA index_list('SEARCH_RESULT_INFO')")}
 
             self.assertIn("SEARCH_ID", columns)
+            self.assertIn("SEARCH_TIME", columns)
             self.assertIn("ix_SEARCH_RESULT_INFO_SEARCH_ID", indexes)
+            self.assertIn("ix_SEARCH_RESULT_INFO_SEARCH_TIME", indexes)
 
 
 class SearchResultTemplateTest(TestCase):
@@ -96,7 +98,9 @@ class SearchResultTemplateTest(TestCase):
 
         self.assertIn("SearchHistories", search)
         self.assertIn("History.search_id", search)
+        self.assertIn("History.search_time", search)
         self.assertIn("navmenu('search?search_id=", search)
+        self.assertNotIn("#{{ History.latest_id }}", search)
 
     def test_search_history_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
@@ -107,15 +111,17 @@ class SearchResultTemplateTest(TestCase):
 
 
 class SearchResultHistoryTest(TestCase):
-    def test_build_search_history_groups_scoped_results_by_latest_id(self):
+    def test_build_search_history_groups_scoped_results_by_search_time(self):
         items = [
             SimpleNamespace(
                 ID=1, SEARCH_ID="search-a", TITLE="Arrival", YEAR="2016", TYPE="MOV",
-                SITE="SiteA", POSTER="/arrival.jpg", IMAGE="/arrival-bg.jpg"
+                SITE="SiteA", POSTER="/arrival.jpg", IMAGE="/arrival-bg.jpg",
+                SEARCH_TIME="2026-06-09 20:00:00"
             ),
             SimpleNamespace(
                 ID=2, SEARCH_ID="search-a", TITLE="Arrival", YEAR="2016", TYPE="MOV",
-                SITE="SiteB", POSTER="/arrival.jpg", IMAGE="/arrival-bg.jpg"
+                SITE="SiteB", POSTER="/arrival.jpg", IMAGE="/arrival-bg.jpg",
+                SEARCH_TIME="2026-06-09 20:00:00"
             ),
             SimpleNamespace(
                 ID=3, SEARCH_ID=None, TITLE="Legacy", YEAR="", TYPE="", SITE="SiteC",
@@ -123,11 +129,13 @@ class SearchResultHistoryTest(TestCase):
             ),
             SimpleNamespace(
                 ID=4, SEARCH_ID="search-b", TITLE="Dune", YEAR="2021", TYPE="MOV",
-                SITE="SiteA", POSTER="/dune.jpg", IMAGE="/dune-bg.jpg"
+                SITE="SiteA", POSTER="/dune.jpg", IMAGE="/dune-bg.jpg",
+                SEARCH_TIME="2026-06-09 21:00:00"
             ),
             SimpleNamespace(
                 ID=5, SEARCH_ID="search-b", TITLE="Dune Part Two", YEAR="2024", TYPE="MOV",
-                SITE="SiteA", POSTER="/dune2.jpg", IMAGE="/dune2-bg.jpg"
+                SITE="SiteA", POSTER="/dune2.jpg", IMAGE="/dune2-bg.jpg",
+                SEARCH_TIME="2026-06-09 21:00:00"
             ),
         ]
 
@@ -139,7 +147,9 @@ class SearchResultHistoryTest(TestCase):
         self.assertEqual(history[0]["media_count"], 2)
         self.assertEqual(history[0]["site_count"], 1)
         self.assertEqual(history[0]["latest_id"], 5)
+        self.assertEqual(history[0]["search_time"], "2026-06-09 21:00:00")
         self.assertEqual(history[0]["poster"], "/dune2.jpg")
         self.assertEqual(history[1]["title"], "Arrival (2016)")
         self.assertEqual(history[1]["torrent_count"], 2)
         self.assertEqual(history[1]["site_count"], 2)
+        self.assertEqual(history[1]["search_time"], "2026-06-09 20:00:00")

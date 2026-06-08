@@ -22,6 +22,7 @@ class DbHelper:
         if not media_items:
             return
         data_list = []
+        search_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         for media_item in media_items:
             if media_item.type == MediaType.TV:
                 mtype = "TV"
@@ -32,6 +33,7 @@ class DbHelper:
             data_list.append(
                 SEARCHRESULTINFO(
                     SEARCH_ID=search_id,
+                    SEARCH_TIME=search_time,
                     TORRENT_NAME=media_item.org_string,
                     ENCLOSURE=media_item.enclosure,
                     DESCRIPTION=media_item.description,
