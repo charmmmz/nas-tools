@@ -27,9 +27,16 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 8), 0)
     }
 
-    func testDetailHeroFitsPosterFallbackWhenBackdropIsMissing() {
-        XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: true), .fill)
+    func testDetailHeroFitsImagesToAvoidBackdropCropping() {
+        XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: true), .fit)
         XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: false), .fit)
+    }
+
+    func testDetailBackdropHeroHeightUsesWideAspectRatio() {
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: true), 201.375, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 200, hasBackdrop: true), 180, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 800, hasBackdrop: true), 260, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: false), 260, accuracy: 0.001)
     }
 
     func testDetailThemeSeedIsStableAndPosterSpecific() {

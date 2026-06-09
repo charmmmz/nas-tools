@@ -382,6 +382,10 @@ enum HomeDetailActionLayout: Equatable {
 enum HomeDetailLayout {
     static let horizontalInset: CGFloat = 16
     static let compactActionSpacing: CGFloat = 10
+    static let backdropAspectRatio: CGFloat = 16.0 / 9.0
+    static let posterHeroHeight: CGFloat = 260
+    static let minBackdropHeroHeight: CGFloat = 180
+    static let maxBackdropHeroHeight: CGFloat = 260
 
     static func contentWidth(for containerWidth: CGFloat) -> CGFloat {
         max(0, containerWidth - horizontalInset * 2)
@@ -392,7 +396,17 @@ enum HomeDetailLayout {
     }
 
     static func heroImageContentMode(hasBackdrop: Bool) -> HomeRemoteImageContentMode {
-        hasBackdrop ? .fill : .fit
+        .fit
+    }
+
+    static func heroHeight(for contentWidth: CGFloat, hasBackdrop: Bool) -> CGFloat {
+        guard hasBackdrop else {
+            return posterHeroHeight
+        }
+        guard contentWidth > 0 else {
+            return 0
+        }
+        return min(maxBackdropHeroHeight, max(minBackdropHeroHeight, contentWidth / backdropAspectRatio))
     }
 }
 
@@ -525,7 +539,7 @@ private struct HomeMediaDetailView: View {
                     contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: hasBackdrop)
                 )
                     .frame(maxWidth: .infinity)
-                    .frame(height: 260)
+                    .frame(height: HomeDetailLayout.heroHeight(for: contentWidth, hasBackdrop: hasBackdrop))
                     .clipped()
 
                 LinearGradient(
