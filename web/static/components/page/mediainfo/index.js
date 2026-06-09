@@ -65,6 +65,30 @@ export class PageMediainfo extends CustomElement {
     `);
   }
 
+  _render_ratings() {
+    const ratings = Array.isArray(this.media_info.ratings) ? this.media_info.ratings : [];
+    const visible = ratings.filter((rating) => {
+      const display = `${rating.display ?? rating.displayText ?? rating.value ?? ""}`.trim();
+      return display && display !== "0";
+    });
+    if (!visible.length) {
+      return nothing;
+    }
+    return html`
+      <div class="lit-media-info-ratings align-self-center align-self-md-start mt-2">
+        ${visible.map((rating) => {
+          const label = `${rating.label ?? rating.source ?? ""}`.trim();
+          const display = `${rating.display ?? rating.displayText ?? rating.value ?? ""}`.trim();
+          return html`
+            <span class="lit-media-info-rating">
+              ${label ? html`<span class="lit-media-info-rating-label">${label}</span>` : nothing}
+              <strong>${display}</strong>
+            </span>`;
+        })}
+      </div>
+    `;
+  }
+
   render() {
     return html`
       <style>
@@ -74,6 +98,32 @@ export class PageMediainfo extends CustomElement {
         
         .theme-light .lit-media-info-page-bg {
           background-color: rgb(231, 235, 239);
+        }
+
+        .lit-media-info-ratings {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.5rem;
+          max-width: min(100%, 720px);
+        }
+
+        .lit-media-info-rating {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.28rem;
+          min-height: 1.75rem;
+          padding: 0.28rem 0.62rem;
+          border-radius: 999px;
+          color: #fff;
+          background: rgba(0, 0, 0, 0.42);
+          border: 1px solid rgba(255, 255, 255, 0.18);
+          backdrop-filter: blur(8px);
+        }
+
+        .lit-media-info-rating-label {
+          color: rgba(255, 255, 255, 0.68);
+          font-size: 0.78rem;
+          font-weight: 700;
         }
       </style>
       <div class="container-xl placeholder-glow page-wrapper-top-off lit-media-info-page-bg">
@@ -113,6 +163,7 @@ export class PageMediainfo extends CustomElement {
                     <span ?hidden=${!this.media_info.genres}>| ${this.media_info.genres}</span>
                     ${Object.keys(this.media_info).length === 0 ? this._render_placeholder("205px") : nothing }
                   </div>
+                  ${this._render_ratings()}
                   <div class="align-self-center align-self-md-start me-1 mt-2">
                     ${Object.keys(this.media_info).length !== 0
                     ? html`

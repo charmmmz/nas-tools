@@ -45,13 +45,6 @@ export class RecommendationCard extends CustomElement {
     return [this.year, this.date].filter((item) => item).join(" · ");
   }
 
-  _render_vote() {
-    if (!this.vote || this.vote == "0.0" || this.vote == "0") {
-      return nothing;
-    }
-    return html`<span class="recommendation-card-vote">${this.vote}</span>`;
-  }
-
   _render_fav_state() {
     if (this.fav == "2") {
       return html`<span class="recommendation-card-state recommendation-card-state-collected">已入库</span>`;
@@ -117,7 +110,6 @@ export class RecommendationCard extends CustomElement {
             ${this._display_media_type()
               ? html`<span class="recommendation-card-kind">${this._display_media_type()}</span>`
               : nothing}
-            ${this._render_vote()}
           </div>
           <h3 class="recommendation-card-title">${this.title}</h3>
           ${metadata ? html`<div class="recommendation-card-meta">${metadata}</div>` : nothing}

@@ -219,7 +219,6 @@
   <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
     <div class="modal-content">
       <div class="card">
-        <div class="ribbon ribbon-top ribbon-bookmark bg-purple" id="system_media_vote"></div>
         <div class="row row-0">
           <div class="col-3 d-none d-lg-block">
             <custom-img id="system_media_poster"
@@ -234,6 +233,7 @@
                         id="system_media_name"></strong></a><br/>
                 <span class="text-muted" id="system_release_date"></span>
               </h4>
+              <div class="d-flex flex-wrap gap-2 mb-3" id="system_media_ratings"></div>
               <div class="text-muted mb-3" id="system_media_overview">
               </div>
               <div id="system_sites_info"></div>
@@ -1029,6 +1029,34 @@
     }, true, false);
   }
 
+  function render_system_media_ratings(ratings) {
+    const $container = $("#system_media_ratings");
+    $container.empty();
+    if (!Array.isArray(ratings) || ratings.length === 0) {
+      $container.hide();
+      return;
+    }
+    ratings.forEach((rating) => {
+      const label = (rating.label || rating.source || "").toString().trim();
+      const display = (rating.display || rating.displayText || rating.value || "").toString().trim();
+      if (!display || display === "0") {
+        return;
+      }
+      const $badge = $("<span/>")
+          .addClass("badge bg-dark-lt text-nowrap")
+          .css({"font-size": "0.82rem"});
+      if (label) {
+        $("<span/>")
+            .addClass("text-muted me-1")
+            .text(label)
+            .appendTo($badge);
+      }
+      $("<strong/>").text(display).appendTo($badge);
+      $container.append($badge);
+    });
+    $container.toggle($container.children().length > 0);
+  }
+
   //显示媒体详情弹窗
   function show_mediainfo_modal(rtype, name, year, mediaid, page, rssid) {
     if (!page) {
@@ -1059,11 +1087,7 @@
         } else {
           $("#system_media_overview").text(ret.overview);
         }
-        if (!ret.vote_average || ret.vote_average == "0") {
-          $("#system_media_vote").hide();
-        } else {
-          $("#system_media_vote").text(ret.vote_average).show();
-        }
+        render_system_media_ratings(ret.ratings || []);
         //订阅按钮、搜索按钮
         if ($("#system_media_rss_dropdown").hasClass("show")) {
           $("#system_media_rss_btn").dropdown("toggle");

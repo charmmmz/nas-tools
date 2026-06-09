@@ -259,23 +259,23 @@ enum HomePosterLayout {
     static let posterAspectRatio: CGFloat = 2.0 / 3.0
 }
 
-struct HomePosterRatingBadge: Equatable, Hashable, Identifiable {
+struct HomeDetailRatingBadge: Equatable, Hashable, Identifiable {
     let source: String
     let title: String
 
     var id: String { "\(source)-\(title)" }
 }
 
-enum HomePosterRating {
-    static func badges(for item: HomePosterItem, limit: Int = 3) -> [HomePosterRatingBadge] {
-        let explicitBadges = item.ratings.compactMap { rating -> HomePosterRatingBadge? in
+enum HomeDetailRating {
+    static func badges(for item: HomePosterItem, limit: Int = 6) -> [HomeDetailRatingBadge] {
+        let explicitBadges = item.ratings.compactMap { rating -> HomeDetailRatingBadge? in
             let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !displayText.isEmpty, displayText != "0" else {
                 return nil
             }
             let label = rating.label.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = label.isEmpty ? displayText : "\(label) \(displayText)"
-            return HomePosterRatingBadge(source: rating.source, title: title)
+            return HomeDetailRatingBadge(source: rating.source, title: title)
         }
         if !explicitBadges.isEmpty {
             return Array(explicitBadges.prefix(max(0, limit)))
@@ -286,7 +286,17 @@ enum HomePosterRating {
               voteText != "0" else {
             return []
         }
-        return [HomePosterRatingBadge(source: "vote", title: voteText)]
+        return [HomeDetailRatingBadge(source: "vote", title: voteText)]
+    }
+}
+
+enum HomeDetailSubtitle {
+    static func text(for item: HomePosterItem) -> String {
+        var parts: [String] = [item.type == "TV" ? "TV" : "Movie"]
+        if let year = item.year, !year.isEmpty {
+            parts.append(year)
+        }
+        return parts.joined(separator: " / ")
     }
 }
 
@@ -336,17 +346,6 @@ private struct HomePosterCard: View {
             }
             .padding(10)
         }
-        .overlay(alignment: .topTrailing) {
-            let badges = HomePosterRating.badges(for: item)
-            if !badges.isEmpty {
-                VStack(alignment: .trailing, spacing: 4) {
-                    ForEach(badges) { badge in
-                        HomePosterRatingBadgeView(badge: badge)
-                    }
-                }
-                .padding(7)
-            }
-        }
         .background(Color.secondary.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -355,18 +354,22 @@ private struct HomePosterCard: View {
     }
 }
 
-private struct HomePosterRatingBadgeView: View {
-    let badge: HomePosterRatingBadge
+private struct HomeDetailRatingBadgeView: View {
+    let badge: HomeDetailRatingBadge
 
     var body: some View {
         Text(badge.title)
-            .font(.caption2.weight(.bold))
+            .font(.caption.weight(.bold))
             .lineLimit(1)
-            .minimumScaleFactor(0.78)
+            .minimumScaleFactor(0.82)
             .foregroundStyle(.white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(.black.opacity(0.64), in: Capsule())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(.white.opacity(0.12), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(.white.opacity(0.16), lineWidth: 1)
+            )
     }
 }
 
@@ -567,6 +570,8 @@ private struct HomeMediaDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .padding(.horizontal, HomeDetailLayout.horizontalInset)
 
+            ratingBadges(contentWidth: contentWidth)
+
             actionButtons(contentWidth: contentWidth)
 
             if let overview = item.overview, !overview.isEmpty {
@@ -600,6 +605,23 @@ private struct HomeMediaDetailView: View {
         .frame(width: contentWidth)
         .controlSize(.regular)
         .padding(.horizontal, HomeDetailLayout.horizontalInset)
+    }
+
+    @ViewBuilder
+    private func ratingBadges(contentWidth: CGFloat) -> some View {
+        let badges = HomeDetailRating.badges(for: item)
+        if !badges.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(badges) { badge in
+                        HomeDetailRatingBadgeView(badge: badge)
+                    }
+                }
+                .frame(minWidth: contentWidth, alignment: .leading)
+                .padding(.horizontal, HomeDetailLayout.horizontalInset)
+            }
+            .accessibilityLabel("Ratings")
+        }
     }
 
     private var themedBackground: some View {
@@ -685,14 +707,7 @@ private struct HomeMediaDetailView: View {
     }
 
     private var detailSubtitle: String {
-        var parts: [String] = [item.type == "TV" ? "TV" : "Movie"]
-        if let year = item.year, !year.isEmpty {
-            parts.append(year)
-        }
-        if let voteText = item.voteText, !voteText.isEmpty, voteText != "0" {
-            parts.append("Rating \(voteText)")
-        }
-        return parts.joined(separator: " / ")
+        HomeDetailSubtitle.text(for: item)
     }
 
     private var subscriptionButtonTitle: String {

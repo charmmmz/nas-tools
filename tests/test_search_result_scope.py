@@ -125,6 +125,22 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("@App.route('/mdblist'", main)
         self.assertIn("ratings.mdblist_api_key", template)
 
+    def test_media_detail_surfaces_render_ratings_in_detail_not_cards(self):
+        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
+        mediainfo = (ROOT_DIR / "web/static/components/page/mediainfo/index.js").read_text(encoding="utf-8")
+        recommendation_card = (ROOT_DIR / "web/static/components/card/recommendation/index.js").read_text(encoding="utf-8")
+        normal_card = (ROOT_DIR / "web/static/components/card/normal/index.js").read_text(encoding="utf-8")
+        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
+
+        self.assertIn('id="system_media_ratings"', navigation)
+        self.assertIn("render_system_media_ratings(ret.ratings || [])", navigation)
+        self.assertNotIn("system_media_vote", navigation)
+        self.assertIn("_render_ratings()", mediainfo)
+        self.assertIn("this.media_info.ratings", mediainfo)
+        self.assertNotIn("recommendation-card-vote", recommendation_card)
+        self.assertNotIn("recommendation-card-vote", stylesheet)
+        self.assertNotIn("${this.vote}", normal_card)
+
     def test_search_history_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")

@@ -157,7 +157,6 @@ body, .page {
     gap: 0.5rem;
     min-height: 1.5rem;
     margin-bottom: 0.5rem;
-    padding-right: 5rem;
 }
 
 .recommendation-card-kind {
@@ -172,16 +171,6 @@ body, .page {
     line-height: 1.25rem;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.recommendation-card-vote {
-    border-radius: 999px;
-    padding: 0.125rem 0.5rem;
-    background: #7e22ce;
-    color: #f5d0fe;
-    font-size: 0.75rem;
-    font-weight: 700;
-    line-height: 1.25rem;
 }
 
 .recommendation-card-state {

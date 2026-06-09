@@ -25,7 +25,7 @@ from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     MetaHelper, DisplayHelper, WordsHelper, CookieCloudHelper
 from app.indexer import Indexer
 from app.media import Category, Media, Bangumi, DouBan, Trakt
-from app.media.ratings import ensure_card_ratings
+from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.recommendation import RecommendationService
 from app.media.meta import MetaInfo, MetaBase
 from app.mediaserver import MediaServer
@@ -47,6 +47,16 @@ from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
 from app.search_result_scope import build_search_history, finish_search_task, get_search_task, new_search_id, start_search_task
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
+
+
+def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None):
+    """
+    Build the rating chips shown on media detail surfaces.
+    """
+    tmdb_rating = build_rating("tmdb", vote_average)
+    provider = ratings_provider or fetch_external_ratings
+    external_ratings = provider(imdbid, media_type) if imdbid else []
+    return merge_ratings([tmdb_rating], external_ratings)
 
 
 class WebAction:
@@ -1568,6 +1578,8 @@ class WebAction:
         poster_path = ""
         release_date = ""
         overview = ""
+        tmdb_info = None
+        imdbid = ""
         # 类型
         if mtype in MovieTypes:
             media_type = MediaType.MOVIE
@@ -1595,6 +1607,8 @@ class WebAction:
             vote_average = rssinfo[rssid].get("vote")
             year = rssinfo[rssid].get("year")
             release_date = rssinfo[rssid].get("release_date")
+            if rssinfo[rssid].get("tmdbid"):
+                mediaid = rssinfo[rssid].get("tmdbid")
             link_url = Media().get_detail_url(mtype=media_type,
                                               tmdbid=rssinfo[rssid].get("tmdbid"))
             if overview and poster_path:
@@ -1617,6 +1631,8 @@ class WebAction:
                 }
             if not mediaid:
                 mediaid = media.tmdb_id
+            tmdb_info = media.tmdb_info
+            imdbid = media.imdb_id
             link_url = media.get_detail_url()
             overview = media.overview
             poster_path = media.get_poster_image()
@@ -1641,6 +1657,22 @@ class WebAction:
                     rssid = self.dbhelper.get_rss_tv_id(
                         title=title, tmdbid=mediaid)
 
+        if not imdbid and tmdb_info:
+            imdbid = (tmdb_info.get("external_ids") or {}).get("imdb_id") or tmdb_info.get("imdb_id") or ""
+        if not imdbid and mediaid:
+            try:
+                tmdb_info = Media().get_tmdb_info(mtype=media_type, tmdbid=mediaid)
+                imdbid = ((tmdb_info or {}).get("external_ids") or {}).get("imdb_id") \
+                         or (tmdb_info or {}).get("imdb_id") or ""
+                if (not vote_average or vote_average == "0") and (tmdb_info or {}).get("vote_average"):
+                    vote_average = round(float((tmdb_info or {}).get("vote_average") or 0), 1)
+            except Exception:
+                pass
+
+        ratings = build_media_detail_ratings(media_type=media_type,
+                                             vote_average=vote_average,
+                                             imdbid=imdbid)
+
         return {
             "code": 0,
             "type": mtype,
@@ -1655,7 +1687,8 @@ class WebAction:
             "link_url": link_url,
             "tmdbid": mediaid,
             "rssid": rssid,
-            "seasons": seasons
+            "seasons": seasons,
+            "ratings": ratings
         }
 
     @staticmethod
@@ -4620,6 +4653,13 @@ class WebAction:
                                                           year=media_info.year,
                                                           mediaid=media_info.tmdb_id)
         MediaHander = Media()
+        ratings = build_media_detail_ratings(media_type=mtype,
+                                             vote_average=media_info.vote_average,
+                                             imdbid=media_info.imdb_id)
+        fact_info = [
+            item for item in MediaHander.get_tmdb_factinfo(media_info)
+            if "评分" not in item
+        ]
         return {
             "code": 0,
             "data": {
@@ -4633,7 +4673,8 @@ class WebAction:
                 "genres": MediaHander.get_tmdb_genres_names(tmdbinfo=media_info.tmdb_info),
                 "overview": media_info.overview,
                 "runtime": StringUtils.str_timehours(media_info.runtime),
-                "fact": MediaHander.get_tmdb_factinfo(media_info),
+                "ratings": ratings,
+                "fact": fact_info,
                 "crews": MediaHander.get_tmdb_crews(tmdbinfo=media_info.tmdb_info, nums=6),
                 "actors": MediaHander.get_tmdb_cats(mtype=mtype, tmdbid=media_info.tmdb_id),
                 "link": media_info.get_detail_url(),

@@ -62,7 +62,7 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertGreaterThan(brightness, 0.7)
     }
 
-    func testHomePosterRatingUsesExplicitRatingBadges() {
+    func testHomeDetailRatingUsesExplicitRatingBadges() {
         let item = makeItem(
             id: "1",
             title: "Rated",
@@ -73,25 +73,31 @@ final class HomeStoreTests: XCTestCase {
             ]
         )
 
-        let badges = HomePosterRating.badges(for: item)
+        let badges = HomeDetailRating.badges(for: item)
 
         XCTAssertEqual(badges.map(\.source), ["tmdb", "rotten_tomatoes", "trakt"])
         XCTAssertEqual(badges.map(\.title), ["TMDB 7.4", "RT 86%", "Trakt 8.2"])
     }
 
-    func testHomePosterRatingFallsBackToLegacyVote() {
+    func testHomeDetailRatingFallsBackToLegacyVote() {
         let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
 
-        let badges = HomePosterRating.badges(for: item)
+        let badges = HomeDetailRating.badges(for: item)
 
         XCTAssertEqual(badges.map(\.source), ["vote"])
         XCTAssertEqual(badges.map(\.title), ["8.1"])
     }
 
-    func testHomePosterRatingHidesEmptyOrZeroScores() {
-        XCTAssertTrue(HomePosterRating.badges(for: makeItem(id: "1", title: "Zero", voteText: "0")).isEmpty)
-        XCTAssertTrue(HomePosterRating.badges(for: makeItem(id: "2", title: "Empty", voteText: "")).isEmpty)
-        XCTAssertTrue(HomePosterRating.badges(for: makeItem(id: "3", title: "Missing", voteText: nil)).isEmpty)
+    func testHomeDetailRatingHidesEmptyOrZeroScores() {
+        XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "1", title: "Zero", voteText: "0")).isEmpty)
+        XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "2", title: "Empty", voteText: "")).isEmpty)
+        XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "3", title: "Missing", voteText: nil)).isEmpty)
+    }
+
+    func testHomeDetailSubtitleOmitsLegacyRating() {
+        let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
+
+        XCTAssertEqual(HomeDetailSubtitle.text(for: item), "Movie / 2026")
     }
 
     func testPosterLayoutUsesFullPosterAspectRatio() {
