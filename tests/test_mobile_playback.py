@@ -1,0 +1,93 @@
+# -*- coding: utf-8 -*-
+
+from unittest import TestCase
+from pathlib import Path
+
+from app.mobile_playback import build_mobile_playback, normalize_emby_session
+
+
+class MobilePlaybackTest(TestCase):
+    def test_emby_session_normalizes_progress_percent_and_title(self):
+        session = {
+            "Id": "session-1",
+            "UserName": "Charm",
+            "DeviceName": "Apple TV",
+            "Client": "Emby",
+            "PlayState": {"PositionTicks": 6000000000, "IsPaused": False},
+            "NowPlayingItem": {
+                "Id": "item-1",
+                "Name": "Movie",
+                "RunTimeTicks": 36000000000,
+                "MediaType": "Video"
+            }
+        }
+
+        result = normalize_emby_session(session, image_resolver=lambda item_id: "poster-url")
+
+        self.assertEqual(result["session_id"], "session-1")
+        self.assertEqual(result["server"], "emby")
+        self.assertEqual(result["title"], "Movie")
+        self.assertEqual(result["position_seconds"], 600)
+        self.assertEqual(result["duration_seconds"], 3600)
+        self.assertEqual(result["progress"], 16.7)
+        self.assertEqual(result["state"], "playing")
+        self.assertEqual(result["image"], "poster-url")
+
+    def test_emby_session_marks_paused_state(self):
+        session = {
+            "Id": "session-1",
+            "UserName": "Charm",
+            "DeviceName": "Apple TV",
+            "Client": "Emby",
+            "PlayState": {"PositionTicks": 0, "IsPaused": True},
+            "NowPlayingItem": {"Id": "item-1", "Name": "Movie", "RunTimeTicks": 0}
+        }
+
+        result = normalize_emby_session(session)
+
+        self.assertEqual(result["state"], "paused")
+        self.assertEqual(result["progress"], 0)
+
+    def test_build_mobile_playback_returns_empty_result_without_sessions(self):
+        response = build_mobile_playback(media_server=FakeMediaServer([]))
+
+        self.assertEqual(response["code"], 0)
+        self.assertEqual(response["result"], [])
+
+    def test_build_mobile_playback_normalizes_media_server_sessions(self):
+        response = build_mobile_playback(media_server=FakeMediaServer([
+            {
+                "Id": "session-1",
+                "UserName": "Charm",
+                "DeviceName": "Apple TV",
+                "Client": "Emby",
+                "PlayState": {"PositionTicks": 10000000, "IsPaused": False},
+                "NowPlayingItem": {"Id": "item-1", "Name": "Movie", "RunTimeTicks": 20000000}
+            }
+        ]))
+
+        self.assertEqual(response["code"], 0)
+        self.assertEqual(response["result"][0]["title"], "Movie")
+        self.assertEqual(response["result"][0]["progress"], 50)
+
+    def test_apiv1_exposes_mobile_playback_endpoint(self):
+        source = (Path(__file__).resolve().parents[1] / "web" / "apiv1.py").read_text(encoding="utf-8")
+
+        self.assertIn("@mobile.route('/playback/now')", source)
+        self.assertIn("build_mobile_playback", source)
+
+
+class FakeMediaServer:
+    def __init__(self, sessions):
+        self.sessions = sessions
+
+    @staticmethod
+    def get_type():
+        return "emby"
+
+    def get_playing_sessions(self):
+        return self.sessions
+
+    @staticmethod
+    def get_image_by_id(item_id, image_type):
+        return "image-%s-%s" % (item_id, image_type)

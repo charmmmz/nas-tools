@@ -1,6 +1,7 @@
 import json
 
 from app.helper import DictHelper
+from app.mobile_push import DEFAULT_MOBILE_PUSH_CONFIG
 from app.utils.commons import singleton
 
 
@@ -18,7 +19,9 @@ class SystemConfig:
         # 用户自定义CSS/JavsScript
         "CustomScript": {},
         # 播放限速设置
-        "SpeedLimit": {}
+        "SpeedLimit": {},
+        # iOS推送与Live Activity设置
+        "MobilePush": DEFAULT_MOBILE_PUSH_CONFIG
     }
 
     def __init__(self):

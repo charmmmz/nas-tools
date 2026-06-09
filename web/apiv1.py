@@ -2,13 +2,19 @@ from flask import Blueprint, request
 from flask_restx import Api, reqparse, Resource
 
 from app.brushtask import BrushTask
+from app.conf import SystemConfig
+from app.mobile_playback import build_mobile_playback
+from app.mobile_push import build_device_registration_response, build_live_activity_registration_response, \
+    build_push_availability
+from app.mobile_push_store import MobilePushStore
 from app.rsschecker import RssChecker
 from app.sites import Sites
 from app.utils import TokenCache
 from config import Config
 from web.action import WebAction
 from web.backend.user import User
-from web.security import require_auth, login_required, generate_access_token
+from web.security import require_auth, login_required, generate_access_token, extract_authorization_value, identify, \
+    is_api_key_authorized
 
 apiv1_bp = Blueprint("apiv1",
                      __name__,
@@ -70,6 +76,22 @@ def Failed():
         "success": False,
         "data": {}
     }
+
+
+def _mobile_push_config():
+    return SystemConfig().get_system_config("MobilePush") or {}
+
+
+def _mobile_username():
+    token = request.headers.get("Authorization", default=None)
+    if is_api_key_authorized(token):
+        return ""
+    token = extract_authorization_value(token)
+    if not token:
+        return ""
+    latest_token = TokenCache.get(token) or token
+    _, username = identify(latest_token)
+    return username or ""
 
 
 @user.route('/login')
@@ -1240,6 +1262,141 @@ class MobileHome(ClientResource):
         return WebAction().api_action(cmd='get_mobile_home', data=self.parser.parse_args())
 
 
+@mobile.route('/settings')
+class MobileSettings(ClientResource):
+    @staticmethod
+    def post():
+        """
+        移动端设置页摘要
+        """
+        return WebAction().api_action(cmd='get_mobile_settings')
+
+
+@mobile.route('/settings/default-download')
+class MobileSettingsDefaultDownload(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('id', type=str, help='下载设置ID', location='form', required=True)
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        设置默认下载设置
+        """
+        return WebAction().api_action(cmd='set_default_download_setting', data=self.parser.parse_args())
+
+
+@mobile.route('/device/register')
+class MobileDeviceRegister(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('device_id', type=str, help='设备ID', location='form', required=True)
+    parser.add_argument('device_token', type=str, help='APNs设备Token', location='form', required=True)
+    parser.add_argument('bundle_id', type=str, help='Bundle ID', location='form')
+    parser.add_argument('environment', type=str, help='APNs环境', location='form')
+    parser.add_argument('app_version', type=str, help='App版本', location='form')
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        注册移动端APNs设备Token
+        """
+        args = self.parser.parse_args()
+        config = _mobile_push_config()
+        registered = MobilePushStore().register_device(
+            device_id=args.get("device_id"),
+            user_name=_mobile_username(),
+            device_token=args.get("device_token"),
+            bundle_id=args.get("bundle_id") or config.get("bundle_id") or "com.charm.nastool.mobile",
+            environment=args.get("environment") or config.get("environment") or "development",
+            app_version=args.get("app_version") or ""
+        )
+        return build_device_registration_response(registered=registered, config=config)
+
+
+@mobile.route('/live-activity/register')
+class MobileLiveActivityRegister(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('device_id', type=str, help='设备ID', location='form', required=True)
+    parser.add_argument('activity_id', type=str, help='Live Activity ID', location='form', required=True)
+    parser.add_argument('download_id', type=str, help='下载任务ID', location='form', required=True)
+    parser.add_argument('push_token', type=str, help='ActivityKit Push Token', location='form', required=True)
+    parser.add_argument('environment', type=str, help='APNs环境', location='form')
+    parser.add_argument('title', type=str, help='任务标题', location='form')
+    parser.add_argument('state', type=str, help='任务状态', location='form')
+    parser.add_argument('progress', type=float, help='任务进度', location='form')
+    parser.add_argument('speed', type=str, help='任务速度', location='form')
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        注册Live Activity推送Token
+        """
+        args = self.parser.parse_args()
+        config = _mobile_push_config()
+        registered = MobilePushStore().register_live_activity(
+            device_id=args.get("device_id"),
+            activity_id=args.get("activity_id"),
+            download_id=args.get("download_id"),
+            push_token=args.get("push_token"),
+            environment=args.get("environment") or config.get("environment") or "development",
+            title=args.get("title") or "",
+            state=args.get("state") or "",
+            progress=args.get("progress") or 0,
+            speed=args.get("speed") or ""
+        )
+        return build_live_activity_registration_response(registered=registered, config=config)
+
+
+@mobile.route('/live-activity/end')
+class MobileLiveActivityEnd(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('device_id', type=str, help='设备ID', location='form', required=True)
+    parser.add_argument('activity_id', type=str, help='Live Activity ID', location='form', required=True)
+    parser.add_argument('reason', type=str, help='结束原因', location='form')
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        结束Live Activity记录
+        """
+        args = self.parser.parse_args()
+        ended = MobilePushStore().mark_activity_ended(
+            device_id=args.get("device_id"),
+            activity_id=args.get("activity_id"),
+            reason=args.get("reason") or "app-ended"
+        )
+        return {
+            "code": 0 if ended else 1,
+            "success": bool(ended),
+            "data": {
+                "activity_ended": bool(ended)
+            }
+        }
+
+
+@mobile.route('/push/settings')
+class MobilePushSettings(ClientResource):
+    @staticmethod
+    def post():
+        """
+        查询移动端推送可用性
+        """
+        return {
+            "code": 0,
+            "success": True,
+            "data": build_push_availability(_mobile_push_config())
+        }
+
+
+@mobile.route('/playback/now')
+class MobilePlaybackNow(ClientResource):
+    @staticmethod
+    def post():
+        """
+        查询当前媒体服务器播放进度
+        """
+        return build_mobile_playback()
+
+
 @rss.route('/info')
 class RssInfo(ClientResource):
     parser = reqparse.RequestParser()
@@ -2183,6 +2340,8 @@ class MessageClientStatus(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('flag', type=str, help='操作类型（interactive/enable）', location='form', required=True)
     parser.add_argument('cid', type=int, help='ID', location='form', required=True)
+    parser.add_argument('checked', type=int, help='是否启用（0/1）', location='form', required=True)
+    parser.add_argument('type', type=str, help='消息渠道类型', location='form')
 
     @message.doc(parser=parser)
     def post(self):

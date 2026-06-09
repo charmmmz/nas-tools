@@ -202,6 +202,50 @@ class MESSAGECLIENT(Base):
     NOTE = Column(Text)
 
 
+class MOBILEDEVICE(Base):
+    __tablename__ = 'MOBILE_DEVICE'
+    __table_args__ = (
+        Index('UN_INDX_MOBILE_DEVICE_ID', 'DEVICE_ID', unique=True),
+    )
+
+    ID = Column(Integer, Sequence('ID'), primary_key=True)
+    DEVICE_ID = Column(Text, index=True)
+    USER_NAME = Column(Text)
+    DEVICE_TOKEN = Column(Text)
+    BUNDLE_ID = Column(Text)
+    ENVIRONMENT = Column(Text)
+    APP_VERSION = Column(Text)
+    ENABLED = Column(Integer)
+    UPDATE_TIME = Column(Text)
+    NOTE = Column(Text)
+
+
+class MOBILELIVEACTIVITY(Base):
+    __tablename__ = 'MOBILE_LIVE_ACTIVITY'
+    __table_args__ = (
+        Index('UN_INDX_MOBILE_LIVE_ACTIVITY_DA', 'DEVICE_ID', 'ACTIVITY_ID', unique=True),
+        Index('INDX_MOBILE_LIVE_ACTIVITY_DOWNLOAD', 'DOWNLOAD_ID'),
+        Index('INDX_MOBILE_LIVE_ACTIVITY_ENDED', 'ENDED'),
+    )
+
+    ID = Column(Integer, Sequence('ID'), primary_key=True)
+    DEVICE_ID = Column(Text, index=True)
+    ACTIVITY_ID = Column(Text, index=True)
+    DOWNLOAD_ID = Column(Text, index=True)
+    PUSH_TOKEN = Column(Text)
+    ENVIRONMENT = Column(Text)
+    TITLE = Column(Text)
+    STATE = Column(Text)
+    PROGRESS = Column(Float)
+    SPEED = Column(Text)
+    LAST_PAYLOAD = Column(Text)
+    LAST_PUSH_TIME = Column(Text)
+    ENDED = Column(Integer)
+    END_REASON = Column(Text)
+    UPDATE_TIME = Column(Text)
+    NOTE = Column(Text)
+
+
 class RSSHISTORY(Base):
     __tablename__ = 'RSS_HISTORY'
 

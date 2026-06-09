@@ -11,6 +11,7 @@ from app.doubansync import DoubanSync
 from app.downloader import Downloader
 from app.helper import MetaHelper
 from app.mediaserver import MediaServer
+from app.mobile_download_monitor import MobileDownloadMonitor
 from app.rss import Rss
 from app.sites import Sites
 from app.subscribe import Subscribe
@@ -200,6 +201,24 @@ class Scheduler:
                                'interval',
                                hours=REFRESH_WALLPAPER_INTERVAL,
                                next_run_time=datetime.datetime.now())
+
+        # 移动端Live Activity下载进度推送
+        mobile_push = {}
+        try:
+            from app.conf import SystemConfig
+            mobile_push = SystemConfig().get_system_config("MobilePush") or {}
+        except Exception as e:
+            log.debug("移动端Live Activity推送配置读取失败：%s" % str(e))
+        if mobile_push and mobile_push.get("enabled") and mobile_push.get("live_activity_updates_enabled", True):
+            try:
+                interval = int(mobile_push.get("poll_interval_seconds") or 15)
+            except Exception:
+                interval = 15
+            interval = min(max(interval, 5), 300)
+            self.SCHEDULER.add_job(MobileDownloadMonitor().run_once,
+                                   'interval',
+                                   seconds=interval)
+            log.info("移动端Live Activity下载进度推送服务启动")
 
         self.SCHEDULER.print_jobs()
 

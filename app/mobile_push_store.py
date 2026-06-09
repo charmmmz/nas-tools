@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+
+import json
+
+from app.mobile_push import normalize_apns_token, now_text
+
+
+class MemoryMobilePushStore:
+    """
+    Lightweight store used by tests and monitor fakes.
+    """
+    def __init__(self):
+        self.devices = {}
+        self.activities = {}
+        self.ended_download_ids = []
+
+    def register_device(self, device_id, user_name, device_token, bundle_id, environment, app_version):
+        token = normalize_apns_token(device_token)
+        self.devices[device_id] = {
+            "device_id": device_id,
+            "user_name": user_name,
+            "device_token": token,
+            "bundle_id": bundle_id,
+            "environment": environment,
+            "app_version": app_version,
+            "enabled": True,
+            "update_time": now_text()
+        }
+        return self.devices[device_id]
+
+    def register_live_activity(self, device_id, activity_id, download_id, push_token,
+                               environment, title, state, progress, speed):
+        token = normalize_apns_token(push_token)
+        key = (device_id, activity_id)
+        self.activities[key] = {
+            "device_id": device_id,
+            "activity_id": activity_id,
+            "download_id": download_id,
+            "push_token": token,
+            "environment": environment,
+            "title": title,
+            "state": state,
+            "progress": progress,
+            "speed": speed,
+            "last_payload": "",
+            "last_push_time": "",
+            "ended": False,
+            "end_reason": "",
+            "update_time": now_text()
+        }
+        return self.activities[key]
+
+    def list_active_activities(self):
+        return [activity for activity in self.activities.values() if not activity.get("ended")]
+
+    def mark_activity_ended(self, device_id, activity_id, reason="finished"):
+        activity = self.activities.get((device_id, activity_id))
+        if not activity:
+            return False
+        activity["ended"] = True
+        activity["end_reason"] = reason
+        activity["update_time"] = now_text()
+        self.ended_download_ids.append(activity.get("download_id"))
+        return True
+
+
+class MobilePushStore:
+    def __init__(self, db=None):
+        if db is None:
+            from app.db import MainDb
+            db = MainDb()
+        self._db = db
+
+    def register_device(self, device_id, user_name, device_token, bundle_id, environment, app_version):
+        from app.db.models import MOBILEDEVICE
+
+        token = normalize_apns_token(device_token)
+        update_time = now_text()
+        record = self._db.query(MOBILEDEVICE).filter(MOBILEDEVICE.DEVICE_ID == device_id).first()
+        if record:
+            record.USER_NAME = user_name
+            record.DEVICE_TOKEN = token
+            record.BUNDLE_ID = bundle_id
+            record.ENVIRONMENT = environment
+            record.APP_VERSION = app_version
+            record.ENABLED = 1
+            record.UPDATE_TIME = update_time
+        else:
+            self._db.insert(MOBILEDEVICE(
+                DEVICE_ID=device_id,
+                USER_NAME=user_name,
+                DEVICE_TOKEN=token,
+                BUNDLE_ID=bundle_id,
+                ENVIRONMENT=environment,
+                APP_VERSION=app_version,
+                ENABLED=1,
+                UPDATE_TIME=update_time
+            ))
+        self._db.commit()
+        return True
+
+    def register_live_activity(self, device_id, activity_id, download_id, push_token,
+                               environment, title, state, progress, speed):
+        from app.db.models import MOBILELIVEACTIVITY
+
+        token = normalize_apns_token(push_token)
+        update_time = now_text()
+        record = self._db.query(MOBILELIVEACTIVITY).filter(
+            MOBILELIVEACTIVITY.DEVICE_ID == device_id,
+            MOBILELIVEACTIVITY.ACTIVITY_ID == activity_id
+        ).first()
+        if record:
+            record.DOWNLOAD_ID = download_id
+            record.PUSH_TOKEN = token
+            record.ENVIRONMENT = environment
+            record.TITLE = title
+            record.STATE = state
+            record.PROGRESS = progress
+            record.SPEED = speed
+            record.ENDED = 0
+            record.END_REASON = ""
+            record.UPDATE_TIME = update_time
+        else:
+            self._db.insert(MOBILELIVEACTIVITY(
+                DEVICE_ID=device_id,
+                ACTIVITY_ID=activity_id,
+                DOWNLOAD_ID=download_id,
+                PUSH_TOKEN=token,
+                ENVIRONMENT=environment,
+                TITLE=title,
+                STATE=state,
+                PROGRESS=progress,
+                SPEED=speed,
+                LAST_PAYLOAD="",
+                LAST_PUSH_TIME="",
+                ENDED=0,
+                END_REASON="",
+                UPDATE_TIME=update_time
+            ))
+        self._db.commit()
+        return True
+
+    def list_active_activities(self):
+        from app.db.models import MOBILEDEVICE, MOBILELIVEACTIVITY
+
+        rows = self._db.query(MOBILELIVEACTIVITY, MOBILEDEVICE).outerjoin(
+            MOBILEDEVICE, MOBILELIVEACTIVITY.DEVICE_ID == MOBILEDEVICE.DEVICE_ID
+        ).filter(MOBILELIVEACTIVITY.ENDED != 1).all()
+        activities = []
+        for activity, device in rows:
+            activities.append({
+                "device_id": activity.DEVICE_ID,
+                "activity_id": activity.ACTIVITY_ID,
+                "download_id": activity.DOWNLOAD_ID,
+                "push_token": activity.PUSH_TOKEN,
+                "device_token": device.DEVICE_TOKEN if device else "",
+                "environment": activity.ENVIRONMENT,
+                "title": activity.TITLE,
+                "state": activity.STATE,
+                "progress": activity.PROGRESS,
+                "speed": activity.SPEED,
+                "last_payload": activity.LAST_PAYLOAD,
+                "last_push_time": activity.LAST_PUSH_TIME,
+                "ended": bool(activity.ENDED),
+                "end_reason": activity.END_REASON,
+                "update_time": activity.UPDATE_TIME
+            })
+        return activities
+
+    def update_activity_push_state(self, device_id, activity_id, payload, pushed_at):
+        from app.db.models import MOBILELIVEACTIVITY
+
+        ret = self._db.query(MOBILELIVEACTIVITY).filter(
+            MOBILELIVEACTIVITY.DEVICE_ID == device_id,
+            MOBILELIVEACTIVITY.ACTIVITY_ID == activity_id
+        ).update({
+            "LAST_PAYLOAD": json.dumps(payload, ensure_ascii=False, sort_keys=True),
+            "LAST_PUSH_TIME": pushed_at,
+            "UPDATE_TIME": now_text()
+        })
+        self._db.commit()
+        return ret
+
+    def mark_activity_ended(self, device_id, activity_id, reason="finished"):
+        from app.db.models import MOBILELIVEACTIVITY
+
+        ret = self._db.query(MOBILELIVEACTIVITY).filter(
+            MOBILELIVEACTIVITY.DEVICE_ID == device_id,
+            MOBILELIVEACTIVITY.ACTIVITY_ID == activity_id
+        ).update({
+            "ENDED": 1,
+            "END_REASON": reason,
+            "UPDATE_TIME": now_text()
+        })
+        self._db.commit()
+        return ret
+
+    def disable_device(self, device_id):
+        from app.db.models import MOBILEDEVICE
+
+        ret = self._db.query(MOBILEDEVICE).filter(
+            MOBILEDEVICE.DEVICE_ID == device_id
+        ).update({
+            "ENABLED": 0,
+            "UPDATE_TIME": now_text()
+        })
+        self._db.commit()
+        return ret
