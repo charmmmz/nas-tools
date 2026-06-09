@@ -115,6 +115,16 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn('value="资源搜索"', users)
         self.assertIn(">搜索历史</span>", users)
 
+    def test_mdblist_settings_page_is_in_navigation(self):
+        navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
+        main = (ROOT_DIR / "web/main.py").read_text(encoding="utf-8")
+        template = (ROOT_DIR / "web/templates/setting/mdblist.html").read_text(encoding="utf-8")
+
+        self.assertIn('name: "MDBList"', navbar)
+        self.assertIn('page: "mdblist"', navbar)
+        self.assertIn("@App.route('/mdblist'", main)
+        self.assertIn("ratings.mdblist_api_key", template)
+
     def test_search_history_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")

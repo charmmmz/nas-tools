@@ -1072,6 +1072,14 @@ def trakt():
                            Config=Config().get_config())
 
 
+# MDBList页面
+@App.route('/mdblist', methods=['POST', 'GET'])
+@login_required
+def mdblist():
+    return render_template("setting/mdblist.html",
+                           Config=Config().get_config())
+
+
 # 下载器页面
 @App.route('/downloader', methods=['POST', 'GET'])
 @login_required

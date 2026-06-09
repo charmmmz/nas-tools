@@ -324,6 +324,11 @@ class RecommendationService:
         cached = self.__apply_cached_poster(card, cache_key)
         cached_image = card.get("image") if cached else ""
         if cached and (cached.get("detail_hydrated") or card.get("backdrop")):
+            if not cached.get("external_ratings_hydrated"):
+                self.__hydrate_external_ratings(card=card,
+                                                mtype=mtype,
+                                                cache_key=cache_key,
+                                                cached=cached)
             return
         tmdbinfo = self._media_factory().get_tmdb_info(mtype=mtype, tmdbid=tmdbid)
         poster_url = _tmdb_poster_url((tmdbinfo or {}).get("poster_path"))
@@ -341,10 +346,7 @@ class RecommendationService:
         tmdb_rating = build_rating("tmdb", (tmdbinfo or {}).get("vote_average"))
         if tmdb_rating:
             card["ratings"] = merge_ratings(card.get("ratings"), [tmdb_rating])
-        if card.get("imdbid"):
-            external_ratings = self._ratings_provider(card.get("imdbid"), mtype)
-            if external_ratings:
-                card["ratings"] = merge_ratings(card.get("ratings"), external_ratings)
+        external_ratings_hydrated = self.__apply_external_ratings(card=card, mtype=mtype)
         if poster_url or backdrop_url or tmdb_rating:
             self.__set_cached_poster(cache_key, {
                 "image": card.get("image"),
@@ -352,8 +354,33 @@ class RecommendationService:
                 "tmdbid": tmdbid,
                 "imdbid": card.get("imdbid"),
                 "ratings": card.get("ratings"),
-                "detail_hydrated": True
+                "detail_hydrated": True,
+                "external_ratings_hydrated": external_ratings_hydrated
             })
+
+    def __hydrate_external_ratings(self, card, mtype, cache_key, cached):
+        if not self.__apply_external_ratings(card=card, mtype=mtype):
+            return
+        cached_value = dict(cached or {})
+        cached_value.update({
+            "image": card.get("image"),
+            "backdrop": card.get("backdrop"),
+            "tmdbid": card.get("tmdbid"),
+            "imdbid": card.get("imdbid"),
+            "ratings": card.get("ratings"),
+            "detail_hydrated": True,
+            "external_ratings_hydrated": True
+        })
+        self.__set_cached_poster(cache_key, cached_value)
+
+    def __apply_external_ratings(self, card, mtype):
+        if not card.get("imdbid"):
+            return False
+        external_ratings = self._ratings_provider(card.get("imdbid"), mtype)
+        if not external_ratings:
+            return False
+        card["ratings"] = merge_ratings(card.get("ratings"), external_ratings)
+        return True
 
     def __hydrate_douban_poster(self, card):
         title = card.get("title")

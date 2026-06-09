@@ -320,6 +320,11 @@ trakt:
   # 【Token过期时间】：Unix时间戳，通过WEB页面授权后自动保存
   expires_at:
 
+# 【配置评分数据源】：配置后首页推荐可展示MDBList提供的外部平台评分
+ratings:
+  # 【MDBList API Key】：在 https://mdblist.com/preferences/#api 获取
+  mdblist_api_key:
+
 # 【配置字幕自动下载】
 subtitle:
   # 【下载渠道】：opensubtitles、chinesesubfinder

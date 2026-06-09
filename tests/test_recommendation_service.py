@@ -173,6 +173,67 @@ class RecommendationServiceTest(TestCase):
         self.assertEqual(cards[0]["image"], "https://image.tmdb.org/t/p/w500/cached.jpg")
         self.assertEqual(media.tmdb_info_calls, [])
 
+    def test_cached_trakt_detail_can_upgrade_external_ratings_without_tmdb_call(self):
+        media = FakeMedia()
+        cache = MemoryPosterCache({
+            "poster:trakt:电影:123": {
+                "image": "https://image.tmdb.org/t/p/w500/cached.jpg",
+                "backdrop": "https://image.tmdb.org/t/p/original/cached.jpg",
+                "tmdbid": 123,
+                "imdbid": "tt1234567",
+                "ratings": [{
+                    "source": "tmdb",
+                    "label": "TMDB",
+                    "value": 7.3,
+                    "max": 10,
+                    "display": "7.3"
+                }],
+                "detail_hydrated": True
+            }
+        })
+        service = RecommendationService(
+            media_factory=lambda: media,
+            poster_cache=cache,
+            max_workers=1,
+            ratings_provider=lambda imdbid, mtype: [{
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86,
+                "max": 100,
+                "display": "86%"
+            }]
+        )
+
+        cards = service.normalize_items([{
+            "id": 123,
+            "title": "Movie",
+            "year": "2026",
+            "type": "MOV",
+            "media_type": "电影",
+            "image": "",
+            "overview": "",
+            "site": "Trakt"
+        }], source="trakt")
+
+        self.assertEqual(media.tmdb_info_calls, [])
+        self.assertEqual(cards[0]["ratings"], [
+            {
+                "source": "tmdb",
+                "label": "TMDB",
+                "value": 7.3,
+                "max": 10,
+                "display": "7.3"
+            },
+            {
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86.0,
+                "max": 100,
+                "display": "86%"
+            }
+        ])
+        self.assertTrue(cache.values["poster:trakt:电影:123"]["external_ratings_hydrated"])
+
     def test_legacy_poster_cache_is_upgraded_without_replacing_cached_image(self):
         media = FakeMedia()
 

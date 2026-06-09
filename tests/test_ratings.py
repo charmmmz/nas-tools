@@ -3,10 +3,11 @@
 from unittest import TestCase
 from urllib.parse import parse_qs, urlparse
 
-from app.media.ratings import fetch_external_ratings, fetch_omdb_ratings
+from app.media.ratings import fetch_external_ratings, fetch_mdblist_ratings, fetch_omdb_ratings
+from app.utils.types import MediaType
 
 
-class FakeResponse:
+class FakeOMDbResponse:
     status_code = 200
 
     def json(self):
@@ -19,18 +20,36 @@ class FakeResponse:
         }
 
 
+class FakeMDBListResponse:
+    status_code = 200
+
+    def json(self):
+        return {
+            "score": 81,
+            "ratings": [
+                {"source": "imdb", "value": 7.6},
+                {"source": "tomatoes", "value": 86},
+                {"source": "popcorn", "value": 91},
+                {"source": "metacritic", "value": 72},
+                {"source": "tmdb", "value": 83},
+                {"source": "trakt", "value": 84}
+            ]
+        }
+
+
 class FakeRequest:
-    def __init__(self):
+    def __init__(self, response):
         self.urls = []
+        self.response = response
 
     def get_res(self, url):
         self.urls.append(url)
-        return FakeResponse()
+        return self.response
 
 
 class RatingProviderTest(TestCase):
     def test_fetch_omdb_ratings_normalizes_supported_sources(self):
-        request = FakeRequest()
+        request = FakeRequest(FakeOMDbResponse())
 
         ratings = fetch_omdb_ratings(imdbid="tt1234567",
                                      api_key="omdb-key",
@@ -63,8 +82,79 @@ class RatingProviderTest(TestCase):
             }
         ])
 
-    def test_fetch_external_ratings_is_disabled_without_omdb_key(self):
+    def test_fetch_mdblist_ratings_normalizes_supported_sources(self):
+        request = FakeRequest(FakeMDBListResponse())
+
+        ratings = fetch_mdblist_ratings(imdbid="tt1234567",
+                                        media_type="movie",
+                                        api_key="mdb-key",
+                                        request=request)
+
+        parsed_url = urlparse(request.urls[0])
+        query = parse_qs(parsed_url.query)
+        self.assertEqual(parsed_url.netloc, "api.mdblist.com")
+        self.assertEqual(parsed_url.path, "/imdb/movie/tt1234567/")
+        self.assertEqual(query["apikey"], ["mdb-key"])
+        self.assertEqual(ratings, [
+            {
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86.0,
+                "max": 100,
+                "display": "86%"
+            },
+            {
+                "source": "rotten_popcorn",
+                "label": "Popcorn",
+                "value": 91.0,
+                "max": 100,
+                "display": "91%"
+            },
+            {
+                "source": "imdb",
+                "label": "IMDb",
+                "value": 7.6,
+                "max": 10,
+                "display": "7.6"
+            },
+            {
+                "source": "metacritic",
+                "label": "MC",
+                "value": 72.0,
+                "max": 100,
+                "display": "72%"
+            },
+            {
+                "source": "mdblist",
+                "label": "MDB",
+                "value": 81.0,
+                "max": 100,
+                "display": "81%"
+            }
+        ])
+
+    def test_fetch_external_ratings_prefers_mdblist_key(self):
+        request = FakeRequest(FakeMDBListResponse())
+
+        ratings = fetch_external_ratings(imdbid="tt1234567",
+                                         media_type="movie",
+                                         config={"ratings": {"mdblist_api_key": "mdb-key"}},
+                                         request=request)
+
+        self.assertEqual(ratings[0]["source"], "rotten_tomatoes")
+        self.assertIn("api.mdblist.com", request.urls[0])
+
+    def test_fetch_external_ratings_uses_show_path_for_tv_media(self):
+        request = FakeRequest(FakeMDBListResponse())
+
+        fetch_external_ratings(imdbid="tt0944947",
+                               media_type=MediaType.TV,
+                               config={"ratings": {"mdblist_api_key": "mdb-key"}},
+                               request=request)
+
+        self.assertEqual(urlparse(request.urls[0]).path, "/imdb/show/tt0944947/")
+
+    def test_fetch_external_ratings_is_disabled_without_mdblist_key(self):
         ratings = fetch_external_ratings(imdbid="tt1234567", config={})
 
         self.assertEqual(ratings, [])
-

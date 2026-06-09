@@ -7,13 +7,51 @@ RATING_LABELS = {
     "trakt": "Trakt",
     "douban": "豆瓣",
     "bangumi": "Bangumi",
+    "mdblist": "MDB",
     "rotten_tomatoes": "RT",
+    "rotten_popcorn": "Popcorn",
     "metacritic": "MC",
+    "metacritic_user": "MC User",
     "imdb": "IMDb",
+    "letterboxd": "Letterboxd",
+    "rogerebert": "Ebert",
+    "myanimelist": "MAL",
     "vote": ""
 }
 
-PERCENT_RATING_SOURCES = {"rotten_tomatoes", "metacritic"}
+PERCENT_RATING_SOURCES = {"mdblist", "rotten_tomatoes", "rotten_popcorn", "metacritic"}
+MDBLIST_RATING_SOURCES = {
+    "imdb",
+    "tomatoes",
+    "popcorn",
+    "metacritic",
+    "metacriticuser",
+    "letterboxd",
+    "rogerebert",
+    "myanimelist",
+}
+MDBLIST_RATING_ORDER = {
+    "rotten_tomatoes": 10,
+    "rotten_popcorn": 20,
+    "imdb": 30,
+    "metacritic": 40,
+    "metacritic_user": 50,
+    "letterboxd": 60,
+    "rogerebert": 70,
+    "myanimelist": 80,
+    "mdblist": 90,
+}
+RATING_MAX_VALUES = {
+    "mdblist": 100,
+    "rotten_tomatoes": 100,
+    "rotten_popcorn": 100,
+    "metacritic": 100,
+    "metacritic_user": 10,
+    "imdb": 10,
+    "letterboxd": 5,
+    "rogerebert": 4,
+    "myanimelist": 10,
+}
 
 
 def build_rating(source, value, label=None, max_value=None, display=None):
@@ -22,7 +60,7 @@ def build_rating(source, value, label=None, max_value=None, display=None):
     if parsed_value is None or parsed_value <= 0:
         return None
 
-    max_value = max_value or (100 if source in PERCENT_RATING_SOURCES else 10)
+    max_value = max_value or RATING_MAX_VALUES.get(source) or (100 if source in PERCENT_RATING_SOURCES else 10)
     label = label if label is not None else RATING_LABELS.get(source, source.upper())
     display = display or format_rating_display(source=source, value=parsed_value)
 
@@ -106,9 +144,21 @@ def normalize_rating_source(source):
         "tomatoes": "rotten_tomatoes",
         "rottentomatoes": "rotten_tomatoes",
         "rotten_tomatoes": "rotten_tomatoes",
+        "popcorn": "rotten_popcorn",
+        "audience": "rotten_popcorn",
+        "metacriticuser": "metacritic_user",
+        "metacritic_user": "metacritic_user",
         "internet_movie_database": "imdb",
         "imdb": "imdb",
-        "metacritic": "metacritic"
+        "metacritic": "metacritic",
+        "mdb": "mdblist",
+        "score": "mdblist",
+        "mdblist": "mdblist",
+        "letterboxd": "letterboxd",
+        "rogerebert": "rogerebert",
+        "roger_ebert": "rogerebert",
+        "mal": "myanimelist",
+        "myanimelist": "myanimelist",
     }
     return aliases.get(source, source)
 
@@ -142,12 +192,62 @@ def fetch_external_ratings(imdbid, media_type=None, config=None, request=None):
     if not imdbid:
         return []
     config = config if config is not None else _load_config()
-    omdb_api_key = _nested_config_value(config, ("ratings", "omdb_api_key")) \
-        or _nested_config_value(config, ("omdb", "api_key")) \
-        or _nested_config_value(config, ("app", "omdb_api_key"))
-    if not omdb_api_key:
+    mdblist_api_key = _nested_config_value(config, ("ratings", "mdblist_api_key")) \
+        or _nested_config_value(config, ("mdblist", "api_key")) \
+        or _nested_config_value(config, ("app", "mdblist_api_key"))
+    if not mdblist_api_key:
         return []
-    return fetch_omdb_ratings(imdbid=imdbid, api_key=omdb_api_key, request=request)
+    return fetch_mdblist_ratings(imdbid=imdbid,
+                                 media_type=media_type,
+                                 api_key=mdblist_api_key,
+                                 request=request)
+
+
+def fetch_mdblist_ratings(imdbid, media_type=None, api_key=None, request=None):
+    if not imdbid or not api_key:
+        return []
+    if request is None:
+        from app.utils import RequestUtils
+        request = RequestUtils(timeout=5)
+
+    mtype = _mdblist_media_type(media_type)
+    url = "https://api.mdblist.com/imdb/%s/%s/?%s" % (
+        mtype,
+        imdbid,
+        urlencode({"apikey": api_key})
+    )
+    try:
+        response = request.get_res(url)
+        if not response or response.status_code != 200:
+            return []
+        data = response.json() or {}
+    except Exception:
+        return []
+
+    return normalize_mdblist_ratings(data)
+
+
+def normalize_mdblist_ratings(data):
+    if not isinstance(data, dict):
+        return []
+
+    result = []
+    for item in data.get("ratings") or []:
+        if not isinstance(item, dict):
+            continue
+        source = str(item.get("source") or "").strip().lower()
+        if source not in MDBLIST_RATING_SOURCES:
+            continue
+        rating = build_rating(source=source, value=item.get("value"))
+        if rating:
+            result.append(rating)
+
+    score_rating = build_rating(source="mdblist", value=data.get("score"))
+    if score_rating:
+        result.append(score_rating)
+
+    return sorted(merge_ratings(result),
+                  key=lambda rating: MDBLIST_RATING_ORDER.get(rating.get("source"), 999))
 
 
 def fetch_omdb_ratings(imdbid, api_key, request=None):
@@ -183,6 +283,14 @@ def fetch_omdb_ratings(imdbid, api_key, request=None):
         if rating:
             ratings.append(rating)
     return ratings
+
+
+def _mdblist_media_type(media_type):
+    value = getattr(media_type, "value", media_type)
+    text = str(value or "").strip().lower()
+    if text in ("show", "tv", "电视剧", "tv_series", "series"):
+        return "show"
+    return "movie"
 
 
 def _load_config():
