@@ -77,6 +77,20 @@ final class HomeStoreTests: XCTestCase {
 
         XCTAssertEqual(badges.map(\.source), ["tmdb", "rotten_tomatoes", "trakt"])
         XCTAssertEqual(badges.map(\.title), ["TMDB 7.4", "RT 86%", "Trakt 8.2"])
+        XCTAssertEqual(badges.map(\.displayText), ["7.4", "86%", "8.2"])
+        XCTAssertEqual(badges.map(\.logoAssetName), [
+            "rating-tmdb",
+            "rating-rotten_tomatoes",
+            "rating-trakt"
+        ])
+    }
+
+    func testHomeDetailRatingMapsKnownLogoAssets() {
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "imdb"), "rating-imdb")
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "tomatoes"), "rating-rotten_tomatoes")
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "popcorn"), "rating-rotten_popcorn")
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "mdblist"), "rating-mdblist")
+        XCTAssertNil(HomeRatingLogo.assetName(for: "unknown"))
     }
 
     func testHomeDetailRatingFallsBackToLegacyVote() {
@@ -94,6 +108,58 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "3", title: "Missing", voteText: nil)).isEmpty)
     }
 
+    func testHomePosterRatingUsesOnlyRequestedSource() {
+        let item = makeItem(
+            id: "1",
+            title: "Mixed",
+            voteText: nil,
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.4, maxValue: 10, displayText: "7.4"),
+                HomeMediaRating(source: "trakt", label: "Trakt", value: 82, maxValue: 100, displayText: "82%")
+            ]
+        )
+
+        let tmdbBadge = HomePosterRating.badge(for: item, source: "tmdb")
+        let traktBadge = HomePosterRating.badge(for: item, source: "trakt")
+
+        XCTAssertEqual(tmdbBadge?.source, "tmdb")
+        XCTAssertEqual(tmdbBadge?.displayText, "7.4")
+        XCTAssertEqual(tmdbBadge?.logoAssetName, "rating-tmdb")
+        XCTAssertEqual(traktBadge?.source, "trakt")
+        XCTAssertEqual(traktBadge?.displayText, "82%")
+        XCTAssertEqual(traktBadge?.logoAssetName, "rating-trakt")
+    }
+
+    func testHomePosterRatingFallsBackToRequestedSourceVote() {
+        let item = makeItem(id: "1", title: "Legacy", voteText: "8.1", ratings: [])
+
+        let badge = HomePosterRating.badge(for: item, source: "tmdb")
+
+        XCTAssertEqual(badge?.source, "tmdb")
+        XCTAssertEqual(badge?.title, "TMDB 8.1")
+        XCTAssertEqual(badge?.displayText, "8.1")
+        XCTAssertEqual(badge?.logoAssetName, "rating-tmdb")
+    }
+
+    func testHomePosterRatingDoesNotShowMismatchedSourceWithoutVoteFallback() {
+        let item = makeItem(
+            id: "1",
+            title: "External",
+            voteText: nil,
+            ratings: [
+                HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%")
+            ]
+        )
+
+        XCTAssertNil(HomePosterRating.badge(for: item, source: "tmdb"))
+    }
+
+    func testHomeFeedGroupPosterRatingSourcesMatchFeedProvider() {
+        XCTAssertEqual(HomeFeedGroup.recommend.posterRatingSource, "trakt")
+        XCTAssertEqual(HomeFeedGroup.trending.posterRatingSource, "tmdb")
+        XCTAssertEqual(HomeFeedGroup.popular.posterRatingSource, "tmdb")
+    }
+
     func testHomeDetailSubtitleOmitsLegacyRating() {
         let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
 
@@ -102,6 +168,24 @@ final class HomeStoreTests: XCTestCase {
 
     func testPosterLayoutUsesFullPosterAspectRatio() {
         XCTAssertEqual(HomePosterLayout.posterAspectRatio, 2.0 / 3.0)
+    }
+
+    func testPlaybackDisplayNormalizesProgress() {
+        XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: -4)), 0)
+        XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: 52.5)), 0.525)
+        XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: 145)), 1)
+    }
+
+    func testPlaybackDisplayPrefersServerSubtitleForTimeText() {
+        let session = makePlaybackSession(subtitle: "12:00 / 52:00", positionSeconds: 120, durationSeconds: 600)
+
+        XCTAssertEqual(PlaybackDisplay.timeText(for: session), "12:00 / 52:00")
+    }
+
+    func testPlaybackDisplayFormatsDurationFallback() {
+        let session = makePlaybackSession(subtitle: nil, positionSeconds: 65, durationSeconds: 3661)
+
+        XCTAssertEqual(PlaybackDisplay.timeText(for: session), "1:05 / 1:01:01")
     }
 
     func testInitialLoadUsesTrendingTodayWithoutRegion() async {
@@ -304,6 +388,22 @@ private func makeItem(
         ratings: ratings,
         posterPath: posterPath,
         overview: "Overview"
+    )
+}
+
+private func makePlaybackSession(
+    subtitle: String? = nil,
+    positionSeconds: Int = 0,
+    durationSeconds: Int = 0,
+    progress: Double = 0
+) -> MobilePlaybackSession {
+    MobilePlaybackSession(
+        sessionID: "session",
+        title: "Movie",
+        subtitle: subtitle,
+        positionSeconds: positionSeconds,
+        durationSeconds: durationSeconds,
+        progress: progress
     )
 }
 

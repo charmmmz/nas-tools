@@ -1,0 +1,129 @@
+import XCTest
+@testable import NASTOOLMobile
+
+@MainActor
+final class SettingsStoreTests: XCTestCase {
+    func testLoadSettingsUpdatesSections() async {
+        let api = SettingsAPISpy()
+        api.settings = MobileSettings(
+            serviceStatus: [
+                MobileServiceStatus(id: "downloader.qbittorrent", group: "downloaders", name: "Qbittorrent", subtitle: "127.0.0.1:8080", configured: true, testCommand: "app.downloader.client.qbittorrent|Qbittorrent")
+            ],
+            downloadSettings: [
+                MobileDownloadSetting(id: "1", name: "Movies", downloader: "Qbittorrent", category: "movie", isDefault: true)
+            ],
+            notificationClients: [
+                MobileNotificationClient(id: "7", name: "TG", type: "telegram", typeName: "Telegram", enabled: true, interactive: false, switchCount: 2)
+            ],
+            externalServices: [
+                MobileExternalService(id: "trakt", name: "Trakt", configured: true, authorized: true)
+            ]
+        )
+        let store = SettingsStore(api: api)
+
+        await store.load()
+
+        XCTAssertEqual(api.fetchCallCount, 1)
+        XCTAssertEqual(store.settings?.serviceStatus.map(\.name), ["Qbittorrent"])
+        XCTAssertEqual(store.settings?.downloadSettings.first?.id, "1")
+        XCTAssertEqual(store.settings?.notificationClients.first?.enabled, true)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertNil(store.errorMessage)
+    }
+
+    func testTestServiceUsesConfiguredCommand() async {
+        let api = SettingsAPISpy()
+        let store = SettingsStore(api: api)
+        let service = MobileServiceStatus(
+            id: "indexer.jackett",
+            group: "indexers",
+            name: "Jackett",
+            subtitle: "http://127.0.0.1:9117",
+            configured: true,
+            testCommand: "app.indexer.client.jackett|Jackett"
+        )
+
+        await store.test(service)
+
+        XCTAssertEqual(api.testedCommands, ["app.indexer.client.jackett|Jackett"])
+        XCTAssertEqual(store.testResults["indexer.jackett"], true)
+    }
+
+    func testSetDefaultDownloadSettingReloadsSettings() async {
+        let api = SettingsAPISpy()
+        let store = SettingsStore(api: api)
+
+        await store.setDefaultDownloadSetting("2")
+
+        XCTAssertEqual(api.defaultDownloadSettingIDs, ["2"])
+        XCTAssertEqual(api.fetchCallCount, 1)
+    }
+
+    func testToggleNotificationClientReloadsSettings() async {
+        let api = SettingsAPISpy()
+        let store = SettingsStore(api: api)
+        let client = MobileNotificationClient(
+            id: "7",
+            name: "TG",
+            type: "telegram",
+            typeName: "Telegram",
+            enabled: false,
+            interactive: false,
+            switchCount: 1
+        )
+
+        await store.setNotification(client, enabled: true)
+
+        XCTAssertEqual(api.notificationStatusRequests, [
+            SettingsAPISpy.NotificationStatusRequest(id: "7", type: "telegram", enabled: true)
+        ])
+        XCTAssertEqual(api.fetchCallCount, 1)
+    }
+}
+
+private final class SettingsAPISpy: SettingsAPI, @unchecked Sendable {
+    struct NotificationStatusRequest: Equatable {
+        let id: String
+        let type: String
+        let enabled: Bool
+    }
+
+    var settings = MobileSettings(serviceStatus: [], downloadSettings: [], notificationClients: [], externalServices: [])
+    var fetchCallCount = 0
+    var testedCommands: [String] = []
+    var defaultDownloadSettingIDs: [String] = []
+    var notificationStatusRequests: [NotificationStatusRequest] = []
+    var error: Error?
+
+    func fetchMobileSettings() async throws -> MobileSettingsResponse {
+        if let error {
+            throw error
+        }
+        fetchCallCount += 1
+        return MobileSettingsResponse(code: 0, success: true, message: nil, settings: settings)
+    }
+
+    func testConfig(command: String) async throws -> NastoolCommandResponse {
+        if let error {
+            throw error
+        }
+        testedCommands.append(command)
+        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func setDefaultDownloadSetting(id: String) async throws -> NastoolCommandResponse {
+        if let error {
+            throw error
+        }
+        defaultDownloadSettingIDs.append(id)
+        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func setMessageClientEnabled(id: String, type: String, enabled: Bool) async throws -> NastoolCommandResponse {
+        if let error {
+            throw error
+        }
+        notificationStatusRequests.append(NotificationStatusRequest(id: id, type: type, enabled: enabled))
+        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+}

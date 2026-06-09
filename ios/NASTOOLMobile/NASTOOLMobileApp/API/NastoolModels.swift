@@ -156,6 +156,278 @@ struct NastoolCommandResponse: Decodable, Equatable {
     }
 }
 
+struct MobileSettingsResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let message: String?
+    let settings: MobileSettings
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case success
+        case message
+        case settings
+        case data
+    }
+
+    init(code: Int, success: Bool?, message: String?, settings: MobileSettings) {
+        self.code = code
+        self.success = success
+        self.message = message
+        self.settings = settings
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        code = try container.decode(Int.self, forKey: .code)
+        success = try? container.decode(Bool.self, forKey: .success)
+        message = try? container.decode(String.self, forKey: .message)
+        if let nestedSettings = try? container.decode(MobileSettings.self, forKey: .data) {
+            settings = nestedSettings
+        } else {
+            settings = try container.decode(MobileSettings.self, forKey: .settings)
+        }
+    }
+}
+
+struct MobileSettings: Decodable, Equatable {
+    let serviceStatus: [MobileServiceStatus]
+    let downloadSettings: [MobileDownloadSetting]
+    let notificationClients: [MobileNotificationClient]
+    let externalServices: [MobileExternalService]
+
+    enum CodingKeys: String, CodingKey {
+        case serviceStatus = "service_status"
+        case downloadSettings = "download_settings"
+        case notificationClients = "notification_clients"
+        case externalServices = "external_services"
+    }
+
+    init(
+        serviceStatus: [MobileServiceStatus],
+        downloadSettings: [MobileDownloadSetting],
+        notificationClients: [MobileNotificationClient],
+        externalServices: [MobileExternalService]
+    ) {
+        self.serviceStatus = serviceStatus
+        self.downloadSettings = downloadSettings
+        self.notificationClients = notificationClients
+        self.externalServices = externalServices
+    }
+}
+
+struct MobileServiceStatus: Decodable, Equatable, Identifiable, Hashable {
+    let id: String
+    let group: String
+    let name: String
+    let subtitle: String
+    let configured: Bool
+    let testCommand: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case group
+        case name
+        case subtitle
+        case configured
+        case testCommand = "test_command"
+    }
+}
+
+struct MobileDownloadSetting: Decodable, Equatable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let downloader: String
+    let category: String
+    let isDefault: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case downloader
+        case category
+        case isDefault = "is_default"
+    }
+}
+
+struct MobileNotificationClient: Decodable, Equatable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let type: String
+    let typeName: String
+    let enabled: Bool
+    let interactive: Bool
+    let switchCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case type
+        case typeName = "type_name"
+        case enabled
+        case interactive
+        case switchCount = "switch_count"
+    }
+}
+
+struct MobileExternalService: Decodable, Equatable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let configured: Bool
+    let authorized: Bool
+}
+
+struct MobilePushRegistrationResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let data: MobilePushRegistration
+}
+
+struct MobilePushRegistration: Decodable, Equatable {
+    let deviceRegistered: Bool
+    let activityRegistered: Bool?
+    let pushAvailable: Bool
+    let enabled: Bool?
+    let bundleID: String
+    let environment: String
+
+    enum CodingKeys: String, CodingKey {
+        case deviceRegistered = "device_registered"
+        case activityRegistered = "activity_registered"
+        case pushAvailable = "push_available"
+        case enabled
+        case bundleID = "bundle_id"
+        case environment
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        deviceRegistered = try container.decodeFlexibleBoolIfPresent(forKey: .deviceRegistered) ?? false
+        activityRegistered = try container.decodeFlexibleBoolIfPresent(forKey: .activityRegistered)
+        pushAvailable = try container.decodeFlexibleBoolIfPresent(forKey: .pushAvailable) ?? false
+        enabled = try container.decodeFlexibleBoolIfPresent(forKey: .enabled)
+        bundleID = try container.decodeIfPresent(String.self, forKey: .bundleID) ?? ""
+        environment = try container.decodeIfPresent(String.self, forKey: .environment) ?? ""
+    }
+}
+
+struct MobileLiveActivityRegistrationResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let data: MobileLiveActivityRegistration
+}
+
+struct MobileLiveActivityRegistration: Decodable, Equatable {
+    let activityRegistered: Bool
+    let pushAvailable: Bool
+    let enabled: Bool?
+    let bundleID: String
+    let environment: String
+
+    enum CodingKeys: String, CodingKey {
+        case activityRegistered = "activity_registered"
+        case pushAvailable = "push_available"
+        case enabled
+        case bundleID = "bundle_id"
+        case environment
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        activityRegistered = try container.decodeFlexibleBoolIfPresent(forKey: .activityRegistered) ?? false
+        pushAvailable = try container.decodeFlexibleBoolIfPresent(forKey: .pushAvailable) ?? false
+        enabled = try container.decodeFlexibleBoolIfPresent(forKey: .enabled)
+        bundleID = try container.decodeIfPresent(String.self, forKey: .bundleID) ?? ""
+        environment = try container.decodeIfPresent(String.self, forKey: .environment) ?? ""
+    }
+}
+
+struct MobilePlaybackResponse: Decodable, Equatable {
+    let code: Int
+    let result: [MobilePlaybackSession]
+}
+
+struct MobilePlaybackSession: Decodable, Equatable, Identifiable {
+    let server: String
+    let sessionID: String
+    let user: String
+    let device: String
+    let client: String
+    let title: String
+    let subtitle: String?
+    let state: String
+    let positionSeconds: Int
+    let durationSeconds: Int
+    let progress: Double
+    let imagePath: String?
+    let updatedAt: String?
+
+    var id: String { sessionID }
+
+    enum CodingKeys: String, CodingKey {
+        case server
+        case sessionID = "session_id"
+        case user
+        case device
+        case client
+        case title
+        case subtitle
+        case state
+        case positionSeconds = "position_seconds"
+        case durationSeconds = "duration_seconds"
+        case progress
+        case imagePath = "image"
+        case updatedAt = "updated_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        server = try container.decodeIfPresent(String.self, forKey: .server) ?? ""
+        sessionID = try container.decodeFlexibleString(forKey: .sessionID)
+        user = try container.decodeIfPresent(String.self, forKey: .user) ?? ""
+        device = try container.decodeIfPresent(String.self, forKey: .device) ?? ""
+        client = try container.decodeIfPresent(String.self, forKey: .client) ?? ""
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
+        state = try container.decodeIfPresent(String.self, forKey: .state) ?? ""
+        positionSeconds = try container.decodeFlexibleIntIfPresent(forKey: .positionSeconds) ?? 0
+        durationSeconds = try container.decodeFlexibleIntIfPresent(forKey: .durationSeconds) ?? 0
+        progress = try container.decodeFlexibleDoubleIfPresent(forKey: .progress) ?? 0
+        imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+    }
+
+    init(
+        server: String = "",
+        sessionID: String,
+        user: String = "",
+        device: String = "",
+        client: String = "",
+        title: String,
+        subtitle: String? = nil,
+        state: String = "",
+        positionSeconds: Int = 0,
+        durationSeconds: Int = 0,
+        progress: Double = 0,
+        imagePath: String? = nil,
+        updatedAt: String? = nil
+    ) {
+        self.server = server
+        self.sessionID = sessionID
+        self.user = user
+        self.device = device
+        self.client = client
+        self.title = title
+        self.subtitle = subtitle
+        self.state = state
+        self.positionSeconds = positionSeconds
+        self.durationSeconds = durationSeconds
+        self.progress = progress
+        self.imagePath = imagePath
+        self.updatedAt = updatedAt
+    }
+}
+
 struct DownloadInfoResponse: Decodable, Equatable {
     let retcode: Int
     let torrents: [DownloadTask]

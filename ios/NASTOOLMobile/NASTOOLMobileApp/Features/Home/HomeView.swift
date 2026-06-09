@@ -1,10 +1,11 @@
 import SwiftUI
 import UIKit
 
-typealias HomeViewAPI = HomeAPI & HomeDetailAPI
+typealias HomeViewAPI = HomeAPI & HomeDetailAPI & PlaybackAPI
 
 struct HomeView: View {
     @State private var store: HomeStore
+    @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
     @State private var selectedItem: HomePosterItem?
 
@@ -13,6 +14,7 @@ struct HomeView: View {
 
     init(api: any HomeViewAPI, imageBaseURL: URL? = nil) {
         _store = State(initialValue: HomeStore(api: api))
+        _playbackStore = State(initialValue: PlaybackStore(api: api))
         self.detailAPI = api
         self.imageBaseURL = imageBaseURL
     }
@@ -31,6 +33,14 @@ struct HomeView: View {
                     }
                 )
 
+                if !playbackStore.sessions.isEmpty {
+                    CurrentPlaybackSection(
+                        sessions: playbackStore.sessions,
+                        imageBaseURL: imageBaseURL
+                    )
+                    .padding(.horizontal)
+                }
+
                 if let errorMessage = store.errorMessage {
                     Text(errorMessage)
                         .font(.footnote)
@@ -46,6 +56,7 @@ struct HomeView: View {
                 } else {
                     HomePosterWall(
                         items: store.items,
+                        ratingSource: store.selectedGroup.posterRatingSource,
                         imageBaseURL: imageBaseURL,
                         onSelect: { item in
                             selectedItem = item
@@ -84,9 +95,11 @@ struct HomeView: View {
         }
         .refreshable {
             await store.loadInitial()
+            await playbackStore.load()
         }
         .task {
             await store.loadInitial()
+            await playbackStore.load()
         }
         .sheet(isPresented: $isShowingRegionSheet) {
             HomeRegionSelectionSheet(
@@ -157,6 +170,147 @@ struct HomeView: View {
     }
 }
 
+private struct CurrentPlaybackSection: View {
+    let sessions: [MobilePlaybackSession]
+    let imageBaseURL: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("正在播放")
+                .font(.headline)
+
+            VStack(spacing: 0) {
+                ForEach(sessions) { session in
+                    CurrentPlaybackRow(session: session, imageBaseURL: imageBaseURL)
+
+                    if session.id != sessions.last?.id {
+                        Divider()
+                            .padding(.leading, 74)
+                    }
+                }
+            }
+            .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+            )
+        }
+    }
+}
+
+private struct CurrentPlaybackRow: View {
+    let session: MobilePlaybackSession
+    let imageBaseURL: URL?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            HomeRemoteImage(
+                path: session.imagePath,
+                baseURL: imageBaseURL,
+                contentMode: .fit
+            )
+            .aspectRatio(HomePosterLayout.posterAspectRatio, contentMode: .fit)
+            .frame(width: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(session.title.isEmpty ? "正在播放" : session.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+
+                    Spacer(minLength: 8)
+
+                    Label(PlaybackDisplay.stateText(for: session), systemImage: PlaybackDisplay.stateIcon(for: session))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .labelStyle(.titleAndIcon)
+                        .lineLimit(1)
+                }
+
+                Text(PlaybackDisplay.detailText(for: session))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                ProgressView(value: PlaybackDisplay.progressValue(for: session))
+                    .tint(.accentColor)
+
+                Text(PlaybackDisplay.timeText(for: session))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+enum PlaybackDisplay {
+    static func progressValue(for session: MobilePlaybackSession) -> Double {
+        min(1, max(0, session.progress / 100))
+    }
+
+    static func detailText(for session: MobilePlaybackSession) -> String {
+        [
+            session.user,
+            session.device,
+            session.client
+        ]
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+        .joined(separator: " / ")
+    }
+
+    static func timeText(for session: MobilePlaybackSession) -> String {
+        if let subtitle = session.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !subtitle.isEmpty {
+            return subtitle
+        }
+
+        guard session.durationSeconds > 0 else {
+            return "\(Int(session.progress.rounded()))%"
+        }
+
+        return "\(format(seconds: session.positionSeconds)) / \(format(seconds: session.durationSeconds))"
+    }
+
+    static func stateText(for session: MobilePlaybackSession) -> String {
+        switch session.state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "paused", "pause":
+            return "暂停"
+        case "idle", "stopped", "stop":
+            return "停止"
+        default:
+            return "播放"
+        }
+    }
+
+    static func stateIcon(for session: MobilePlaybackSession) -> String {
+        switch session.state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "paused", "pause":
+            return "pause.fill"
+        case "idle", "stopped", "stop":
+            return "stop.fill"
+        default:
+            return "play.fill"
+        }
+    }
+
+    private static func format(seconds: Int) -> String {
+        let safeSeconds = max(0, seconds)
+        let hours = safeSeconds / 3600
+        let minutes = (safeSeconds % 3600) / 60
+        let remainingSeconds = safeSeconds % 60
+
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
+        }
+        return String(format: "%d:%02d", minutes, remainingSeconds)
+    }
+}
+
 private struct HomeHeader: View {
     @Binding var groupSelection: HomeFeedGroup
     @Binding var filterSelection: HomeFeedFilter
@@ -204,6 +358,7 @@ private struct HomePosterWall: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     let items: [HomePosterItem]
+    let ratingSource: String?
     let imageBaseURL: URL?
     let onSelect: (HomePosterItem) -> Void
     let onLastItemAppear: () -> Void
@@ -220,6 +375,7 @@ private struct HomePosterWall: View {
                         } label: {
                             HomePosterCard(
                                 item: item,
+                                ratingSource: ratingSource,
                                 imageBaseURL: imageBaseURL
                             )
                         }
@@ -255,6 +411,17 @@ private struct HomePosterWall: View {
     }
 }
 
+extension HomeFeedGroup {
+    var posterRatingSource: String {
+        switch self {
+        case .recommend:
+            "trakt"
+        case .trending, .popular:
+            "tmdb"
+        }
+    }
+}
+
 enum HomePosterLayout {
     static let posterAspectRatio: CGFloat = 2.0 / 3.0
 }
@@ -262,8 +429,129 @@ enum HomePosterLayout {
 struct HomeDetailRatingBadge: Equatable, Hashable, Identifiable {
     let source: String
     let title: String
+    let displayText: String
+    let logoAssetName: String?
 
     var id: String { "\(source)-\(title)" }
+}
+
+enum HomeRatingLogo {
+    static func assetName(for source: String) -> String? {
+        switch normalizedSource(for: source) {
+        case "tmdb":
+            return "rating-tmdb"
+        case "trakt":
+            return "rating-trakt"
+        case "douban":
+            return "rating-douban"
+        case "bangumi":
+            return "rating-bangumi"
+        case "mdblist":
+            return "rating-mdblist"
+        case "rotten_tomatoes":
+            return "rating-rotten_tomatoes"
+        case "rotten_popcorn":
+            return "rating-rotten_popcorn"
+        case "metacritic":
+            return "rating-metacritic"
+        case "metacritic_user":
+            return "rating-metacritic_user"
+        case "imdb":
+            return "rating-imdb"
+        case "letterboxd":
+            return "rating-letterboxd"
+        case "rogerebert":
+            return "rating-rogerebert"
+        case "myanimelist":
+            return "rating-myanimelist"
+        case "vote":
+            return "rating-vote"
+        default:
+            return nil
+        }
+    }
+
+    static func normalizedSource(for source: String) -> String {
+        switch source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: " ", with: "_") {
+        case "tomatoes", "rt", "rottentomatoes":
+            return "rotten_tomatoes"
+        case "popcorn", "audience":
+            return "rotten_popcorn"
+        case "metacriticuser":
+            return "metacritic_user"
+        case "mdb":
+            return "mdblist"
+        case "mal":
+            return "myanimelist"
+        case "roger_ebert":
+            return "rogerebert"
+        default:
+            return source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: " ", with: "_")
+        }
+    }
+}
+
+enum HomePosterRating {
+    static func badge(for item: HomePosterItem, source: String?) -> HomeDetailRatingBadge? {
+        let requestedSource = HomeRatingLogo.normalizedSource(for: source ?? "")
+        if !requestedSource.isEmpty {
+            if let explicitBadge = item.ratings.compactMap({ badge(for: $0, matching: requestedSource) }).first {
+                return explicitBadge
+            }
+            return fallbackBadge(for: item, source: requestedSource)
+        }
+
+        return HomeDetailRating.badges(for: item, limit: 1).first
+    }
+
+    private static func badge(for rating: HomeMediaRating, matching requestedSource: String) -> HomeDetailRatingBadge? {
+        let ratingSource = HomeRatingLogo.normalizedSource(for: rating.source)
+        guard ratingSource == requestedSource else {
+            return nil
+        }
+        let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !displayText.isEmpty, displayText != "0" else {
+            return nil
+        }
+        let label = rating.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = label.isEmpty ? displayText : "\(label) \(displayText)"
+        return HomeDetailRatingBadge(
+            source: rating.source,
+            title: title,
+            displayText: displayText,
+            logoAssetName: HomeRatingLogo.assetName(for: rating.source)
+        )
+    }
+
+    private static func fallbackBadge(for item: HomePosterItem, source: String) -> HomeDetailRatingBadge? {
+        guard let voteText = item.voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !voteText.isEmpty,
+              voteText != "0" else {
+            return nil
+        }
+        let label = displayName(for: source)
+        return HomeDetailRatingBadge(
+            source: source,
+            title: "\(label) \(voteText)",
+            displayText: voteText,
+            logoAssetName: HomeRatingLogo.assetName(for: source)
+        )
+    }
+
+    private static func displayName(for source: String) -> String {
+        switch HomeRatingLogo.normalizedSource(for: source) {
+        case "tmdb":
+            "TMDB"
+        case "trakt":
+            "Trakt"
+        case "douban":
+            "Douban"
+        case "bangumi":
+            "Bangumi"
+        default:
+            source.uppercased()
+        }
+    }
 }
 
 enum HomeDetailRating {
@@ -275,7 +563,12 @@ enum HomeDetailRating {
             }
             let label = rating.label.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = label.isEmpty ? displayText : "\(label) \(displayText)"
-            return HomeDetailRatingBadge(source: rating.source, title: title)
+            return HomeDetailRatingBadge(
+                source: rating.source,
+                title: title,
+                displayText: displayText,
+                logoAssetName: HomeRatingLogo.assetName(for: rating.source)
+            )
         }
         if !explicitBadges.isEmpty {
             return Array(explicitBadges.prefix(max(0, limit)))
@@ -286,7 +579,14 @@ enum HomeDetailRating {
               voteText != "0" else {
             return []
         }
-        return [HomeDetailRatingBadge(source: "vote", title: voteText)]
+        return [
+            HomeDetailRatingBadge(
+                source: "vote",
+                title: voteText,
+                displayText: voteText,
+                logoAssetName: HomeRatingLogo.assetName(for: "vote")
+            )
+        ]
     }
 }
 
@@ -302,6 +602,7 @@ enum HomeDetailSubtitle {
 
 private struct HomePosterCard: View {
     let item: HomePosterItem
+    let ratingSource: String?
     let imageBaseURL: URL?
 
     var body: some View {
@@ -318,6 +619,17 @@ private struct HomePosterCard: View {
                 startPoint: .center,
                 endPoint: .bottom
             )
+
+            if let badge = HomePosterRating.badge(for: item, source: ratingSource) {
+                VStack {
+                    HStack {
+                        Spacer()
+                        HomePosterRatingBadgeView(badge: badge)
+                    }
+                    Spacer()
+                }
+                .padding(9)
+            }
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -354,22 +666,68 @@ private struct HomePosterCard: View {
     }
 }
 
+private struct HomePosterRatingBadgeView: View {
+    let badge: HomeDetailRatingBadge
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let logoAssetName = badge.logoAssetName {
+                Image(logoAssetName)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 13, height: 13)
+                    .padding(2)
+                    .background(.white.opacity(0.94), in: Circle())
+            }
+
+            Text(badge.logoAssetName == nil ? badge.title : badge.displayText)
+                .font(.caption2.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.62), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+        .accessibilityLabel(badge.title)
+    }
+}
+
 private struct HomeDetailRatingBadgeView: View {
     let badge: HomeDetailRatingBadge
 
     var body: some View {
-        Text(badge.title)
-            .font(.caption.weight(.bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.82)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.white.opacity(0.12), in: Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(.white.opacity(0.16), lineWidth: 1)
-            )
+        HStack(spacing: 6) {
+            if let logoAssetName = badge.logoAssetName {
+                Image(logoAssetName)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .padding(3)
+                    .background(.white.opacity(0.92), in: Circle())
+            }
+
+            Text(badge.logoAssetName == nil ? badge.title : badge.displayText)
+                .font(.caption.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.12), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(.white.opacity(0.16), lineWidth: 1)
+        )
+        .accessibilityLabel(badge.title)
     }
 }
 
@@ -1077,5 +1435,25 @@ private struct PreviewHomeAPI: HomeViewAPI {
 
     func addSubscription(_ request: AddSubscriptionRequest) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func fetchCurrentPlayback() async throws -> MobilePlaybackResponse {
+        MobilePlaybackResponse(
+            code: 0,
+            result: [
+                MobilePlaybackSession(
+                    server: "emby",
+                    sessionID: "preview",
+                    user: "Charm",
+                    device: "Living Room",
+                    client: "Emby",
+                    title: "The Electric State",
+                    subtitle: "18:23 / 01:42:00",
+                    state: "playing",
+                    progress: 18.0,
+                    imagePath: nil
+                )
+            ]
+        )
     }
 }

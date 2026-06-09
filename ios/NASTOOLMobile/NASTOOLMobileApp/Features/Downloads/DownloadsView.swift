@@ -6,6 +6,7 @@ struct DownloadsView: View {
 
     init(api: DownloadsAPI) {
         _store = State(initialValue: DownloadsStore(api: api))
+        _liveActivityController = State(initialValue: LiveActivityController(mobilePushAPI: api as? MobilePushAPI))
     }
 
     var body: some View {

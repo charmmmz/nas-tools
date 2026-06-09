@@ -274,6 +274,112 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertTrue(response.isSuccess)
     }
 
+    func testFetchMobileSettingsPostsSettingsEndpointAndDecodesSections() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/settings")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "service_status": [
+                  {
+                    "id": "downloader.qbittorrent",
+                    "group": "downloaders",
+                    "name": "Qbittorrent",
+                    "subtitle": "127.0.0.1:8080",
+                    "configured": true,
+                    "test_command": "app.downloader.client.qbittorrent|Qbittorrent"
+                  }
+                ],
+                "download_settings": [
+                  {
+                    "id": "1",
+                    "name": "Movies",
+                    "downloader": "Qbittorrent",
+                    "category": "movie",
+                    "is_default": true
+                  }
+                ],
+                "notification_clients": [
+                  {
+                    "id": "7",
+                    "name": "TG",
+                    "type": "telegram",
+                    "type_name": "Telegram",
+                    "enabled": true,
+                    "interactive": false,
+                    "switch_count": 2
+                  }
+                ],
+                "external_services": [
+                  {
+                    "id": "trakt",
+                    "name": "Trakt",
+                    "configured": true,
+                    "authorized": true
+                  }
+                ]
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchMobileSettings()
+
+        XCTAssertEqual(response.settings.serviceStatus.map(\.name), ["Qbittorrent"])
+        XCTAssertEqual(response.settings.downloadSettings.first?.isDefault, true)
+        XCTAssertEqual(response.settings.notificationClients.first?.switchCount, 2)
+        XCTAssertEqual(response.settings.externalServices.first?.id, "trakt")
+    }
+
+    func testSettingsActionsPostExpectedForms() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+        var requests: [String] = []
+
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            let body = String(data: try requestBodyData(from: request), encoding: .utf8) ?? ""
+            requests.append("\(path)|\(body)")
+            let data = Data("""
+            {"code": 0, "success": true, "message": "", "data": {}}
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        _ = try await client.testConfig(command: "app.indexer.client.jackett|Jackett")
+        _ = try await client.setDefaultDownloadSetting(id: "2")
+        _ = try await client.setMessageClientEnabled(id: "7", type: "telegram", enabled: true)
+
+        XCTAssertEqual(requests, [
+            "/api/v1/config/test|command=app.indexer.client.jackett%7CJackett",
+            "/api/v1/mobile/settings/default-download|id=2",
+            "/api/v1/message/client/status|checked=1&cid=7&flag=enable&type=telegram"
+        ])
+    }
+
     func testFetchHomeFeedPostsFilterRegionAndPage() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
@@ -358,6 +464,148 @@ final class NastoolAPIClientTests: XCTestCase {
 
         XCTAssertEqual(response.data.group, .recommend)
         XCTAssertEqual(response.data.filter, .trakt)
+    }
+
+    func testRegisterDevicePostsMobileDeviceEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/device/register")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "app_version=0.1&bundle_id=com.charm.nastool.mobile&device_id=device-1&device_token=0aff&environment=development"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "data": {
+                "device_registered": true,
+                "push_available": false,
+                "environment": "development",
+                "bundle_id": "com.charm.nastool.mobile"
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.registerDevice(
+            deviceID: "device-1",
+            deviceToken: "0aff",
+            bundleID: "com.charm.nastool.mobile",
+            environment: "development",
+            appVersion: "0.1"
+        )
+
+        XCTAssertTrue(response.data.deviceRegistered)
+        XCTAssertFalse(response.data.pushAvailable)
+    }
+
+    func testRegisterLiveActivityPostsMobileActivityEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/live-activity/register")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "activity_id=activity-1&device_id=device-1&download_id=hash-1&environment=development&progress=42.5&push_token=beef&speed=down%201MB/s&state=Downloading&title=Movie"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "data": {
+                "activity_registered": true,
+                "push_available": true,
+                "environment": "development",
+                "bundle_id": "com.charm.nastool.mobile"
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.registerLiveActivity(
+            deviceID: "device-1",
+            downloadID: "hash-1",
+            activityID: "activity-1",
+            pushToken: "beef",
+            environment: "development",
+            title: "Movie",
+            state: "Downloading",
+            progress: 42.5,
+            speed: "down 1MB/s"
+        )
+
+        XCTAssertTrue(response.data.activityRegistered)
+        XCTAssertTrue(response.data.pushAvailable)
+    }
+
+    func testFetchCurrentPlaybackPostsPlaybackEndpointAndDecodesSessions() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/playback/now")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "result": [
+                {
+                  "server": "emby",
+                  "session_id": "session-1",
+                  "user": "Charm",
+                  "device": "Apple TV",
+                  "client": "Emby",
+                  "title": "Movie",
+                  "subtitle": "",
+                  "state": "playing",
+                  "position_seconds": 60,
+                  "duration_seconds": 120,
+                  "progress": 50,
+                  "image": "poster-url",
+                  "updated_at": "2026-06-10 12:00:00"
+                }
+              ]
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchCurrentPlayback()
+
+        XCTAssertEqual(response.result.first?.sessionID, "session-1")
+        XCTAssertEqual(response.result.first?.progress, 50)
+        XCTAssertEqual(response.result.first?.positionSeconds, 60)
+        XCTAssertEqual(response.result.first?.durationSeconds, 120)
     }
 
     func testFetchHomeFeedThrowsServerMessageForFailedEnvelopeWithoutData() async throws {

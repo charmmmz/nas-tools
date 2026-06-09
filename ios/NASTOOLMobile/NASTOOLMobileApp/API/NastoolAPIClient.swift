@@ -253,6 +253,107 @@ final class NastoolAPIClient: @unchecked Sendable {
         )
     }
 
+    func fetchMobileSettings() async throws -> MobileSettingsResponse {
+        try await postForm(
+            path: "/api/v1/mobile/settings",
+            fields: [:]
+        )
+    }
+
+    func registerDevice(
+        deviceID: String,
+        deviceToken: String,
+        bundleID: String,
+        environment: String,
+        appVersion: String
+    ) async throws -> MobilePushRegistrationResponse {
+        try await postForm(
+            path: "/api/v1/mobile/device/register",
+            fields: [
+                "device_id": deviceID,
+                "device_token": deviceToken,
+                "bundle_id": bundleID,
+                "environment": environment,
+                "app_version": appVersion
+            ]
+        )
+    }
+
+    func registerLiveActivity(
+        deviceID: String,
+        downloadID: String,
+        activityID: String,
+        pushToken: String,
+        environment: String,
+        title: String,
+        state: String,
+        progress: Double,
+        speed: String
+    ) async throws -> MobileLiveActivityRegistrationResponse {
+        try await postForm(
+            path: "/api/v1/mobile/live-activity/register",
+            fields: [
+                "device_id": deviceID,
+                "download_id": downloadID,
+                "activity_id": activityID,
+                "push_token": pushToken,
+                "environment": environment,
+                "title": title,
+                "state": state,
+                "progress": String(progress),
+                "speed": speed
+            ]
+        )
+    }
+
+    func endLiveActivity(deviceID: String, activityID: String, reason: String? = nil) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/mobile/live-activity/end",
+            fields: [
+                "device_id": deviceID,
+                "activity_id": activityID,
+                "reason": reason
+            ]
+        )
+    }
+
+    func fetchCurrentPlayback() async throws -> MobilePlaybackResponse {
+        try await postForm(
+            path: "/api/v1/mobile/playback/now",
+            fields: [:]
+        )
+    }
+
+    func testConfig(command: String) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/config/test",
+            fields: [
+                "command": command
+            ]
+        )
+    }
+
+    func setDefaultDownloadSetting(id: String) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/mobile/settings/default-download",
+            fields: [
+                "id": id
+            ]
+        )
+    }
+
+    func setMessageClientEnabled(id: String, type: String, enabled: Bool) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/message/client/status",
+            fields: [
+                "flag": "enable",
+                "cid": id,
+                "checked": enabled ? "1" : "0",
+                "type": type
+            ]
+        )
+    }
+
     func downloadSearchResult(
         id: String,
         searchID: String? = nil,
