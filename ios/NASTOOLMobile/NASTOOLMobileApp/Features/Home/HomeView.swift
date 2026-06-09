@@ -57,6 +57,10 @@ struct HomeView: View {
                     HomePosterWall(
                         items: store.items,
                         ratingSource: store.selectedGroup.posterRatingSource,
+                        isRefreshing: HomePosterLoadingPresentation.showsRefreshOverlay(
+                            isRefreshingItems: store.isRefreshingItems,
+                            itemCount: store.items.count
+                        ),
                         imageBaseURL: imageBaseURL,
                         onSelect: { item in
                             selectedItem = item
@@ -69,7 +73,11 @@ struct HomeView: View {
                     )
                     .padding(.horizontal)
 
-                    if store.isLoading {
+                    if HomePosterLoadingPresentation.showsPaginationSpinner(
+                        isLoading: store.isLoading,
+                        isRefreshingItems: store.isRefreshingItems,
+                        itemCount: store.items.count
+                    ) {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 18)
@@ -359,6 +367,7 @@ private struct HomePosterWall: View {
 
     let items: [HomePosterItem]
     let ratingSource: String?
+    let isRefreshing: Bool
     let imageBaseURL: URL?
     let onSelect: (HomePosterItem) -> Void
     let onLastItemAppear: () -> Void
@@ -366,30 +375,39 @@ private struct HomePosterWall: View {
     var body: some View {
         let columns = Self.makeColumns(items: items, count: columnCount)
 
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(columns.indices, id: \.self) { columnIndex in
-                LazyVStack(spacing: 12) {
-                    ForEach(columns[columnIndex]) { item in
-                        Button {
-                            onSelect(item)
-                        } label: {
-                            HomePosterCard(
-                                item: item,
-                                ratingSource: ratingSource,
-                                imageBaseURL: imageBaseURL
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .onAppear {
-                            if item.id == items.last?.id {
-                                onLastItemAppear()
+        ZStack {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(columns.indices, id: \.self) { columnIndex in
+                    LazyVStack(spacing: 12) {
+                        ForEach(columns[columnIndex]) { item in
+                            Button {
+                                onSelect(item)
+                            } label: {
+                                HomePosterCard(
+                                    item: item,
+                                    ratingSource: ratingSource,
+                                    imageBaseURL: imageBaseURL
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .onAppear {
+                                if item.id == items.last?.id {
+                                    onLastItemAppear()
+                                }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+            }
+            .opacity(isRefreshing ? 0.46 : 1)
+            .allowsHitTesting(!isRefreshing)
+
+            if isRefreshing {
+                HomePosterRefreshOverlay()
             }
         }
+        .animation(.easeInOut(duration: 0.18), value: isRefreshing)
     }
 
     private var columnCount: Int {
@@ -424,6 +442,16 @@ extension HomeFeedGroup {
 
 enum HomePosterLayout {
     static let posterAspectRatio: CGFloat = 2.0 / 3.0
+}
+
+enum HomePosterLoadingPresentation {
+    static func showsRefreshOverlay(isRefreshingItems: Bool, itemCount: Int) -> Bool {
+        isRefreshingItems && itemCount > 0
+    }
+
+    static func showsPaginationSpinner(isLoading: Bool, isRefreshingItems: Bool, itemCount: Int) -> Bool {
+        isLoading && !isRefreshingItems && itemCount > 0
+    }
 }
 
 struct HomeDetailRatingBadge: Equatable, Hashable, Identifiable {
@@ -597,6 +625,30 @@ enum HomeDetailSubtitle {
             parts.append(year)
         }
         return parts.joined(separator: " / ")
+    }
+}
+
+private struct HomePosterRefreshOverlay: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(.white)
+
+            Text("Loading")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white.opacity(0.92))
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(.black.opacity(0.58), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.24), radius: 16, y: 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Loading")
     }
 }
 

@@ -170,6 +170,18 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomePosterLayout.posterAspectRatio, 2.0 / 3.0)
     }
 
+    func testPosterLoadingPresentationOverlaysOnlyRefreshingExistingItems() {
+        XCTAssertTrue(HomePosterLoadingPresentation.showsRefreshOverlay(isRefreshingItems: true, itemCount: 2))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsRefreshOverlay(isRefreshingItems: true, itemCount: 0))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsRefreshOverlay(isRefreshingItems: false, itemCount: 2))
+    }
+
+    func testPosterLoadingPresentationKeepsPaginationSpinnerForLoadMore() {
+        XCTAssertTrue(HomePosterLoadingPresentation.showsPaginationSpinner(isLoading: true, isRefreshingItems: false, itemCount: 2))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsPaginationSpinner(isLoading: true, isRefreshingItems: true, itemCount: 2))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsPaginationSpinner(isLoading: true, isRefreshingItems: false, itemCount: 0))
+    }
+
     func testPlaybackDisplayNormalizesProgress() {
         XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: -4)), 0)
         XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: 52.5)), 0.525)
@@ -300,6 +312,60 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.id), ["1", "2"])
     }
 
+    func testRefreshingExistingItemsKeepsOldPostersVisibleWhileLoading() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "First")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+        api.requestDelayNanoseconds = 120_000_000
+
+        let task = Task {
+            await store.loadInitial()
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertTrue(store.isLoading)
+        XCTAssertTrue(store.isRefreshingItems)
+        XCTAssertEqual(store.items.map(\.id), ["1"])
+
+        await task.value
+        XCTAssertFalse(store.isRefreshingItems)
+    }
+
+    func testLoadMoreDoesNotMarkExistingPostersAsRefreshing() async {
+        let api = HomeAPISpy()
+        api.pages = [
+            [makeItem(id: "1", title: "First")],
+            [makeItem(id: "2", title: "Second")]
+        ]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+        api.requestDelayNanoseconds = 120_000_000
+
+        let task = Task {
+            await store.loadMore()
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertTrue(store.isLoading)
+        XCTAssertFalse(store.isRefreshingItems)
+
+        await task.value
+        XCTAssertEqual(store.items.map(\.id), ["1", "2"])
+    }
+
     func testCancelledInitialLoadDoesNotSurfaceError() async {
         let api = HomeAPISpy()
         api.error = URLError(.cancelled)
@@ -330,6 +396,7 @@ private final class HomeAPISpy: HomeAPI, @unchecked Sendable {
     var requests: [Request] = []
     var pages: [[HomePosterItem]] = [[]]
     var error: Error?
+    var requestDelayNanoseconds: UInt64?
 
     func fetchHomeFeed(
         group: HomeFeedGroup,
@@ -338,6 +405,9 @@ private final class HomeAPISpy: HomeAPI, @unchecked Sendable {
         language: String?,
         page: Int
     ) async throws -> HomeFeedResponse {
+        if let requestDelayNanoseconds {
+            try await Task.sleep(nanoseconds: requestDelayNanoseconds)
+        }
         if let error {
             throw error
         }

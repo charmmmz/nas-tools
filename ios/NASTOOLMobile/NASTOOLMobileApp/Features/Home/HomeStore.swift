@@ -102,6 +102,7 @@ final class HomeStore {
     private(set) var page = 0
     private(set) var hasMore = false
     private(set) var isLoading = false
+    private(set) var isRefreshingItems = false
     var errorMessage: String?
 
     init(
@@ -185,9 +186,15 @@ final class HomeStore {
 
     private func load(page: Int, replacingExistingItems: Bool, generation: Int) async {
         isLoading = true
+        if replacingExistingItems {
+            isRefreshingItems = true
+        }
         defer {
             if generation == loadGeneration {
                 isLoading = false
+                if replacingExistingItems {
+                    isRefreshingItems = false
+                }
             }
         }
 
