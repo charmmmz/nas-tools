@@ -62,11 +62,40 @@ services:
       - UMASK=000 # 掩码权限，默认000，可以考虑设置为022
       - TZ=Asia/Shanghai
       - NASTOOL_AUTO_UPDATE=false  # fork镜像已打包代码，更新请重新构建镜像
+      # iOS Live Activity / APNs 推送配置，需要时取消注释并填写
+      # - NASTOOL_MOBILE_PUSH_ENABLED=true
+      # - NASTOOL_MOBILE_PUSH_TEAM_ID=你的AppleDeveloperTeamID
+      # - NASTOOL_MOBILE_PUSH_KEY_ID=你的APNsKeyID
+      # - NASTOOL_MOBILE_PUSH_BUNDLE_ID=com.charm.nastool.mobile
+      # - NASTOOL_MOBILE_PUSH_ENVIRONMENT=development
+      # - NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE=/run/secrets/nastool_apns_auth_key
+      # - NASTOOL_MOBILE_PUSH_COMPLETION_NOTIFICATIONS_ENABLED=true
+      # - NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED=true
+      # - NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS=15
+    # secrets:
+    #   - nastool_apns_auth_key
     restart: always
     network_mode: bridge
     hostname: nas-tools
     container_name: nas-tools
+
+# secrets:
+#   nastool_apns_auth_key:
+#     file: ./AuthKey_XXXXXXXXXX.p8
 ```
+
+## iOS Live Activity / APNs 推送配置
+
+如需让 NAS 后端持续推送 iOS Live Activity 下载进度，需要在 Apple Developer 后台创建 APNs Auth Key，并把下载到的 `AuthKey_XXXXXXXXXX.p8` 放到 `docker-compose.yaml` 同目录，然后取消 compose 示例中的 Live Activity 配置注释。
+
+- `NASTOOL_MOBILE_PUSH_TEAM_ID`：Apple Developer Team ID。
+- `NASTOOL_MOBILE_PUSH_KEY_ID`：APNs Auth Key 的 Key ID。
+- `NASTOOL_MOBILE_PUSH_BUNDLE_ID`：iOS App Bundle ID，当前为 `com.charm.nastool.mobile`。
+- `NASTOOL_MOBILE_PUSH_ENVIRONMENT`：Xcode 直接部署的 Debug 包使用 `development`；TestFlight/App Store/Release 包使用 `production`。
+- `NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE`：容器内 `.p8` 密钥文件路径，推荐使用 `/run/secrets/nastool_apns_auth_key`。
+- `NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS`：NAS 查询下载进度并推送 Live Activity 的间隔，默认 `15` 秒。
+
+环境变量会覆盖数据库里的 `MobilePush` 设置，因此重新部署镜像或重建容器后不需要再进容器手动写配置。修改这些变量后建议重建/重启容器，让定时推送任务按新配置启动。
 
 ## 后续如何更新
 

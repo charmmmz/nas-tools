@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from app.mobile_push import (
@@ -10,6 +11,7 @@ from app.mobile_push import (
     build_live_activity_registration_response,
     build_push_availability,
     normalize_apns_token,
+    resolve_mobile_push_config,
 )
 from app.mobile_apns import APNsClient, APNsResponse
 from app.mobile_download_monitor import MobileDownloadMonitor
@@ -128,6 +130,57 @@ class MobilePushTest(TestCase):
         self.assertTrue(availability["push_available"])
         self.assertNotIn("private_key", availability)
         self.assertEqual(availability["environment"], "development")
+
+    def test_mobile_push_config_reads_private_key_file_from_environment(self):
+        with TemporaryDirectory() as temp_dir:
+            key_path = Path(temp_dir) / "AuthKey_TEST.p8"
+            key_path.write_text(
+                "-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----\n",
+                encoding="utf-8"
+            )
+
+            config = resolve_mobile_push_config({}, environ={
+                "NASTOOL_MOBILE_PUSH_ENABLED": "true",
+                "NASTOOL_MOBILE_PUSH_TEAM_ID": "TEAM",
+                "NASTOOL_MOBILE_PUSH_KEY_ID": "KEY",
+                "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "com.charm.nastool.mobile",
+                "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "development",
+                "NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE": str(key_path),
+                "NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS": "30",
+            })
+
+        self.assertTrue(config["enabled"])
+        self.assertEqual(config["team_id"], "TEAM")
+        self.assertEqual(config["key_id"], "KEY")
+        self.assertEqual(config["private_key"], "-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----")
+        self.assertEqual(config["poll_interval_seconds"], 30)
+
+    def test_mobile_push_environment_overrides_database_config(self):
+        config = resolve_mobile_push_config({
+            "enabled": False,
+            "team_id": "OLDTEAM",
+            "key_id": "OLDKEY",
+            "bundle_id": "old.bundle",
+            "environment": "production",
+            "private_key": "old-secret",
+            "live_activity_updates_enabled": False,
+        }, environ={
+            "NASTOOL_MOBILE_PUSH_ENABLED": "1",
+            "NASTOOL_MOBILE_PUSH_TEAM_ID": "NEWTEAM",
+            "NASTOOL_MOBILE_PUSH_KEY_ID": "NEWKEY",
+            "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "com.charm.nastool.mobile",
+            "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "development",
+            "NASTOOL_MOBILE_PUSH_PRIVATE_KEY": "line1\\nline2",
+            "NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED": "true",
+        })
+
+        self.assertTrue(config["enabled"])
+        self.assertEqual(config["team_id"], "NEWTEAM")
+        self.assertEqual(config["key_id"], "NEWKEY")
+        self.assertEqual(config["bundle_id"], "com.charm.nastool.mobile")
+        self.assertEqual(config["environment"], "development")
+        self.assertEqual(config["private_key"], "line1\nline2")
+        self.assertTrue(config["live_activity_updates_enabled"])
 
     def test_device_registration_response_reports_push_availability(self):
         response = build_device_registration_response(

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import os
 import time
 from datetime import datetime
 
@@ -16,9 +17,97 @@ DEFAULT_MOBILE_PUSH_CONFIG = {
     "poll_interval_seconds": 15
 }
 
+MOBILE_PUSH_ENV_MAP = {
+    "NASTOOL_MOBILE_PUSH_ENABLED": "enabled",
+    "NASTOOL_MOBILE_PUSH_TEAM_ID": "team_id",
+    "NASTOOL_MOBILE_PUSH_KEY_ID": "key_id",
+    "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "bundle_id",
+    "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "environment",
+    "NASTOOL_MOBILE_PUSH_PRIVATE_KEY": "private_key",
+    "NASTOOL_MOBILE_PUSH_COMPLETION_NOTIFICATIONS_ENABLED": "completion_notifications_enabled",
+    "NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED": "live_activity_updates_enabled",
+    "NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS": "poll_interval_seconds"
+}
+MOBILE_PUSH_PRIVATE_KEY_FILE_ENV = "NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE"
+MOBILE_PUSH_BOOL_FIELDS = {
+    "enabled",
+    "completion_notifications_enabled",
+    "live_activity_updates_enabled"
+}
+MOBILE_PUSH_INT_FIELDS = {"poll_interval_seconds"}
+TRUE_TEXT = {"1", "true", "yes", "on", "y"}
+FALSE_TEXT = {"0", "false", "no", "off", "n"}
+
 
 def now_text():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def resolve_mobile_push_config(config=None, environ=None):
+    """
+    Merge MobilePush defaults, database config, and Docker environment overrides.
+    Deployment secrets are expected to come from environment variables or files.
+    """
+    resolved = dict(DEFAULT_MOBILE_PUSH_CONFIG)
+    if isinstance(config, dict):
+        for key, value in config.items():
+            if key in resolved and value is not None:
+                resolved[key] = value
+
+    env = environ if environ is not None else os.environ
+    for env_name, config_key in MOBILE_PUSH_ENV_MAP.items():
+        value = env.get(env_name)
+        if value is None or str(value).strip() == "":
+            continue
+        resolved[config_key] = _coerce_mobile_push_value(config_key, value, resolved.get(config_key))
+
+    private_key_file = env.get(MOBILE_PUSH_PRIVATE_KEY_FILE_ENV)
+    if private_key_file and str(private_key_file).strip():
+        private_key = _read_private_key_file(str(private_key_file).strip())
+        if private_key:
+            resolved["private_key"] = private_key
+
+    return resolved
+
+
+def _coerce_mobile_push_value(key, value, current):
+    if key in MOBILE_PUSH_BOOL_FIELDS:
+        return _coerce_bool(value, current)
+    if key in MOBILE_PUSH_INT_FIELDS:
+        return _coerce_int(value, current)
+    if key == "private_key":
+        return _normalize_private_key(value)
+    if key == "environment":
+        return str(value).strip().lower()
+    return str(value).strip()
+
+
+def _coerce_bool(value, current):
+    text = str(value).strip().lower()
+    if text in TRUE_TEXT:
+        return True
+    if text in FALSE_TEXT:
+        return False
+    return bool(current)
+
+
+def _coerce_int(value, current):
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return current
+
+
+def _normalize_private_key(value):
+    return str(value or "").replace("\\n", "\n").strip()
+
+
+def _read_private_key_file(path):
+    try:
+        with open(path, "r", encoding="utf-8") as private_key_file:
+            return _normalize_private_key(private_key_file.read())
+    except OSError:
+        return ""
 
 
 def normalize_apns_token(token):

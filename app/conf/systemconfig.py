@@ -1,7 +1,7 @@
 import json
 
 from app.helper import DictHelper
-from app.mobile_push import DEFAULT_MOBILE_PUSH_CONFIG
+from app.mobile_push import DEFAULT_MOBILE_PUSH_CONFIG, resolve_mobile_push_config
 from app.utils.commons import singleton
 
 
@@ -66,5 +66,9 @@ class SystemConfig:
         获取系统设置
         """
         if not key:
-            return self.systemconfig
+            config = dict(self.systemconfig)
+            config["MobilePush"] = resolve_mobile_push_config(config.get("MobilePush"))
+            return config
+        if key == "MobilePush":
+            return resolve_mobile_push_config(self.systemconfig.get(key))
         return self.systemconfig.get(key)
