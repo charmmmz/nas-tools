@@ -69,7 +69,8 @@ class RecommendationPosterHydrationTest(TestCase):
                 "label": "TMDB",
                 "value": 7.4,
                 "max": 10,
-                "display": "7.4"
+                "display": "7.4",
+                "url": "https://www.themoviedb.org/movie/123"
             }
         ])
         media.get_tmdb_info.assert_called_once()
@@ -121,7 +122,8 @@ class RecommendationPosterHydrationTest(TestCase):
                 "label": "TMDB",
                 "value": 7.4,
                 "max": 10,
-                "display": "7.4"
+                "display": "7.4",
+                "url": "https://www.themoviedb.org/movie/123"
             },
             {
                 "source": "rotten_tomatoes",

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 RATING_LABELS = {
     "tmdb": "TMDB",
@@ -54,7 +54,7 @@ RATING_MAX_VALUES = {
 }
 
 
-def build_rating(source, value, label=None, max_value=None, display=None):
+def build_rating(source, value, label=None, max_value=None, display=None, url=None, imdbid=None, media_type=None):
     source = normalize_rating_source(source)
     parsed_value = parse_rating_value(value)
     if parsed_value is None or parsed_value <= 0:
@@ -63,21 +63,27 @@ def build_rating(source, value, label=None, max_value=None, display=None):
     max_value = max_value or RATING_MAX_VALUES.get(source) or (100 if source in PERCENT_RATING_SOURCES else 10)
     label = label if label is not None else RATING_LABELS.get(source, source.upper())
     display = display or format_rating_display(source=source, value=parsed_value)
+    rating_url = normalize_rating_url(source=source, url=url, imdbid=imdbid, media_type=media_type)
 
-    return {
+    rating = {
         "source": source,
         "label": label,
         "value": parsed_value,
         "max": max_value,
         "display": display
     }
+    if rating_url:
+        rating["url"] = rating_url
+    return rating
 
 
 def ensure_card_ratings(card, default_source=None):
     ratings = normalize_ratings(card.get("ratings"))
     if not ratings:
         source = infer_rating_source(card=card, default_source=default_source)
-        rating = build_rating(source=source, value=card.get("vote"))
+        rating = build_rating(source=source,
+                              value=card.get("vote"),
+                              url=infer_card_rating_url(card=card, source=source))
         ratings = [rating] if rating else []
     card["ratings"] = ratings
     return ratings
@@ -93,7 +99,8 @@ def normalize_ratings(ratings):
             value=rating.get("value") if rating.get("value") is not None else rating.get("display"),
             label=rating.get("label"),
             max_value=rating.get("max") or rating.get("max_value"),
-            display=rating.get("display")
+            display=rating.get("display"),
+            url=rating.get("url") or rating.get("link") or rating.get("href")
         )
         if normalized:
             result.append(normalized)
@@ -124,7 +131,8 @@ def normalize_rating(rating):
         value=rating.get("value") if rating.get("value") is not None else rating.get("display"),
         label=rating.get("label"),
         max_value=rating.get("max") or rating.get("max_value"),
-        display=rating.get("display")
+        display=rating.get("display"),
+        url=rating.get("url") or rating.get("link") or rating.get("href")
     )
 
 
@@ -134,6 +142,24 @@ def infer_rating_source(card, default_source=None):
     if source in ("", "recommend"):
         return "tmdb"
     return source
+
+
+def infer_card_rating_url(card, source):
+    source = normalize_rating_source(source)
+    if source != "tmdb" or not isinstance(card, dict):
+        return None
+    tmdbid = card.get("tmdbid") or card.get("tmdb_id") or card.get("id")
+    if not tmdbid:
+        return None
+    media_path = "tv" if _card_media_type_text(card) in ("tv", "电视剧", "show", "series") else "movie"
+    return "https://www.themoviedb.org/%s/%s" % (media_path, tmdbid)
+
+
+def _card_media_type_text(card):
+    text = str(card.get("type") or card.get("media_type") or "").strip().lower()
+    if text == "mov":
+        return "movie"
+    return text
 
 
 def normalize_rating_source(source):
@@ -188,6 +214,73 @@ def format_rating_display(source, value):
     return ("%0.1f" % value).rstrip("0").rstrip(".")
 
 
+def normalize_rating_url(source, url=None, imdbid=None, media_type=None):
+    source = normalize_rating_source(source)
+    raw_url = str(url or "").strip()
+    if raw_url.upper() in ("", "N/A", "NONE", "NULL"):
+        raw_url = ""
+
+    if _is_absolute_http_url(raw_url):
+        return raw_url
+
+    if source == "imdb":
+        imdb_url = _imdb_rating_url(imdbid) or _imdb_rating_url(raw_url)
+        return imdb_url
+
+    if not raw_url:
+        return None
+
+    if source in ("rotten_tomatoes", "rotten_popcorn"):
+        return _join_rating_url("https://www.rottentomatoes.com", raw_url)
+    if source == "metacritic":
+        return _metacritic_rating_url(raw_url, media_type=media_type)
+    if source == "letterboxd":
+        return _join_rating_url("https://letterboxd.com", raw_url)
+    if source == "rogerebert":
+        if raw_url.lstrip("/").startswith("reviews/"):
+            return _join_rating_url("https://www.rogerebert.com", raw_url)
+        return _join_rating_url("https://www.rogerebert.com/reviews", raw_url)
+    if source == "myanimelist":
+        return _join_rating_url("https://myanimelist.net", raw_url)
+    return None
+
+
+def _is_absolute_http_url(url):
+    if not url:
+        return False
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def _join_rating_url(base_url, path):
+    if not path:
+        return None
+    path = str(path).strip()
+    if not path or path.upper() in ("N/A", "NONE", "NULL"):
+        return None
+    if _is_absolute_http_url(path):
+        return path
+    return "%s/%s" % (base_url.rstrip("/"), path.lstrip("/"))
+
+
+def _imdb_rating_url(value):
+    text = str(value or "").strip()
+    if text.startswith("tt") and text[2:].isdigit():
+        return "https://www.imdb.com/title/%s/" % text
+    return None
+
+
+def _metacritic_rating_url(path, media_type=None):
+    clean_path = str(path or "").strip()
+    if not clean_path:
+        return None
+    normalized_path = clean_path.lstrip("/")
+    if normalized_path.startswith(("movie/", "tv/")):
+        return _join_rating_url("https://www.metacritic.com", clean_path)
+    media_path = "tv" if _mdblist_media_type(media_type) == "show" else "movie"
+    return _join_rating_url("https://www.metacritic.com/%s" % media_path, clean_path)
+
+
 def fetch_external_ratings(imdbid, media_type=None, config=None, request=None):
     if not imdbid:
         return []
@@ -224,10 +317,10 @@ def fetch_mdblist_ratings(imdbid, media_type=None, api_key=None, request=None):
     except Exception:
         return []
 
-    return normalize_mdblist_ratings(data)
+    return normalize_mdblist_ratings(data, imdbid=imdbid, media_type=mtype)
 
 
-def normalize_mdblist_ratings(data):
+def normalize_mdblist_ratings(data, imdbid=None, media_type=None):
     if not isinstance(data, dict):
         return []
 
@@ -238,7 +331,11 @@ def normalize_mdblist_ratings(data):
         source = str(item.get("source") or "").strip().lower()
         if source not in MDBLIST_RATING_SOURCES:
             continue
-        rating = build_rating(source=source, value=item.get("value"))
+        rating = build_rating(source=source,
+                              value=item.get("value"),
+                              url=item.get("url"),
+                              imdbid=imdbid,
+                              media_type=media_type)
         if rating:
             result.append(rating)
 

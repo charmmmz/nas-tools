@@ -188,7 +188,8 @@ final class NastoolModelDecodingTests: XCTestCase {
                     "label": "TMDB",
                     "value": 7.6,
                     "max": 10,
-                    "display": "7.6"
+                    "display": "7.6",
+                    "url": "https://www.themoviedb.org/movie/101"
                   },
                   {
                     "source": "rotten_tomatoes",
@@ -220,6 +221,7 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(response.data.items.first?.voteText, "7.6")
         XCTAssertEqual(response.data.items.first?.ratings.map(\.source), ["tmdb", "rotten_tomatoes"])
         XCTAssertEqual(response.data.items.first?.ratings.first?.displayText, "7.6")
+        XCTAssertEqual(response.data.items.first?.ratings.first?.url?.absoluteString, "https://www.themoviedb.org/movie/101")
         XCTAssertEqual(response.data.items.first?.ratings.last?.displayText, "86%")
         XCTAssertTrue(response.data.items.first?.isFavorite == true)
     }

@@ -56,13 +56,15 @@ class MediaDetailRatingsTest(TestCase):
                 "label": "RT",
                 "value": 86,
                 "max": 100,
-                "display": "86%"
+                "display": "86%",
+                "url": "https://www.rottentomatoes.com/m/shawshank_redemption"
             }]
 
         ratings = build_media_detail_ratings(media_type=MediaType.MOVIE,
                                              vote_average=7.4,
                                              imdbid="tt1234567",
-                                             ratings_provider=ratings_provider)
+                                             ratings_provider=ratings_provider,
+                                             tmdb_url="https://www.themoviedb.org/movie/278")
 
         self.assertEqual(calls, [("tt1234567", MediaType.MOVIE)])
         self.assertEqual(ratings, [
@@ -71,14 +73,16 @@ class MediaDetailRatingsTest(TestCase):
                 "label": "TMDB",
                 "value": 7.4,
                 "max": 10,
-                "display": "7.4"
+                "display": "7.4",
+                "url": "https://www.themoviedb.org/movie/278"
             },
             {
                 "source": "rotten_tomatoes",
                 "label": "RT",
                 "value": 86.0,
                 "max": 100,
-                "display": "86%"
+                "display": "86%",
+                "url": "https://www.rottentomatoes.com/m/shawshank_redemption"
             }
         ])
 

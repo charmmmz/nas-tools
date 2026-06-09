@@ -50,11 +50,11 @@ from web.backend.search_torrents import search_medias_for_web, search_media_by_m
 from web.backend.web_utils import WebUtils
 
 
-def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None):
+def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None, tmdb_url=None):
     """
     Build the rating chips shown on media detail surfaces.
     """
-    tmdb_rating = build_rating("tmdb", vote_average)
+    tmdb_rating = build_rating("tmdb", vote_average, url=tmdb_url)
     provider = ratings_provider or fetch_external_ratings
     external_ratings = provider(imdbid, media_type) if imdbid else []
     return merge_ratings([tmdb_rating], external_ratings)
@@ -1674,7 +1674,8 @@ class WebAction:
 
         ratings = build_media_detail_ratings(media_type=media_type,
                                              vote_average=vote_average,
-                                             imdbid=imdbid)
+                                             imdbid=imdbid,
+                                             tmdb_url=link_url)
 
         return {
             "code": 0,
@@ -4687,7 +4688,8 @@ class WebAction:
         MediaHander = Media()
         ratings = build_media_detail_ratings(media_type=mtype,
                                              vote_average=media_info.vote_average,
-                                             imdbid=media_info.imdb_id)
+                                             imdbid=media_info.imdb_id,
+                                             tmdb_url=media_info.get_detail_url())
         fact_info = [
             item for item in MediaHander.get_tmdb_factinfo(media_info)
             if "评分" not in item

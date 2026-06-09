@@ -1066,6 +1066,11 @@
     return logo ? `../static/img/ratings/${logo}.svg` : "";
   }
 
+  function rating_link_url(rating) {
+    const url = (rating?.url || rating?.link || rating?.href || "").toString().trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+  }
+
   function render_system_media_ratings(ratings) {
     const $container = $("#system_media_ratings");
     $container.empty();
@@ -1080,8 +1085,16 @@
         return;
       }
       const logoUrl = rating_logo_url(rating.source);
-      const $badge = $("<span/>")
+      const linkUrl = rating_link_url(rating);
+      const $badge = $(linkUrl ? "<a/>" : "<span/>")
           .addClass("badge bg-dark-lt text-nowrap rating-platform-chip");
+      if (linkUrl) {
+        $badge
+            .addClass("rating-platform-chip-link")
+            .attr("href", linkUrl)
+            .attr("target", "_blank")
+            .attr("rel", "noopener noreferrer");
+      }
       if (logoUrl) {
         $("<img/>")
             .addClass("rating-platform-logo")

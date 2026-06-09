@@ -27,10 +27,10 @@ class FakeMDBListResponse:
         return {
             "score": 81,
             "ratings": [
-                {"source": "imdb", "value": 7.6},
-                {"source": "tomatoes", "value": 86},
-                {"source": "popcorn", "value": 91},
-                {"source": "metacritic", "value": 72},
+                {"source": "imdb", "value": 7.6, "url": 45},
+                {"source": "tomatoes", "value": 86, "url": "/m/arrival_2016"},
+                {"source": "popcorn", "value": 91, "url": "/m/arrival_2016"},
+                {"source": "metacritic", "value": 72, "url": "/arrival"},
                 {"source": "tmdb", "value": 83},
                 {"source": "trakt", "value": 84}
             ]
@@ -101,28 +101,32 @@ class RatingProviderTest(TestCase):
                 "label": "RT",
                 "value": 86.0,
                 "max": 100,
-                "display": "86%"
+                "display": "86%",
+                "url": "https://www.rottentomatoes.com/m/arrival_2016"
             },
             {
                 "source": "rotten_popcorn",
                 "label": "Popcorn",
                 "value": 91.0,
                 "max": 100,
-                "display": "91%"
+                "display": "91%",
+                "url": "https://www.rottentomatoes.com/m/arrival_2016"
             },
             {
                 "source": "imdb",
                 "label": "IMDb",
                 "value": 7.6,
                 "max": 10,
-                "display": "7.6"
+                "display": "7.6",
+                "url": "https://www.imdb.com/title/tt1234567/"
             },
             {
                 "source": "metacritic",
                 "label": "MC",
                 "value": 72.0,
                 "max": 100,
-                "display": "72%"
+                "display": "72%",
+                "url": "https://www.metacritic.com/movie/arrival"
             },
             {
                 "source": "mdblist",

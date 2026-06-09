@@ -933,6 +933,10 @@ class Media:
                     "first_air_date") else ""
                 typestr = 'MOV' if info.get("media_type") == "movie" else 'TV'
                 title = info.get("title") if info.get("media_type") == "movie" else info.get("name")
+            tmdb_url = "https://www.themoviedb.org/%s/%s" % (
+                "movie" if typestr == "MOV" else "tv",
+                tmdbid
+            ) if tmdbid else None
 
             ret_infos.append({
                 'id': tmdbid,
@@ -943,7 +947,7 @@ class Media:
                 'media_type': media_type,
                 'year': year,
                 'vote': vote,
-                'ratings': [rating for rating in [build_rating("tmdb", vote)] if rating],
+                'ratings': [rating for rating in [build_rating("tmdb", vote, url=tmdb_url)] if rating],
                 'image': image,
                 'backdrop': backdrop,
                 'overview': overview

@@ -164,7 +164,8 @@ class MobileHomeFeedTest(TestCase):
             "label": "TMDB",
             "value": 8.1,
             "max": 10,
-            "display": "8.1"
+            "display": "8.1",
+            "url": "https://www.themoviedb.org/movie/movie-1"
         }])
         filetransfer_cls.return_value.get_media_exists_flag.assert_any_call(
             mtype="MOV",

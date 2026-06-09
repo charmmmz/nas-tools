@@ -459,6 +459,7 @@ struct HomeDetailRatingBadge: Equatable, Hashable, Identifiable {
     let title: String
     let displayText: String
     let logoAssetName: String?
+    let url: URL?
 
     var id: String { "\(source)-\(title)" }
 }
@@ -547,7 +548,8 @@ enum HomePosterRating {
             source: rating.source,
             title: title,
             displayText: displayText,
-            logoAssetName: HomeRatingLogo.assetName(for: rating.source)
+            logoAssetName: HomeRatingLogo.assetName(for: rating.source),
+            url: nil
         )
     }
 
@@ -562,7 +564,8 @@ enum HomePosterRating {
             source: source,
             title: "\(label) \(voteText)",
             displayText: voteText,
-            logoAssetName: HomeRatingLogo.assetName(for: source)
+            logoAssetName: HomeRatingLogo.assetName(for: source),
+            url: nil
         )
     }
 
@@ -595,7 +598,8 @@ enum HomeDetailRating {
                 source: rating.source,
                 title: title,
                 displayText: displayText,
-                logoAssetName: HomeRatingLogo.assetName(for: rating.source)
+                logoAssetName: HomeRatingLogo.assetName(for: rating.source),
+                url: rating.url
             )
         }
         if !explicitBadges.isEmpty {
@@ -612,7 +616,8 @@ enum HomeDetailRating {
                 source: "vote",
                 title: voteText,
                 displayText: voteText,
-                logoAssetName: HomeRatingLogo.assetName(for: "vote")
+                logoAssetName: HomeRatingLogo.assetName(for: "vote"),
+                url: nil
             )
         ]
     }
@@ -752,9 +757,27 @@ private struct HomePosterRatingBadgeView: View {
 }
 
 private struct HomeDetailRatingBadgeView: View {
+    @Environment(\.openURL) private var openURL
+
     let badge: HomeDetailRatingBadge
 
     var body: some View {
+        if let url = badge.url {
+            Button {
+                openURL(url)
+            } label: {
+                content
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(badge.title)
+            .accessibilityHint("Open rating website")
+        } else {
+            content
+                .accessibilityLabel(badge.title)
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 6) {
             if let logoAssetName = badge.logoAssetName {
                 Image(logoAssetName)
@@ -779,7 +802,6 @@ private struct HomeDetailRatingBadgeView: View {
             Capsule()
                 .stroke(.white.opacity(0.16), lineWidth: 1)
         )
-        .accessibilityLabel(badge.title)
     }
 }
 

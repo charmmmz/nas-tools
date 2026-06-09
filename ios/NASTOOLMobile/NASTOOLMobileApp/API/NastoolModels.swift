@@ -737,6 +737,7 @@ struct HomeMediaRating: Decodable, Equatable, Hashable {
     let value: Double?
     let maxValue: Double?
     let displayText: String
+    let url: URL?
 
     enum CodingKeys: String, CodingKey {
         case source
@@ -744,6 +745,7 @@ struct HomeMediaRating: Decodable, Equatable, Hashable {
         case value
         case maxValue = "max"
         case displayText = "display"
+        case url
     }
 
     init(
@@ -751,13 +753,15 @@ struct HomeMediaRating: Decodable, Equatable, Hashable {
         label: String,
         value: Double? = nil,
         maxValue: Double? = nil,
-        displayText: String
+        displayText: String,
+        url: URL? = nil
     ) {
         self.source = source
         self.label = label
         self.value = value
         self.maxValue = maxValue
         self.displayText = displayText
+        self.url = url
     }
 
     init(from decoder: Decoder) throws {
@@ -769,6 +773,7 @@ struct HomeMediaRating: Decodable, Equatable, Hashable {
         displayText = try container.decodeFlexibleStringIfPresent(forKey: .displayText)
             ?? HomeMediaRating.defaultDisplayText(for: value)
             ?? ""
+        url = HomeMediaRating.ratingURL(from: try container.decodeFlexibleStringIfPresent(forKey: .url))
     }
 
     private static func defaultDisplayText(for value: Double?) -> String? {
@@ -780,6 +785,17 @@ struct HomeMediaRating: Decodable, Equatable, Hashable {
             return String(Int(rounded))
         }
         return String(format: "%.1f", rounded)
+    }
+
+    private static func ratingURL(from text: String?) -> URL? {
+        guard let trimmedText = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmedText.isEmpty,
+              let url = URL(string: trimmedText),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme) else {
+            return nil
+        }
+        return url
     }
 }
 

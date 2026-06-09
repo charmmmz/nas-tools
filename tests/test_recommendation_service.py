@@ -274,7 +274,8 @@ class RecommendationServiceTest(TestCase):
             "label": "TMDB",
             "value": 7.3,
             "max": 10,
-            "display": "7.3"
+            "display": "7.3",
+            "url": "https://www.themoviedb.org/movie/123"
         }])
         self.assertEqual(media.tmdb_info_calls, [(MediaType.MOVIE, 123)])
         self.assertTrue(cache.values["poster:trakt:电影:123"]["detail_hydrated"])

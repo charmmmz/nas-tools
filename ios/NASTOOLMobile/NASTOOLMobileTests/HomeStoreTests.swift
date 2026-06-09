@@ -67,8 +67,22 @@ final class HomeStoreTests: XCTestCase {
             id: "1",
             title: "Rated",
             ratings: [
-                HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.4, maxValue: 10, displayText: "7.4"),
-                HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
+                HomeMediaRating(
+                    source: "tmdb",
+                    label: "TMDB",
+                    value: 7.4,
+                    maxValue: 10,
+                    displayText: "7.4",
+                    url: URL(string: "https://www.themoviedb.org/movie/1")
+                ),
+                HomeMediaRating(
+                    source: "rotten_tomatoes",
+                    label: "RT",
+                    value: 86,
+                    maxValue: 100,
+                    displayText: "86%",
+                    url: URL(string: "https://www.rottentomatoes.com/m/rated")
+                ),
                 HomeMediaRating(source: "trakt", label: "Trakt", value: 8.2, maxValue: 10, displayText: "8.2")
             ]
         )
@@ -78,6 +92,11 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(badges.map(\.source), ["tmdb", "rotten_tomatoes", "trakt"])
         XCTAssertEqual(badges.map(\.title), ["TMDB 7.4", "RT 86%", "Trakt 8.2"])
         XCTAssertEqual(badges.map(\.displayText), ["7.4", "86%", "8.2"])
+        XCTAssertEqual(badges.map { $0.url?.absoluteString }, [
+            "https://www.themoviedb.org/movie/1",
+            "https://www.rottentomatoes.com/m/rated",
+            nil
+        ])
         XCTAssertEqual(badges.map(\.logoAssetName), [
             "rating-tmdb",
             "rating-rotten_tomatoes",

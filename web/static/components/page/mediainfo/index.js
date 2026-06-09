@@ -102,6 +102,11 @@ export class PageMediainfo extends CustomElement {
     return logo ? `../static/img/ratings/${logo}.svg` : "";
   }
 
+  rating_link_url(rating) {
+    const url = `${rating?.url ?? rating?.link ?? rating?.href ?? ""}`.trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+  }
+
   _render_ratings() {
     const ratings = Array.isArray(this.media_info.ratings) ? this.media_info.ratings : [];
     const visible = ratings.filter((rating) => {
@@ -117,13 +122,23 @@ export class PageMediainfo extends CustomElement {
           const label = `${rating.label ?? rating.source ?? ""}`.trim();
           const display = `${rating.display ?? rating.displayText ?? rating.value ?? ""}`.trim();
           const logoUrl = this.rating_logo_url(rating.source);
-          return html`
-            <span class="lit-media-info-rating">
+          const linkUrl = this.rating_link_url(rating);
+          const content = html`
               ${logoUrl
                 ? html`<img class="lit-media-info-rating-logo" src=${logoUrl} alt="" title=${label}>`
                 : label ? html`<span class="lit-media-info-rating-label">${label}</span>` : nothing}
-              <strong>${display}</strong>
-            </span>`;
+              <strong>${display}</strong>`;
+          return linkUrl
+            ? html`
+              <a class="lit-media-info-rating lit-media-info-rating-link"
+                href=${linkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title=${label}
+                @click=${(event) => event.stopPropagation()}>
+                ${content}
+              </a>`
+            : html`<span class="lit-media-info-rating">${content}</span>`;
         })}
       </div>
     `;
@@ -174,6 +189,18 @@ export class PageMediainfo extends CustomElement {
           padding: 0.16rem;
           background: rgba(255, 255, 255, 0.92);
           object-fit: contain;
+        }
+
+        .lit-media-info-rating-link {
+          color: #fff;
+          text-decoration: none;
+          cursor: pointer;
+        }
+
+        .lit-media-info-rating-link:hover {
+          color: #fff;
+          background: rgba(0, 0, 0, 0.58);
+          text-decoration: none;
         }
       </style>
       <div class="container-xl placeholder-glow page-wrapper-top-off lit-media-info-page-bg">

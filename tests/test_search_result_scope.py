@@ -148,6 +148,12 @@ class SearchResultTemplateTest(TestCase):
 
         self.assertIn("rating_logo_url(rating.source)", navigation)
         self.assertIn("rating_logo_url(rating.source)", mediainfo)
+        self.assertIn("rating_link_url(rating)", navigation)
+        self.assertIn("rating_link_url(rating)", mediainfo)
+        self.assertIn("rating-platform-chip-link", navigation)
+        self.assertIn("lit-media-info-rating-link", mediainfo)
+        self.assertIn('target="_blank"', mediainfo)
+        self.assertIn('rel="noopener noreferrer"', mediainfo)
         self.assertTrue((rating_assets / "rating-imdb.svg").exists())
         self.assertTrue((rating_assets / "rating-tmdb.svg").exists())
         self.assertTrue((rating_assets / "rating-rotten_tomatoes.svg").exists())

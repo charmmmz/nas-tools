@@ -343,7 +343,9 @@ class RecommendationService:
         if external_ids.get("imdb_id"):
             card["imdbid"] = external_ids.get("imdb_id")
         card["tmdbid"] = tmdbid
-        tmdb_rating = build_rating("tmdb", (tmdbinfo or {}).get("vote_average"))
+        tmdb_rating = build_rating("tmdb",
+                                   (tmdbinfo or {}).get("vote_average"),
+                                   url=_tmdb_detail_url(mtype=mtype, tmdbid=tmdbid))
         if tmdb_rating:
             card["ratings"] = merge_ratings(card.get("ratings"), [tmdb_rating])
         external_ratings_hydrated = self.__apply_external_ratings(card=card, mtype=mtype)
@@ -492,6 +494,13 @@ def _tmdb_backdrop_url(backdrop_path):
     if str(backdrop_path).startswith("http"):
         return backdrop_path
     return TMDB_IMAGE_ORIGINAL_URL % backdrop_path
+
+
+def _tmdb_detail_url(mtype, tmdbid):
+    if not tmdbid:
+        return None
+    media_path = "movie" if mtype == MediaType.MOVIE else "tv"
+    return "https://www.themoviedb.org/%s/%s" % (media_path, tmdbid)
 
 
 def __get_cached_poster(cache_key):
