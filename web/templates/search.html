@@ -1,5 +1,29 @@
 {% import 'macro/svg.html' as SVG %}
 {% import 'macro/oops.html' as OOPS %}
+<style>
+  .search-history-poster {
+    width: 3.75rem;
+    aspect-ratio: 2 / 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: var(--tblr-bg-surface-secondary);
+    border: 1px solid var(--tblr-border-color-translucent);
+  }
+
+  .search-history-poster img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+
+  .search-history-poster .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+</style>
 <div class="container-xl">
   <!-- Page title -->
   <div class="page-header d-print-none d-none d-md-block">
@@ -36,9 +60,11 @@
             <div class="row align-items-center g-3">
               <div class="col-auto">
                 {% if History.poster %}
-                <span class="avatar avatar-lg rounded" style="background-image: url('{{ History.poster }}')"></span>
+                <span class="search-history-poster rounded">
+                  <img src="{{ History.poster }}" alt="">
+                </span>
                 {% else %}
-                <span class="avatar avatar-lg rounded">{{ SVG.search("text-muted") }}</span>
+                <span class="search-history-poster rounded">{{ SVG.search("text-muted") }}</span>
                 {% endif %}
               </div>
               <div class="col text-truncate">

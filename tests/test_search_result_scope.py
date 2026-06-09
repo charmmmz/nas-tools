@@ -103,6 +103,8 @@ class SearchResultTemplateTest(TestCase):
         self.assertNotIn("资源搜索历史", search)
         self.assertIn("navmenu('search?search_id=", search)
         self.assertNotIn("#{{ History.latest_id }}", search)
+        self.assertIn("search-history-poster", search)
+        self.assertNotIn("avatar avatar-lg", search)
 
     def test_search_history_navigation_copy_keeps_legacy_permission_name(self):
         navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
