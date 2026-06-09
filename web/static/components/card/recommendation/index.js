@@ -15,6 +15,9 @@ export class RecommendationCard extends CustomElement {
     fav: { attribute: "card-fav" , reflect: true},
     date: { attribute: "card-date" },
     vote: { attribute: "card-vote" },
+    rating_source: { attribute: "card-rating-source" },
+    rating_label: { attribute: "card-rating-label" },
+    rating_display: { attribute: "card-rating-display" },
     image: { attribute: "card-image" },
     overview: { attribute: "card-overview" },
     year: { attribute: "card-year" },
@@ -43,6 +46,59 @@ export class RecommendationCard extends CustomElement {
 
   _metadata() {
     return [this.year, this.date].filter((item) => item).join(" · ");
+  }
+
+  normalize_rating_source(source) {
+    const text = `${source || ""}`.trim().toLowerCase().replace(/\s+/g, "_");
+    const aliases = {
+      tomatoes: "rotten_tomatoes",
+      rt: "rotten_tomatoes",
+      rottentomatoes: "rotten_tomatoes",
+      popcorn: "rotten_popcorn",
+      audience: "rotten_popcorn",
+      metacriticuser: "metacritic_user",
+      mdb: "mdblist",
+      mal: "myanimelist",
+      roger_ebert: "rogerebert",
+    };
+    return aliases[text] || text;
+  }
+
+  rating_logo_url(source) {
+    const logos = {
+      tmdb: "rating-tmdb",
+      trakt: "rating-trakt",
+      douban: "rating-douban",
+      bangumi: "rating-bangumi",
+      mdblist: "rating-mdblist",
+      rotten_tomatoes: "rating-rotten_tomatoes",
+      rotten_popcorn: "rating-rotten_popcorn",
+      metacritic: "rating-metacritic",
+      metacritic_user: "rating-metacritic_user",
+      imdb: "rating-imdb",
+      letterboxd: "rating-letterboxd",
+      rogerebert: "rating-rogerebert",
+      myanimelist: "rating-myanimelist",
+      vote: "rating-vote",
+    };
+    const logo = logos[this.normalize_rating_source(source)];
+    return logo ? `../static/img/ratings/${logo}.svg` : "";
+  }
+
+  _render_rating_badge() {
+    const display = `${this.rating_display || ""}`.trim();
+    if (!display || display === "0") {
+      return nothing;
+    }
+    const label = `${this.rating_label || this.rating_source || ""}`.trim();
+    const logoUrl = this.rating_logo_url(this.rating_source);
+    return html`
+      <span class="recommendation-card-rating" title=${label}>
+        ${logoUrl
+          ? html`<img class="rating-platform-logo" src=${logoUrl} alt="">`
+          : label ? html`<span>${label}</span>` : nothing}
+        <strong>${display}</strong>
+      </span>`;
   }
 
   _render_fav_state() {
@@ -104,6 +160,7 @@ export class RecommendationCard extends CustomElement {
           ${this.weekday
             ? html`<span class="badge bg-orange recommendation-card-poster-badge">${this.weekday}</span>`
             : nothing}
+          ${this._render_rating_badge()}
         </div>
         <div class="recommendation-card-body">
           <div class="recommendation-card-topline">

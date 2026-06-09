@@ -30,6 +30,7 @@ from app.media.recommendation import RecommendationService
 from app.media.meta import MetaInfo, MetaBase
 from app.mediaserver import MediaServer
 from app.message import Message, MessageCenter
+from app.mobile_settings import build_mobile_settings
 from app.rss import Rss
 from app.rsschecker import RssChecker
 from app.scheduler import stop_scheduler
@@ -132,6 +133,7 @@ class WebAction:
             "get_site_history": self.__get_site_history,
             "get_recommend": self.get_recommend,
             "get_mobile_home": self.get_mobile_home,
+            "get_mobile_settings": self.get_mobile_settings,
             "trakt_device_code": self.__trakt_device_code,
             "trakt_device_token": self.__trakt_device_token,
             "trakt_clear_auth": self.__trakt_clear_auth,
@@ -198,6 +200,7 @@ class WebAction:
             "get_download_setting": self.__get_download_setting,
             "update_download_setting": self.__update_download_setting,
             "delete_download_setting": self.__delete_download_setting,
+            "set_default_download_setting": self.__set_default_download_setting,
             "update_message_client": self.__update_message_client,
             "delete_message_client": self.__delete_message_client,
             "check_message_client": self.__check_message_client,
@@ -2513,6 +2516,26 @@ class WebAction:
         }
 
     @staticmethod
+    def get_mobile_settings(data=None):
+        """
+        移动端设置页摘要。
+        """
+        return {
+            "code": 0,
+            **build_mobile_settings(
+                config=Config().get_config(),
+                downloader_conf=ModuleConf.DOWNLOADER_CONF,
+                indexer_conf=ModuleConf.INDEXER_CONF,
+                mediaserver_conf=ModuleConf.MEDIASERVER_CONF,
+                message_conf=ModuleConf.MESSAGE_CONF,
+                message_clients=Message().get_message_client_info(),
+                download_settings=Downloader().get_download_setting(),
+                default_download_setting=Downloader().get_default_download_setting(),
+                speed_limit=SystemConfig().get_system_config("SpeedLimit") or {},
+            )
+        }
+
+    @staticmethod
     def __normalize_tmdb_language(language):
         """
         归一化移动端传入的系统语言为 TMDB language 参数格式。
@@ -4280,6 +4303,15 @@ class WebAction:
     def __delete_download_setting(self, data):
         sid = data.get("sid")
         self.dbhelper.delete_download_setting(sid=sid)
+        Downloader().init_config()
+        return {"code": 0}
+
+    @staticmethod
+    def __set_default_download_setting(data):
+        sid = data.get("id") or data.get("sid")
+        if not sid:
+            return {"code": 1, "msg": "未指定下载设置"}
+        SystemConfig().set_system_config(key="DefaultDownloadSetting", value=str(sid))
         Downloader().init_config()
         return {"code": 0}
 

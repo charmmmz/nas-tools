@@ -65,6 +65,43 @@ export class PageMediainfo extends CustomElement {
     `);
   }
 
+  normalize_rating_source(source) {
+    const text = `${source ?? ""}`.trim().toLowerCase().replace(/\s+/g, "_");
+    const aliases = {
+      tomatoes: "rotten_tomatoes",
+      rt: "rotten_tomatoes",
+      rottentomatoes: "rotten_tomatoes",
+      popcorn: "rotten_popcorn",
+      audience: "rotten_popcorn",
+      metacriticuser: "metacritic_user",
+      mdb: "mdblist",
+      mal: "myanimelist",
+      roger_ebert: "rogerebert",
+    };
+    return aliases[text] || text;
+  }
+
+  rating_logo_url(source) {
+    const logos = {
+      tmdb: "rating-tmdb",
+      trakt: "rating-trakt",
+      douban: "rating-douban",
+      bangumi: "rating-bangumi",
+      mdblist: "rating-mdblist",
+      rotten_tomatoes: "rating-rotten_tomatoes",
+      rotten_popcorn: "rating-rotten_popcorn",
+      metacritic: "rating-metacritic",
+      metacritic_user: "rating-metacritic_user",
+      imdb: "rating-imdb",
+      letterboxd: "rating-letterboxd",
+      rogerebert: "rating-rogerebert",
+      myanimelist: "rating-myanimelist",
+      vote: "rating-vote",
+    };
+    const logo = logos[this.normalize_rating_source(source)];
+    return logo ? `../static/img/ratings/${logo}.svg` : "";
+  }
+
   _render_ratings() {
     const ratings = Array.isArray(this.media_info.ratings) ? this.media_info.ratings : [];
     const visible = ratings.filter((rating) => {
@@ -79,9 +116,12 @@ export class PageMediainfo extends CustomElement {
         ${visible.map((rating) => {
           const label = `${rating.label ?? rating.source ?? ""}`.trim();
           const display = `${rating.display ?? rating.displayText ?? rating.value ?? ""}`.trim();
+          const logoUrl = this.rating_logo_url(rating.source);
           return html`
             <span class="lit-media-info-rating">
-              ${label ? html`<span class="lit-media-info-rating-label">${label}</span>` : nothing}
+              ${logoUrl
+                ? html`<img class="lit-media-info-rating-logo" src=${logoUrl} alt="" title=${label}>`
+                : label ? html`<span class="lit-media-info-rating-label">${label}</span>` : nothing}
               <strong>${display}</strong>
             </span>`;
         })}
@@ -124,6 +164,16 @@ export class PageMediainfo extends CustomElement {
           color: rgba(255, 255, 255, 0.68);
           font-size: 0.78rem;
           font-weight: 700;
+        }
+
+        .lit-media-info-rating-logo {
+          display: block;
+          width: 1.25rem;
+          height: 1.25rem;
+          border-radius: 999px;
+          padding: 0.16rem;
+          background: rgba(255, 255, 255, 0.92);
+          object-fit: contain;
         }
       </style>
       <div class="container-xl placeholder-glow page-wrapper-top-off lit-media-info-page-bg">

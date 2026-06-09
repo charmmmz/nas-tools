@@ -74,6 +74,89 @@
     .removeClass("grid-media-card grid-recommendation-card")
     .addClass(UseRecommendationCard ? "grid-recommendation-card" : "grid-media-card");
 
+  function normalize_rating_source(source) {
+    const text = (source || "").toString().trim().toLowerCase().replace(/\s+/g, "_");
+    const aliases = {
+      tomatoes: "rotten_tomatoes",
+      rt: "rotten_tomatoes",
+      rottentomatoes: "rotten_tomatoes",
+      popcorn: "rotten_popcorn",
+      audience: "rotten_popcorn",
+      metacriticuser: "metacritic_user",
+      mdb: "mdblist",
+      mal: "myanimelist",
+      roger_ebert: "rogerebert"
+    };
+    return aliases[text] || text;
+  }
+
+  function rating_label(source) {
+    const labels = {
+      tmdb: "TMDB",
+      trakt: "Trakt",
+      douban: "Douban",
+      bangumi: "Bangumi"
+    };
+    const normalized = normalize_rating_source(source);
+    return labels[normalized] || normalized.toUpperCase();
+  }
+
+  function poster_rating_source(item) {
+    if (Type === "TRAKT") {
+      return "trakt";
+    }
+    if (Type === "DOUBANTAG") {
+      return "douban";
+    }
+    if (Type === "BANGUMI" || SubType === "bangumi") {
+      return "bangumi";
+    }
+    const itemSource = item.source || item.rating_source || Source;
+    if (itemSource) {
+      return normalize_rating_source(itemSource);
+    }
+    return "tmdb";
+  }
+
+  function rating_display(rating) {
+    return (rating?.display || rating?.displayText || rating?.value || "").toString().trim();
+  }
+
+  function attr_text(value) {
+    return (value || "").toString()
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function poster_rating(item) {
+    const source = poster_rating_source(item);
+    const ratings = Array.isArray(item.ratings) ? item.ratings : [];
+    const rating = ratings.find((candidate) => {
+      const display = rating_display(candidate);
+      return normalize_rating_source(candidate?.source) === source && display && display !== "0";
+    });
+    if (rating) {
+      return {
+        source: attr_text(rating.source || source),
+        label: attr_text(rating.label || rating_label(source)),
+        display: attr_text(rating_display(rating))
+      };
+    }
+
+    const vote = (item.vote || "").toString().trim();
+    if (vote && vote !== "0") {
+      return {
+        source: attr_text(source),
+        label: attr_text(rating_label(source)),
+        display: attr_text(vote)
+      };
+    }
+
+    return { source: "", label: "", display: "" };
+  }
+
   // 插入N个占位卡片 代替loading动画
   var page_card_num = 20;
   function add_loading_card_placeholder() {
@@ -129,6 +212,7 @@
       for (let i = 0; i < ret.Items.length; i++) {
         let item = ret.Items[i];
         let detail_id = item.tmdbid || item.id;
+        let posterRating = poster_rating(item);
         let html;
         if (UseRecommendationCard) {
           html = `<recommendation-card
@@ -140,6 +224,9 @@
                     card-weekday="${item.weekday}"
                     card-fav="${item.fav}"
                     card-vote="${item.vote}"
+                    card-rating-source="${posterRating.source}"
+                    card-rating-label="${posterRating.label}"
+                    card-rating-display="${posterRating.display}"
                     card-year="${item.year}"
                     card-title="${item.title}"
                     card-overview="${item.overview}"
@@ -156,6 +243,9 @@
                     card-weekday="${item.weekday}"
                     card-fav="${item.fav}"
                     card-vote="${item.vote}"
+                    card-rating-source="${posterRating.source}"
+                    card-rating-label="${posterRating.label}"
+                    card-rating-display="${posterRating.display}"
                     card-year="${item.year}"
                     card-title="${item.title}"
                     card-overview="${item.overview}"

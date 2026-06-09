@@ -141,6 +141,38 @@ class SearchResultTemplateTest(TestCase):
         self.assertNotIn("recommendation-card-vote", stylesheet)
         self.assertNotIn("${this.vote}", normal_card)
 
+    def test_media_detail_ratings_use_platform_logos(self):
+        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
+        mediainfo = (ROOT_DIR / "web/static/components/page/mediainfo/index.js").read_text(encoding="utf-8")
+        rating_assets = ROOT_DIR / "web/static/img/ratings"
+
+        self.assertIn("rating_logo_url(rating.source)", navigation)
+        self.assertIn("rating_logo_url(rating.source)", mediainfo)
+        self.assertTrue((rating_assets / "rating-imdb.svg").exists())
+        self.assertTrue((rating_assets / "rating-tmdb.svg").exists())
+        self.assertTrue((rating_assets / "rating-rotten_tomatoes.svg").exists())
+        self.assertTrue((rating_assets / "rating-mdblist.svg").exists())
+
+    def test_poster_wall_cards_render_current_source_rating(self):
+        template = (ROOT_DIR / "web/templates/discovery/recommend.html").read_text(encoding="utf-8")
+        recommendation_card = (ROOT_DIR / "web/static/components/card/recommendation/index.js").read_text(encoding="utf-8")
+        normal_card = (ROOT_DIR / "web/static/components/card/normal/index.js").read_text(encoding="utf-8")
+        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
+
+        self.assertIn("poster_rating(item)", template)
+        self.assertIn('card-rating-source="${posterRating.source}"', template)
+        self.assertIn('card-rating-label="${posterRating.label}"', template)
+        self.assertIn('card-rating-display="${posterRating.display}"', template)
+        self.assertIn('Type === "TRAKT"', template)
+        self.assertIn('return "trakt"', template)
+        self.assertIn('return "tmdb"', template)
+        self.assertIn("_render_rating_badge()", recommendation_card)
+        self.assertIn("rating_logo_url(this.rating_source)", recommendation_card)
+        self.assertIn("recommendation-card-rating", stylesheet)
+        self.assertIn("_render_rating_badge()", normal_card)
+        self.assertIn("rating_logo_url(this.rating_source)", normal_card)
+        self.assertIn("normal-card-rating", stylesheet)
+
     def test_search_history_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")

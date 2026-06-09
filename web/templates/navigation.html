@@ -1029,6 +1029,43 @@
     }, true, false);
   }
 
+  function normalize_rating_source(source) {
+    const text = (source || "").toString().trim().toLowerCase().replace(/\s+/g, "_");
+    const aliases = {
+      tomatoes: "rotten_tomatoes",
+      rt: "rotten_tomatoes",
+      rottentomatoes: "rotten_tomatoes",
+      popcorn: "rotten_popcorn",
+      audience: "rotten_popcorn",
+      metacriticuser: "metacritic_user",
+      mdb: "mdblist",
+      mal: "myanimelist",
+      roger_ebert: "rogerebert"
+    };
+    return aliases[text] || text;
+  }
+
+  function rating_logo_url(source) {
+    const logos = {
+      tmdb: "rating-tmdb",
+      trakt: "rating-trakt",
+      douban: "rating-douban",
+      bangumi: "rating-bangumi",
+      mdblist: "rating-mdblist",
+      rotten_tomatoes: "rating-rotten_tomatoes",
+      rotten_popcorn: "rating-rotten_popcorn",
+      metacritic: "rating-metacritic",
+      metacritic_user: "rating-metacritic_user",
+      imdb: "rating-imdb",
+      letterboxd: "rating-letterboxd",
+      rogerebert: "rating-rogerebert",
+      myanimelist: "rating-myanimelist",
+      vote: "rating-vote"
+    };
+    const logo = logos[normalize_rating_source(source)];
+    return logo ? `../static/img/ratings/${logo}.svg` : "";
+  }
+
   function render_system_media_ratings(ratings) {
     const $container = $("#system_media_ratings");
     $container.empty();
@@ -1042,10 +1079,17 @@
       if (!display || display === "0") {
         return;
       }
+      const logoUrl = rating_logo_url(rating.source);
       const $badge = $("<span/>")
-          .addClass("badge bg-dark-lt text-nowrap")
-          .css({"font-size": "0.82rem"});
-      if (label) {
+          .addClass("badge bg-dark-lt text-nowrap rating-platform-chip");
+      if (logoUrl) {
+        $("<img/>")
+            .addClass("rating-platform-logo")
+            .attr("src", logoUrl)
+            .attr("alt", "")
+            .attr("title", label)
+            .appendTo($badge);
+      } else if (label) {
         $("<span/>")
             .addClass("text-muted me-1")
             .text(label)
