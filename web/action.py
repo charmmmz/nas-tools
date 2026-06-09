@@ -167,6 +167,7 @@ class WebAction:
             "get_library_mediacount": self.get_library_mediacount,
             "get_library_playhistory": self.get_library_playhistory,
             "get_search_history": self.get_search_history,
+            "delete_search_history": self.delete_search_history,
             "get_search_result": self.get_search_result,
             "search_media_infos": self.search_media_infos,
             "get_movie_rss_list": self.get_movie_rss_list,
@@ -3579,6 +3580,12 @@ class WebAction:
         res = self.dbhelper.get_search_results(search_id=search_id)
         total = len(res)
         for item in res:
+            search_meta = {}
+            if item.SEARCH_META:
+                try:
+                    search_meta = json.loads(item.SEARCH_META)
+                except Exception as err:
+                    ExceptionUtils.exception_traceback(err)
             # 质量(来源、效果)、分辨率
             if item.RES_TYPE:
                 try:
@@ -3711,6 +3718,9 @@ class WebAction:
                     exist_flag = False
                 SearchResults[title_string] = {
                     "key": item.ID,
+                    "search_id": item.SEARCH_ID,
+                    "search_key": item.SEARCH_KEY,
+                    "search_meta": search_meta,
                     "title": item.TITLE,
                     "year": item.YEAR,
                     "type_key": mtype,
@@ -3766,6 +3776,16 @@ class WebAction:
         """
         histories = build_search_history(self.dbhelper.get_search_history_items())
         return {"code": 0, "total": len(histories), "result": histories}
+
+    def delete_search_history(self, data=None):
+        """
+        删除一条搜索历史记录。
+        """
+        search_id = data.get("search_id") if data else None
+        if not search_id:
+            return {"code": -1, "msg": "搜索记录不存在"}
+        self.dbhelper.delete_all_search_torrents(search_id=search_id)
+        return {"code": 0, "msg": "搜索记录已删除"}
 
     @staticmethod
     def search_media_infos(data):

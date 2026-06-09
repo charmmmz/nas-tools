@@ -329,6 +329,8 @@ class SEARCHRESULTINFO(Base):
     ID = Column(Integer, Sequence('ID'), primary_key=True)
     SEARCH_ID = Column(Text, index=True)
     SEARCH_TIME = Column(Text, index=True)
+    SEARCH_KEY = Column(Text, index=True)
+    SEARCH_META = Column(Text)
     TORRENT_NAME = Column(Text)
     ENCLOSURE = Column(Text)
     DESCRIPTION = Column(Text)

@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 
+import hashlib
+import json
 import os
+import re
 import sqlite3
 import uuid
 from threading import RLock
@@ -15,6 +18,78 @@ def new_search_id():
     生成一次资源搜索的结果集标识。
     """
     return uuid.uuid4().hex
+
+
+def build_search_result_key(content, ident_flag=True, filters=None, tmdbid=None, media_type=None):
+    """
+    生成可重复的搜索结果归属标识，用于同一媒体新结果覆盖旧结果。
+    """
+    media_type_key = normalize_media_type(media_type)
+    tmdbid_value = str(tmdbid).strip() if tmdbid else ""
+    if tmdbid_value and tmdbid_value != "0" and media_type_key:
+        return f"tmdb:{media_type_key}:{tmdbid_value}"
+
+    payload = {
+        "content": _normalize_text(content),
+        "ident": bool(ident_flag),
+        "filters": _normalize_for_key(filters or {}),
+        "media_type": media_type_key,
+    }
+    raw_key = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "query:%s" % hashlib.sha1(raw_key.encode("utf-8")).hexdigest()
+
+
+def normalize_media_type(media_type):
+    """
+    将媒体类型统一成搜索结果表里使用的 MOV/TV/ANI。
+    """
+    if not media_type:
+        return ""
+
+    candidates = [
+        getattr(media_type, "name", None),
+        getattr(media_type, "value", None),
+        media_type,
+    ]
+    mapping = {
+        "MOVIE": "MOV",
+        "MOV": "MOV",
+        "电影": "MOV",
+        "MOVIES": "MOV",
+        "TV": "TV",
+        "电视剧": "TV",
+        "SERIES": "TV",
+        "ANIME": "ANI",
+        "ANI": "ANI",
+        "动漫": "ANI",
+    }
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        value = str(candidate).strip()
+        if not value:
+            continue
+        if "." in value:
+            value = value.rsplit(".", 1)[-1]
+        normalized = mapping.get(value.upper()) or mapping.get(value)
+        if normalized:
+            return normalized
+    return str(media_type).strip().upper()
+
+
+def _normalize_text(value):
+    return re.sub(r"\s+", " ", str(value or "")).strip().lower()
+
+
+def _normalize_for_key(value):
+    if isinstance(value, dict):
+        return {str(key): _normalize_for_key(value[key]) for key in sorted(value, key=lambda key: str(key))}
+    if isinstance(value, (list, tuple, set)):
+        normalized = [_normalize_for_key(item) for item in value]
+        return sorted(normalized, key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True))
+    if isinstance(value, str):
+        return _normalize_text(value)
+    return value
 
 
 def build_search_history(items):
@@ -35,6 +110,8 @@ def build_search_history(items):
 
         history = histories.setdefault(search_id, {
             "search_id": search_id,
+            "search_key": getattr(item, "SEARCH_KEY", None) or "",
+            "search_meta": _decode_search_meta(getattr(item, "SEARCH_META", None)),
             "latest_id": getattr(item, "ID", 0) or 0,
             "search_time": getattr(item, "SEARCH_TIME", None) or "",
             "torrent_count": 0,
@@ -97,6 +174,15 @@ def _format_search_history_title(item):
     return title
 
 
+def _decode_search_meta(search_meta):
+    if not search_meta:
+        return {}
+    try:
+        return json.loads(search_meta)
+    except Exception:
+        return {}
+
+
 def ensure_search_result_scope_schema(db_location):
     """
     兜底保证旧库具备按搜索轮次隔离结果所需的字段和索引。
@@ -115,6 +201,8 @@ def ensure_search_result_scope_schema(db_location):
         missing_columns = {
             "SEARCH_ID": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_ID" TEXT',
             "SEARCH_TIME": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_TIME" TEXT',
+            "SEARCH_KEY": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_KEY" TEXT',
+            "SEARCH_META": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_META" TEXT',
         }
         for column, sql in missing_columns.items():
             if column not in columns:
@@ -127,6 +215,10 @@ def ensure_search_result_scope_schema(db_location):
         conn.execute(
             'CREATE INDEX IF NOT EXISTS "ix_SEARCH_RESULT_INFO_SEARCH_TIME" '
             'ON "SEARCH_RESULT_INFO" ("SEARCH_TIME")'
+        )
+        conn.execute(
+            'CREATE INDEX IF NOT EXISTS "ix_SEARCH_RESULT_INFO_SEARCH_KEY" '
+            'ON "SEARCH_RESULT_INFO" ("SEARCH_KEY")'
         )
 
 

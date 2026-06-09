@@ -13,7 +13,7 @@ from app.sites import Sites
 from app.subscribe import Subscribe
 from app.utils import StringUtils, Torrent
 from app.utils.types import SearchType, IndexerType
-from app.search_result_scope import new_search_id
+from app.search_result_scope import build_search_result_key, new_search_id, normalize_media_type
 from config import Config
 from web.backend.web_utils import WebUtils
 
@@ -163,11 +163,63 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
         media_list = sorted(media_list, key=lambda x: "%s%s%s" % (str(x.res_order).rjust(3, '0'),
                                                                   str(x.site_order).rjust(3, '0'),
                                                                   str(x.seeders).rjust(10, '0')), reverse=True)
+        identity_tmdbid, identity_type = _get_search_identity(
+            media_info=media_info,
+            media_list=media_list,
+            tmdbid=tmdbid,
+            media_type=media_type,
+            fallback_type=mtype,
+        )
+        search_key = build_search_result_key(content=content,
+                                             ident_flag=ident_flag,
+                                             filters=filters,
+                                             tmdbid=identity_tmdbid,
+                                             media_type=identity_type)
+        search_meta = {
+            "search_word": content,
+            "filters": filters or {},
+            "unident": not ident_flag,
+            "tmdbid": str(identity_tmdbid or ""),
+            "media_type": normalize_media_type(identity_type),
+            "search_key": search_key,
+        }
+        dbhepler.delete_search_torrents_by_search_key(search_key=search_key,
+                                                      tmdbid=identity_tmdbid,
+                                                      media_type=identity_type,
+                                                      exclude_search_id=search_id)
         dbhepler.insert_search_results(media_items=media_list,
                                        ident_flag=ident_flag,
                                        title=content,
-                                       search_id=search_id)
+                                       search_id=search_id,
+                                       search_key=search_key,
+                                       search_meta=search_meta)
         return 0, "", search_id
+
+
+def _get_search_identity(media_info=None, media_list=None, tmdbid=None, media_type=None, fallback_type=None):
+    media_list = media_list or []
+    first_media = media_list[0] if media_list else None
+    identity_tmdbid = _first_not_empty(
+        getattr(media_info, "tmdb_id", None),
+        getattr(first_media, "tmdb_id", None),
+        tmdbid,
+    )
+    if identity_tmdbid is not None and str(identity_tmdbid).strip() == "0":
+        identity_tmdbid = None
+    identity_type = _first_not_empty(
+        getattr(media_info, "type", None),
+        media_type,
+        getattr(first_media, "type", None),
+        fallback_type,
+    )
+    return identity_tmdbid, identity_type
+
+
+def _first_not_empty(*values):
+    for value in values:
+        if value is not None and str(value).strip():
+            return value
+    return None
 
 
 def search_media_by_message(input_str, in_from: SearchType, user_id, user_name=None):

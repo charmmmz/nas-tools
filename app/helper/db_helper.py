@@ -3,10 +3,11 @@ import os.path
 import time
 import json
 from enum import Enum
-from sqlalchemy import cast, func
+from sqlalchemy import cast, func, or_
 
 from app.db import MainDb, DbPersist
 from app.db.models import *
+from app.search_result_scope import normalize_media_type
 from app.utils import StringUtils
 from app.utils.types import MediaType, RmtMode
 
@@ -15,7 +16,8 @@ class DbHelper:
     _db = MainDb()
 
     @DbPersist(_db)
-    def insert_search_results(self, media_items: list, title=None, ident_flag=True, search_id=None):
+    def insert_search_results(self, media_items: list, title=None, ident_flag=True,
+                              search_id=None, search_key=None, search_meta=None):
         """
         将返回信息插入数据库
         """
@@ -23,6 +25,8 @@ class DbHelper:
             return
         data_list = []
         search_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        search_meta_text = json.dumps(search_meta, ensure_ascii=False) \
+            if isinstance(search_meta, (dict, list)) else search_meta
         for media_item in media_items:
             if media_item.type == MediaType.TV:
                 mtype = "TV"
@@ -34,6 +38,8 @@ class DbHelper:
                 SEARCHRESULTINFO(
                     SEARCH_ID=search_id,
                     SEARCH_TIME=search_time,
+                    SEARCH_KEY=search_key,
+                    SEARCH_META=search_meta_text,
                     TORRENT_NAME=media_item.org_string,
                     ENCLOSURE=media_item.enclosure,
                     DESCRIPTION=media_item.description,
@@ -127,6 +133,31 @@ class DbHelper:
         if search_id:
             query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
         query.delete()
+
+    @DbPersist(_db)
+    def delete_search_torrents_by_search_key(self, search_key=None, tmdbid=None,
+                                             media_type=None, exclude_search_id=None):
+        """
+        删除同一搜索对象的旧记录。
+        """
+        conditions = []
+        if search_key:
+            conditions.append(SEARCHRESULTINFO.SEARCH_KEY == search_key)
+
+        if tmdbid:
+            tmdb_condition = SEARCHRESULTINFO.TMDBID == str(tmdbid)
+            media_type_key = normalize_media_type(media_type)
+            if media_type_key:
+                tmdb_condition = tmdb_condition & (SEARCHRESULTINFO.TYPE == media_type_key)
+            conditions.append(tmdb_condition)
+
+        if not conditions:
+            return 0
+
+        query = self._db.query(SEARCHRESULTINFO).filter(or_(*conditions))
+        if exclude_search_id:
+            query = query.filter(SEARCHRESULTINFO.SEARCH_ID != exclude_search_id)
+        return query.delete(synchronize_session=False)
 
     @DbPersist(_db)
     def insert_rss_torrents(self, media_info):

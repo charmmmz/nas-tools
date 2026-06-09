@@ -472,6 +472,19 @@ class SearchHistory(ClientResource):
         return WebAction().api_action(cmd='get_search_history')
 
 
+@search.route('/history/delete')
+class SearchHistoryDelete(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('search_id', type=str, help='搜索结果集ID', location='form', required=True)
+
+    @search.doc(parser=parser)
+    def post(self):
+        """
+        删除资源搜索历史
+        """
+        return WebAction().api_action(cmd='delete_search_history', data=self.parser.parse_args())
+
+
 @download.route('/search')
 class DownloadSearch(ClientResource):
     parser = reqparse.RequestParser()

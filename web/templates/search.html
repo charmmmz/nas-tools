@@ -89,6 +89,29 @@
 {% elif Count > 0 and Results|length > 0 %}
   <div class="page-body">
     <div class="container-xl">
+      {% for Title, Item in Results.items() %}
+        {% if loop.first %}
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <a href="javascript:navmenu('search')" class="btn">
+            返回搜索历史
+          </a>
+          <a href='javascript:rerun_search_result({{ Item.search_meta|tojson }}, {{ Title|tojson }}, {{ Item.tmdbid|tojson }}, {{ Item.type_key|tojson }})'
+             class="btn btn-primary">
+            重新搜索
+          </a>
+          <a href="javascript:delete_search_history('{{ SearchId }}')" class="btn btn-outline-danger">
+            删除记录
+          </a>
+          {% if Item.tmdbid and Item.tmdbid != '0' %}
+          <a href="{% if Item.type_key == 'MOV' %}https://www.themoviedb.org/movie/{{ Item.tmdbid }}{% else %}https://www.themoviedb.org/tv/{{ Item.tmdbid }}{% endif %}"
+             target="_blank"
+             class="btn">
+            打开 TMDB
+          </a>
+          {% endif %}
+        </div>
+        {% endif %}
+      {% endfor %}
       <div class="d-grid gap-3" id="media_cards">
         {% for Title, Item in Results.items() %}
           <div class="card bg-transparent border-0">
@@ -554,6 +577,61 @@
   // 显示过滤器弹窗
   function show_search_filter_modal(key) {
     $(`#search-filter-modal-${key}`).modal("show");
+  }
+
+  function rerun_search_result(meta, fallbackTitle, fallbackTmdbid, fallbackMediaType) {
+    meta = meta || {};
+    const keyword = meta.search_word || fallbackTitle || "";
+    const tmdbid = meta.tmdbid || fallbackTmdbid || "";
+    const mediaType = meta.media_type || fallbackMediaType || "";
+    if (!keyword) {
+      show_fail_modal("缺少搜索关键词，无法重新搜索");
+      return;
+    }
+
+    const param = {
+      "search_word": keyword,
+      "async": true
+    };
+    if (tmdbid && tmdbid !== "0") {
+      param.tmdbid = tmdbid;
+    }
+    if (mediaType) {
+      param.media_type = mediaType;
+    }
+    if (meta.filters && Object.keys(meta.filters).length > 0) {
+      param.filters = meta.filters;
+    }
+    if (meta.unident) {
+      param.unident = true;
+    }
+
+    show_refresh_process("正在重新搜索 " + keyword + " ...", "search");
+    ajax_post("search", param, function (ret) {
+      if (ret.code === 0) {
+        wait_search_result(ret.search_id, keyword);
+      } else {
+        hide_refresh_process();
+        show_fail_modal(ret.msg || "重新搜索失败");
+      }
+    }, true, false);
+  }
+
+  function delete_search_history(search_id) {
+    if (!search_id) {
+      show_fail_modal("搜索记录不存在");
+      return;
+    }
+    show_confirm_modal("删除这条搜索历史？对应的搜索结果也会一起删除。", function () {
+      hide_confirm_modal();
+      ajax_post("delete_search_history", {"search_id": search_id}, function (ret) {
+        if (ret.code === 0) {
+          navmenu("search");
+        } else {
+          show_fail_modal(ret.msg || "删除搜索历史失败");
+        }
+      }, true, false);
+    });
   }
 
 </script>
