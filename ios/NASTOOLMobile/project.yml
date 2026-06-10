@@ -20,6 +20,9 @@ targets:
     sources:
       - path: NASTOOLMobileApp
       - path: NASTOOLMobileShared
+    dependencies:
+      - target: NASTOOLMobileWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.charm.nastool.mobile
@@ -40,16 +43,15 @@ targets:
     sources:
       - path: NASTOOLMobileWidgets
       - path: NASTOOLMobileShared
-    dependencies:
-      - target: NASTOOLMobile
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.charm.nastool.mobile.widgets
         INFOPLIST_KEY_CFBundleDisplayName: NASTOOL Widgets
-        INFOPLIST_KEY_NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     info:
       path: NASTOOLMobileWidgets/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   NASTOOLMobileTests:
     type: bundle.unit-test
     platform: iOS

@@ -43,6 +43,7 @@
 		E190D1655FAB8214BD511241 /* DownloadActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 097E8953CF4ED7531B2BF0E1 /* DownloadActivityAttributes.swift */; };
 		E709CB01A3474F80AA7519EE /* LiveActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ED789641F7BE782CC619E6A /* LiveActivityController.swift */; };
 		E96630DD84380C5C8BE1CC27 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2412122793ADC740D0827CD8 /* SettingsView.swift */; };
+		EF7F0523C0EB4C3D8C86F0E1 /* NASTOOLMobileWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 1016723E17DF3D7C58D513A2 /* NASTOOLMobileWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F342B5B7D2C8EFC3C350CA27 /* NASTOOLMobileWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9878F2645E49654790E9F64 /* NASTOOLMobileWidgets.swift */; };
 		FF6F596D63B32E4585394EF4 /* NastoolAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D37505C90F8355BF1A2E98D /* NastoolAPIClient.swift */; };
 /* End PBXBuildFile section */
@@ -55,12 +56,12 @@
 			remoteGlobalIDString = 9C1AE2DD50541ADBE895D56E;
 			remoteInfo = NASTOOLMobile;
 		};
-		6C695C1982F578CA622D9EF6 /* PBXContainerItemProxy */ = {
+		6DF93101030F45F3BA088F1C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 381BA19541F7BB0A1353C7D6 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 9C1AE2DD50541ADBE895D56E;
-			remoteInfo = NASTOOLMobile;
+			remoteGlobalIDString = F8C83C2D4D0B91B678924B6E;
+			remoteInfo = NASTOOLMobileWidgets;
 		};
 		C24F8757BA39CA5DC69CF306 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -70,6 +71,20 @@
 			remoteInfo = NASTOOLMobile;
 		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		507F83AEBE3946E4B5094B38 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				EF7F0523C0EB4C3D8C86F0E1 /* NASTOOLMobileWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		03E43E38001F76A52FD44330 /* LoginSmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSmokeUITests.swift; sourceTree = "<group>"; };
@@ -314,10 +329,12 @@
 			buildPhases = (
 				42ADDA00174DF7F098BE772C /* Sources */,
 				B19D20CD22D8A315ED4BA7D6 /* Resources */,
+				507F83AEBE3946E4B5094B38 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				81E4E2DDBD33445D979E1F85 /* PBXTargetDependency */,
 			);
 			name = NASTOOLMobile;
 			packageProductDependencies = (
@@ -371,7 +388,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				96ECF5D804FE832BC29BADC0 /* PBXTargetDependency */,
 			);
 			name = NASTOOLMobileWidgets;
 			packageProductDependencies = (
@@ -515,10 +531,10 @@
 			target = 9C1AE2DD50541ADBE895D56E /* NASTOOLMobile */;
 			targetProxy = 25264613BF40BF33B54ABA4B /* PBXContainerItemProxy */;
 		};
-		96ECF5D804FE832BC29BADC0 /* PBXTargetDependency */ = {
+		81E4E2DDBD33445D979E1F85 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 9C1AE2DD50541ADBE895D56E /* NASTOOLMobile */;
-			targetProxy = 6C695C1982F578CA622D9EF6 /* PBXContainerItemProxy */;
+			target = F8C83C2D4D0B91B678924B6E /* NASTOOLMobileWidgets */;
+			targetProxy = 6DF93101030F45F3BA088F1C /* PBXContainerItemProxy */;
 		};
 		CCAA16F4B3B1A15C315AD91F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;

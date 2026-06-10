@@ -25,7 +25,7 @@ final class MobilePushTests: XCTestCase {
             progress: 12
         )
 
-        await controller.registerForTest(task: task, activityID: "activity", pushToken: Data([0x01]))
+        let result = await controller.registerForTest(task: task, activityID: "activity", pushToken: Data([0x01]))
 
         XCTAssertEqual(api.liveActivityRegistrations, [
             MobilePushAPISpy.LiveActivityRegistration(
@@ -40,6 +40,22 @@ final class MobilePushTests: XCTestCase {
                 speed: "down"
             )
         ])
+        XCTAssertEqual(result, .registered)
+    }
+
+    func testLiveActivityRegistrationFailureIsReported() async {
+        let api = MobilePushAPISpy()
+        api.liveActivityRegistrationError = URLError(.badServerResponse)
+        let controller = LiveActivityController(
+            mobilePushAPI: api,
+            deviceIDProvider: { "device-1" },
+            environmentProvider: { "development" }
+        )
+        let task = DownloadTask(id: "hash", title: "Movie", progress: 12)
+
+        let result = await controller.registerForTest(task: task, activityID: "activity", pushToken: Data([0x01]))
+
+        XCTAssertEqual(result, .registrationFailed("The operation couldn’t be completed. (NSURLErrorDomain error -1011.)"))
     }
 }
 
@@ -57,6 +73,7 @@ private final class MobilePushAPISpy: MobilePushAPI, @unchecked Sendable {
     }
 
     var liveActivityRegistrations: [LiveActivityRegistration] = []
+    var liveActivityRegistrationError: Error?
 
     func registerDevice(
         deviceID: String,
@@ -90,6 +107,9 @@ private final class MobilePushAPISpy: MobilePushAPI, @unchecked Sendable {
         progress: Double,
         speed: String
     ) async throws -> MobileLiveActivityRegistrationResponse {
+        if let liveActivityRegistrationError {
+            throw liveActivityRegistrationError
+        }
         liveActivityRegistrations.append(
             LiveActivityRegistration(
                 deviceID: deviceID,

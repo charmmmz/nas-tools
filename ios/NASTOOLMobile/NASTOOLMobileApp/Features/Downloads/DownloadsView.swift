@@ -3,6 +3,9 @@ import SwiftUI
 struct DownloadsView: View {
     @State private var store: DownloadsStore
     @State private var liveActivityController = LiveActivityController()
+    @State private var isShowingLiveActivityMessage = false
+    @State private var liveActivityMessage = ""
+    @State private var liveActivityMessageIsError = false
 
     init(api: DownloadsAPI) {
         _store = State(initialValue: DownloadsStore(api: api))
@@ -30,7 +33,10 @@ struct DownloadsView: View {
                         task: task,
                         onTrack: {
                             Task {
-                                await liveActivityController.startOrUpdate(task: task)
+                                let result = await liveActivityController.startOrUpdate(task: task)
+                                liveActivityMessage = result.message
+                                liveActivityMessageIsError = result.isError
+                                isShowingLiveActivityMessage = true
                             }
                         },
                         onToggle: {
@@ -73,6 +79,14 @@ struct DownloadsView: View {
         }
         .onDisappear {
             store.disconnectEvents()
+        }
+        .alert(
+            liveActivityMessageIsError ? "Live Activity Failed" : "Live Activity",
+            isPresented: $isShowingLiveActivityMessage
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(liveActivityMessage)
         }
     }
 }
