@@ -39,6 +39,50 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: false), 260, accuracy: 0.001)
     }
 
+    func testDetailHeroKeepsInitialBackdropWhenRatingsHydrate() {
+        let initial = makeItem(
+            id: "278",
+            title: "Initial",
+            posterPath: "/poster.jpg",
+            backdropPath: "/initial-backdrop.jpg"
+        )
+        let hydrated = HomePosterItem(
+            id: "278",
+            tmdbID: "278",
+            title: "Hydrated",
+            type: "MOV",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 8.7, maxValue: 10, displayText: "8.7")
+            ],
+            posterPath: "/detail-poster.jpg",
+            backdropPath: "/detail-backdrop.jpg"
+        )
+
+        let selection = HomeDetailHeroMedia.selection(for: initial, hydratedItem: hydrated)
+
+        XCTAssertEqual(selection.path, "/initial-backdrop.jpg")
+        XCTAssertTrue(selection.hasBackdrop)
+        XCTAssertEqual(HomeDetailHeroMedia.themeImageKey(for: initial, hydratedItem: hydrated),
+                       "/initial-backdrop.jpg|278")
+    }
+
+    func testDetailHeroUsesHydratedBackdropWhenInitialBackdropIsMissing() {
+        let initial = makeItem(id: "278", title: "Initial", posterPath: "/poster.jpg")
+        let hydrated = HomePosterItem(
+            id: "278",
+            tmdbID: "278",
+            title: "Hydrated",
+            type: "MOV",
+            posterPath: "/detail-poster.jpg",
+            backdropPath: "/detail-backdrop.jpg"
+        )
+
+        let selection = HomeDetailHeroMedia.selection(for: initial, hydratedItem: hydrated)
+
+        XCTAssertEqual(selection.path, "/detail-backdrop.jpg")
+        XCTAssertTrue(selection.hasBackdrop)
+    }
+
     func testDetailThemeSeedIsStableAndPosterSpecific() {
         let first = makeItem(id: "1", title: "First", posterPath: "/first.jpg")
         let same = makeItem(id: "1", title: "First", posterPath: "/first.jpg")
@@ -557,7 +601,8 @@ private func makeItem(
     title: String,
     voteText: String? = "8.1",
     ratings: [HomeMediaRating] = [],
-    posterPath: String = "/poster.jpg"
+    posterPath: String? = "/poster.jpg",
+    backdropPath: String? = nil
 ) -> HomePosterItem {
     HomePosterItem(
         id: id,
@@ -568,6 +613,7 @@ private func makeItem(
         voteText: voteText,
         ratings: ratings,
         posterPath: posterPath,
+        backdropPath: backdropPath,
         overview: "Overview"
     )
 }

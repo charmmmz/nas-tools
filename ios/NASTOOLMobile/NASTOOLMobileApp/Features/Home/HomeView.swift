@@ -940,6 +940,46 @@ enum HomeDetailLayout {
     }
 }
 
+struct HomeDetailHeroImageSelection: Equatable {
+    let path: String?
+    let hasBackdrop: Bool
+}
+
+enum HomeDetailHeroMedia {
+    static func selection(for item: HomePosterItem, hydratedItem: HomePosterItem?) -> HomeDetailHeroImageSelection {
+        if let initialBackdrop = nonEmpty(item.backdropPath) {
+            return HomeDetailHeroImageSelection(path: initialBackdrop, hasBackdrop: true)
+        }
+
+        if let hydratedBackdrop = nonEmpty(hydratedItem?.backdropPath) {
+            return HomeDetailHeroImageSelection(path: hydratedBackdrop, hasBackdrop: true)
+        }
+
+        if let initialPoster = nonEmpty(item.posterPath) {
+            return HomeDetailHeroImageSelection(path: initialPoster, hasBackdrop: false)
+        }
+
+        return HomeDetailHeroImageSelection(path: nonEmpty(hydratedItem?.posterPath), hasBackdrop: false)
+    }
+
+    static func themeImageKey(for item: HomePosterItem, hydratedItem: HomePosterItem?) -> String {
+        [
+            selection(for: item, hydratedItem: hydratedItem).path,
+            item.tmdbID
+        ]
+        .compactMap { $0 }
+        .joined(separator: "|")
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value else {
+            return nil
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : value
+    }
+}
+
 enum HomeDetailTheme {
     static func seed(for item: HomePosterItem) -> Double {
         let source = [
@@ -1074,17 +1114,17 @@ private struct HomeMediaDetailView: View {
     private func detailContent(containerWidth: CGFloat) -> some View {
         let item = displayItem
         let contentWidth = HomeDetailLayout.contentWidth(for: containerWidth)
-        let hasBackdrop = !(item.backdropPath?.isEmpty ?? true)
+        let heroSelection = HomeDetailHeroMedia.selection(for: self.item, hydratedItem: hydratedItem)
 
         return VStack(alignment: .leading, spacing: 18) {
             ZStack(alignment: .bottomLeading) {
                 HomeRemoteImage(
-                    path: hasBackdrop ? item.backdropPath : item.posterPath,
+                    path: heroSelection.path,
                     baseURL: imageBaseURL,
-                    contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: hasBackdrop)
+                    contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: heroSelection.hasBackdrop)
                 )
                     .frame(maxWidth: .infinity)
-                    .frame(height: HomeDetailLayout.heroHeight(for: contentWidth, hasBackdrop: hasBackdrop))
+                    .frame(height: HomeDetailLayout.heroHeight(for: contentWidth, hasBackdrop: heroSelection.hasBackdrop))
                     .clipped()
 
                 LinearGradient(
@@ -1201,13 +1241,7 @@ private struct HomeMediaDetailView: View {
     }
 
     private var themeImageKey: String {
-        [
-            displayItem.backdropPath,
-            displayItem.posterPath,
-            displayItem.tmdbID
-        ]
-        .compactMap { $0 }
-        .joined(separator: "|")
+        HomeDetailHeroMedia.themeImageKey(for: item, hydratedItem: hydratedItem)
     }
 
     private var detailTaskKey: String {
@@ -1215,8 +1249,9 @@ private struct HomeMediaDetailView: View {
     }
 
     private func loadThemeColors() async {
+        let heroSelection = HomeDetailHeroMedia.selection(for: item, hydratedItem: hydratedItem)
         guard let url = HomeImageURLResolver.resolvedURL(
-            path: displayItem.backdropPath ?? displayItem.posterPath,
+            path: heroSelection.path,
             baseURL: imageBaseURL
         ) else {
             return
