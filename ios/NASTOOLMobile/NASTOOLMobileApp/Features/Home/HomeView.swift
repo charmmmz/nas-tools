@@ -8,6 +8,7 @@ struct HomeView: View {
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
     @State private var selectedItem: HomePosterItem?
+    @State private var detailCache = HomeMediaDetailCache()
 
     private let detailAPI: any HomeDetailAPI
     private let imageBaseURL: URL?
@@ -63,6 +64,8 @@ struct HomeView: View {
                         ),
                         imageBaseURL: imageBaseURL,
                         onSelect: { item in
+                            let ratingSources = item.ratings.map(\.source).joined(separator: ",")
+                            print("[Home] selected tmdbID=\(item.tmdbID) id=\(item.id) type=\(item.type) title=\"\(item.title)\" ratings=\(ratingSources)")
                             selectedItem = item
                         },
                         onLastItemAppear: {
@@ -120,6 +123,7 @@ struct HomeView: View {
             HomeMediaDetailView(
                 item: item,
                 api: detailAPI,
+                detailCache: $detailCache,
                 imageBaseURL: imageBaseURL
             )
             .presentationDetents([.medium, .large])
@@ -586,7 +590,7 @@ enum HomePosterRating {
 }
 
 enum HomeDetailRating {
-    static func badges(for item: HomePosterItem, limit: Int = 6) -> [HomeDetailRatingBadge] {
+    static func badges(for item: HomePosterItem, limit: Int? = nil) -> [HomeDetailRatingBadge] {
         let explicitBadges = item.ratings.compactMap { rating -> HomeDetailRatingBadge? in
             let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !displayText.isEmpty, displayText != "0" else {
@@ -603,7 +607,10 @@ enum HomeDetailRating {
             )
         }
         if !explicitBadges.isEmpty {
-            return Array(explicitBadges.prefix(max(0, limit)))
+            if let limit {
+                return Array(explicitBadges.prefix(max(0, limit)))
+            }
+            return explicitBadges
         }
 
         guard let voteText = item.voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1016,6 +1023,7 @@ enum HomeDetailTheme {
 private struct HomeMediaDetailView: View {
     let item: HomePosterItem
     let api: any HomeDetailAPI
+    @Binding var detailCache: HomeMediaDetailCache
     let imageBaseURL: URL?
 
     @State private var isSearching = false
@@ -1026,6 +1034,8 @@ private struct HomeMediaDetailView: View {
     @State private var sampledThemeColors: [Color]?
     @State private var hydratedItem: HomePosterItem?
     @State private var isLoadingDetail = false
+    @State private var didLoadDetail = false
+    @State private var detailLoadErrorMessage: String?
 
     var body: some View {
         GeometryReader { proxy in
@@ -1050,8 +1060,14 @@ private struct HomeMediaDetailView: View {
         .task(id: themeImageKey) {
             await loadThemeColors()
         }
-        .task(id: item.id) {
-            await loadMediaDetail()
+        .task(id: detailTaskKey) {
+            await loadMediaDetailIfNeeded()
+        }
+        .onAppear {
+            print("[HomeDetail] appear tmdbID=\(item.tmdbID) id=\(item.id) type=\(item.type) title=\"\(item.title)\"")
+            Task {
+                await loadMediaDetailIfNeeded()
+            }
         }
     }
 
@@ -1098,13 +1114,6 @@ private struct HomeMediaDetailView: View {
 
             ratingBadges(contentWidth: contentWidth)
 
-            if isLoadingDetail {
-                ProgressView()
-                    .tint(.white)
-                    .frame(width: contentWidth, alignment: .leading)
-                    .padding(.horizontal, HomeDetailLayout.horizontalInset)
-            }
-
             actionButtons(contentWidth: contentWidth)
 
             if let overview = item.overview, !overview.isEmpty {
@@ -1142,10 +1151,26 @@ private struct HomeMediaDetailView: View {
 
     @ViewBuilder
     private func ratingBadges(contentWidth: CGFloat) -> some View {
-        let badges = HomeDetailRating.badges(for: displayItem)
-        if !badges.isEmpty {
+        if isLoadingDetail, hydratedItem == nil {
+            ProgressView()
+                .tint(.white)
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(.horizontal, HomeDetailLayout.horizontalInset)
+        } else if let detailLoadErrorMessage, !didLoadDetail {
+            Text(detailLoadErrorMessage)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.68))
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(.horizontal, HomeDetailLayout.horizontalInset)
+        } else if didLoadDetail, detailRatingBadges.isEmpty {
+            Text("No ratings available")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.68))
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(.horizontal, HomeDetailLayout.horizontalInset)
+        } else if !detailRatingBadges.isEmpty {
             HomeRatingFlowLayout(spacing: 8) {
-                ForEach(badges) { badge in
+                ForEach(detailRatingBadges) { badge in
                     HomeDetailRatingBadgeView(badge: badge)
                 }
             }
@@ -1168,6 +1193,13 @@ private struct HomeMediaDetailView: View {
         hydratedItem ?? item
     }
 
+    private var detailRatingBadges: [HomeDetailRatingBadge] {
+        guard let hydratedItem else {
+            return []
+        }
+        return HomeDetailRating.badges(for: hydratedItem)
+    }
+
     private var themeImageKey: String {
         [
             displayItem.backdropPath,
@@ -1176,6 +1208,10 @@ private struct HomeMediaDetailView: View {
         ]
         .compactMap { $0 }
         .joined(separator: "|")
+    }
+
+    private var detailTaskKey: String {
+        [item.tmdbID, item.type, item.id].joined(separator: "|")
     }
 
     private func loadThemeColors() async {
@@ -1199,26 +1235,50 @@ private struct HomeMediaDetailView: View {
         }
     }
 
-    private func loadMediaDetail() async {
+    @MainActor
+    private func loadMediaDetailIfNeeded() async {
+        guard !isLoadingDetail, !didLoadDetail, hydratedItem == nil else {
+            return
+        }
+
+        let cacheKey = HomeMediaDetailCacheKey(item: item)
+        if let cachedDetail = detailCache.detail(for: cacheKey) {
+            let ratingSummary = cachedDetail.ratings
+                .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
+                .joined(separator: ",")
+            print("[HomeDetail] detail cache hit tmdbID=\(item.tmdbID) type=\(item.type) ratings=[\(ratingSummary)]")
+            hydratedItem = item.merged(with: cachedDetail)
+            didLoadDetail = true
+            detailLoadErrorMessage = nil
+            return
+        }
+
         isLoadingDetail = true
+        detailLoadErrorMessage = nil
         defer { isLoadingDetail = false }
 
         do {
+            print("[HomeDetail] detail load start tmdbID=\(item.tmdbID) type=\(item.type)")
             let response = try await api.fetchHomeMediaDetail(
                 tmdbID: item.tmdbID,
                 mediaType: item.type
             )
             guard response.code == 0, let detail = response.data else {
                 print("[HomeDetail] detail response missing data code=\(response.code) message=\(response.message ?? response.msg ?? "nil") tmdbID=\(item.tmdbID)")
+                detailLoadErrorMessage = "Ratings unavailable"
                 return
             }
             let ratingSummary = detail.ratings
                 .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
                 .joined(separator: ",")
             print("[HomeDetail] detail loaded tmdbID=\(item.tmdbID) type=\(item.type) ratings=[\(ratingSummary)]")
+            detailCache.store(detail, for: cacheKey)
             hydratedItem = item.merged(with: detail)
+            didLoadDetail = true
+            detailLoadErrorMessage = nil
         } catch {
             print("[HomeDetail] detail load failed tmdbID=\(item.tmdbID) type=\(item.type) error=\(error.localizedDescription)")
+            detailLoadErrorMessage = "Ratings unavailable"
             return
         }
     }

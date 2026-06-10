@@ -988,6 +988,41 @@ struct HomeMediaDetailResponse: Decodable, Equatable {
     let message: String?
     let msg: String?
     let data: HomeMediaDetail?
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case success
+        case message
+        case msg
+        case data
+    }
+
+    private struct NestedDataEnvelope: Decodable, Equatable {
+        let data: HomeMediaDetail?
+    }
+
+    init(code: Int, success: Bool? = nil, message: String? = nil, msg: String? = nil, data: HomeMediaDetail?) {
+        self.code = code
+        self.success = success
+        self.message = message
+        self.msg = msg
+        self.data = data
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        code = try container.decodeIfPresent(Int.self, forKey: .code) ?? 0
+        success = try container.decodeIfPresent(Bool.self, forKey: .success)
+        message = try container.decodeIfPresent(String.self, forKey: .message)
+        msg = try container.decodeIfPresent(String.self, forKey: .msg)
+
+        if let directData = try? container.decode(HomeMediaDetail.self, forKey: .data),
+           !directData.isEmptyPayload {
+            data = directData
+        } else {
+            data = (try? container.decode(NestedDataEnvelope.self, forKey: .data))?.data
+        }
+    }
 }
 
 struct HomeMediaDetail: Decodable, Equatable, Hashable {
@@ -1058,6 +1093,19 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
             return paths.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
         return try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .backdropPaths)
+    }
+
+    fileprivate var isEmptyPayload: Bool {
+        tmdbID.isEmpty &&
+            title == nil &&
+            year == nil &&
+            voteText == nil &&
+            posterPath == nil &&
+            backdropPath == nil &&
+            overview == nil &&
+            isFavorite == nil &&
+            rssID == nil &&
+            ratings.isEmpty
     }
 }
 

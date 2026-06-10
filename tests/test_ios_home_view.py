@@ -29,3 +29,38 @@ class IOSHomeViewSourceTest(TestCase):
 
         self.assertIn("HomeRatingFlowLayout", home_view)
         self.assertNotIn("ScrollView(.horizontal, showsIndicators: false)", home_view)
+
+    def test_detail_rating_badges_wait_for_lazy_detail(self):
+        home_view = (
+            ROOT_DIR
+            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("isLoadingDetail, hydratedItem == nil", home_view)
+        self.assertIn("HomeDetailRating.badges(for: hydratedItem)", home_view)
+
+    def test_detail_rating_badges_use_hydrated_detail_only(self):
+        home_view = (
+            ROOT_DIR
+            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("guard let hydratedItem else", home_view)
+        self.assertIn("HomeDetailRating.badges(for: hydratedItem)", home_view)
+        self.assertIn("Ratings unavailable", home_view)
+        self.assertIn("No ratings available", home_view)
+        self.assertIn("@MainActor\n    private func loadMediaDetailIfNeeded()", home_view)
+        self.assertIn("loadMediaDetailIfNeeded()", home_view)
+        self.assertIn("[HomeDetail] appear", home_view)
+        self.assertIn("[HomeDetail] detail load start", home_view)
+
+    def test_detail_view_uses_in_memory_detail_cache(self):
+        home_view = (
+            ROOT_DIR
+            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("@State private var detailCache = HomeMediaDetailCache()", home_view)
+        self.assertIn("detailCache: $detailCache", home_view)
+        self.assertIn("detailCache.detail(for: cacheKey)", home_view)
+        self.assertIn("detailCache.store(detail, for: cacheKey)", home_view)

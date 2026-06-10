@@ -26,6 +26,59 @@ protocol HomeDetailAPI: Sendable {
 
 extension NastoolAPIClient: HomeDetailAPI {}
 
+struct HomeMediaDetailCacheKey: Hashable {
+    let tmdbID: String
+    let mediaType: String
+
+    init(tmdbID: String, mediaType: String) {
+        self.tmdbID = tmdbID.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.mediaType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    init(item: HomePosterItem) {
+        self.init(tmdbID: item.tmdbID, mediaType: item.type)
+    }
+}
+
+struct HomeMediaDetailCache {
+    private var storage: [HomeMediaDetailCacheKey: HomeMediaDetail] = [:]
+
+    func detail(for key: HomeMediaDetailCacheKey) -> HomeMediaDetail? {
+        storage[key]
+    }
+
+    @discardableResult
+    mutating func store(_ detail: HomeMediaDetail, for key: HomeMediaDetailCacheKey) -> Bool {
+        guard detail.isCacheableHomeDetail else {
+            return false
+        }
+        storage[key] = detail
+        return true
+    }
+}
+
+private extension HomeMediaDetail {
+    var isCacheableHomeDetail: Bool {
+        !tmdbID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            Self.hasText(title) ||
+            Self.hasText(year) ||
+            Self.hasText(voteText) ||
+            Self.hasText(posterPath) ||
+            Self.hasText(backdropPath) ||
+            Self.hasText(overview) ||
+            isFavorite != nil ||
+            rssID != nil ||
+            !ratings.isEmpty
+    }
+
+    static func hasText(_ value: String?) -> Bool {
+        guard let value else {
+            return false
+        }
+        return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 enum HomeRegionSelection: Equatable, Hashable {
     case automatic
     case region(String)

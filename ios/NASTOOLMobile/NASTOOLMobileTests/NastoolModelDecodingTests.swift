@@ -347,6 +347,78 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertNil(response.data?.rssID)
     }
 
+    func testHomeMediaDetailResponseDecodesExternalRatingPayload() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "data": {
+            "tmdbid": 9509,
+            "title": "Man on Fire",
+            "year": "2004",
+            "vote": 7.5,
+            "background": ["https://image.tmdb.org/t/p/original/backdrop.jpg"],
+            "ratings": [
+              {"source": "tmdb", "label": "TMDB", "value": 7.5, "max": 10, "display": "7.5", "url": "https://www.themoviedb.org/movie/9509"},
+              {"source": "rotten_tomatoes", "label": "RT", "value": 39, "max": 100, "display": "39%", "url": "https://www.rottentomatoes.com/m/man_on_fire"},
+              {"source": "rotten_popcorn", "label": "Popcorn", "value": 89, "max": 100, "display": "89%", "url": "https://www.rottentomatoes.com/m/man_on_fire"},
+              {"source": "imdb", "label": "IMDb", "value": 7.7, "max": 10, "display": "7.7", "url": "https://www.imdb.com/title/tt0328107/"},
+              {"source": "metacritic", "label": "MC", "value": 47, "max": 100, "display": "47%", "url": "https://www.metacritic.com/movie/man-on-fire"},
+              {"source": "metacritic_user", "label": "MC User", "value": 7.6, "max": 10, "display": "7.6"},
+              {"source": "letterboxd", "label": "Letterboxd", "value": 3.6, "max": 5, "display": "3.6", "url": "https://letterboxd.com/film/man-on-fire/"},
+              {"source": "rogerebert", "label": "Ebert", "value": 2, "max": 4, "display": "2", "url": "https://www.rogerebert.com/reviews/man-on-fire-2004"},
+              {"source": "mdblist", "label": "MDB", "value": 64, "max": 100, "display": "64%"}
+            ]
+          }
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(HomeMediaDetailResponse.self, from: data)
+
+        XCTAssertEqual(response.data?.ratings.map(\.source), [
+            "tmdb",
+            "rotten_tomatoes",
+            "rotten_popcorn",
+            "imdb",
+            "metacritic",
+            "metacritic_user",
+            "letterboxd",
+            "rogerebert",
+            "mdblist"
+        ])
+        XCTAssertEqual(response.data?.ratings.first?.url?.absoluteString, "https://www.themoviedb.org/movie/9509")
+        XCTAssertEqual(response.data?.ratings.last?.displayText, "64%")
+    }
+
+    func testHomeMediaDetailResponseDecodesNestedAPIActionPayload() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "success": true,
+          "message": "",
+          "data": {
+            "data": {
+              "tmdbid": 1538,
+              "title": "Collateral",
+              "year": "2004",
+              "vote": 7.2,
+              "ratings": [
+                {"source": "tmdb", "label": "TMDB", "value": 7.2, "max": 10, "display": "7.2", "url": "https://www.themoviedb.org/movie/1538"},
+                {"source": "rotten_tomatoes", "label": "RT", "value": 86, "max": 100, "display": "86%", "url": "https://www.rottentomatoes.com/m/collateral"},
+                {"source": "imdb", "label": "IMDb", "value": 7.5, "max": 10, "display": "7.5", "url": "https://www.imdb.com/title/tt0369339/"}
+              ]
+            }
+          }
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(HomeMediaDetailResponse.self, from: data)
+
+        XCTAssertEqual(response.data?.tmdbID, "1538")
+        XCTAssertEqual(response.data?.title, "Collateral")
+        XCTAssertEqual(response.data?.ratings.map(\.source), ["tmdb", "rotten_tomatoes", "imdb"])
+        XCTAssertEqual(response.data?.ratings[1].displayText, "86%")
+    }
+
     func testSearchMediaResultDecodesNestedTorrentGroups() throws {
         let data = Data("""
         {

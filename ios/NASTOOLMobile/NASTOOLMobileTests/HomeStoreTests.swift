@@ -104,6 +104,26 @@ final class HomeStoreTests: XCTestCase {
         ])
     }
 
+    func testHomeDetailRatingShowsAllExplicitBadgesByDefault() {
+        let ratings = [
+            HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.5, maxValue: 10, displayText: "7.5"),
+            HomeMediaRating(source: "trakt", label: "Trakt", value: 75, maxValue: 100, displayText: "75%"),
+            HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
+            HomeMediaRating(source: "rotten_popcorn", label: "Popcorn", value: 84, maxValue: 100, displayText: "84%"),
+            HomeMediaRating(source: "imdb", label: "IMDb", value: 7.5, maxValue: 10, displayText: "7.5"),
+            HomeMediaRating(source: "metacritic", label: "MC", value: 71, maxValue: 100, displayText: "71%"),
+            HomeMediaRating(source: "letterboxd", label: "Letterboxd", value: 3.7, maxValue: 5, displayText: "3.7"),
+            HomeMediaRating(source: "mdblist", label: "MDBList", value: 78, maxValue: 100, displayText: "78%")
+        ]
+        let item = makeItem(id: "1", title: "Rated", ratings: ratings)
+
+        let badges = HomeDetailRating.badges(for: item)
+        let limitedBadges = HomeDetailRating.badges(for: item, limit: 1)
+
+        XCTAssertEqual(badges.map(\.source), ratings.map(\.source))
+        XCTAssertEqual(limitedBadges.map(\.source), ["tmdb"])
+    }
+
     func testHomeDetailRatingDoesNotBuildSearchFallbackURLsForExternalRatings() {
         let item = makeItem(
             id: "1",
@@ -201,6 +221,41 @@ final class HomeStoreTests: XCTestCase {
         let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
 
         XCTAssertEqual(HomeDetailSubtitle.text(for: item), "Movie / 2026")
+    }
+
+    func testHomeMediaDetailCacheStoresSuccessfulDetailsByTypeAndTMDBID() {
+        var cache = HomeMediaDetailCache()
+        let movieKey = HomeMediaDetailCacheKey(tmdbID: "278", mediaType: "MOV")
+        let tvKey = HomeMediaDetailCacheKey(tmdbID: "278", mediaType: "TV")
+        let movieDetail = HomeMediaDetail(
+            tmdbID: "278",
+            title: "The Shawshank Redemption",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 8.7, maxValue: 10, displayText: "8.7")
+            ]
+        )
+        let tvDetail = HomeMediaDetail(
+            tmdbID: "278",
+            title: "Different TV",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.1, maxValue: 10, displayText: "7.1")
+            ]
+        )
+
+        XCTAssertTrue(cache.store(movieDetail, for: movieKey))
+        XCTAssertTrue(cache.store(tvDetail, for: tvKey))
+
+        XCTAssertEqual(cache.detail(for: movieKey)?.title, "The Shawshank Redemption")
+        XCTAssertEqual(cache.detail(for: tvKey)?.title, "Different TV")
+    }
+
+    func testHomeMediaDetailCacheIgnoresEmptyPayloads() {
+        var cache = HomeMediaDetailCache()
+        let key = HomeMediaDetailCacheKey(tmdbID: "278", mediaType: "MOV")
+
+        XCTAssertFalse(cache.store(HomeMediaDetail(tmdbID: ""), for: key))
+
+        XCTAssertNil(cache.detail(for: key))
     }
 
     func testPosterLayoutUsesFullPosterAspectRatio() {

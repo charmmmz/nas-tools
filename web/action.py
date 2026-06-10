@@ -27,6 +27,7 @@ from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
 from app.indexer import Indexer
 from app.media import Category, Media, Bangumi, DouBan, Trakt
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
+from app.media.detail_cache import MobileMediaDetailCache
 from app.media.recommendation import RecommendationService
 from app.media.meta import MetaInfo, MetaBase
 from app.mediaserver import MediaServer
@@ -4740,6 +4741,32 @@ class WebAction:
         if not tmdbid:
             log.info("【MobileDetail】missing tmdbid cost=%.2fs" % (time.time() - started_at))
             return {"code": 1, "msg": "未指定媒体ID"}
+        detail_cache = MobileMediaDetailCache()
+        cached_detail = None
+        step_started_at = time.time()
+        try:
+            cached_detail = detail_cache.get(mtype, tmdbid)
+        except Exception as err:
+            log.info("【MobileDetail】cache read failed type=%s tmdbid=%s error=%s cost=%.2fs"
+                     % (mtype.value, tmdbid, err, time.time() - step_started_at))
+        if cached_detail:
+            step_started_at = time.time()
+            fav, rssid = FileTransfer().get_media_exists_flag(mtype=mtype,
+                                                              title=cached_detail.get("title"),
+                                                              year=cached_detail.get("year"),
+                                                              mediaid=cached_detail.get("tmdbid") or tmdbid)
+            detail_data = dict(cached_detail)
+            detail_data.update({
+                "fav": fav,
+                "rssid": rssid
+            })
+            log.info("【MobileDetail】cache hit type=%s tmdbid=%s ratings=%s library_cost=%.2fs total=%.2fs"
+                     % (mtype.value, tmdbid, len(detail_data.get("ratings") or []),
+                        time.time() - step_started_at, time.time() - started_at))
+            return {
+                "code": 0,
+                "data": detail_data
+            }
         step_started_at = time.time()
         media_info = WebUtils.get_mediainfo_from_id(
             mtype=mtype, mediaid=tmdbid)
@@ -4800,28 +4827,37 @@ class WebAction:
         log.info("【MobileDetail】facts type=%s tmdbid=%s count=%s cost=%.2fs total=%.2fs"
                  % (mtype.value, media_info.tmdb_id, len(fact_info), time.time() - step_started_at,
                     time.time() - started_at))
+        detail_data = {
+            "tmdbid": media_info.tmdb_id,
+            "douban_id": media_info.douban_id,
+            "background": MediaHander.get_tmdb_backdrops(tmdbinfo=media_info.tmdb_info),
+            "image": media_info.get_poster_image(),
+            "vote": media_info.vote_average,
+            "year": media_info.year,
+            "title": media_info.title,
+            "genres": MediaHander.get_tmdb_genres_names(tmdbinfo=media_info.tmdb_info),
+            "overview": media_info.overview,
+            "runtime": StringUtils.str_timehours(media_info.runtime),
+            "ratings": ratings,
+            "fact": fact_info,
+            "crews": MediaHander.get_tmdb_crews(tmdbinfo=media_info.tmdb_info, nums=6),
+            "actors": MediaHander.get_tmdb_cats(mtype=mtype, tmdbid=media_info.tmdb_id),
+            "link": media_info.get_detail_url(),
+            "douban_link": media_info.get_douban_detail_url()
+        }
+        try:
+            detail_cache.set(mtype, media_info.tmdb_id, detail_data)
+        except Exception as err:
+            log.info("【MobileDetail】cache write failed type=%s tmdbid=%s error=%s"
+                     % (mtype.value, media_info.tmdb_id, err))
+        detail_data = dict(detail_data)
+        detail_data.update({
+            "fav": fav,
+            "rssid": rssid
+        })
         return {
             "code": 0,
-            "data": {
-                "tmdbid": media_info.tmdb_id,
-                "douban_id": media_info.douban_id,
-                "background": MediaHander.get_tmdb_backdrops(tmdbinfo=media_info.tmdb_info),
-                "image": media_info.get_poster_image(),
-                "vote": media_info.vote_average,
-                "year": media_info.year,
-                "title": media_info.title,
-                "genres": MediaHander.get_tmdb_genres_names(tmdbinfo=media_info.tmdb_info),
-                "overview": media_info.overview,
-                "runtime": StringUtils.str_timehours(media_info.runtime),
-                "ratings": ratings,
-                "fact": fact_info,
-                "crews": MediaHander.get_tmdb_crews(tmdbinfo=media_info.tmdb_info, nums=6),
-                "actors": MediaHander.get_tmdb_cats(mtype=mtype, tmdbid=media_info.tmdb_id),
-                "link": media_info.get_detail_url(),
-                "douban_link": media_info.get_douban_detail_url(),
-                "fav": fav,
-                "rssid": rssid
-            }
+            "data": detail_data
         }
 
     @staticmethod
