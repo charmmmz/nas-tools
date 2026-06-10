@@ -20,8 +20,6 @@ services:
       # - NASTOOL_MOBILE_PUSH_BUNDLE_ID=com.charm.nastool.mobile
       # - NASTOOL_MOBILE_PUSH_ENVIRONMENT=development
       # - NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE=/run/secrets/nastool_apns_auth_key
-      # - NASTOOL_MOBILE_PUSH_COMPLETION_NOTIFICATIONS_ENABLED=true
-      # - NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED=true
       # - NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS=15
     # secrets:
     #   - nastool_apns_auth_key

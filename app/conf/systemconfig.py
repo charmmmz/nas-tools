@@ -72,3 +72,9 @@ class SystemConfig:
         if key == "MobilePush":
             return resolve_mobile_push_config(self.systemconfig.get(key))
         return self.systemconfig.get(key)
+
+    def get_raw_system_config(self, key):
+        """
+        获取未应用环境变量覆盖的系统设置。
+        """
+        return self.systemconfig.get(key)

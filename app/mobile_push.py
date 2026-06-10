@@ -24,8 +24,6 @@ MOBILE_PUSH_ENV_MAP = {
     "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "bundle_id",
     "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "environment",
     "NASTOOL_MOBILE_PUSH_PRIVATE_KEY": "private_key",
-    "NASTOOL_MOBILE_PUSH_COMPLETION_NOTIFICATIONS_ENABLED": "completion_notifications_enabled",
-    "NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED": "live_activity_updates_enabled",
     "NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS": "poll_interval_seconds"
 }
 MOBILE_PUSH_PRIVATE_KEY_FILE_ENV = "NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE"
@@ -67,6 +65,22 @@ def resolve_mobile_push_config(config=None, environ=None):
         if private_key:
             resolved["private_key"] = private_key
 
+    return resolved
+
+
+def update_mobile_push_preferences(config, updates):
+    """
+    Apply mobile-app controlled push preferences without touching deployment secrets.
+    """
+    resolved = dict(DEFAULT_MOBILE_PUSH_CONFIG)
+    if isinstance(config, dict):
+        for key, value in config.items():
+            if key in resolved and value is not None:
+                resolved[key] = value
+
+    for key in ["completion_notifications_enabled", "live_activity_updates_enabled"]:
+        if key in (updates or {}):
+            resolved[key] = _coerce_bool((updates or {}).get(key), resolved.get(key))
     return resolved
 
 

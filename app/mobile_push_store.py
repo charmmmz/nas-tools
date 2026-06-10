@@ -13,6 +13,7 @@ class MemoryMobilePushStore:
         self.devices = {}
         self.activities = {}
         self.ended_download_ids = []
+        self.notification_events = set()
 
     def register_device(self, device_id, user_name, device_token, bundle_id, environment, app_version):
         token = normalize_apns_token(device_token)
@@ -52,6 +53,18 @@ class MemoryMobilePushStore:
 
     def list_active_activities(self):
         return [activity for activity in self.activities.values() if not activity.get("ended")]
+
+    def list_enabled_devices(self):
+        return [device for device in self.devices.values() if device.get("enabled") and device.get("device_token")]
+
+    def notification_event_exists(self, event_type, event_key):
+        return (event_type, event_key) in self.notification_events
+
+    def mark_notification_event_sent(self, event_type, event_key, title, note=""):
+        if self.notification_event_exists(event_type, event_key):
+            return False
+        self.notification_events.add((event_type, event_key))
+        return True
 
     def mark_activity_ended(self, device_id, activity_id, reason="finished"):
         activity = self.activities.get((device_id, activity_id))
@@ -180,6 +193,51 @@ class MobilePushStore:
         })
         self._db.commit()
         return ret
+
+    def list_enabled_devices(self):
+        from app.db.models import MOBILEDEVICE
+
+        rows = self._db.query(MOBILEDEVICE).filter(
+            MOBILEDEVICE.ENABLED == 1
+        ).all()
+        return [{
+            "device_id": row.DEVICE_ID,
+            "user_name": row.USER_NAME,
+            "device_token": row.DEVICE_TOKEN,
+            "bundle_id": row.BUNDLE_ID,
+            "environment": row.ENVIRONMENT,
+            "app_version": row.APP_VERSION,
+            "enabled": bool(row.ENABLED),
+            "update_time": row.UPDATE_TIME
+        } for row in rows if row.DEVICE_TOKEN]
+
+    def notification_event_exists(self, event_type, event_key):
+        from app.db.models import MOBILENOTIFICATIONEVENT
+
+        return self._db.query(MOBILENOTIFICATIONEVENT).filter(
+            MOBILENOTIFICATIONEVENT.EVENT_TYPE == event_type,
+            MOBILENOTIFICATIONEVENT.EVENT_KEY == event_key
+        ).first() is not None
+
+    def mark_notification_event_sent(self, event_type, event_key, title, note=""):
+        from app.db.models import MOBILENOTIFICATIONEVENT
+        from sqlalchemy.exc import IntegrityError
+
+        if self.notification_event_exists(event_type, event_key):
+            return False
+        try:
+            self._db.insert(MOBILENOTIFICATIONEVENT(
+                EVENT_TYPE=event_type,
+                EVENT_KEY=event_key,
+                TITLE=title,
+                CREATE_TIME=now_text(),
+                NOTE=note
+            ))
+            self._db.commit()
+            return True
+        except IntegrityError:
+            self._db.rollback()
+            return False
 
     def mark_activity_ended(self, device_id, activity_id, reason="finished"):
         from app.db.models import MOBILELIVEACTIVITY

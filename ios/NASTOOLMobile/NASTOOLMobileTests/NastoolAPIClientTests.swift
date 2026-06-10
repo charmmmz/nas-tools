@@ -324,6 +324,15 @@ final class NastoolAPIClientTests: XCTestCase {
                     "switch_count": 2
                   }
                 ],
+                "mobile_push": {
+                  "enabled": true,
+                  "push_available": true,
+                  "bundle_id": "com.charm.nastool.mobile",
+                  "environment": "development",
+                  "completion_notifications_enabled": false,
+                  "live_activity_updates_enabled": true,
+                  "poll_interval_seconds": 15
+                },
                 "external_services": [
                   {
                     "id": "trakt",
@@ -344,6 +353,8 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.settings.serviceStatus.map(\.name), ["Qbittorrent"])
         XCTAssertEqual(response.settings.downloadSettings.first?.isDefault, true)
         XCTAssertEqual(response.settings.notificationClients.first?.switchCount, 2)
+        XCTAssertEqual(response.settings.mobilePush.completionNotificationsEnabled, false)
+        XCTAssertEqual(response.settings.mobilePush.liveActivityUpdatesEnabled, true)
         XCTAssertEqual(response.settings.externalServices.first?.id, "trakt")
     }
 
@@ -372,11 +383,13 @@ final class NastoolAPIClientTests: XCTestCase {
         _ = try await client.testConfig(command: "app.indexer.client.jackett|Jackett")
         _ = try await client.setDefaultDownloadSetting(id: "2")
         _ = try await client.setMessageClientEnabled(id: "7", type: "telegram", enabled: true)
+        _ = try await client.setMobilePushPreference(.completionNotifications, enabled: false)
 
         XCTAssertEqual(requests, [
             "/api/v1/config/test|command=app.indexer.client.jackett%7CJackett",
             "/api/v1/mobile/settings/default-download|id=2",
-            "/api/v1/message/client/status|checked=1&cid=7&flag=enable&type=telegram"
+            "/api/v1/message/client/status|checked=1&cid=7&flag=enable&type=telegram",
+            "/api/v1/mobile/settings/push|completion_notifications_enabled=0"
         ])
     }
 

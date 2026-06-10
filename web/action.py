@@ -2533,6 +2533,7 @@ class WebAction:
                 download_settings=Downloader().get_download_setting(),
                 default_download_setting=Downloader().get_default_download_setting(),
                 speed_limit=SystemConfig().get_system_config("SpeedLimit") or {},
+                mobile_push=SystemConfig().get_system_config("MobilePush") or {},
             )
         }
 

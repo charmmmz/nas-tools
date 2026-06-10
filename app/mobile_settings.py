@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+from app.mobile_push import build_push_availability
+
 
 def build_mobile_settings(config=None,
                           downloader_conf=None,
@@ -9,7 +11,8 @@ def build_mobile_settings(config=None,
                           message_clients=None,
                           download_settings=None,
                           default_download_setting=None,
-                          speed_limit=None):
+                          speed_limit=None,
+                          mobile_push=None):
     """
     汇总移动端设置页需要的轻量配置状态。
     """
@@ -26,6 +29,7 @@ def build_mobile_settings(config=None,
         "notification_clients": _build_notification_clients(message_clients or {},
                                                             message_conf),
         "notification_types": _build_notification_types(message_conf),
+        "mobile_push": _build_mobile_push(mobile_push or {}),
         "external_services": _build_external_services(config),
     }
 
@@ -124,6 +128,19 @@ def _build_notification_types(message_conf):
         {"id": client_id, "name": client.get("name") or client_id}
         for client_id, client in sorted(clients.items())
     ]
+
+
+def _build_mobile_push(mobile_push):
+    availability = build_push_availability(mobile_push)
+    return {
+        "enabled": availability.get("enabled", False),
+        "push_available": availability.get("push_available", False),
+        "bundle_id": availability.get("bundle_id") or "",
+        "environment": availability.get("environment") or "",
+        "completion_notifications_enabled": availability.get("completion_notifications_enabled", True),
+        "live_activity_updates_enabled": availability.get("live_activity_updates_enabled", True),
+        "poll_interval_seconds": availability.get("poll_interval_seconds", 15),
+    }
 
 
 def _build_external_services(config):

@@ -14,7 +14,9 @@ from app.mobile_push import (
     resolve_mobile_push_config,
 )
 from app.mobile_apns import APNsClient, APNsResponse
+from app.mobile_download_completion_monitor import MobileDownloadCompletionMonitor
 from app.mobile_download_monitor import MobileDownloadMonitor
+from app.mobile_event_notifier import MobileEventNotifier
 from app.mobile_push_store import MemoryMobilePushStore
 
 
@@ -164,6 +166,7 @@ class MobilePushTest(TestCase):
             "environment": "production",
             "private_key": "old-secret",
             "live_activity_updates_enabled": False,
+            "completion_notifications_enabled": False,
         }, environ={
             "NASTOOL_MOBILE_PUSH_ENABLED": "1",
             "NASTOOL_MOBILE_PUSH_TEAM_ID": "NEWTEAM",
@@ -172,6 +175,7 @@ class MobilePushTest(TestCase):
             "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "development",
             "NASTOOL_MOBILE_PUSH_PRIVATE_KEY": "line1\\nline2",
             "NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED": "true",
+            "NASTOOL_MOBILE_PUSH_COMPLETION_NOTIFICATIONS_ENABLED": "true",
         })
 
         self.assertTrue(config["enabled"])
@@ -180,7 +184,8 @@ class MobilePushTest(TestCase):
         self.assertEqual(config["bundle_id"], "com.charm.nastool.mobile")
         self.assertEqual(config["environment"], "development")
         self.assertEqual(config["private_key"], "line1\nline2")
-        self.assertTrue(config["live_activity_updates_enabled"])
+        self.assertFalse(config["live_activity_updates_enabled"])
+        self.assertFalse(config["completion_notifications_enabled"])
 
     def test_device_registration_response_reports_push_availability(self):
         response = build_device_registration_response(
@@ -228,6 +233,10 @@ class MobilePushTest(TestCase):
         self.assertIn("DOWNLOAD_ID = Column(Text", source)
         self.assertIn("PUSH_TOKEN = Column(Text", source)
         self.assertIn("ENDED = Column(Integer", source)
+        self.assertIn("class MOBILENOTIFICATIONEVENT(Base):", source)
+        self.assertIn("__tablename__ = 'MOBILE_NOTIFICATION_EVENT'", source)
+        self.assertIn("EVENT_TYPE = Column(Text", source)
+        self.assertIn("EVENT_KEY = Column(Text", source)
 
     def test_system_config_contains_mobile_push_defaults(self):
         config_path = Path(__file__).resolve().parents[1] / "app" / "conf" / "systemconfig.py"
@@ -242,7 +251,8 @@ class MobilePushTest(TestCase):
         scheduler_path = Path(__file__).resolve().parents[1] / "app" / "scheduler.py"
         source = scheduler_path.read_text(encoding="utf-8")
 
-        self.assertIn("MobileDownloadMonitor", source)
+        self.assertIn("run_mobile_download_monitor", source)
+        self.assertIn("run_mobile_download_completion_monitor", source)
         self.assertIn("poll_interval_seconds", source)
 
     def test_apns_client_uses_environment_host_and_topics(self):
@@ -281,6 +291,25 @@ class MobilePushTest(TestCase):
         self.assertEqual(store.updated_activity_ids, ["activity-1"])
         self.assertEqual(sender.alert_titles, [])
 
+    def test_download_monitor_honors_disabled_live_activity_updates(self):
+        store = FakeActivityStore([
+            activity_record(download_id="hash-1", last_payload="")
+        ])
+        downloader = FakeDownloader([
+            download_task(id="hash-1", title="Movie", progress=35, state="Downloading", speed="down 1MB/s")
+        ])
+        sender = FakeAPNsSender()
+
+        MobileDownloadMonitor(
+            store=store,
+            downloader=downloader,
+            sender=sender,
+            config={"enabled": True, "live_activity_updates_enabled": False}
+        ).run_once()
+
+        self.assertEqual(sender.live_activity_events, [])
+        self.assertEqual(store.updated_activity_ids, [])
+
     def test_download_monitor_ends_and_notifies_once_when_download_finishes(self):
         store = FakeActivityStore([
             activity_record(download_id="hash-1", device_token="device-token")
@@ -289,11 +318,19 @@ class MobilePushTest(TestCase):
             download_task(id="hash-1", title="Movie", progress=100, state="Finished", speed="")
         ])
         sender = FakeAPNsSender()
+        notifier = FakeMobileEventNotifier()
 
-        MobileDownloadMonitor(store=store, downloader=downloader, sender=sender).run_once()
+        MobileDownloadMonitor(
+            store=store,
+            downloader=downloader,
+            sender=sender,
+            event_notifier=notifier
+        ).run_once()
 
         self.assertEqual(sender.live_activity_events, ["end"])
-        self.assertEqual(sender.alert_titles, ["下载完成"])
+        self.assertEqual(sender.alert_titles, [])
+        self.assertEqual(notifier.events[0]["event_type"], "download_completed")
+        self.assertEqual(notifier.events[0]["event_key"], "hash-1")
         self.assertEqual(store.ended_activity_ids, ["activity-1"])
 
     def test_download_monitor_completes_missing_nearly_finished_activity(self):
@@ -307,12 +344,100 @@ class MobilePushTest(TestCase):
         ])
         downloader = FakeDownloader([])
         sender = FakeAPNsSender()
+        notifier = FakeMobileEventNotifier()
 
-        MobileDownloadMonitor(store=store, downloader=downloader, sender=sender).run_once()
+        MobileDownloadMonitor(
+            store=store,
+            downloader=downloader,
+            sender=sender,
+            event_notifier=notifier
+        ).run_once()
 
         self.assertEqual(sender.live_activity_events, ["end"])
-        self.assertEqual(sender.alert_titles, ["下载完成"])
+        self.assertEqual(sender.alert_titles, [])
+        self.assertEqual(notifier.events[0]["event_type"], "download_completed")
+        self.assertEqual(notifier.events[0]["event_key"], "hash-1")
         self.assertEqual(store.ended_reasons, ["finished"])
+
+    def test_mobile_event_notifier_sends_alert_to_registered_devices_once(self):
+        store = FakeNotificationStore([
+            {"device_id": "phone-1", "device_token": "device-token-1"},
+            {"device_id": "phone-2", "device_token": "device-token-2"},
+        ])
+        sender = FakeAPNsSender()
+
+        result = MobileEventNotifier(
+            store=store,
+            sender=sender,
+            config={"enabled": True}
+        ).notify(
+            event_type="download_completed",
+            event_key="hash-1",
+            title="下载完成",
+            body="Movie 已完成下载",
+            target="downloads"
+        )
+
+        self.assertEqual(result["sent"], 2)
+        self.assertEqual(sender.alert_titles, ["下载完成", "下载完成"])
+        self.assertEqual(sender.alert_tokens, ["device-token-1", "device-token-2"])
+        self.assertEqual(store.notified_events, [("download_completed", "hash-1", "下载完成")])
+
+    def test_mobile_event_notifier_skips_duplicate_events(self):
+        store = FakeNotificationStore(
+            [{"device_id": "phone-1", "device_token": "device-token-1"}],
+            existing={("download_completed", "hash-1")}
+        )
+        sender = FakeAPNsSender()
+
+        result = MobileEventNotifier(
+            store=store,
+            sender=sender,
+            config={"enabled": True}
+        ).notify(
+            event_type="download_completed",
+            event_key="hash-1",
+            title="下载完成",
+            body="Movie 已完成下载",
+            target="downloads"
+        )
+
+        self.assertEqual(result["sent"], 0)
+        self.assertEqual(result["skipped"], "duplicate")
+        self.assertEqual(sender.alert_titles, [])
+        self.assertEqual(store.notified_events, [])
+
+    def test_download_completion_monitor_notifies_finished_task_without_live_activity(self):
+        downloader = FakeDownloader([
+            download_task(id="hash-1", title="Movie", progress=100, state="Finished", speed="")
+        ])
+        notifier = FakeMobileEventNotifier()
+
+        MobileDownloadCompletionMonitor(
+            downloader=downloader,
+            notifier=notifier,
+            config={"enabled": True, "completion_notifications_enabled": True}
+        ).run_once()
+
+        self.assertEqual(len(notifier.events), 1)
+        self.assertEqual(notifier.events[0]["event_type"], "download_completed")
+        self.assertEqual(notifier.events[0]["event_key"], "hash-1")
+        self.assertEqual(notifier.events[0]["title"], "下载完成")
+        self.assertIn("Movie", notifier.events[0]["body"])
+
+    def test_download_completion_monitor_honors_disabled_completion_notifications(self):
+        downloader = FakeDownloader([
+            download_task(id="hash-1", title="Movie", progress=100, state="Finished", speed="")
+        ])
+        notifier = FakeMobileEventNotifier()
+
+        MobileDownloadCompletionMonitor(
+            downloader=downloader,
+            notifier=notifier,
+            config={"enabled": True, "completion_notifications_enabled": False}
+        ).run_once()
+
+        self.assertEqual(notifier.events, [])
 
 
 def activity_record(download_id="hash-1", last_payload="", device_token="", progress=0, title="Old"):
@@ -355,12 +480,14 @@ class FakeAPNsSender:
     def __init__(self):
         self.live_activity_events = []
         self.alert_titles = []
+        self.alert_tokens = []
 
     def send_live_activity(self, activity_token, payload):
         self.live_activity_events.append(payload["aps"]["event"])
         return APNsResponse(status_code=200)
 
     def send_alert(self, device_token, payload):
+        self.alert_tokens.append(device_token)
         self.alert_titles.append(payload["aps"]["alert"]["title"])
         return APNsResponse(status_code=200)
 
@@ -383,3 +510,41 @@ class FakeActivityStore:
         self.ended_activity_ids.append(activity_id)
         self.ended_reasons.append(reason)
         return True
+
+
+class FakeNotificationStore:
+    def __init__(self, devices=None, existing=None):
+        self.devices = devices or []
+        self.existing = set(existing or [])
+        self.notified_events = []
+        self.disabled_device_ids = []
+
+    def list_enabled_devices(self):
+        return self.devices
+
+    def notification_event_exists(self, event_type, event_key):
+        return (event_type, event_key) in self.existing
+
+    def mark_notification_event_sent(self, event_type, event_key, title, note=""):
+        self.existing.add((event_type, event_key))
+        self.notified_events.append((event_type, event_key, title))
+        return True
+
+    def disable_device(self, device_id):
+        self.disabled_device_ids.append(device_id)
+        return True
+
+
+class FakeMobileEventNotifier:
+    def __init__(self):
+        self.events = []
+
+    def notify(self, event_type, event_key, title, body="", target=""):
+        self.events.append({
+            "event_type": event_type,
+            "event_key": event_key,
+            "title": title,
+            "body": body,
+            "target": target
+        })
+        return {"sent": 1, "failed": 0, "skipped": ""}

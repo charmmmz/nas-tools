@@ -5,7 +5,7 @@ from app.brushtask import BrushTask
 from app.conf import SystemConfig
 from app.mobile_playback import build_mobile_playback
 from app.mobile_push import build_device_registration_response, build_live_activity_registration_response, \
-    build_push_availability
+    build_push_availability, update_mobile_push_preferences
 from app.mobile_push_store import MobilePushStore
 from app.rsschecker import RssChecker
 from app.sites import Sites
@@ -1283,6 +1283,34 @@ class MobileSettingsDefaultDownload(ClientResource):
         设置默认下载设置
         """
         return WebAction().api_action(cmd='set_default_download_setting', data=self.parser.parse_args())
+
+
+@mobile.route('/settings/push')
+class MobileSettingsPush(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('completion_notifications_enabled', type=str, help='下载完成通知开关', location='form')
+    parser.add_argument('live_activity_updates_enabled', type=str, help='Live Activity更新开关', location='form')
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        保存移动端推送偏好
+        """
+        args = self.parser.parse_args()
+        system_config = SystemConfig()
+        updated = update_mobile_push_preferences(
+            system_config.get_raw_system_config("MobilePush") or {},
+            {
+                "completion_notifications_enabled": args.get("completion_notifications_enabled"),
+                "live_activity_updates_enabled": args.get("live_activity_updates_enabled"),
+            }
+        )
+        system_config.set_system_config(key="MobilePush", value=updated)
+        return {
+            "code": 0,
+            "success": True,
+            "data": build_push_availability(system_config.get_system_config("MobilePush") or {})
+        }
 
 
 @mobile.route('/device/register')

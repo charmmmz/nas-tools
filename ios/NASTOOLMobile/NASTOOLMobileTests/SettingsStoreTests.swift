@@ -15,6 +15,15 @@ final class SettingsStoreTests: XCTestCase {
             notificationClients: [
                 MobileNotificationClient(id: "7", name: "TG", type: "telegram", typeName: "Telegram", enabled: true, interactive: false, switchCount: 2)
             ],
+            mobilePush: MobilePushSettings(
+                enabled: true,
+                pushAvailable: true,
+                bundleID: "com.charm.nastool.mobile",
+                environment: "development",
+                completionNotificationsEnabled: false,
+                liveActivityUpdatesEnabled: true,
+                pollIntervalSeconds: 15
+            ),
             externalServices: [
                 MobileExternalService(id: "trakt", name: "Trakt", configured: true, authorized: true)
             ]
@@ -27,6 +36,7 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.settings?.serviceStatus.map(\.name), ["Qbittorrent"])
         XCTAssertEqual(store.settings?.downloadSettings.first?.id, "1")
         XCTAssertEqual(store.settings?.notificationClients.first?.enabled, true)
+        XCTAssertEqual(store.settings?.mobilePush.completionNotificationsEnabled, false)
         XCTAssertFalse(store.isLoading)
         XCTAssertNil(store.errorMessage)
     }
@@ -79,6 +89,18 @@ final class SettingsStoreTests: XCTestCase {
         ])
         XCTAssertEqual(api.fetchCallCount, 1)
     }
+
+    func testToggleMobilePushPreferenceReloadsSettings() async {
+        let api = SettingsAPISpy()
+        let store = SettingsStore(api: api)
+
+        await store.setMobilePushPreference(.completionNotifications, enabled: false)
+
+        XCTAssertEqual(api.mobilePushPreferenceRequests, [
+            SettingsAPISpy.MobilePushPreferenceRequest(preference: .completionNotifications, enabled: false)
+        ])
+        XCTAssertEqual(api.fetchCallCount, 1)
+    }
 }
 
 private final class SettingsAPISpy: SettingsAPI, @unchecked Sendable {
@@ -88,11 +110,17 @@ private final class SettingsAPISpy: SettingsAPI, @unchecked Sendable {
         let enabled: Bool
     }
 
-    var settings = MobileSettings(serviceStatus: [], downloadSettings: [], notificationClients: [], externalServices: [])
+    struct MobilePushPreferenceRequest: Equatable {
+        let preference: MobilePushPreference
+        let enabled: Bool
+    }
+
+    var settings = MobileSettings(serviceStatus: [], downloadSettings: [], notificationClients: [], mobilePush: .unavailable, externalServices: [])
     var fetchCallCount = 0
     var testedCommands: [String] = []
     var defaultDownloadSettingIDs: [String] = []
     var notificationStatusRequests: [NotificationStatusRequest] = []
+    var mobilePushPreferenceRequests: [MobilePushPreferenceRequest] = []
     var error: Error?
 
     func fetchMobileSettings() async throws -> MobileSettingsResponse {
@@ -124,6 +152,14 @@ private final class SettingsAPISpy: SettingsAPI, @unchecked Sendable {
             throw error
         }
         notificationStatusRequests.append(NotificationStatusRequest(id: id, type: type, enabled: enabled))
+        return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async throws -> NastoolCommandResponse {
+        if let error {
+            throw error
+        }
+        mobilePushPreferenceRequests.append(MobilePushPreferenceRequest(preference: preference, enabled: enabled))
         return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 }

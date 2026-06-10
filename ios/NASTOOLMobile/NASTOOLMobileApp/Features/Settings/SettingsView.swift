@@ -5,6 +5,7 @@ protocol SettingsAPI: Sendable {
     func testConfig(command: String) async throws -> NastoolCommandResponse
     func setDefaultDownloadSetting(id: String) async throws -> NastoolCommandResponse
     func setMessageClientEnabled(id: String, type: String, enabled: Bool) async throws -> NastoolCommandResponse
+    func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async throws -> NastoolCommandResponse
 }
 
 extension NastoolAPIClient: SettingsAPI {}
@@ -65,6 +66,15 @@ final class SettingsStore {
             errorMessage = error.localizedDescription
         }
     }
+
+    func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async {
+        do {
+            _ = try await api.setMobilePushPreference(preference, enabled: enabled)
+            await load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -102,6 +112,7 @@ struct SettingsView: View {
                 if let settings = store.settings {
                     serviceStatusSection(settings.serviceStatus, store: store)
                     downloadSettingsSection(settings.downloadSettings, store: store)
+                    mobilePushSection(settings.mobilePush, store: store)
                     notificationsSection(settings.notificationClients, store: store)
                     externalServicesSection(settings.externalServices)
                 }
@@ -170,6 +181,34 @@ struct SettingsView: View {
                     NotificationClientRow(client: client, store: store)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func mobilePushSection(_ settings: MobilePushSettings, store: SettingsStore) -> some View {
+        Section("Mobile Push") {
+            LabeledContent {
+                Text(settings.pushAvailable ? "Available" : (settings.enabled ? "Missing credentials" : "Disabled"))
+                    .foregroundStyle(settings.pushAvailable ? Color.green : Color.secondary)
+            } label: {
+                Text("APNs")
+            }
+            MobilePushPreferenceRow(
+                title: "Download Complete",
+                subtitle: "Notify this iPhone when a download finishes.",
+                isOn: settings.completionNotificationsEnabled,
+                isEnabled: settings.pushAvailable,
+                preference: .completionNotifications,
+                store: store
+            )
+            MobilePushPreferenceRow(
+                title: "Live Activity Updates",
+                subtitle: "Allow NAS-side progress updates for active downloads.",
+                isOn: settings.liveActivityUpdatesEnabled,
+                isEnabled: settings.pushAvailable,
+                preference: .liveActivityUpdates,
+                store: store
+            )
         }
     }
 
@@ -291,6 +330,34 @@ private struct NotificationClientRow: View {
     }
 }
 
+private struct MobilePushPreferenceRow: View {
+    let title: String
+    let subtitle: String
+    let isOn: Bool
+    let isEnabled: Bool
+    let preference: MobilePushPreference
+    let store: SettingsStore
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { isOn },
+            set: { enabled in
+                Task {
+                    await store.setMobilePushPreference(preference, enabled: enabled)
+                }
+            }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(!isEnabled)
+    }
+}
+
 #Preview {
     let store = VolatileCredentialStore()
     let sessionStore = SessionStore(credentialStore: store)
@@ -328,6 +395,15 @@ private struct PreviewSettingsAPI: SettingsAPI {
                 notificationClients: [
                     MobileNotificationClient(id: "7", name: "TG", type: "telegram", typeName: "Telegram", enabled: true, interactive: false, switchCount: 4)
                 ],
+                mobilePush: MobilePushSettings(
+                    enabled: true,
+                    pushAvailable: true,
+                    bundleID: "com.charm.nastool.mobile",
+                    environment: "development",
+                    completionNotificationsEnabled: true,
+                    liveActivityUpdatesEnabled: true,
+                    pollIntervalSeconds: 15
+                ),
                 externalServices: [
                     MobileExternalService(id: "trakt", name: "Trakt", configured: true, authorized: true),
                     MobileExternalService(id: "douban", name: "豆瓣", configured: true, authorized: false),
@@ -346,6 +422,10 @@ private struct PreviewSettingsAPI: SettingsAPI {
     }
 
     func setMessageClientEnabled(id: String, type: String, enabled: Bool) async throws -> NastoolCommandResponse {
+        NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 }

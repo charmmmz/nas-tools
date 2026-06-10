@@ -354,6 +354,15 @@ final class NastoolAPIClient: @unchecked Sendable {
         )
     }
 
+    func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/mobile/settings/push",
+            fields: [
+                preference.formField: enabled ? "1" : "0"
+            ]
+        )
+    }
+
     func downloadSearchResult(
         id: String,
         searchID: String? = nil,

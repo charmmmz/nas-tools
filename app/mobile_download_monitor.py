@@ -2,20 +2,27 @@
 
 import json
 
-from app.mobile_push import build_download_completion_notification, build_live_activity_payload, now_text
+from app.mobile_push import build_live_activity_payload, now_text
 
 
 FINISHED_STATES = {"finished", "complete", "completed", "seeding", "seed_pending"}
 
 
 class MobileDownloadMonitor:
-    def __init__(self, store=None, downloader=None, sender=None, config=None):
+    def __init__(self, store=None, downloader=None, sender=None, config=None, event_notifier=None):
         self.store = store or self._default_store()
         self.downloader = downloader or self._default_downloader()
-        self.config = config or ({} if sender else self._default_config())
+        self.config = config if config is not None else ({} if sender else self._default_config())
         self.sender = sender or self._default_sender(self.config)
+        self.event_notifier = event_notifier or self._default_event_notifier(self.store, self.sender, self.config)
+        self._respect_config = config is not None or sender is None
 
     def run_once(self):
+        if self._respect_config:
+            if not self.config.get("enabled"):
+                return
+            if not self.config.get("live_activity_updates_enabled", True):
+                return
         activities = self.store.list_active_activities()
         if not activities:
             return
@@ -76,12 +83,10 @@ class MobileDownloadMonitor:
         )
         result = self.sender.send_live_activity(activity.get("push_token"), end_payload)
         if result.ok:
-            device_token = activity.get("device_token")
-            if device_token:
-                self.sender.send_alert(
-                    device_token,
-                    build_download_completion_notification(task.get("title") or task.get("name"))
-                )
+            self._notify_completion(
+                download_id=activity.get("download_id"),
+                title=task.get("title") or task.get("name") or "下载任务"
+            )
             self.store.mark_activity_ended(activity.get("device_id"), activity.get("activity_id"), "finished")
 
     def _end_missing(self, activity):
@@ -103,13 +108,22 @@ class MobileDownloadMonitor:
         )
         result = self.sender.send_live_activity(activity.get("push_token"), end_payload)
         if result.ok:
-            device_token = activity.get("device_token")
-            if device_token:
-                self.sender.send_alert(
-                    device_token,
-                    build_download_completion_notification(title)
-                )
+            self._notify_completion(
+                download_id=activity.get("download_id"),
+                title=title
+            )
             self.store.mark_activity_ended(activity.get("device_id"), activity.get("activity_id"), "finished")
+
+    def _notify_completion(self, download_id, title):
+        if not self.config.get("completion_notifications_enabled", True):
+            return
+        self.event_notifier.notify(
+            event_type="download_completed",
+            event_key=str(download_id or title or ""),
+            title="下载完成",
+            body="%s 已完成下载" % (title or "下载任务"),
+            target="downloads"
+        )
 
     @staticmethod
     def _default_store():
@@ -130,3 +144,12 @@ class MobileDownloadMonitor:
     def _default_sender(config):
         from app.mobile_apns import APNsClient
         return APNsClient(config)
+
+    @staticmethod
+    def _default_event_notifier(store, sender, config):
+        from app.mobile_event_notifier import MobileEventNotifier
+        return MobileEventNotifier(store=store, config=config)
+
+
+def run_mobile_download_monitor():
+    MobileDownloadMonitor().run_once()

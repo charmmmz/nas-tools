@@ -2,6 +2,7 @@
 
 from unittest import TestCase
 
+from app.mobile_push import update_mobile_push_preferences
 from app.mobile_settings import build_mobile_settings
 
 
@@ -65,6 +66,17 @@ class MobileSettingsTest(TestCase):
             },
             default_download_setting="1",
             speed_limit={"bandwidth": "100", "enabled": True},
+            mobile_push={
+                "enabled": True,
+                "team_id": "TEAM",
+                "key_id": "KEY",
+                "private_key": "secret",
+                "push_available": True,
+                "bundle_id": "com.charm.nastool.mobile",
+                "environment": "development",
+                "completion_notifications_enabled": False,
+                "live_activity_updates_enabled": True,
+            },
         )
 
         self.assertEqual([item["id"] for item in settings["service_status"]], [
@@ -78,8 +90,35 @@ class MobileSettingsTest(TestCase):
         self.assertTrue(settings["download_settings"][0]["is_default"])
         self.assertEqual(settings["notification_clients"][0]["type_name"], "Telegram")
         self.assertEqual(settings["notification_clients"][0]["switch_count"], 2)
+        self.assertEqual(settings["mobile_push"]["completion_notifications_enabled"], False)
+        self.assertEqual(settings["mobile_push"]["live_activity_updates_enabled"], True)
+        self.assertEqual(settings["mobile_push"]["push_available"], True)
         self.assertEqual(settings["external_services"], [
             {"id": "trakt", "name": "Trakt", "configured": True, "authorized": True},
             {"id": "douban", "name": "豆瓣", "configured": True, "authorized": True},
             {"id": "mdblist", "name": "MDBList", "configured": True, "authorized": True},
         ])
+
+    def test_update_mobile_push_preferences_only_updates_app_controlled_switches(self):
+        updated = update_mobile_push_preferences(
+            {
+                "enabled": True,
+                "team_id": "TEAM",
+                "key_id": "KEY",
+                "bundle_id": "com.charm.nastool.mobile",
+                "private_key": "",
+                "completion_notifications_enabled": True,
+                "live_activity_updates_enabled": True,
+            },
+            {
+                "completion_notifications_enabled": "0",
+                "live_activity_updates_enabled": "false",
+                "private_key": "should-not-be-saved",
+            }
+        )
+
+        self.assertTrue(updated["enabled"])
+        self.assertEqual(updated["team_id"], "TEAM")
+        self.assertEqual(updated["private_key"], "")
+        self.assertFalse(updated["completion_notifications_enabled"])
+        self.assertFalse(updated["live_activity_updates_enabled"])

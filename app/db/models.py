@@ -246,6 +246,21 @@ class MOBILELIVEACTIVITY(Base):
     NOTE = Column(Text)
 
 
+class MOBILENOTIFICATIONEVENT(Base):
+    __tablename__ = 'MOBILE_NOTIFICATION_EVENT'
+    __table_args__ = (
+        Index('UN_INDX_MOBILE_NOTIFICATION_EVENT_KEY', 'EVENT_TYPE', 'EVENT_KEY', unique=True),
+        Index('INDX_MOBILE_NOTIFICATION_EVENT_TIME', 'CREATE_TIME'),
+    )
+
+    ID = Column(Integer, Sequence('ID'), primary_key=True)
+    EVENT_TYPE = Column(Text, index=True)
+    EVENT_KEY = Column(Text, index=True)
+    TITLE = Column(Text)
+    CREATE_TIME = Column(Text)
+    NOTE = Column(Text)
+
+
 class RSSHISTORY(Base):
     __tablename__ = 'RSS_HISTORY'
 

@@ -194,12 +194,14 @@ struct MobileSettings: Decodable, Equatable {
     let serviceStatus: [MobileServiceStatus]
     let downloadSettings: [MobileDownloadSetting]
     let notificationClients: [MobileNotificationClient]
+    let mobilePush: MobilePushSettings
     let externalServices: [MobileExternalService]
 
     enum CodingKeys: String, CodingKey {
         case serviceStatus = "service_status"
         case downloadSettings = "download_settings"
         case notificationClients = "notification_clients"
+        case mobilePush = "mobile_push"
         case externalServices = "external_services"
     }
 
@@ -207,12 +209,23 @@ struct MobileSettings: Decodable, Equatable {
         serviceStatus: [MobileServiceStatus],
         downloadSettings: [MobileDownloadSetting],
         notificationClients: [MobileNotificationClient],
+        mobilePush: MobilePushSettings = .unavailable,
         externalServices: [MobileExternalService]
     ) {
         self.serviceStatus = serviceStatus
         self.downloadSettings = downloadSettings
         self.notificationClients = notificationClients
+        self.mobilePush = mobilePush
         self.externalServices = externalServices
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        serviceStatus = try container.decodeIfPresent([MobileServiceStatus].self, forKey: .serviceStatus) ?? []
+        downloadSettings = try container.decodeIfPresent([MobileDownloadSetting].self, forKey: .downloadSettings) ?? []
+        notificationClients = try container.decodeIfPresent([MobileNotificationClient].self, forKey: .notificationClients) ?? []
+        mobilePush = try container.decodeIfPresent(MobilePushSettings.self, forKey: .mobilePush) ?? .unavailable
+        externalServices = try container.decodeIfPresent([MobileExternalService].self, forKey: .externalServices) ?? []
     }
 }
 
@@ -267,6 +280,79 @@ struct MobileNotificationClient: Decodable, Equatable, Identifiable, Hashable {
         case enabled
         case interactive
         case switchCount = "switch_count"
+    }
+}
+
+struct MobilePushSettings: Decodable, Equatable, Hashable {
+    let enabled: Bool
+    let pushAvailable: Bool
+    let bundleID: String
+    let environment: String
+    let completionNotificationsEnabled: Bool
+    let liveActivityUpdatesEnabled: Bool
+    let pollIntervalSeconds: Int
+
+    static let unavailable = MobilePushSettings(
+        enabled: false,
+        pushAvailable: false,
+        bundleID: "",
+        environment: "",
+        completionNotificationsEnabled: false,
+        liveActivityUpdatesEnabled: false,
+        pollIntervalSeconds: 15
+    )
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case pushAvailable = "push_available"
+        case bundleID = "bundle_id"
+        case environment
+        case completionNotificationsEnabled = "completion_notifications_enabled"
+        case liveActivityUpdatesEnabled = "live_activity_updates_enabled"
+        case pollIntervalSeconds = "poll_interval_seconds"
+    }
+
+    init(
+        enabled: Bool,
+        pushAvailable: Bool,
+        bundleID: String,
+        environment: String,
+        completionNotificationsEnabled: Bool,
+        liveActivityUpdatesEnabled: Bool,
+        pollIntervalSeconds: Int
+    ) {
+        self.enabled = enabled
+        self.pushAvailable = pushAvailable
+        self.bundleID = bundleID
+        self.environment = environment
+        self.completionNotificationsEnabled = completionNotificationsEnabled
+        self.liveActivityUpdatesEnabled = liveActivityUpdatesEnabled
+        self.pollIntervalSeconds = pollIntervalSeconds
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decodeFlexibleBoolIfPresent(forKey: .enabled) ?? false
+        pushAvailable = try container.decodeFlexibleBoolIfPresent(forKey: .pushAvailable) ?? false
+        bundleID = try container.decodeIfPresent(String.self, forKey: .bundleID) ?? ""
+        environment = try container.decodeIfPresent(String.self, forKey: .environment) ?? ""
+        completionNotificationsEnabled = try container.decodeFlexibleBoolIfPresent(forKey: .completionNotificationsEnabled) ?? false
+        liveActivityUpdatesEnabled = try container.decodeFlexibleBoolIfPresent(forKey: .liveActivityUpdatesEnabled) ?? false
+        pollIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollIntervalSeconds) ?? 15
+    }
+}
+
+enum MobilePushPreference: Equatable, Hashable, Sendable {
+    case completionNotifications
+    case liveActivityUpdates
+
+    var formField: String {
+        switch self {
+        case .completionNotifications:
+            return "completion_notifications_enabled"
+        case .liveActivityUpdates:
+            return "live_activity_updates_enabled"
+        }
     }
 }
 
