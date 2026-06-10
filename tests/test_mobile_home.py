@@ -17,6 +17,8 @@ class FakeMedia:
         self.tmdb = FakeTMDB()
         self.trending_calls = []
         self.discover_calls = []
+        self.detail_calls = []
+        self.detail_infos = {}
 
     def get_tmdb_trending(self, mtype, time_window, page=1):
         media_key = "movie" if mtype == MediaType.MOVIE else "tv"
@@ -44,6 +46,10 @@ class FakeMedia:
             "image": "/discover.jpg",
             "overview": "Discover overview"
         }]
+
+    def get_tmdb_info(self, mtype, tmdbid):
+        self.detail_calls.append((mtype, tmdbid))
+        return self.detail_infos.get((mtype, tmdbid), {})
 
 
 class FakeRecommendationService:
@@ -174,6 +180,58 @@ class MobileHomeFeedTest(TestCase):
             mediaid="movie-1"
         )
 
+    def test_trending_today_hydrates_external_ratings_for_detail_sheet(self):
+        fake_media = FakeMedia()
+        fake_media.detail_infos = {
+            (MediaType.MOVIE, "movie-1"): {"external_ids": {"imdb_id": "ttmovie1"}},
+            (MediaType.TV, "tv-1"): {"external_ids": {"imdb_id": "tttv1"}}
+        }
+
+        def fake_external_ratings(imdbid, media_type):
+            return [{
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86,
+                "max": 100,
+                "display": "86%",
+                "url": "https://www.rottentomatoes.com/m/%s" % imdbid
+            }]
+
+        with patch("web.action.Media", return_value=fake_media), \
+                patch("web.action.FileTransfer") as filetransfer_cls, \
+                patch("web.action.fetch_external_ratings", side_effect=fake_external_ratings):
+            filetransfer_cls.return_value.get_media_exists_flag.return_value = (False, "")
+
+            response = self.action.get_mobile_home({
+                "group": "trending",
+                "filter": "today",
+                "page": 1
+            })
+
+        self.assertEqual(fake_media.detail_calls, [
+            (MediaType.MOVIE, "movie-1"),
+            (MediaType.TV, "tv-1")
+        ])
+        self.assertEqual(response["items"][0]["imdbid"], "ttmovie1")
+        self.assertEqual(response["items"][0]["ratings"], [
+            {
+                "source": "tmdb",
+                "label": "TMDB",
+                "value": 8.1,
+                "max": 10,
+                "display": "8.1",
+                "url": "https://www.themoviedb.org/movie/movie-1"
+            },
+            {
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86.0,
+                "max": 100,
+                "display": "86%",
+                "url": "https://www.rottentomatoes.com/m/ttmovie1"
+            }
+        ])
+
     def test_popular_streaming_uses_watch_region_and_flatrate(self):
         fake_media = FakeMedia()
 
@@ -196,6 +254,42 @@ class MobileHomeFeedTest(TestCase):
         self.assertEqual(fake_media.discover_calls[1][0], MediaType.TV)
         self.assertTrue(response["items"][0]["fav"])
         self.assertEqual(response["items"][0]["rssid"], "rss-1")
+
+    def test_popular_streaming_hydrates_external_ratings_for_detail_sheet(self):
+        fake_media = FakeMedia()
+        fake_media.detail_infos = {
+            (MediaType.MOVIE, "movie-1"): {"external_ids": {"imdb_id": "ttmovie1"}},
+            (MediaType.TV, "tv-1"): {"external_ids": {"imdb_id": "tttv1"}}
+        }
+
+        def fake_external_ratings(imdbid, media_type):
+            return [{
+                "source": "imdb",
+                "label": "IMDb",
+                "value": 7.9,
+                "max": 10,
+                "display": "7.9",
+                "url": "https://www.imdb.com/title/%s/" % imdbid
+            }]
+
+        with patch("web.action.Media", return_value=fake_media), \
+                patch("web.action.FileTransfer") as filetransfer_cls, \
+                patch("web.action.fetch_external_ratings", side_effect=fake_external_ratings):
+            filetransfer_cls.return_value.get_media_exists_flag.return_value = (False, "")
+
+            response = self.action.get_mobile_home({
+                "group": "popular",
+                "filter": "streaming",
+                "region": "CN",
+                "page": 1
+            })
+
+        self.assertEqual(fake_media.detail_calls, [
+            (MediaType.MOVIE, "movie-1"),
+            (MediaType.TV, "tv-1")
+        ])
+        self.assertEqual([rating["source"] for rating in response["items"][0]["ratings"]], ["tmdb", "imdb"])
+        self.assertEqual(response["items"][0]["ratings"][1]["url"], "https://www.imdb.com/title/ttmovie1/")
 
     def test_popular_theaters_uses_movie_release_region(self):
         fake_media = FakeMedia()

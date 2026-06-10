@@ -2504,6 +2504,8 @@ class WebAction:
         default_rating_source = "trakt" if group == "recommend" else "tmdb"
         for res in items:
             ensure_card_ratings(card=res, default_source=default_rating_source)
+            if group != "recommend":
+                WebAction.__hydrate_mobile_home_external_ratings(res, media)
 
         return {
             "code": 0,
@@ -2515,6 +2517,35 @@ class WebAction:
             "has_more": bool(items),
             "items": items
         }
+
+    @staticmethod
+    def __hydrate_mobile_home_external_ratings(card, media):
+        """
+        为 TMDB 首页列表项补充外部评分，供移动端详情弹层直接展示。
+        """
+        if not isinstance(card, dict):
+            return
+
+        mtype = MediaType.MOVIE if card.get("type") in MovieTypes else MediaType.TV
+        imdbid = card.get("imdbid")
+        tmdbid = card.get("tmdbid") or card.get("tmdb_id") or card.get("id")
+
+        if not imdbid and tmdbid:
+            try:
+                tmdbinfo = media.get_tmdb_info(mtype=mtype, tmdbid=tmdbid)
+                external_ids = (tmdbinfo or {}).get("external_ids") or {}
+                imdbid = external_ids.get("imdb_id") or (tmdbinfo or {}).get("imdb_id")
+                if imdbid:
+                    card["imdbid"] = imdbid
+            except Exception:
+                imdbid = None
+
+        if not imdbid:
+            return
+
+        external_ratings = fetch_external_ratings(imdbid, mtype)
+        if external_ratings:
+            card["ratings"] = merge_ratings(card.get("ratings"), external_ratings)
 
     @staticmethod
     def get_mobile_settings(data=None):

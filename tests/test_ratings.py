@@ -37,6 +37,20 @@ class FakeMDBListResponse:
         }
 
 
+class FakeMDBListObsessionResponse:
+    status_code = 200
+
+    def json(self):
+        return {
+            "title": "Obsession",
+            "year": 2026,
+            "score": 0,
+            "ratings": [
+                {"source": "metacritic", "value": 72, "url": "/obsession"}
+            ]
+        }
+
+
 class FakeRequest:
     def __init__(self, response):
         self.urls = []
@@ -136,6 +150,23 @@ class RatingProviderTest(TestCase):
                 "display": "81%"
             }
         ])
+
+    def test_fetch_mdblist_metacritic_uses_search_for_ambiguous_bare_slug(self):
+        request = FakeRequest(FakeMDBListObsessionResponse())
+
+        ratings = fetch_mdblist_ratings(imdbid="tt1234568",
+                                        media_type="movie",
+                                        api_key="mdb-key",
+                                        request=request)
+
+        self.assertEqual(ratings, [{
+            "source": "metacritic",
+            "label": "MC",
+            "value": 72.0,
+            "max": 100,
+            "display": "72%",
+            "url": "https://www.metacritic.com/search/Obsession%202026/"
+        }])
 
     def test_fetch_external_ratings_prefers_mdblist_key(self):
         request = FakeRequest(FakeMDBListResponse())

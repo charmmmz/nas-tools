@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 RATING_LABELS = {
     "tmdb": "TMDB",
@@ -54,7 +54,8 @@ RATING_MAX_VALUES = {
 }
 
 
-def build_rating(source, value, label=None, max_value=None, display=None, url=None, imdbid=None, media_type=None):
+def build_rating(source, value, label=None, max_value=None, display=None, url=None,
+                 imdbid=None, media_type=None, title=None, year=None):
     source = normalize_rating_source(source)
     parsed_value = parse_rating_value(value)
     if parsed_value is None or parsed_value <= 0:
@@ -63,7 +64,12 @@ def build_rating(source, value, label=None, max_value=None, display=None, url=No
     max_value = max_value or RATING_MAX_VALUES.get(source) or (100 if source in PERCENT_RATING_SOURCES else 10)
     label = label if label is not None else RATING_LABELS.get(source, source.upper())
     display = display or format_rating_display(source=source, value=parsed_value)
-    rating_url = normalize_rating_url(source=source, url=url, imdbid=imdbid, media_type=media_type)
+    rating_url = normalize_rating_url(source=source,
+                                      url=url,
+                                      imdbid=imdbid,
+                                      media_type=media_type,
+                                      title=title,
+                                      year=year)
 
     rating = {
         "source": source,
@@ -214,7 +220,7 @@ def format_rating_display(source, value):
     return ("%0.1f" % value).rstrip("0").rstrip(".")
 
 
-def normalize_rating_url(source, url=None, imdbid=None, media_type=None):
+def normalize_rating_url(source, url=None, imdbid=None, media_type=None, title=None, year=None):
     source = normalize_rating_source(source)
     raw_url = str(url or "").strip()
     if raw_url.upper() in ("", "N/A", "NONE", "NULL"):
@@ -233,7 +239,7 @@ def normalize_rating_url(source, url=None, imdbid=None, media_type=None):
     if source in ("rotten_tomatoes", "rotten_popcorn"):
         return _join_rating_url("https://www.rottentomatoes.com", raw_url)
     if source == "metacritic":
-        return _metacritic_rating_url(raw_url, media_type=media_type)
+        return _metacritic_rating_url(raw_url, media_type=media_type, title=title, year=year)
     if source == "letterboxd":
         return _join_rating_url("https://letterboxd.com", raw_url)
     if source == "rogerebert":
@@ -270,15 +276,27 @@ def _imdb_rating_url(value):
     return None
 
 
-def _metacritic_rating_url(path, media_type=None):
+def _metacritic_rating_url(path, media_type=None, title=None, year=None):
     clean_path = str(path or "").strip()
     if not clean_path:
         return None
     normalized_path = clean_path.lstrip("/")
     if normalized_path.startswith(("movie/", "tv/")):
         return _join_rating_url("https://www.metacritic.com", clean_path)
+    if title and "/" not in normalized_path:
+        return _metacritic_search_url(title=title, year=year)
     media_path = "tv" if _mdblist_media_type(media_type) == "show" else "movie"
     return _join_rating_url("https://www.metacritic.com/%s" % media_path, clean_path)
+
+
+def _metacritic_search_url(title, year=None):
+    query = str(title or "").strip()
+    year_text = str(year or "").strip()
+    if year_text:
+        query = "%s %s" % (query, year_text)
+    if not query:
+        return None
+    return "https://www.metacritic.com/search/%s/" % quote(query)
 
 
 def fetch_external_ratings(imdbid, media_type=None, config=None, request=None):
@@ -335,7 +353,9 @@ def normalize_mdblist_ratings(data, imdbid=None, media_type=None):
                               value=item.get("value"),
                               url=item.get("url"),
                               imdbid=imdbid,
-                              media_type=media_type)
+                              media_type=media_type,
+                              title=data.get("title"),
+                              year=data.get("year"))
         if rating:
             result.append(rating)
 

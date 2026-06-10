@@ -757,15 +757,11 @@ private struct HomePosterRatingBadgeView: View {
 }
 
 private struct HomeDetailRatingBadgeView: View {
-    @Environment(\.openURL) private var openURL
-
     let badge: HomeDetailRatingBadge
 
     var body: some View {
         if let url = badge.url {
-            Button {
-                openURL(url)
-            } label: {
+            Link(destination: url) {
                 content
             }
             .buttonStyle(.plain)
@@ -802,6 +798,7 @@ private struct HomeDetailRatingBadgeView: View {
             Capsule()
                 .stroke(.white.opacity(0.16), lineWidth: 1)
         )
+        .contentShape(Capsule())
     }
 }
 
