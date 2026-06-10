@@ -15,8 +15,10 @@ final class NastoolAPIClientTests: XCTestCase {
 
         XCTAssertEqual(request.url?.absoluteString, "https://nas.example.com/nastool/api/v1/download/info")
         XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded; charset=utf-8")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-cache")
         XCTAssertEqual(String(data: try XCTUnwrap(request.httpBody), encoding: .utf8), "ids=abc%20123")
     }
 
@@ -477,6 +479,54 @@ final class NastoolAPIClientTests: XCTestCase {
 
         XCTAssertEqual(response.data.group, .recommend)
         XCTAssertEqual(response.data.filter, .trakt)
+    }
+
+    func testFetchHomeMediaDetailPostsMediaDetailEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/media/detail")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "tmdbid=278&type=MOV"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "data": {
+                "tmdbid": 278,
+                "title": "The Shawshank Redemption",
+                "vote": 8.7,
+                "background": ["https://image.tmdb.org/t/p/original/backdrop.jpg"],
+                "ratings": [
+                  {
+                    "source": "imdb",
+                    "label": "IMDb",
+                    "value": 9.3,
+                    "max": 10,
+                    "display": "9.3",
+                    "url": "https://www.imdb.com/title/tt0111161/"
+                  }
+                ]
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeMediaDetail(tmdbID: "278", mediaType: "MOV")
+
+        XCTAssertEqual(response.data?.tmdbID, "278")
+        XCTAssertEqual(response.data?.ratings.first?.source, "imdb")
     }
 
     func testRegisterDevicePostsMobileDeviceEndpoint() async throws {

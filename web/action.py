@@ -6,6 +6,7 @@ import os.path
 import re
 import shutil
 import signal
+import time
 from math import floor
 from urllib.parse import unquote
 
@@ -2423,6 +2424,12 @@ class WebAction:
         """
         移动端首页海报墙数据。
         """
+        started_at = time.time()
+
+        def log_step(step, step_started_at, extra=""):
+            log.info("【MobileHome】%s group=%s filter=%s page=%s cost=%.2fs%s"
+                     % (step, group, filter_key, page, time.time() - step_started_at, extra))
+
         data = data or {}
         group = (data.get("group") or "recommend").lower()
         default_filter = "trakt" if group == "recommend" else "today"
@@ -2451,26 +2458,40 @@ class WebAction:
             media.tmdb.language = language
         if group == "recommend":
             region = ""
-            service = RecommendationService(media_factory=lambda: media)
+            step_started_at = time.time()
+            service = RecommendationService(media_factory=lambda: media,
+                                            hydrate_external_ratings=False,
+                                            hydrate_tmdb_details=False)
             movie_items = service.get_recommend({
                 "type": "TRAKT",
                 "subtype": "movie",
                 "page": page,
                 "params": {}
             }).get("Items") or []
+            log_step("recommend movie fetch", step_started_at, " items=%s" % len(movie_items))
+            step_started_at = time.time()
             show_items = service.get_recommend({
                 "type": "TRAKT",
                 "subtype": "show",
                 "page": page,
                 "params": {}
             }).get("Items") or []
+            log_step("recommend show fetch", step_started_at, " items=%s" % len(show_items))
+            step_started_at = time.time()
             items = WebAction.__interleave_media_items(movie_items, show_items)
+            log_step("interleave", step_started_at, " items=%s" % len(items))
         elif group == "trending":
             region = ""
             time_window = "day" if filter_key == "today" else "week"
+            step_started_at = time.time()
             movie_items = media.get_tmdb_trending(MediaType.MOVIE, time_window, page=page)
+            log_step("trending movie fetch", step_started_at, " items=%s" % len(movie_items or []))
+            step_started_at = time.time()
             tv_items = media.get_tmdb_trending(MediaType.TV, time_window, page=page)
+            log_step("trending tv fetch", step_started_at, " items=%s" % len(tv_items or []))
+            step_started_at = time.time()
             items = WebAction.__interleave_media_items(movie_items, tv_items)
+            log_step("interleave", step_started_at, " items=%s" % len(items))
         elif filter_key == "streaming":
             region = region or "US"
             params = {
@@ -2478,9 +2499,15 @@ class WebAction:
                 "watch_region": region,
                 "with_watch_monetization_types": "flatrate"
             }
+            step_started_at = time.time()
             movie_items = media.get_tmdb_discover(MediaType.MOVIE, params=dict(params), page=page)
+            log_step("popular streaming movie fetch", step_started_at, " items=%s" % len(movie_items or []))
+            step_started_at = time.time()
             tv_items = media.get_tmdb_discover(MediaType.TV, params=dict(params), page=page)
+            log_step("popular streaming tv fetch", step_started_at, " items=%s" % len(tv_items or []))
+            step_started_at = time.time()
             items = WebAction.__interleave_media_items(movie_items, tv_items)
+            log_step("interleave", step_started_at, " items=%s" % len(items))
         else:
             region = region or "US"
             params = {
@@ -2488,9 +2515,12 @@ class WebAction:
                 "region": region,
                 "with_release_type": "2|3"
             }
+            step_started_at = time.time()
             items = media.get_tmdb_discover(MediaType.MOVIE, params=params, page=page)
+            log_step("popular theaters movie fetch", step_started_at, " items=%s" % len(items or []))
 
         if group != "recommend":
+            step_started_at = time.time()
             filetransfer = FileTransfer()
             for res in items:
                 fav, rssid = filetransfer.get_media_exists_flag(mtype=res.get("type"),
@@ -2501,11 +2531,14 @@ class WebAction:
                     "fav": fav,
                     "rssid": rssid
                 })
+            log_step("library state", step_started_at, " items=%s" % len(items))
         default_rating_source = "trakt" if group == "recommend" else "tmdb"
+        step_started_at = time.time()
         for res in items:
             ensure_card_ratings(card=res, default_source=default_rating_source)
-            if group != "recommend":
-                WebAction.__hydrate_mobile_home_external_ratings(res, media)
+        log_step("ratings normalize", step_started_at, " items=%s" % len(items))
+        log.info("【MobileHome】done group=%s filter=%s page=%s total=%.2fs items=%s"
+                 % (group, filter_key, page, time.time() - started_at, len(items)))
 
         return {
             "code": 0,
@@ -4698,34 +4731,75 @@ class WebAction:
         """
         获取媒体详情
         """
+        started_at = time.time()
         # TMDBID 或 DB:豆瓣ID
         tmdbid = data.get("tmdbid")
         mtype = MediaType.MOVIE if data.get(
             "type") in MovieTypes else MediaType.TV
+        log.info("【MobileDetail】start type=%s tmdbid=%s" % (mtype.value, tmdbid))
         if not tmdbid:
+            log.info("【MobileDetail】missing tmdbid cost=%.2fs" % (time.time() - started_at))
             return {"code": 1, "msg": "未指定媒体ID"}
+        step_started_at = time.time()
         media_info = WebUtils.get_mediainfo_from_id(
             mtype=mtype, mediaid=tmdbid)
+        log.info("【MobileDetail】media_info type=%s tmdbid=%s found=%s cost=%.2fs"
+                 % (mtype.value, tmdbid, bool(media_info and media_info.tmdb_info),
+                    time.time() - step_started_at))
         # 检查TMDB信息
         if not media_info or not media_info.tmdb_info:
+            log.info("【MobileDetail】tmdb missing type=%s tmdbid=%s total=%.2fs"
+                     % (mtype.value, tmdbid, time.time() - started_at))
             return {
                 "code": 1,
                 "msg": "无法查询到TMDB信息"
             }
         # 查询存在及订阅状态
+        step_started_at = time.time()
         fav, rssid = FileTransfer().get_media_exists_flag(mtype=mtype,
                                                           title=media_info.title,
                                                           year=media_info.year,
                                                           mediaid=media_info.tmdb_id)
+        log.info("【MobileDetail】library state type=%s tmdbid=%s fav=%s rssid=%s cost=%.2fs"
+                 % (mtype.value, media_info.tmdb_id, fav, rssid, time.time() - step_started_at))
         MediaHander = Media()
+        imdbid = media_info.imdb_id \
+                 or (media_info.tmdb_info.get("external_ids") or {}).get("imdb_id") \
+                 or media_info.tmdb_info.get("imdb_id") \
+                 or ""
+        if not imdbid and media_info.tmdb_id:
+            step_started_at = time.time()
+            try:
+                tmdb_info = MediaHander.get_tmdb_info(mtype=mtype, tmdbid=media_info.tmdb_id)
+                imdbid = ((tmdb_info or {}).get("external_ids") or {}).get("imdb_id") \
+                         or (tmdb_info or {}).get("imdb_id") \
+                         or ""
+                log.info("【MobileDetail】fallback imdb type=%s tmdbid=%s imdbid=%s cost=%.2fs"
+                         % (mtype.value, media_info.tmdb_id, imdbid or "-", time.time() - step_started_at))
+            except Exception:
+                imdbid = ""
+                log.info("【MobileDetail】fallback imdb failed type=%s tmdbid=%s cost=%.2fs"
+                         % (mtype.value, media_info.tmdb_id, time.time() - step_started_at))
+        step_started_at = time.time()
         ratings = build_media_detail_ratings(media_type=mtype,
                                              vote_average=media_info.vote_average,
-                                             imdbid=media_info.imdb_id,
+                                             imdbid=imdbid,
                                              tmdb_url=media_info.get_detail_url())
+        rating_summary = ",".join([
+            "%s:%s" % (rating.get("source"), "url" if rating.get("url") else "no-url")
+            for rating in ratings or []
+        ])
+        log.info("【MobileDetail】ratings type=%s tmdbid=%s imdbid=%s count=%s [%s] cost=%.2fs"
+                 % (mtype.value, media_info.tmdb_id, imdbid or "-", len(ratings or []),
+                    rating_summary, time.time() - step_started_at))
+        step_started_at = time.time()
         fact_info = [
             item for item in MediaHander.get_tmdb_factinfo(media_info)
             if "评分" not in item
         ]
+        log.info("【MobileDetail】facts type=%s tmdbid=%s count=%s cost=%.2fs total=%.2fs"
+                 % (mtype.value, media_info.tmdb_id, len(fact_info), time.time() - step_started_at,
+                    time.time() - started_at))
         return {
             "code": 0,
             "data": {

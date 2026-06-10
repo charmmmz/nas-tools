@@ -28,6 +28,10 @@ class FakeMediaInfo:
         return ""
 
 
+class FakeMediaInfoWithoutImdbID(FakeMediaInfo):
+    imdb_id = ""
+
+
 class FakeMediaHandler:
     def get_tmdb_backdrops(self, tmdbinfo):
         return ["/backdrop.jpg"]
@@ -120,3 +124,27 @@ class MediaDetailRatingsTest(TestCase):
         self.assertEqual(response["code"], 0)
         self.assertEqual(response["data"]["ratings"], rating_chips)
         self.assertEqual(response["data"]["fact"], [{"片长": "2小时22分钟"}])
+
+    def test_media_detail_uses_tmdb_external_ids_when_media_info_imdb_id_is_missing(self):
+        calls = []
+
+        def fake_build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None,
+                                            tmdb_url=None):
+            calls.append({
+                "media_type": media_type,
+                "vote_average": vote_average,
+                "imdbid": imdbid,
+                "tmdb_url": tmdb_url
+            })
+            return []
+
+        with patch("web.action.WebUtils.get_mediainfo_from_id", return_value=FakeMediaInfoWithoutImdbID()), \
+                patch("web.action.FileTransfer") as filetransfer_cls, \
+                patch("web.action.Media", return_value=FakeMediaHandler()), \
+                patch("web.action.build_media_detail_ratings", side_effect=fake_build_media_detail_ratings):
+            filetransfer_cls.return_value.get_media_exists_flag.return_value = ("0", "")
+
+            response = WebAction.media_detail({"type": "MOV", "tmdbid": "278"})
+
+        self.assertEqual(response["code"], 0)
+        self.assertEqual(calls[0]["imdbid"], "tt0111161")

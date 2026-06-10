@@ -187,6 +187,12 @@ class RecommendationServiceTest(TestCase):
                     "value": 7.3,
                     "max": 10,
                     "display": "7.3"
+                }, {
+                    "source": "rotten_tomatoes",
+                    "label": "RT",
+                    "value": 86,
+                    "max": 100,
+                    "display": "86%"
                 }],
                 "detail_hydrated": True
             }
@@ -233,6 +239,143 @@ class RecommendationServiceTest(TestCase):
             }
         ])
         self.assertTrue(cache.values["poster:trakt:电影:123"]["external_ratings_hydrated"])
+
+    def test_trakt_poster_hydration_can_skip_external_ratings(self):
+        media = FakeMedia()
+        cache = MemoryPosterCache({
+            "poster:trakt:电影:123": {
+                "image": "https://image.tmdb.org/t/p/w500/cached.jpg",
+                "backdrop": "https://image.tmdb.org/t/p/original/cached.jpg",
+                "tmdbid": 123,
+                "imdbid": "tt1234567",
+                "ratings": [{
+                    "source": "tmdb",
+                    "label": "TMDB",
+                    "value": 7.3,
+                    "max": 10,
+                    "display": "7.3"
+                }],
+                "detail_hydrated": True
+            }
+        })
+        calls = []
+        service = RecommendationService(
+            media_factory=lambda: media,
+            poster_cache=cache,
+            max_workers=1,
+            hydrate_external_ratings=False,
+            ratings_provider=lambda imdbid, mtype: calls.append((imdbid, mtype)) or [{
+                "source": "rotten_tomatoes",
+                "label": "RT",
+                "value": 86,
+                "max": 100,
+                "display": "86%"
+            }]
+        )
+
+        cards = service.normalize_items([{
+            "id": 123,
+            "title": "Movie",
+            "year": "2026",
+            "type": "MOV",
+            "media_type": "电影",
+            "image": "",
+            "overview": "",
+            "site": "Trakt"
+        }], source="trakt")
+
+        self.assertEqual(calls, [])
+        self.assertEqual(cards[0]["ratings"], [{
+            "source": "tmdb",
+            "label": "TMDB",
+            "value": 7.3,
+            "max": 10,
+            "display": "7.3"
+        }])
+        self.assertNotIn("external_ratings_hydrated", cache.values["poster:trakt:电影:123"])
+
+    def test_trakt_list_hydration_can_defer_tmdb_detail(self):
+        media = FakeMedia()
+        service = RecommendationService(media_factory=lambda: media,
+                                        poster_cache=MemoryPosterCache(),
+                                        max_workers=1,
+                                        hydrate_external_ratings=False,
+                                        hydrate_tmdb_details=False)
+
+        cards = service.normalize_items([{
+            "id": 123,
+            "title": "Movie",
+            "year": "2026",
+            "type": "MOV",
+            "media_type": "电影",
+            "image": "https://trakt.example/poster.jpg",
+            "overview": "Overview",
+            "site": "Trakt"
+        }], source="trakt")
+
+        self.assertEqual(cards[0]["image"], "https://trakt.example/poster.jpg")
+        self.assertEqual(cards[0]["tmdbid"], 123)
+        self.assertEqual(media.tmdb_info_calls, [])
+        self.assertEqual(cards[0]["ratings"], [])
+
+    def test_trakt_mobile_list_ignores_cached_external_ratings_when_detail_is_deferred(self):
+        media = FakeMedia()
+        cache = MemoryPosterCache({
+            "poster:trakt:电影:123": {
+                "image": "https://image.tmdb.org/t/p/w500/cached.jpg",
+                "backdrop": "https://image.tmdb.org/t/p/original/cached.jpg",
+                "tmdbid": 123,
+                "imdbid": "tt1234567",
+                "ratings": [{
+                    "source": "tmdb",
+                    "label": "TMDB",
+                    "value": 7.3,
+                    "max": 10,
+                    "display": "7.3",
+                    "url": "https://www.themoviedb.org/movie/123"
+                }, {
+                    "source": "rotten_tomatoes",
+                    "label": "RT",
+                    "value": 86,
+                    "max": 100,
+                    "display": "86%"
+                }, {
+                    "source": "metacritic",
+                    "label": "MC",
+                    "value": 71,
+                    "max": 100,
+                    "display": "71%"
+                }],
+                "detail_hydrated": True,
+                "external_ratings_hydrated": True
+            }
+        })
+        service = RecommendationService(media_factory=lambda: media,
+                                        poster_cache=cache,
+                                        max_workers=1,
+                                        hydrate_external_ratings=False,
+                                        hydrate_tmdb_details=False)
+
+        cards = service.normalize_items([{
+            "id": 123,
+            "title": "Movie",
+            "year": "2026",
+            "type": "MOV",
+            "media_type": "电影",
+            "image": "",
+            "overview": "",
+            "site": "Trakt"
+        }], source="trakt")
+
+        self.assertEqual(media.tmdb_info_calls, [])
+        self.assertEqual(cards[0]["ratings"], [{
+            "source": "tmdb",
+            "label": "TMDB",
+            "value": 7.3,
+            "max": 10,
+            "display": "7.3",
+            "url": "https://www.themoviedb.org/movie/123"
+        }])
 
     def test_legacy_poster_cache_is_upgraded_without_replacing_cached_image(self):
         media = FakeMedia()

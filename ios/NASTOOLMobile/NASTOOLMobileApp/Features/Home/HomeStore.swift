@@ -14,6 +14,7 @@ protocol HomeAPI: Sendable {
 extension NastoolAPIClient: HomeAPI {}
 
 protocol HomeDetailAPI: Sendable {
+    func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse
     func searchKeyword(
         _ keyword: String,
         quickMode: Bool,
@@ -89,6 +90,7 @@ final class HomeStore {
     private let localeLanguageProvider: () -> String?
     private let regionStorage: HomeRegionStorage
     private var loadGeneration = 0
+    private var loadedFeedKey: HomeFeedRequestKey?
 
     var selectedGroup: HomeFeedGroup = .recommend
     var selectedFilter: HomeFeedFilter = .trakt
@@ -177,6 +179,14 @@ final class HomeStore {
         await load(page: 1, replacingExistingItems: true, generation: loadGeneration)
     }
 
+    func loadIfNeeded() async {
+        let feedKey = currentFeedKey
+        guard loadedFeedKey != feedKey || page == 0 else {
+            return
+        }
+        await loadInitial()
+    }
+
     func loadMore() async {
         guard hasMore, !isLoading else {
             return
@@ -199,6 +209,8 @@ final class HomeStore {
         }
 
         do {
+            let requestStartedAt = Date()
+            print("[HomeStore] feed load start group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) region=\(requestRegion ?? "nil") language=\(requestLanguage ?? "nil")")
             let response = try await api.fetchHomeFeed(
                 group: selectedGroup,
                 filter: selectedFilter,
@@ -206,6 +218,7 @@ final class HomeStore {
                 language: requestLanguage,
                 page: page
             )
+            print("[HomeStore] feed load response group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) code=\(response.code) items=\(response.data.items.count) cost=\(String(format: "%.2f", Date().timeIntervalSince(requestStartedAt)))s")
 
             guard generation == loadGeneration else {
                 return
@@ -220,6 +233,7 @@ final class HomeStore {
             hasMore = response.data.hasMore
             if replacingExistingItems {
                 items = response.data.items
+                loadedFeedKey = currentFeedKey
             } else {
                 items.append(contentsOf: response.data.items)
             }
@@ -228,6 +242,7 @@ final class HomeStore {
             if Self.isCancellation(error) {
                 return
             }
+            print("[HomeStore] feed load failed group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) error=\(error.localizedDescription)")
             errorMessage = error.localizedDescription
         }
     }
@@ -253,6 +268,15 @@ final class HomeStore {
         case .popular:
             .streaming
         }
+    }
+
+    private var currentFeedKey: HomeFeedRequestKey {
+        HomeFeedRequestKey(
+            group: selectedGroup,
+            filter: selectedFilter,
+            region: requestRegion,
+            language: requestLanguage
+        )
     }
 
     static func systemLanguageCode() -> String? {
@@ -298,4 +322,11 @@ final class HomeStore {
         }
         return language
     }
+}
+
+private struct HomeFeedRequestKey: Equatable {
+    let group: HomeFeedGroup
+    let filter: HomeFeedFilter
+    let region: String?
+    let language: String?
 }

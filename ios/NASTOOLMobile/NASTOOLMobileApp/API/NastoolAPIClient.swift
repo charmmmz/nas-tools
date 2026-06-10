@@ -36,10 +36,14 @@ final class NastoolAPIClient: @unchecked Sendable {
         includeAuth: Bool,
         authorization: String?
     ) throws -> URLRequest {
-        var request = URLRequest(url: try endpointURL(path: path))
+        var request = URLRequest(
+            url: try endpointURL(path: path),
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         if includeAuth, let authorization, !authorization.isEmpty {
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
@@ -216,6 +220,16 @@ final class NastoolAPIClient: @unchecked Sendable {
                 "page": String(page),
                 "region": region,
                 "language": language
+            ]
+        )
+    }
+
+    func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse {
+        try await postForm(
+            path: "/api/v1/media/detail",
+            fields: [
+                "tmdbid": tmdbID,
+                "type": mediaType
             ]
         )
     }

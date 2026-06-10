@@ -296,6 +296,57 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertNil(response.data.items[0].rssID)
     }
 
+    func testHomeMediaDetailResponseDecodesRatingsAndFirstBackdrop() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "data": {
+            "tmdbid": 278,
+            "title": "The Shawshank Redemption",
+            "year": 1994,
+            "vote": 8.7,
+            "image": "https://image.tmdb.org/t/p/w500/poster.jpg",
+            "background": [
+              "https://image.tmdb.org/t/p/original/backdrop-one.jpg",
+              "https://image.tmdb.org/t/p/original/backdrop-two.jpg"
+            ],
+            "overview": "Hope is a good thing.",
+            "fav": "0",
+            "rssid": "",
+            "ratings": [
+              {
+                "source": "tmdb",
+                "label": "TMDB",
+                "value": 8.7,
+                "max": 10,
+                "display": "8.7",
+                "url": "https://www.themoviedb.org/movie/278"
+              },
+              {
+                "source": "imdb",
+                "label": "IMDb",
+                "value": 9.3,
+                "max": 10,
+                "display": "9.3",
+                "url": "https://www.imdb.com/title/tt0111161/"
+              }
+            ]
+          }
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(HomeMediaDetailResponse.self, from: data)
+
+        XCTAssertEqual(response.data?.tmdbID, "278")
+        XCTAssertEqual(response.data?.voteText, "8.7")
+        XCTAssertEqual(response.data?.posterPath, "https://image.tmdb.org/t/p/w500/poster.jpg")
+        XCTAssertEqual(response.data?.backdropPath, "https://image.tmdb.org/t/p/original/backdrop-one.jpg")
+        XCTAssertEqual(response.data?.ratings.map(\.source), ["tmdb", "imdb"])
+        XCTAssertEqual(response.data?.ratings.last?.url?.absoluteString, "https://www.imdb.com/title/tt0111161/")
+        XCTAssertFalse(response.data?.isFavorite == true)
+        XCTAssertNil(response.data?.rssID)
+    }
+
     func testSearchMediaResultDecodesNestedTorrentGroups() throws {
         let data = Data("""
         {

@@ -962,6 +962,103 @@ struct HomePosterItem: Decodable, Equatable, Hashable, Identifiable {
         isFavorite = try container.decodeFlexibleBoolIfPresent(forKey: .isFavorite) ?? false
         rssID = try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .rssID)
     }
+
+    func merged(with detail: HomeMediaDetail) -> HomePosterItem {
+        HomePosterItem(
+            id: id,
+            tmdbID: detail.tmdbID.isEmpty ? tmdbID : detail.tmdbID,
+            title: detail.title?.nilIfEmpty ?? title,
+            type: type,
+            mediaType: mediaType,
+            year: detail.year?.nilIfEmpty ?? year,
+            voteText: detail.voteText?.nilIfEmpty ?? voteText,
+            ratings: detail.ratings.isEmpty ? ratings : detail.ratings,
+            posterPath: detail.posterPath?.nilIfEmpty ?? posterPath,
+            backdropPath: detail.backdropPath?.nilIfEmpty ?? backdropPath,
+            overview: detail.overview?.nilIfEmpty ?? overview,
+            isFavorite: detail.isFavorite ?? isFavorite,
+            rssID: detail.rssID ?? rssID
+        )
+    }
+}
+
+struct HomeMediaDetailResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let message: String?
+    let msg: String?
+    let data: HomeMediaDetail?
+}
+
+struct HomeMediaDetail: Decodable, Equatable, Hashable {
+    let tmdbID: String
+    let title: String?
+    let year: String?
+    let voteText: String?
+    let posterPath: String?
+    let backdropPath: String?
+    let overview: String?
+    let isFavorite: Bool?
+    let rssID: String?
+    let ratings: [HomeMediaRating]
+
+    enum CodingKeys: String, CodingKey {
+        case tmdbID = "tmdbid"
+        case title
+        case year
+        case vote
+        case posterPath = "image"
+        case backdropPaths = "background"
+        case overview
+        case isFavorite = "fav"
+        case rssID = "rssid"
+        case ratings
+    }
+
+    init(
+        tmdbID: String,
+        title: String? = nil,
+        year: String? = nil,
+        voteText: String? = nil,
+        posterPath: String? = nil,
+        backdropPath: String? = nil,
+        overview: String? = nil,
+        isFavorite: Bool? = nil,
+        rssID: String? = nil,
+        ratings: [HomeMediaRating] = []
+    ) {
+        self.tmdbID = tmdbID
+        self.title = title
+        self.year = year
+        self.voteText = voteText
+        self.posterPath = posterPath
+        self.backdropPath = backdropPath
+        self.overview = overview
+        self.isFavorite = isFavorite
+        self.rssID = rssID
+        self.ratings = ratings
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        tmdbID = (try? container.decodeFlexibleString(forKey: .tmdbID)) ?? ""
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        year = try container.decodeFlexibleStringIfPresent(forKey: .year)
+        voteText = try container.decodeFlexibleStringIfPresent(forKey: .vote)
+        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        backdropPath = try Self.firstBackdropPath(from: container)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        isFavorite = try container.decodeFlexibleBoolIfPresent(forKey: .isFavorite)
+        rssID = try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .rssID)
+        ratings = try container.decodeIfPresent([HomeMediaRating].self, forKey: .ratings) ?? []
+    }
+
+    private static func firstBackdropPath(from container: KeyedDecodingContainer<CodingKeys>) throws -> String? {
+        if let paths = try? container.decode([String].self, forKey: .backdropPaths) {
+            return paths.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+        return try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .backdropPaths)
+    }
 }
 
 struct MediaCandidate: Decodable, Equatable, Hashable, Identifiable {
@@ -1418,5 +1515,12 @@ extension KeyedDecodingContainer {
             }
         }
         return nil
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : self
     }
 }

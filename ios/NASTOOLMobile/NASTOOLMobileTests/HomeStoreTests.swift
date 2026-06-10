@@ -95,13 +95,31 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(badges.map { $0.url?.absoluteString }, [
             "https://www.themoviedb.org/movie/1",
             "https://www.rottentomatoes.com/m/rated",
-            nil
+            "https://trakt.tv/search/tmdb/1?id_type=movie"
         ])
         XCTAssertEqual(badges.map(\.logoAssetName), [
             "rating-tmdb",
             "rating-rotten_tomatoes",
             "rating-trakt"
         ])
+    }
+
+    func testHomeDetailRatingDoesNotBuildSearchFallbackURLsForExternalRatings() {
+        let item = makeItem(
+            id: "1",
+            title: "Collateral",
+            voteText: nil,
+            ratings: [
+                HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
+                HomeMediaRating(source: "rotten_popcorn", label: "Popcorn", value: 84, maxValue: 100, displayText: "84%"),
+                HomeMediaRating(source: "metacritic", label: "MC", value: 71, maxValue: 100, displayText: "71%"),
+                HomeMediaRating(source: "imdb", label: "IMDb", value: 7.5, maxValue: 10, displayText: "7.5")
+            ]
+        )
+
+        let urls = HomeDetailRating.badges(for: item).map { $0.url?.absoluteString }
+
+        XCTAssertEqual(urls, [nil, nil, nil, nil])
     }
 
     func testHomeDetailRatingMapsKnownLogoAssets() {
@@ -258,6 +276,25 @@ final class HomeStoreTests: XCTestCase {
             HomeAPISpy.Request(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
         ])
         XCTAssertEqual(store.items.map(\.title), ["Recommended Movie"])
+    }
+
+    func testLoadIfNeededSkipsAlreadyLoadedCurrentFeed() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "Recommended Movie")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadIfNeeded()
+        await store.loadIfNeeded()
+        store.select(group: .trending)
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.requests.map(\.group), [.recommend, .trending])
+        XCTAssertEqual(api.requests.map(\.page), [1, 1])
     }
 
     func testPopularStreamingUsesAutomaticSystemRegion() async {

@@ -106,7 +106,7 @@ struct HomeView: View {
             await playbackStore.load()
         }
         .task {
-            await store.loadInitial()
+            await store.loadIfNeeded()
             await playbackStore.load()
         }
         .sheet(isPresented: $isShowingRegionSheet) {
@@ -599,7 +599,7 @@ enum HomeDetailRating {
                 title: title,
                 displayText: displayText,
                 logoAssetName: HomeRatingLogo.assetName(for: rating.source),
-                url: rating.url
+                url: rating.url ?? fallbackURL(for: rating, item: item)
             )
         }
         if !explicitBadges.isEmpty {
@@ -620,6 +620,19 @@ enum HomeDetailRating {
                 url: nil
             )
         ]
+    }
+
+    private static func fallbackURL(for rating: HomeMediaRating, item: HomePosterItem) -> URL? {
+        switch HomeRatingLogo.normalizedSource(for: rating.source) {
+        case "tmdb":
+            let mediaPath = item.type == "TV" ? "tv" : "movie"
+            return URL(string: "https://www.themoviedb.org/\(mediaPath)/\(item.tmdbID)")
+        case "trakt":
+            let idType = item.type == "TV" ? "show" : "movie"
+            return URL(string: "https://trakt.tv/search/tmdb/\(item.tmdbID)?id_type=\(idType)")
+        default:
+            return nil
+        }
     }
 }
 
@@ -761,15 +774,25 @@ private struct HomeDetailRatingBadgeView: View {
 
     var body: some View {
         if let url = badge.url {
-            Link(destination: url) {
+            Button {
+                print("[HomeDetailRating] tap source=\(badge.source) title=\"\(badge.title)\" url=\(url.absoluteString)")
+                UIApplication.shared.open(url, options: [:]) { success in
+                    print("[HomeDetailRating] open result source=\(badge.source) success=\(success) url=\(url.absoluteString)")
+                }
+            } label: {
                 content
             }
             .buttonStyle(.plain)
             .accessibilityLabel(badge.title)
             .accessibilityHint("Open rating website")
+            .accessibilityAddTraits(.isButton)
         } else {
             content
+                .onTapGesture {
+                    print("[HomeDetailRating] tap ignored source=\(badge.source) title=\"\(badge.title)\" missing-url")
+                }
                 .accessibilityLabel(badge.title)
+                .opacity(0.78)
         }
     }
 
@@ -799,6 +822,74 @@ private struct HomeDetailRatingBadgeView: View {
                 .stroke(.white.opacity(0.16), lineWidth: 1)
         )
         .contentShape(Capsule())
+    }
+}
+
+private struct HomeRatingFlowLayout: Layout {
+    let spacing: CGFloat
+
+    init(spacing: CGFloat = 8) {
+        self.spacing = spacing
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout Void
+    ) -> CGSize {
+        arrangement(for: subviews, maxWidth: proposal.width).size
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout Void
+    ) {
+        let arrangement = arrangement(for: subviews, maxWidth: bounds.width)
+        for item in arrangement.items {
+            subviews[item.index].place(
+                at: CGPoint(x: bounds.minX + item.origin.x, y: bounds.minY + item.origin.y),
+                proposal: ProposedViewSize(item.size)
+            )
+        }
+    }
+
+    private func arrangement(for subviews: Subviews, maxWidth: CGFloat?) -> (items: [LayoutItem], size: CGSize) {
+        let availableWidth = maxWidth ?? .infinity
+        var items: [LayoutItem] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var contentWidth: CGFloat = 0
+
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            if x > 0, x + size.width > availableWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+
+            items.append(LayoutItem(index: index, origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            contentWidth = max(contentWidth, x - spacing)
+        }
+
+        return (
+            items,
+            CGSize(
+                width: maxWidth ?? contentWidth,
+                height: y + rowHeight
+            )
+        )
+    }
+
+    private struct LayoutItem {
+        let index: Subviews.Index
+        let origin: CGPoint
+        let size: CGSize
     }
 }
 
@@ -933,6 +1024,8 @@ private struct HomeMediaDetailView: View {
     @State private var alertMessage = ""
     @State private var isShowingAlert = false
     @State private var sampledThemeColors: [Color]?
+    @State private var hydratedItem: HomePosterItem?
+    @State private var isLoadingDetail = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -954,12 +1047,16 @@ private struct HomeMediaDetailView: View {
         } message: {
             Text(alertMessage)
         }
-        .task(id: item.id) {
+        .task(id: themeImageKey) {
             await loadThemeColors()
+        }
+        .task(id: item.id) {
+            await loadMediaDetail()
         }
     }
 
     private func detailContent(containerWidth: CGFloat) -> some View {
+        let item = displayItem
         let contentWidth = HomeDetailLayout.contentWidth(for: containerWidth)
         let hasBackdrop = !(item.backdropPath?.isEmpty ?? true)
 
@@ -1001,6 +1098,13 @@ private struct HomeMediaDetailView: View {
 
             ratingBadges(contentWidth: contentWidth)
 
+            if isLoadingDetail {
+                ProgressView()
+                    .tint(.white)
+                    .frame(width: contentWidth, alignment: .leading)
+                    .padding(.horizontal, HomeDetailLayout.horizontalInset)
+            }
+
             actionButtons(contentWidth: contentWidth)
 
             if let overview = item.overview, !overview.isEmpty {
@@ -1038,33 +1142,45 @@ private struct HomeMediaDetailView: View {
 
     @ViewBuilder
     private func ratingBadges(contentWidth: CGFloat) -> some View {
-        let badges = HomeDetailRating.badges(for: item)
+        let badges = HomeDetailRating.badges(for: displayItem)
         if !badges.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(badges) { badge in
-                        HomeDetailRatingBadgeView(badge: badge)
-                    }
+            HomeRatingFlowLayout(spacing: 8) {
+                ForEach(badges) { badge in
+                    HomeDetailRatingBadgeView(badge: badge)
                 }
-                .frame(minWidth: contentWidth, alignment: .leading)
-                .padding(.horizontal, HomeDetailLayout.horizontalInset)
             }
+            .frame(width: contentWidth, alignment: .leading)
+            .padding(.horizontal, HomeDetailLayout.horizontalInset)
             .accessibilityLabel("Ratings")
         }
     }
 
     private var themedBackground: some View {
         LinearGradient(
-            colors: sampledThemeColors ?? HomeDetailTheme.gradientColors(for: item),
+            colors: sampledThemeColors ?? HomeDetailTheme.gradientColors(for: displayItem),
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
         .overlay(.black.opacity(0.28))
     }
 
+    private var displayItem: HomePosterItem {
+        hydratedItem ?? item
+    }
+
+    private var themeImageKey: String {
+        [
+            displayItem.backdropPath,
+            displayItem.posterPath,
+            displayItem.tmdbID
+        ]
+        .compactMap { $0 }
+        .joined(separator: "|")
+    }
+
     private func loadThemeColors() async {
         guard let url = HomeImageURLResolver.resolvedURL(
-            path: item.backdropPath ?? item.posterPath,
+            path: displayItem.backdropPath ?? displayItem.posterPath,
             baseURL: imageBaseURL
         ) else {
             return
@@ -1079,6 +1195,30 @@ private struct HomeMediaDetailView: View {
                 sampledThemeColors = colors
             }
         } catch {
+            return
+        }
+    }
+
+    private func loadMediaDetail() async {
+        isLoadingDetail = true
+        defer { isLoadingDetail = false }
+
+        do {
+            let response = try await api.fetchHomeMediaDetail(
+                tmdbID: item.tmdbID,
+                mediaType: item.type
+            )
+            guard response.code == 0, let detail = response.data else {
+                print("[HomeDetail] detail response missing data code=\(response.code) message=\(response.message ?? response.msg ?? "nil") tmdbID=\(item.tmdbID)")
+                return
+            }
+            let ratingSummary = detail.ratings
+                .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
+                .joined(separator: ",")
+            print("[HomeDetail] detail loaded tmdbID=\(item.tmdbID) type=\(item.type) ratings=[\(ratingSummary)]")
+            hydratedItem = item.merged(with: detail)
+        } catch {
+            print("[HomeDetail] detail load failed tmdbID=\(item.tmdbID) type=\(item.type) error=\(error.localizedDescription)")
             return
         }
     }
@@ -1132,15 +1272,15 @@ private struct HomeMediaDetailView: View {
         }
         .buttonStyle(.bordered)
         .frame(maxWidth: .infinity)
-        .disabled(isSubscribing || item.rssID != nil)
+        .disabled(isSubscribing || displayItem.rssID != nil)
     }
 
     private var detailSubtitle: String {
-        HomeDetailSubtitle.text(for: item)
+        HomeDetailSubtitle.text(for: displayItem)
     }
 
     private var subscriptionButtonTitle: String {
-        item.rssID == nil ? "订阅" : "已订阅"
+        displayItem.rssID == nil ? "订阅" : "已订阅"
     }
 
     private func searchResources() async {
@@ -1149,10 +1289,10 @@ private struct HomeMediaDetailView: View {
 
         do {
             let response = try await api.searchKeyword(
-                item.title,
+                displayItem.title,
                 quickMode: false,
-                tmdbID: item.tmdbID,
-                mediaType: item.type
+                tmdbID: displayItem.tmdbID,
+                mediaType: displayItem.type
             )
             showCommandResult(response, successMessage: "Search started.")
         } catch {
@@ -1161,7 +1301,7 @@ private struct HomeMediaDetailView: View {
     }
 
     private func addSubscription() async {
-        guard let mediaType = AddSubscriptionRequest.MediaType(homeType: item.type) else {
+        guard let mediaType = AddSubscriptionRequest.MediaType(homeType: displayItem.type) else {
             showAlert(title: "Subscription Failed", message: "Unsupported media type.")
             return
         }
@@ -1172,12 +1312,12 @@ private struct HomeMediaDetailView: View {
         do {
             let response = try await api.addSubscription(
                 AddSubscriptionRequest(
-                    name: item.title,
+                    name: displayItem.title,
                     mediaType: mediaType,
-                    year: item.year,
+                    year: displayItem.year,
                     keyword: nil,
                     season: mediaType == .tv ? 1 : nil,
-                    mediaID: item.tmdbID
+                    mediaID: displayItem.tmdbID
                 )
             )
             showCommandResult(response, successMessage: "Subscription added.")
@@ -1502,6 +1642,27 @@ private struct PreviewHomeAPI: HomeViewAPI {
         mediaType: String?
     ) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse {
+        HomeMediaDetailResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            msg: nil,
+            data: HomeMediaDetail(
+                tmdbID: tmdbID,
+                title: nil,
+                year: nil,
+                voteText: "7.2",
+                posterPath: nil,
+                backdropPath: nil,
+                overview: nil,
+                ratings: [
+                    HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.2, maxValue: 10, displayText: "7.2")
+                ]
+            )
+        )
     }
 
     func addSubscription(_ request: AddSubscriptionRequest) async throws -> NastoolCommandResponse {
