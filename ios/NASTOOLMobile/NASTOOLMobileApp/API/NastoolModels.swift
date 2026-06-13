@@ -563,12 +563,35 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
     let state: String
     let progress: Double
     let imagePath: String?
+    let tmdbID: String?
+    let mediaType: String?
+    let year: String?
 
     var displayTitle: String {
         if let title, !title.isEmpty {
             return title
         }
         return name ?? id
+    }
+
+    var mediaDetailItem: MediaDetailItem? {
+        guard let tmdbID = tmdbID?.nilIfEmpty,
+              let mediaType = mediaType?.nilIfEmpty else {
+            return nil
+        }
+        return MediaDetailItem(
+            tmdbID: tmdbID,
+            mediaType: mediaType,
+            title: displayTitle,
+            year: year?.nilIfEmpty,
+            posterPath: imagePath?.nilIfEmpty,
+            backdropPath: nil,
+            overview: nil,
+            voteText: nil,
+            ratings: [],
+            isFavorite: false,
+            rssID: nil
+        )
     }
 
     var isDownloading: Bool {
@@ -583,6 +606,11 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         case state
         case progress
         case imagePath = "image"
+        case tmdbID = "tmdbid"
+        case tmdbIDAlt = "tmdb_id"
+        case mediaType = "type"
+        case mediaTypeAlt = "media_type"
+        case year
     }
 
     init(from decoder: Decoder) throws {
@@ -594,6 +622,11 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         state = try container.decodeIfPresent(String.self, forKey: .state) ?? ""
         progress = try container.decodeFlexibleDoubleIfPresent(forKey: .progress) ?? 0
         imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
+        tmdbID = (try? container.decodeFlexibleStringIfPresent(forKey: .tmdbID))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .tmdbIDAlt))
+        mediaType = (try? container.decodeFlexibleStringIfPresent(forKey: .mediaType))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .mediaTypeAlt))
+        year = try container.decodeFlexibleStringIfPresent(forKey: .year)
     }
 
     init(
@@ -603,7 +636,10 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         speedText: String = "",
         state: String = "",
         progress: Double = 0,
-        imagePath: String? = nil
+        imagePath: String? = nil,
+        tmdbID: String? = nil,
+        mediaType: String? = nil,
+        year: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -612,6 +648,9 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         self.state = state
         self.progress = progress
         self.imagePath = imagePath
+        self.tmdbID = tmdbID
+        self.mediaType = mediaType
+        self.year = year
     }
 }
 
@@ -1036,6 +1075,13 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
     let isFavorite: Bool?
     let rssID: String?
     let ratings: [HomeMediaRating]
+    let genres: [String]
+    let runtime: String?
+    let facts: [HomeMediaFact]
+    let crews: [HomeMediaCrew]
+    let actors: [HomeMediaActor]
+    let link: URL?
+    let doubanLink: URL?
 
     enum CodingKeys: String, CodingKey {
         case tmdbID = "tmdbid"
@@ -1048,6 +1094,13 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
         case isFavorite = "fav"
         case rssID = "rssid"
         case ratings
+        case genres
+        case runtime
+        case fact
+        case crews
+        case actors
+        case link
+        case doubanLink = "douban_link"
     }
 
     init(
@@ -1060,7 +1113,14 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
         overview: String? = nil,
         isFavorite: Bool? = nil,
         rssID: String? = nil,
-        ratings: [HomeMediaRating] = []
+        ratings: [HomeMediaRating] = [],
+        genres: [String] = [],
+        runtime: String? = nil,
+        facts: [HomeMediaFact] = [],
+        crews: [HomeMediaCrew] = [],
+        actors: [HomeMediaActor] = [],
+        link: URL? = nil,
+        doubanLink: URL? = nil
     ) {
         self.tmdbID = tmdbID
         self.title = title
@@ -1072,6 +1132,13 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
         self.isFavorite = isFavorite
         self.rssID = rssID
         self.ratings = ratings
+        self.genres = genres
+        self.runtime = runtime
+        self.facts = facts
+        self.crews = crews
+        self.actors = actors
+        self.link = link
+        self.doubanLink = doubanLink
     }
 
     init(from decoder: Decoder) throws {
@@ -1086,6 +1153,15 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
         isFavorite = try container.decodeFlexibleBoolIfPresent(forKey: .isFavorite)
         rssID = try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .rssID)
         ratings = try container.decodeIfPresent([HomeMediaRating].self, forKey: .ratings) ?? []
+        genres = Self.decodeGenres(from: container)
+        runtime = try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .runtime)
+        facts = Self.decodeKeyValueRows(from: container, forKey: .fact).map {
+            HomeMediaFact(title: $0.title, value: $0.value)
+        }
+        crews = try container.decodeIfPresent([HomeMediaCrew].self, forKey: .crews) ?? []
+        actors = try container.decodeIfPresent([HomeMediaActor].self, forKey: .actors) ?? []
+        link = Self.externalURL(from: try container.decodeFlexibleStringIfPresent(forKey: .link))
+        doubanLink = Self.externalURL(from: try container.decodeFlexibleStringIfPresent(forKey: .doubanLink))
     }
 
     private static func firstBackdropPath(from container: KeyedDecodingContainer<CodingKeys>) throws -> String? {
@@ -1093,6 +1169,44 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
             return paths.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
         return try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .backdropPaths)
+    }
+
+    private static func decodeGenres(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {
+        if let values = try? container.decode([String].self, forKey: .genres) {
+            return values.compactMap(\.nilIfEmpty)
+        }
+        if let text = try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .genres) {
+            return text
+                .split(separator: ",")
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        return []
+    }
+
+    private static func decodeKeyValueRows(
+        from container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> [HomeMediaKeyValueRow] {
+        guard let nested = try? container.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: key) else {
+            return []
+        }
+        return nested.allKeys.compactMap { rowKey in
+            guard let value = try? nested.decodeFlexibleStringIfPresent(forKey: rowKey)?.nilIfEmpty else {
+                return nil
+            }
+            return HomeMediaKeyValueRow(title: rowKey.stringValue, value: value)
+        }
+    }
+
+    fileprivate static func externalURL(from text: String?) -> URL? {
+        guard let text = text?.nilIfEmpty,
+              let url = URL(string: text),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme) else {
+            return nil
+        }
+        return url
     }
 
     fileprivate var isEmptyPayload: Bool {
@@ -1105,7 +1219,132 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
             overview == nil &&
             isFavorite == nil &&
             rssID == nil &&
-            ratings.isEmpty
+            ratings.isEmpty &&
+            genres.isEmpty &&
+            runtime == nil &&
+            facts.isEmpty &&
+            crews.isEmpty &&
+            actors.isEmpty &&
+            link == nil &&
+            doubanLink == nil
+    }
+}
+
+private struct HomeMediaKeyValueRow: Equatable, Hashable {
+    let title: String
+    let value: String
+}
+
+struct HomeMediaFact: Equatable, Hashable {
+    let title: String
+    let value: String
+}
+
+struct HomeMediaCrew: Decodable, Equatable, Hashable, Identifiable {
+    let title: String
+    let name: String
+
+    var id: String { "\(title)-\(name)" }
+
+    private enum CodingKeys: String, CodingKey {
+        case title
+        case name
+        case job
+        case role
+    }
+
+    init(title: String, name: String) {
+        self.title = title
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+            let knownTitle = (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .title))
+                ?? (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .name))
+            let knownName = (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .job))
+                ?? (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .role))
+            if let knownTitle, let knownName {
+                title = knownTitle
+                name = knownName
+                return
+            }
+        }
+
+        let dynamicContainer = try decoder.container(keyedBy: DynamicCodingKey.self)
+        guard let firstKey = dynamicContainer.allKeys.first,
+              let value = try dynamicContainer.decodeFlexibleStringIfPresent(forKey: firstKey)?.nilIfEmpty else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Expected crew key-value row")
+            )
+        }
+        title = firstKey.stringValue
+        name = value
+    }
+}
+
+struct HomeMediaActor: Decodable, Equatable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let originalName: String?
+    let imagePath: String?
+    let role: String?
+    let profileURL: URL?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case originalName = "original_name"
+        case imagePath = "image"
+        case role
+        case character
+        case profile
+        case profilePath = "profile_path"
+    }
+
+    init(
+        id: String,
+        name: String,
+        originalName: String? = nil,
+        imagePath: String? = nil,
+        role: String? = nil,
+        profileURL: URL? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.originalName = originalName
+        self.imagePath = imagePath
+        self.role = role
+        self.profileURL = profileURL
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? container.decodeFlexibleString(forKey: .id))
+            ?? (try? container.decodeFlexibleString(forKey: .name))
+            ?? UUID().uuidString
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? id
+        originalName = try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .originalName)
+        imagePath = (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .imagePath))
+            ?? (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .profilePath))
+        role = (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .role))
+            ?? (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .character))
+        profileURL = HomeMediaDetail.externalURL(from: try container.decodeFlexibleStringIfPresent(forKey: .profile))
+    }
+}
+
+private struct DynamicCodingKey: CodingKey {
+    let stringValue: String
+    let intValue: Int?
+
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+        intValue = nil
+    }
+
+    init?(intValue: Int) {
+        stringValue = String(intValue)
+        self.intValue = intValue
     }
 }
 
@@ -1566,7 +1805,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-private extension String {
+extension String {
     var nilIfEmpty: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : self

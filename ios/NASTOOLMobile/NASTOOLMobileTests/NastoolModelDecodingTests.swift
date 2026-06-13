@@ -51,6 +51,32 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertTrue(task.isDownloading)
     }
 
+    func testDownloadTaskDecodesOptionalMediaIdentity() throws {
+        let data = Data("""
+        {
+          "id": "hash",
+          "name": "Raw Torrent",
+          "title": "Movie Title",
+          "tmdbid": 278,
+          "type": "MOV",
+          "year": 1994,
+          "speed": "1 MB/s",
+          "state": "Downloading",
+          "progress": 42,
+          "image": "/poster.jpg"
+        }
+        """.utf8)
+
+        let task = try JSONDecoder().decode(DownloadTask.self, from: data)
+
+        XCTAssertEqual(task.tmdbID, "278")
+        XCTAssertEqual(task.mediaType, "MOV")
+        XCTAssertEqual(task.year, "1994")
+        XCTAssertEqual(task.mediaDetailItem?.tmdbID, "278")
+        XCTAssertEqual(task.mediaDetailItem?.mediaType, "MOV")
+        XCTAssertEqual(task.mediaDetailItem?.title, "Movie Title")
+    }
+
     func testDownloadingResponseDecodesApiActionWrappedResult() throws {
         let data = Data("""
         {
@@ -345,6 +371,38 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(response.data?.ratings.last?.url?.absoluteString, "https://www.imdb.com/title/tt0111161/")
         XCTAssertFalse(response.data?.isFavorite == true)
         XCTAssertNil(response.data?.rssID)
+    }
+
+    func testHomeMediaDetailDecodesRichWebFields() throws {
+        let data = Data("""
+        {
+          "tmdbid": 278,
+          "title": "The Shawshank Redemption",
+          "year": 1994,
+          "runtime": "2h 22m",
+          "genres": ["Drama", "Crime"],
+          "fact": {"状态": "Released", "原始语言": "English"},
+          "crews": [{"导演": "Frank Darabont"}],
+          "actors": [
+            {"id": 1, "name": "Tim Robbins", "role": "Andy", "image": "/actor.jpg"}
+          ],
+          "link": "https://www.themoviedb.org/movie/278",
+          "douban_link": "https://movie.douban.com/subject/1292052/"
+        }
+        """.utf8)
+
+        let detail = try JSONDecoder().decode(HomeMediaDetail.self, from: data)
+
+        XCTAssertEqual(detail.runtime, "2h 22m")
+        XCTAssertEqual(detail.genres, ["Drama", "Crime"])
+        XCTAssertEqual(detail.facts.map(\.title), ["状态", "原始语言"])
+        XCTAssertEqual(detail.crews.first?.title, "导演")
+        XCTAssertEqual(detail.crews.first?.name, "Frank Darabont")
+        XCTAssertEqual(detail.actors.first?.name, "Tim Robbins")
+        XCTAssertEqual(detail.actors.first?.role, "Andy")
+        XCTAssertEqual(detail.actors.first?.imagePath, "/actor.jpg")
+        XCTAssertEqual(detail.link?.absoluteString, "https://www.themoviedb.org/movie/278")
+        XCTAssertEqual(detail.doubanLink?.absoluteString, "https://movie.douban.com/subject/1292052/")
     }
 
     func testHomeMediaDetailResponseDecodesExternalRatingPayload() throws {

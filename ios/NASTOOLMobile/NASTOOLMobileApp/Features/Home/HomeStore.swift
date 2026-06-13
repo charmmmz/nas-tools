@@ -26,6 +26,58 @@ protocol HomeDetailAPI: Sendable {
 
 extension NastoolAPIClient: HomeDetailAPI {}
 
+struct MediaDetailItem: Identifiable, Equatable, Hashable {
+    let tmdbID: String
+    let mediaType: String
+    let title: String
+    let year: String?
+    let posterPath: String?
+    let backdropPath: String?
+    let overview: String?
+    let voteText: String?
+    let ratings: [HomeMediaRating]
+    let isFavorite: Bool
+    let rssID: String?
+
+    var id: String {
+        "\(mediaType.uppercased())-\(tmdbID)"
+    }
+
+    func merged(with detail: HomeMediaDetail) -> MediaDetailItem {
+        MediaDetailItem(
+            tmdbID: detail.tmdbID.nilIfEmpty ?? tmdbID,
+            mediaType: mediaType,
+            title: detail.title?.nilIfEmpty ?? title,
+            year: detail.year?.nilIfEmpty ?? year,
+            posterPath: detail.posterPath?.nilIfEmpty ?? posterPath,
+            backdropPath: detail.backdropPath?.nilIfEmpty ?? backdropPath,
+            overview: detail.overview?.nilIfEmpty ?? overview,
+            voteText: detail.voteText?.nilIfEmpty ?? voteText,
+            ratings: detail.ratings.isEmpty ? ratings : detail.ratings,
+            isFavorite: detail.isFavorite ?? isFavorite,
+            rssID: detail.rssID ?? rssID
+        )
+    }
+}
+
+extension HomePosterItem {
+    var mediaDetailItem: MediaDetailItem {
+        MediaDetailItem(
+            tmdbID: tmdbID,
+            mediaType: type,
+            title: title,
+            year: year,
+            posterPath: posterPath,
+            backdropPath: backdropPath,
+            overview: overview,
+            voteText: voteText,
+            ratings: ratings,
+            isFavorite: isFavorite,
+            rssID: rssID
+        )
+    }
+}
+
 struct HomeMediaDetailCacheKey: Hashable {
     let tmdbID: String
     let mediaType: String
@@ -33,6 +85,10 @@ struct HomeMediaDetailCacheKey: Hashable {
     init(tmdbID: String, mediaType: String) {
         self.tmdbID = tmdbID.trimmingCharacters(in: .whitespacesAndNewlines)
         self.mediaType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    init(item: MediaDetailItem) {
+        self.init(tmdbID: item.tmdbID, mediaType: item.mediaType)
     }
 
     init(item: HomePosterItem) {
