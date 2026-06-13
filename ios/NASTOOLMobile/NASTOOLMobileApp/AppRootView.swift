@@ -82,7 +82,7 @@ private struct AppTabContentView: View {
             }
         case .downloads:
             if let apiClient = sessionStore.apiClient {
-                DownloadsView(api: apiClient)
+                DownloadsView(api: apiClient, imageBaseURL: apiClient.baseURL)
             } else {
                 ContentUnavailableView(tab.title, systemImage: tab.systemImage)
                     .navigationTitle(tab.title)

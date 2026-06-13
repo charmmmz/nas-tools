@@ -6,10 +6,21 @@ struct DownloadsView: View {
     @State private var isShowingLiveActivityMessage = false
     @State private var liveActivityMessage = ""
     @State private var liveActivityMessageIsError = false
+    @State private var selectedTask: DownloadTask?
+    @State private var selectedMediaDetailItem: MediaDetailItem?
+    @State private var selectedDetailDetent: PresentationDetent = .medium
+    @State private var detailCache = HomeMediaDetailCache()
 
-    init(api: DownloadsAPI) {
+    private let imageBaseURL: URL?
+    private let detailAPI: (any HomeDetailAPI)?
+    private let matchAPI: (any DownloadMediaMatchAPI)?
+
+    init(api: DownloadsAPI, imageBaseURL: URL? = nil) {
         _store = State(initialValue: DownloadsStore(api: api))
         _liveActivityController = State(initialValue: LiveActivityController(mobilePushAPI: api as? MobilePushAPI))
+        self.imageBaseURL = imageBaseURL
+        detailAPI = api as? HomeDetailAPI
+        matchAPI = api as? DownloadMediaMatchAPI
     }
 
     var body: some View {
@@ -31,27 +42,18 @@ struct DownloadsView: View {
                 ForEach(store.tasks) { task in
                     DownloadTaskRow(
                         task: task,
+                        imageBaseURL: imageBaseURL,
+                        onSelect: {
+                            selectedTask = task
+                        },
                         onTrack: {
-                            Task {
-                                let result = await liveActivityController.startOrUpdate(task: task)
-                                liveActivityMessage = result.message
-                                liveActivityMessageIsError = result.isError
-                                isShowingLiveActivityMessage = true
-                            }
+                            trackLiveActivity(for: task)
                         },
                         onToggle: {
-                            Task {
-                                if task.isDownloading {
-                                    await store.pause(task.id)
-                                } else {
-                                    await store.start(task.id)
-                                }
-                            }
+                            toggle(task)
                         },
                         onRemove: {
-                            Task {
-                                await store.remove(task.id)
-                            }
+                            remove(task)
                         }
                     )
                 }
@@ -88,76 +90,396 @@ struct DownloadsView: View {
         } message: {
             Text(liveActivityMessage)
         }
+        .sheet(item: $selectedTask) { task in
+            DownloadTaskDetailView(
+                task: task,
+                imageBaseURL: imageBaseURL,
+                canOpenMediaDetail: detailAPI != nil,
+                matchAPI: matchAPI,
+                onTrack: {
+                    trackLiveActivity(for: task)
+                },
+                onToggle: {
+                    toggle(task)
+                },
+                onRemove: {
+                    remove(task)
+                },
+                onOpenMediaDetail: openMediaDetail
+            )
+        }
+        .sheet(item: $selectedMediaDetailItem) { item in
+            if let detailAPI {
+                HomeMediaDetailView(
+                    item: item,
+                    api: detailAPI,
+                    detailCache: $detailCache,
+                    imageBaseURL: imageBaseURL,
+                    selectedDetent: $selectedDetailDetent
+                )
+                .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(28)
+            } else {
+                ContentUnavailableView("Media Detail Unavailable", systemImage: "film")
+            }
+        }
+    }
+
+    private func trackLiveActivity(for task: DownloadTask) {
+        Task {
+            let result = await liveActivityController.startOrUpdate(task: task)
+            liveActivityMessage = result.message
+            liveActivityMessageIsError = result.isError
+            isShowingLiveActivityMessage = true
+        }
+    }
+
+    private func toggle(_ task: DownloadTask) {
+        Task {
+            if task.isDownloading {
+                await store.pause(task.id)
+            } else {
+                await store.start(task.id)
+            }
+        }
+    }
+
+    private func remove(_ task: DownloadTask) {
+        Task {
+            await store.remove(task.id)
+        }
+    }
+
+    private func openMediaDetail(_ item: MediaDetailItem) {
+        guard detailAPI != nil else {
+            liveActivityMessage = "Media detail is unavailable for this server."
+            liveActivityMessageIsError = true
+            isShowingLiveActivityMessage = true
+            return
+        }
+
+        selectedTask = nil
+        selectedDetailDetent = .medium
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            selectedMediaDetailItem = item
+        }
     }
 }
 
 private struct DownloadTaskRow: View {
     let task: DownloadTask
+    let imageBaseURL: URL?
+    let onSelect: () -> Void
     let onTrack: () -> Void
     let onToggle: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(task.displayTitle)
-                        .font(.headline)
-                        .lineLimit(2)
-                    Text(task.speedText.isEmpty ? task.state : task.speedText)
-                        .font(.subheadline)
+        HStack(alignment: .top, spacing: 12) {
+            HomeRemoteImage(
+                path: task.imagePath,
+                baseURL: imageBaseURL,
+                contentMode: .fit
+            )
+            .aspectRatio(HomePosterLayout.posterAspectRatio, contentMode: .fit)
+            .frame(width: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(task.displayTitle)
+                            .font(.headline)
+                            .lineLimit(2)
+                        Text(task.speedText.isEmpty ? task.state : task.speedText)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 12)
+
+                    Text("\(Int(task.progress.rounded()))%")
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
 
-                Spacer(minLength: 12)
+                ProgressView(value: clampedProgress, total: 100)
 
-                Text("\(Int(task.progress.rounded()))%")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Button(action: onTrack) {
+                        Image(systemName: "livephoto")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Track Live Activity")
+
+                    Button(action: onToggle) {
+                        Image(systemName: task.isDownloading ? "pause.circle" : "play.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(task.isDownloading ? "Pause Download" : "Start Download")
+
+                    Spacer()
+
+                    Button(role: .destructive, action: onRemove) {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove Download")
+                }
+                .font(.title3)
             }
-
-            ProgressView(value: min(max(task.progress, 0), 100), total: 100)
-
-            HStack {
-                Button(action: onTrack) {
-                    Image(systemName: "livephoto")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Track Live Activity")
-
-                Button(action: onToggle) {
-                    Image(systemName: task.isDownloading ? "pause.circle" : "play.circle")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(task.isDownloading ? "Pause Download" : "Start Download")
-
-                Spacer()
-
-                Button(role: .destructive, action: onRemove) {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Remove Download")
-            }
-            .font(.title3)
         }
         .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onSelect)
         .contextMenu {
+            Button("Open Details", action: onSelect)
             Button("Track Live Activity", action: onTrack)
             Button(task.isDownloading ? "Pause" : "Start", action: onToggle)
             Button("Remove", role: .destructive, action: onRemove)
+        }
+    }
+
+    private var clampedProgress: Double {
+        min(max(task.progress, 0), 100)
+    }
+}
+
+private struct DownloadTaskDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let task: DownloadTask
+    let imageBaseURL: URL?
+    let canOpenMediaDetail: Bool
+    let matchAPI: (any DownloadMediaMatchAPI)?
+    let onTrack: () -> Void
+    let onToggle: () -> Void
+    let onRemove: () -> Void
+    let onOpenMediaDetail: (MediaDetailItem) -> Void
+
+    @State private var isMatching = false
+    @State private var matchMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    HomeRemoteImage(
+                        path: task.imagePath,
+                        baseURL: imageBaseURL,
+                        contentMode: .fit
+                    )
+                    .aspectRatio(HomePosterLayout.posterAspectRatio, contentMode: .fit)
+                    .frame(maxWidth: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxWidth: .infinity)
+
+                    Text(task.displayTitle)
+                        .font(.title2.weight(.bold))
+                        .lineLimit(3)
+
+                    ProgressView(value: clampedProgress, total: 100)
+                        .padding(.top, 6)
+
+                    HStack {
+                        Text("\(Int(task.progress.rounded()))%")
+                            .font(.headline.monospacedDigit())
+                        Spacer()
+                        Text(task.state.isEmpty ? "Unknown" : task.state)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    detailRows
+
+                    mediaActionSection
+
+                    taskActionButtons
+                }
+                .padding()
+            }
+            .navigationTitle("Download")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private var detailRows: some View {
+        VStack(spacing: 0) {
+            DownloadTaskInfoRow(title: "Speed", value: task.speedText.isEmpty ? "Unavailable" : task.speedText)
+            Divider()
+            DownloadTaskInfoRow(title: "ID", value: task.id)
+
+            if let name = task.name?.nilIfEmpty, name != task.displayTitle {
+                Divider()
+                DownloadTaskInfoRow(title: "Raw Name", value: name)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private var mediaActionSection: some View {
+        if let mediaDetailItem = task.mediaDetailItem {
+            Button {
+                dismiss()
+                onOpenMediaDetail(mediaDetailItem)
+            } label: {
+                Label("查看媒体详情", systemImage: "film")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canOpenMediaDetail)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    Task {
+                        await matchMediaDetail()
+                    }
+                } label: {
+                    if isMatching {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Label("尝试匹配媒体详情", systemImage: "magnifyingglass")
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(matchAPI == nil || !canOpenMediaDetail || isMatching)
+
+                Text(matchMessage ?? "下载任务没有提供 TMDB 身份时，会用任务标题做一次唯一匹配。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var taskActionButtons: some View {
+        HStack(spacing: 12) {
+            Button(action: onTrack) {
+                Label("Live", systemImage: "livephoto")
+            }
+            .buttonStyle(.bordered)
+
+            Button(action: onToggle) {
+                Label(task.isDownloading ? "Pause" : "Start", systemImage: task.isDownloading ? "pause.circle" : "play.circle")
+            }
+            .buttonStyle(.bordered)
+
+            Button(role: .destructive) {
+                onRemove()
+                dismiss()
+            } label: {
+                Label("Remove", systemImage: "trash")
+            }
+            .buttonStyle(.bordered)
+        }
+        .labelStyle(.iconOnly)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @MainActor
+    private func matchMediaDetail() async {
+        guard let matchAPI else {
+            matchMessage = "当前连接不支持媒体匹配。"
+            return
+        }
+
+        isMatching = true
+        defer { isMatching = false }
+
+        do {
+            let response = try await matchAPI.fetchMediaCandidates(keyword: task.displayTitle, source: "tmdb")
+            let items = response.result.compactMap(DownloadMediaMatcher.detailItem)
+            if items.count == 1, let item = items.first {
+                dismiss()
+                onOpenMediaDetail(item)
+            } else if items.isEmpty {
+                matchMessage = "没有找到可用的媒体匹配。"
+            } else {
+                matchMessage = "找到多个候选结果，请先从搜索页选择准确媒体。"
+            }
+        } catch {
+            matchMessage = error.localizedDescription
+        }
+    }
+
+    private var clampedProgress: Double {
+        min(max(task.progress, 0), 100)
+    }
+}
+
+private struct DownloadTaskInfoRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 76, alignment: .leading)
+
+            Text(value)
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+private enum DownloadMediaMatcher {
+    static func detailItem(from candidate: MediaCandidate) -> MediaDetailItem? {
+        let tmdbID = candidate.tmdbID?.nilIfEmpty ?? candidate.id.nilIfEmpty
+        guard let tmdbID,
+              let mediaType = normalizedMediaType(candidate.mediaType) else {
+            return nil
+        }
+
+        return MediaDetailItem(
+            tmdbID: tmdbID,
+            mediaType: mediaType,
+            title: candidate.title,
+            year: candidate.year,
+            posterPath: candidate.posterPath,
+            backdropPath: nil,
+            overview: candidate.overview,
+            voteText: candidate.vote,
+            ratings: [],
+            isFavorite: false,
+            rssID: nil
+        )
+    }
+
+    private static func normalizedMediaType(_ value: String?) -> String? {
+        switch value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "mov", "movie", "movies", "电影":
+            return "MOV"
+        case "tv", "show", "shows", "series", "电视剧", "剧集":
+            return "TV"
+        default:
+            return nil
         }
     }
 }
 
 #Preview {
     NavigationStack {
-        DownloadsView(api: PreviewDownloadsAPI())
+        DownloadsView(api: PreviewDownloadsAPI(), imageBaseURL: URL(string: "https://nas.example.com"))
     }
 }
 
-private struct PreviewDownloadsAPI: DownloadsAPI {
+private struct PreviewDownloadsAPI: DownloadsAPI, DownloadMediaMatchAPI {
     func fetchDownloading() async throws -> NastoolResultResponse<[DownloadTask]> {
         NastoolResultResponse(
             code: 0,
@@ -172,7 +494,11 @@ private struct PreviewDownloadsAPI: DownloadsAPI {
                     title: "Example Movie",
                     speedText: "down 1.2MB/s up 30KB/s 10m",
                     state: "Downloading",
-                    progress: 42
+                    progress: 42,
+                    imagePath: "/poster.jpg",
+                    tmdbID: "278",
+                    mediaType: "MOV",
+                    year: "1994"
                 )
             ]
         )
@@ -188,5 +514,9 @@ private struct PreviewDownloadsAPI: DownloadsAPI {
 
     func removeDownload(id: String) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func fetchMediaCandidates(keyword: String, source: String?) async throws -> NastoolResultResponse<[MediaCandidate]> {
+        NastoolResultResponse(code: 0, success: true, message: nil, msg: nil, total: 0, result: [])
     }
 }

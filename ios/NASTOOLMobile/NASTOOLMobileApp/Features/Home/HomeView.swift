@@ -1292,7 +1292,7 @@ private struct HomeDetailExternalLink: Identifiable {
     let url: URL
 }
 
-private struct HomeMediaDetailView: View {
+struct HomeMediaDetailView: View {
     let item: MediaDetailItem
     let api: any HomeDetailAPI
     @Binding var detailCache: HomeMediaDetailCache
@@ -1847,7 +1847,7 @@ enum HomeRemoteImageContentMode: Equatable {
     case fit
 }
 
-private struct HomeRemoteImage: View {
+struct HomeRemoteImage: View {
     let path: String?
     let baseURL: URL?
     let contentMode: HomeRemoteImageContentMode

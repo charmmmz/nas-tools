@@ -6,7 +6,17 @@ final class DownloadsStoreTests: XCTestCase {
     func testLoadDownloadsUpdatesState() async {
         let api = DownloadsAPISpy()
         api.tasks = [
-            DownloadTask(id: "abc", name: "Raw Name", title: "Movie", speedText: "↓1MB/s", state: "Downloading", progress: 12)
+            DownloadTask(
+                id: "abc",
+                name: "Raw Name",
+                title: "Movie",
+                speedText: "↓1MB/s",
+                state: "Downloading",
+                progress: 12,
+                tmdbID: "278",
+                mediaType: "MOV",
+                year: "1994"
+            )
         ]
         let store = DownloadsStore(api: api)
 
@@ -14,6 +24,8 @@ final class DownloadsStoreTests: XCTestCase {
 
         XCTAssertEqual(store.tasks.map(\.id), ["abc"])
         XCTAssertEqual(store.tasks.first?.displayTitle, "Movie")
+        XCTAssertEqual(store.tasks.first?.mediaDetailItem?.tmdbID, "278")
+        XCTAssertEqual(store.tasks.first?.mediaDetailItem?.mediaType, "MOV")
         XCTAssertFalse(store.isLoading)
         XCTAssertNil(store.errorMessage)
     }

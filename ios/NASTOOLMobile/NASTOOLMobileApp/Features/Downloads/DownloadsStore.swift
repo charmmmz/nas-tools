@@ -12,8 +12,13 @@ protocol DownloadEventsAPI: Sendable {
     func downloadSnapshots() -> AsyncThrowingStream<[DownloadTask], Error>
 }
 
+protocol DownloadMediaMatchAPI: Sendable {
+    func fetchMediaCandidates(keyword: String, source: String?) async throws -> NastoolResultResponse<[MediaCandidate]>
+}
+
 extension NastoolAPIClient: DownloadsAPI {}
 extension NastoolAPIClient: DownloadEventsAPI {}
+extension NastoolAPIClient: DownloadMediaMatchAPI {}
 
 @MainActor
 @Observable
