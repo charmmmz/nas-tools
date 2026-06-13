@@ -47,7 +47,10 @@ from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, DownloaderType, SyncType, MediaType, MovieTypes, TvTypes
 from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
-from app.search_result_scope import build_search_history, finish_search_task, get_search_task, new_search_id, start_search_task
+from app.download_media_identity import build_download_identity_index, build_download_media_identity_payload, \
+    find_download_identity_for_torrent, merge_download_identity
+from app.search_result_scope import build_search_history, finish_search_task, get_search_task, new_search_id, \
+    normalize_media_type, start_search_task
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
 
@@ -545,6 +548,9 @@ class WebAction:
                                                  download_dir=dl_dir,
                                                  download_setting=dl_setting)
             if ret:
+                self.dbhelper.upsert_download_media_identity(
+                    build_download_media_identity_payload(res, download_result=ret)
+                )
                 # 发送消息
                 media.user_name = current_user.username
                 Message().send_download_message(in_from=SearchType.WEB,
@@ -3945,14 +3951,28 @@ class WebAction:
         mtype = data.get("type")
         return {"code": 0, "result": [rec.as_dict() for rec in self.dbhelper.get_rss_history(rtype=mtype)]}
 
-    @staticmethod
-    def get_downloading(data=None):
+    def get_downloading(self, data=None):
         """
         查询正在下载的任务
         """
         torrents = Downloader().get_downloading_progress()
+        download_ids = [torrent.get("id") for torrent in torrents if torrent.get("id")]
+        torrent_names = [torrent.get("name") for torrent in torrents if torrent.get("name")]
+        try:
+            identity_index = build_download_identity_index(
+                self.dbhelper.get_download_media_identities(download_ids=download_ids,
+                                                            torrent_names=torrent_names)
+            )
+        except Exception as err:
+            ExceptionUtils.exception_traceback(err)
+            identity_index = build_download_identity_index([])
+
         MediaHander = Media()
         for torrent in torrents:
+            identity = find_download_identity_for_torrent(torrent, identity_index)
+            if identity:
+                merge_download_identity(torrent, identity)
+                continue
             # 识别
             name = torrent.get("name")
             media_info = MediaHander.get_media_info(title=name)
@@ -3976,7 +3996,11 @@ class WebAction:
             poster_path = media_info.get_poster_image()
             torrent.update({
                 "title": title,
-                "image": poster_path or ""
+                "image": poster_path or "",
+                "tmdbid": media_info.tmdb_id or "",
+                "type": normalize_media_type(media_info.type),
+                "media_type": normalize_media_type(media_info.type),
+                "year": media_info.year or ""
             })
         return {"code": 0, "result": torrents}
 

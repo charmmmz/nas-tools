@@ -1624,6 +1624,66 @@ class DbHelper:
                 SITE=media_info.site
             ))
 
+    @DbPersist(_db)
+    def upsert_download_media_identity(self, payload):
+        """
+        记录下载任务对应的媒体身份。
+        """
+        if not payload:
+            return
+        tmdbid = payload.get("tmdbid")
+        media_type = normalize_media_type(payload.get("media_type"))
+        torrent_name = payload.get("torrent_name")
+        download_id = payload.get("download_id")
+        if not tmdbid or not media_type or not torrent_name:
+            return
+
+        values = {
+            "DOWNLOAD_ID": download_id,
+            "TORRENT_NAME": torrent_name,
+            "TITLE": payload.get("title"),
+            "YEAR": payload.get("year"),
+            "TYPE": media_type,
+            "TMDBID": tmdbid,
+            "POSTER": payload.get("poster"),
+            "IMAGE": payload.get("image"),
+            "OVERVIEW": payload.get("overview"),
+            "SEARCH_ID": payload.get("search_id"),
+            "SEARCH_RESULT_ID": payload.get("search_result_id"),
+            "CREATE_TIME": payload.get("create_time") or time.strftime('%Y-%m-%d %H:%M:%S',
+                                                                       time.localtime(time.time()))
+        }
+
+        query = self._db.query(DOWNLOADMEDIAIDENTITY)
+        if download_id:
+            existed = query.filter(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID == download_id).first()
+        else:
+            existed = query.filter(DOWNLOADMEDIAIDENTITY.TORRENT_NAME == torrent_name).first()
+
+        if existed:
+            for key, value in values.items():
+                setattr(existed, key, value)
+        else:
+            self._db.insert(DOWNLOADMEDIAIDENTITY(**values))
+
+    def get_download_media_identities(self, download_ids=None, torrent_names=None):
+        """
+        查询下载任务媒体身份映射。
+        """
+        conditions = []
+        clean_download_ids = [str(item) for item in (download_ids or []) if item]
+        clean_torrent_names = [str(item) for item in (torrent_names or []) if item]
+        if clean_download_ids:
+            conditions.append(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID.in_(clean_download_ids))
+        if clean_torrent_names:
+            conditions.append(DOWNLOADMEDIAIDENTITY.TORRENT_NAME.in_(clean_torrent_names))
+        if not conditions:
+            return []
+        return self._db.query(DOWNLOADMEDIAIDENTITY) \
+            .filter(or_(*conditions)) \
+            .order_by(DOWNLOADMEDIAIDENTITY.ID.desc()) \
+            .all()
+
     def get_download_history(self, date=None, hid=None, num=30, page=1):
         """
         查询下载历史

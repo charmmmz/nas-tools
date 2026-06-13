@@ -6,6 +6,7 @@ from .main_db import DbPersist
 from .media_db import MediaDb
 from alembic.config import Config as AlembicConfig
 from alembic.command import upgrade as alembic_upgrade
+from app.download_media_identity import ensure_download_media_identity_schema
 from app.mobile_notification_schema import ensure_mobile_notification_schema
 from app.search_result_scope import ensure_search_result_scope_schema
 
@@ -45,6 +46,10 @@ def update_db():
         print(str(e))
     try:
         ensure_search_result_scope_schema(db_location)
+    except Exception as e:
+        print(str(e))
+    try:
+        ensure_download_media_identity_schema(db_location)
     except Exception as e:
         print(str(e))
     try:

@@ -172,6 +172,28 @@ class DOWNLOADHISTORY(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
+class DOWNLOADMEDIAIDENTITY(Base):
+    __tablename__ = 'DOWNLOAD_MEDIA_IDENTITY'
+
+    ID = Column(Integer, Sequence('ID'), primary_key=True)
+    DOWNLOAD_ID = Column(Text, index=True)
+    TORRENT_NAME = Column(Text, index=True)
+    TITLE = Column(Text)
+    YEAR = Column(Text)
+    TYPE = Column(Text)
+    TMDBID = Column(Text)
+    POSTER = Column(Text)
+    IMAGE = Column(Text)
+    OVERVIEW = Column(Text)
+    SEARCH_ID = Column(Text)
+    SEARCH_RESULT_ID = Column(Text)
+    CREATE_TIME = Column(Text)
+    NOTE = Column(Text)
+
+    def as_dict(self):
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+
+
 class DOWNLOADSETTING(Base):
     __tablename__ = 'DOWNLOAD_SETTING'
 

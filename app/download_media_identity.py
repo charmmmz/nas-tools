@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+
+import datetime
+import sqlite3
+
+from app.search_result_scope import normalize_media_type
+
+
+def ensure_download_media_identity_schema(db_location):
+    """
+    Create the download-to-media identity table for existing SQLite databases.
+    """
+    if not db_location:
+        return
+
+    conn = sqlite3.connect(db_location)
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS DOWNLOAD_MEDIA_IDENTITY (
+                ID INTEGER NOT NULL,
+                DOWNLOAD_ID TEXT,
+                TORRENT_NAME TEXT,
+                TITLE TEXT,
+                YEAR TEXT,
+                TYPE TEXT,
+                TMDBID TEXT,
+                POSTER TEXT,
+                IMAGE TEXT,
+                OVERVIEW TEXT,
+                SEARCH_ID TEXT,
+                SEARCH_RESULT_ID TEXT,
+                CREATE_TIME TEXT,
+                NOTE TEXT,
+                PRIMARY KEY (ID)
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS ix_DOWNLOAD_MEDIA_IDENTITY_DOWNLOAD_ID
+            ON DOWNLOAD_MEDIA_IDENTITY (DOWNLOAD_ID)
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS ix_DOWNLOAD_MEDIA_IDENTITY_TORRENT_NAME
+            ON DOWNLOAD_MEDIA_IDENTITY (TORRENT_NAME)
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def extract_download_id(download_result):
+    """
+    Normalize downloader return shapes into a string id when one is available.
+    """
+    if download_result is None or isinstance(download_result, bool):
+        return ""
+    if isinstance(download_result, (str, int)):
+        return str(download_result)
+    if isinstance(download_result, dict):
+        for key in ("id", "hash", "download_id", "gid"):
+            value = _clean(download_result.get(key))
+            if value:
+                return value
+        return ""
+    for attr in ("id", "hash", "download_id", "gid"):
+        value = _clean(getattr(download_result, attr, None))
+        if value:
+            return value
+    return ""
+
+
+def build_download_media_identity_payload(search_result, download_result=None):
+    """
+    Build a DbHelper-friendly payload from a SEARCH_RESULT_INFO row.
+    """
+    return {
+        "download_id": extract_download_id(download_result),
+        "torrent_name": _value(search_result, "TORRENT_NAME", "torrent_name"),
+        "title": _value(search_result, "TITLE", "title"),
+        "year": _value(search_result, "YEAR", "year"),
+        "media_type": normalize_media_type(_value(search_result, "TYPE", "type", "media_type")),
+        "tmdbid": _value(search_result, "TMDBID", "tmdbid"),
+        "poster": _value(search_result, "POSTER", "poster"),
+        "image": _value(search_result, "IMAGE", "image"),
+        "overview": _value(search_result, "OVERVIEW", "overview"),
+        "search_id": _value(search_result, "SEARCH_ID", "search_id"),
+        "search_result_id": _value(search_result, "ID", "id"),
+        "create_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def build_download_identity_index(records):
+    """
+    Build lookup maps for active download tasks. Newer records should be passed first.
+    """
+    index = {
+        "by_id": {},
+        "by_name": {},
+    }
+    for record in records or []:
+        download_id = _normalize_key(_value(record, "DOWNLOAD_ID", "download_id"))
+        torrent_name = _normalize_key(_value(record, "TORRENT_NAME", "torrent_name"))
+        if download_id:
+            index["by_id"].setdefault(download_id, record)
+        if torrent_name:
+            index["by_name"].setdefault(torrent_name, record)
+    return index
+
+
+def find_download_identity_for_torrent(torrent, index):
+    """
+    Locate identity by downloader id/hash first, then by the raw torrent task name.
+    """
+    if not torrent or not index:
+        return None
+    download_id = _normalize_key(_value(torrent, "id", "hash", "download_id", "gid"))
+    if download_id and download_id in index.get("by_id", {}):
+        return index["by_id"][download_id]
+    torrent_name = _normalize_key(_value(torrent, "name", "TORRENT_NAME", "torrent_name"))
+    if torrent_name:
+        return index.get("by_name", {}).get(torrent_name)
+    return None
+
+
+def merge_download_identity(torrent, identity):
+    """
+    Add media identity fields to a downloading torrent dict in-place.
+    """
+    if not torrent or not identity:
+        return torrent
+
+    tmdbid = _value(identity, "TMDBID", "tmdbid")
+    media_type = normalize_media_type(_value(identity, "TYPE", "media_type", "type"))
+    title = _value(identity, "TITLE", "title")
+    year = _value(identity, "YEAR", "year")
+    poster = _value(identity, "POSTER", "poster")
+    backdrop = _value(identity, "IMAGE", "image")
+    overview = _value(identity, "OVERVIEW", "overview")
+
+    if tmdbid:
+        torrent["tmdbid"] = tmdbid
+    if media_type:
+        torrent["type"] = media_type
+        torrent["media_type"] = media_type
+    if year:
+        torrent["year"] = year
+    if title:
+        torrent["title"] = _format_title(title, year)
+    if poster or backdrop:
+        torrent["image"] = poster or backdrop
+    if backdrop:
+        torrent["backdrop"] = backdrop
+    if overview:
+        torrent["overview"] = overview
+    return torrent
+
+
+def _format_title(title, year):
+    if not title or not year:
+        return title
+    suffix = f"({year})"
+    if str(title).strip().endswith(suffix):
+        return title
+    return f"{title} {suffix}"
+
+
+def _value(source, *keys):
+    for key in keys:
+        value = None
+        if isinstance(source, dict):
+            value = source.get(key)
+        else:
+            value = getattr(source, key, None)
+        value = _clean(value)
+        if value:
+            return value
+    return ""
+
+
+def _clean(value):
+    if value is None:
+        return ""
+    text = str(value).strip()
+    return "" if text in ("None", "null") else text
+
+
+def _normalize_key(value):
+    return _clean(value).casefold()
