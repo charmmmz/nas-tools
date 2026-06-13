@@ -1191,13 +1191,39 @@ struct HomeMediaDetail: Decodable, Equatable, Hashable {
         guard let nested = try? container.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: key) else {
             return []
         }
-        return nested.allKeys.compactMap { rowKey in
+        return nested.allKeys.sorted { lhs, rhs in
+            compareKeyValueRowTitles(lhs.stringValue, rhs.stringValue)
+        }.compactMap { rowKey in
             guard let value = try? nested.decodeFlexibleStringIfPresent(forKey: rowKey)?.nilIfEmpty else {
                 return nil
             }
             return HomeMediaKeyValueRow(title: rowKey.stringValue, value: value)
         }
     }
+
+    private static func compareKeyValueRowTitles(_ lhs: String, _ rhs: String) -> Bool {
+        let lhsRank = preferredKeyValueRowTitleRanks[lhs] ?? Int.max
+        let rhsRank = preferredKeyValueRowTitleRanks[rhs] ?? Int.max
+        if lhsRank != rhsRank {
+            return lhsRank < rhsRank
+        }
+        return lhs.localizedStandardCompare(rhs) == .orderedAscending
+    }
+
+    private static let preferredKeyValueRowTitleRanks: [String: Int] = [
+        "状态": 0,
+        "Status": 0,
+        "类型": 1,
+        "Type": 1,
+        "上映日期": 2,
+        "首播日期": 2,
+        "Release Date": 2,
+        "Air Date": 2,
+        "原始语言": 3,
+        "Original Language": 3,
+        "运行时间": 4,
+        "Runtime": 4
+    ]
 
     fileprivate static func externalURL(from text: String?) -> URL? {
         guard let text = text?.nilIfEmpty,
