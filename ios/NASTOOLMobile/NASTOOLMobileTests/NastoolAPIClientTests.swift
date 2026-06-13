@@ -506,6 +506,11 @@ final class NastoolAPIClientTests: XCTestCase {
                 "title": "The Shawshank Redemption",
                 "vote": 8.7,
                 "background": ["https://image.tmdb.org/t/p/original/backdrop.jpg"],
+                "genres": ["Drama"],
+                "runtime": "2h 22m",
+                "actors": [
+                  {"id": 1, "name": "Tim Robbins", "role": "Andy", "image": "/actor.jpg"}
+                ],
                 "ratings": [
                   {
                     "source": "imdb",
@@ -527,6 +532,9 @@ final class NastoolAPIClientTests: XCTestCase {
 
         XCTAssertEqual(response.data?.tmdbID, "278")
         XCTAssertEqual(response.data?.ratings.first?.source, "imdb")
+        XCTAssertEqual(response.data?.genres, ["Drama"])
+        XCTAssertEqual(response.data?.runtime, "2h 22m")
+        XCTAssertEqual(response.data?.actors.first?.name, "Tim Robbins")
     }
 
     func testRegisterDevicePostsMobileDeviceEndpoint() async throws {

@@ -7,7 +7,8 @@ struct HomeView: View {
     @State private var store: HomeStore
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
-    @State private var selectedItem: HomePosterItem?
+    @State private var selectedItem: MediaDetailItem?
+    @State private var selectedDetailDetent: PresentationDetent = .medium
     @State private var detailCache = HomeMediaDetailCache()
 
     private let detailAPI: any HomeDetailAPI
@@ -66,7 +67,8 @@ struct HomeView: View {
                         onSelect: { item in
                             let ratingSources = item.ratings.map(\.source).joined(separator: ",")
                             print("[Home] selected tmdbID=\(item.tmdbID) id=\(item.id) type=\(item.type) title=\"\(item.title)\" ratings=\(ratingSources)")
-                            selectedItem = item
+                            selectedDetailDetent = .medium
+                            selectedItem = item.mediaDetailItem
                         },
                         onLastItemAppear: {
                             Task {
@@ -124,9 +126,10 @@ struct HomeView: View {
                 item: item,
                 api: detailAPI,
                 detailCache: $detailCache,
-                imageBaseURL: imageBaseURL
+                imageBaseURL: imageBaseURL,
+                selectedDetent: $selectedDetailDetent
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
         }
@@ -591,7 +594,34 @@ enum HomePosterRating {
 
 enum HomeDetailRating {
     static func badges(for item: HomePosterItem, limit: Int? = nil) -> [HomeDetailRatingBadge] {
-        let explicitBadges = item.ratings.compactMap { rating -> HomeDetailRatingBadge? in
+        badges(
+            ratings: item.ratings,
+            voteText: item.voteText,
+            limit: limit,
+            fallbackURL: { rating in
+                fallbackURL(for: rating, item: item)
+            }
+        )
+    }
+
+    static func badges(for item: MediaDetailItem, limit: Int? = nil) -> [HomeDetailRatingBadge] {
+        badges(
+            ratings: item.ratings,
+            voteText: item.voteText,
+            limit: limit,
+            fallbackURL: { rating in
+                fallbackURL(for: rating, item: item)
+            }
+        )
+    }
+
+    private static func badges(
+        ratings: [HomeMediaRating],
+        voteText: String?,
+        limit: Int?,
+        fallbackURL: (HomeMediaRating) -> URL?
+    ) -> [HomeDetailRatingBadge] {
+        let explicitBadges = ratings.compactMap { rating -> HomeDetailRatingBadge? in
             let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !displayText.isEmpty, displayText != "0" else {
                 return nil
@@ -603,7 +633,7 @@ enum HomeDetailRating {
                 title: title,
                 displayText: displayText,
                 logoAssetName: HomeRatingLogo.assetName(for: rating.source),
-                url: rating.url ?? fallbackURL(for: rating, item: item)
+                url: rating.url ?? fallbackURL(rating)
             )
         }
         if !explicitBadges.isEmpty {
@@ -613,7 +643,7 @@ enum HomeDetailRating {
             return explicitBadges
         }
 
-        guard let voteText = item.voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let voteText = voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !voteText.isEmpty,
               voteText != "0" else {
             return []
@@ -627,6 +657,19 @@ enum HomeDetailRating {
                 url: nil
             )
         ]
+    }
+
+    private static func fallbackURL(for rating: HomeMediaRating, item: MediaDetailItem) -> URL? {
+        switch HomeRatingLogo.normalizedSource(for: rating.source) {
+        case "tmdb":
+            let mediaPath = item.mediaType == "TV" ? "tv" : "movie"
+            return URL(string: "https://www.themoviedb.org/\(mediaPath)/\(item.tmdbID)")
+        case "trakt":
+            let idType = item.mediaType == "TV" ? "show" : "movie"
+            return URL(string: "https://trakt.tv/search/tmdb/\(item.tmdbID)?id_type=\(idType)")
+        default:
+            return nil
+        }
     }
 
     private static func fallbackURL(for rating: HomeMediaRating, item: HomePosterItem) -> URL? {
@@ -645,7 +688,11 @@ enum HomeDetailRating {
 
 enum HomeDetailSubtitle {
     static func text(for item: HomePosterItem) -> String {
-        var parts: [String] = [item.type == "TV" ? "TV" : "Movie"]
+        text(for: item.mediaDetailItem)
+    }
+
+    static func text(for item: MediaDetailItem) -> String {
+        var parts: [String] = [item.mediaType == "TV" ? "TV" : "Movie"]
         if let year = item.year, !year.isEmpty {
             parts.append(year)
         }
@@ -947,6 +994,10 @@ struct HomeDetailHeroImageSelection: Equatable {
 
 enum HomeDetailHeroMedia {
     static func selection(for item: HomePosterItem, hydratedItem: HomePosterItem?) -> HomeDetailHeroImageSelection {
+        selection(for: item.mediaDetailItem, hydratedItem: hydratedItem?.mediaDetailItem)
+    }
+
+    static func selection(for item: MediaDetailItem, hydratedItem: MediaDetailItem?) -> HomeDetailHeroImageSelection {
         if let initialBackdrop = nonEmpty(item.backdropPath) {
             return HomeDetailHeroImageSelection(path: initialBackdrop, hasBackdrop: true)
         }
@@ -963,6 +1014,10 @@ enum HomeDetailHeroMedia {
     }
 
     static func themeImageKey(for item: HomePosterItem, hydratedItem: HomePosterItem?) -> String {
+        themeImageKey(for: item.mediaDetailItem, hydratedItem: hydratedItem?.mediaDetailItem)
+    }
+
+    static func themeImageKey(for item: MediaDetailItem, hydratedItem: MediaDetailItem?) -> String {
         [
             selection(for: item, hydratedItem: hydratedItem).path,
             item.tmdbID
@@ -982,11 +1037,15 @@ enum HomeDetailHeroMedia {
 
 enum HomeDetailTheme {
     static func seed(for item: HomePosterItem) -> Double {
+        seed(for: item.mediaDetailItem)
+    }
+
+    static func seed(for item: MediaDetailItem) -> Double {
         let source = [
             item.backdropPath,
             item.posterPath,
             item.tmdbID,
-            item.id,
+            item.mediaType,
             item.title
         ]
         .compactMap { $0 }
@@ -999,6 +1058,10 @@ enum HomeDetailTheme {
     }
 
     static func gradientColors(for item: HomePosterItem) -> [Color] {
+        gradientColors(for: item.mediaDetailItem)
+    }
+
+    static func gradientColors(for item: MediaDetailItem) -> [Color] {
         let seed = seed(for: item)
         let primary = Color(hue: seed, saturation: 0.58, brightness: 0.24)
         let secondary = Color(hue: seed.rotated(by: 0.08), saturation: 0.46, brightness: 0.18)
@@ -1060,11 +1123,181 @@ enum HomeDetailTheme {
     }
 }
 
+private struct HomeDetailInfoChips: View {
+    let runtime: String?
+    let genres: [String]
+
+    private var chips: [String] {
+        ([runtime].compactMap { $0?.nilIfEmpty } + genres.compactMap(\.nilIfEmpty))
+    }
+
+    var body: some View {
+        if !chips.isEmpty {
+            HomeRatingFlowLayout(spacing: 8) {
+                ForEach(chips, id: \.self) { chip in
+                    Text(chip)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.white.opacity(0.12), in: Capsule())
+                }
+            }
+            .accessibilityLabel("Media information")
+        }
+    }
+}
+
+private struct HomeDetailFactsSection: View {
+    let facts: [HomeMediaFact]
+
+    var body: some View {
+        if !facts.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Details")
+                    .font(.headline)
+
+                VStack(spacing: 8) {
+                    ForEach(facts, id: \.title) { fact in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(fact.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.58))
+                                .frame(width: 86, alignment: .leading)
+
+                            Text(fact.value)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.82))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+}
+
+private struct HomeDetailCrewSection: View {
+    let crews: [HomeMediaCrew]
+
+    var body: some View {
+        if !crews.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Creators")
+                    .font(.headline)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], alignment: .leading, spacing: 10) {
+                    ForEach(crews) { crew in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(crew.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                            Text(crew.name)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.62))
+                                .lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+}
+
+private struct HomeDetailActorsSection: View {
+    let actors: [HomeMediaActor]
+    let imageBaseURL: URL?
+
+    var body: some View {
+        if !actors.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Cast")
+                    .font(.headline)
+
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(actors) { actor in
+                            VStack(alignment: .leading, spacing: 7) {
+                                HomeRemoteImage(
+                                    path: actor.imagePath,
+                                    baseURL: imageBaseURL,
+                                    contentMode: .fill
+                                )
+                                .frame(width: 76, height: 104)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                                Text(actor.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+
+                                if let role = actor.role {
+                                    Text(role)
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.58))
+                                        .lineLimit(2)
+                                }
+                            }
+                            .frame(width: 86, alignment: .topLeading)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .foregroundStyle(.white)
+        }
+    }
+}
+
+private struct HomeDetailExternalLinksSection: View {
+    let tmdbURL: URL?
+    let doubanURL: URL?
+
+    var body: some View {
+        let links = linkItems
+        if !links.isEmpty {
+            HStack(spacing: 10) {
+                ForEach(links) { link in
+                    Link(destination: link.url) {
+                        Label(link.title, systemImage: "safari")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                }
+            }
+        }
+    }
+
+    private var linkItems: [HomeDetailExternalLink] {
+        [
+            tmdbURL.map { HomeDetailExternalLink(id: "tmdb", title: "TMDB", url: $0) },
+            doubanURL.map { HomeDetailExternalLink(id: "douban", title: "Douban", url: $0) }
+        ]
+        .compactMap { $0 }
+    }
+}
+
+private struct HomeDetailExternalLink: Identifiable {
+    let id: String
+    let title: String
+    let url: URL
+}
+
 private struct HomeMediaDetailView: View {
-    let item: HomePosterItem
+    let item: MediaDetailItem
     let api: any HomeDetailAPI
     @Binding var detailCache: HomeMediaDetailCache
     let imageBaseURL: URL?
+    @Binding var selectedDetent: PresentationDetent
 
     @State private var isSearching = false
     @State private var isSubscribing = false
@@ -1072,7 +1305,8 @@ private struct HomeMediaDetailView: View {
     @State private var alertMessage = ""
     @State private var isShowingAlert = false
     @State private var sampledThemeColors: [Color]?
-    @State private var hydratedItem: HomePosterItem?
+    @State private var hydratedItem: MediaDetailItem?
+    @State private var hydratedDetail: HomeMediaDetail?
     @State private var isLoadingDetail = false
     @State private var didLoadDetail = false
     @State private var detailLoadErrorMessage: String?
@@ -1104,7 +1338,7 @@ private struct HomeMediaDetailView: View {
             await loadMediaDetailIfNeeded()
         }
         .onAppear {
-            print("[HomeDetail] appear tmdbID=\(item.tmdbID) id=\(item.id) type=\(item.type) title=\"\(item.title)\"")
+            print("[HomeDetail] appear tmdbID=\(item.tmdbID) id=\(item.id) type=\(item.mediaType) title=\"\(item.title)\"")
             Task {
                 await loadMediaDetailIfNeeded()
             }
@@ -1169,10 +1403,48 @@ private struct HomeMediaDetailView: View {
                 .frame(width: contentWidth, alignment: .leading)
                 .padding(.horizontal, HomeDetailLayout.horizontalInset)
             }
+
+            if selectedDetent == .large {
+                richDetailSections(contentWidth: contentWidth)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 16)
         .padding(.bottom, 24)
+    }
+
+    @ViewBuilder
+    private func richDetailSections(contentWidth: CGFloat) -> some View {
+        let detail = hydratedDetail
+
+        HomeDetailInfoChips(
+            runtime: detail?.runtime,
+            genres: detail?.genres ?? []
+        )
+        .frame(width: contentWidth, alignment: .leading)
+        .padding(.horizontal, HomeDetailLayout.horizontalInset)
+
+        HomeDetailFactsSection(facts: detail?.facts ?? [])
+            .frame(width: contentWidth, alignment: .leading)
+            .padding(.horizontal, HomeDetailLayout.horizontalInset)
+
+        HomeDetailCrewSection(crews: detail?.crews ?? [])
+            .frame(width: contentWidth, alignment: .leading)
+            .padding(.horizontal, HomeDetailLayout.horizontalInset)
+
+        HomeDetailActorsSection(
+            actors: detail?.actors ?? [],
+            imageBaseURL: imageBaseURL
+        )
+        .frame(width: contentWidth, alignment: .leading)
+        .padding(.horizontal, HomeDetailLayout.horizontalInset)
+
+        HomeDetailExternalLinksSection(
+            tmdbURL: detail?.link,
+            doubanURL: detail?.doubanLink
+        )
+        .frame(width: contentWidth, alignment: .leading)
+        .padding(.horizontal, HomeDetailLayout.horizontalInset)
     }
 
     private func actionButtons(contentWidth: CGFloat) -> some View {
@@ -1229,7 +1501,7 @@ private struct HomeMediaDetailView: View {
         .overlay(.black.opacity(0.28))
     }
 
-    private var displayItem: HomePosterItem {
+    private var displayItem: MediaDetailItem {
         hydratedItem ?? item
     }
 
@@ -1245,7 +1517,7 @@ private struct HomeMediaDetailView: View {
     }
 
     private var detailTaskKey: String {
-        [item.tmdbID, item.type, item.id].joined(separator: "|")
+        [item.tmdbID, item.mediaType, item.id].joined(separator: "|")
     }
 
     private func loadThemeColors() async {
@@ -1281,7 +1553,8 @@ private struct HomeMediaDetailView: View {
             let ratingSummary = cachedDetail.ratings
                 .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
                 .joined(separator: ",")
-            print("[HomeDetail] detail cache hit tmdbID=\(item.tmdbID) type=\(item.type) ratings=[\(ratingSummary)]")
+            print("[HomeDetail] detail cache hit tmdbID=\(item.tmdbID) type=\(item.mediaType) ratings=[\(ratingSummary)]")
+            hydratedDetail = cachedDetail
             hydratedItem = item.merged(with: cachedDetail)
             didLoadDetail = true
             detailLoadErrorMessage = nil
@@ -1293,10 +1566,10 @@ private struct HomeMediaDetailView: View {
         defer { isLoadingDetail = false }
 
         do {
-            print("[HomeDetail] detail load start tmdbID=\(item.tmdbID) type=\(item.type)")
+            print("[HomeDetail] detail load start tmdbID=\(item.tmdbID) type=\(item.mediaType)")
             let response = try await api.fetchHomeMediaDetail(
                 tmdbID: item.tmdbID,
-                mediaType: item.type
+                mediaType: item.mediaType
             )
             guard response.code == 0, let detail = response.data else {
                 print("[HomeDetail] detail response missing data code=\(response.code) message=\(response.message ?? response.msg ?? "nil") tmdbID=\(item.tmdbID)")
@@ -1306,13 +1579,14 @@ private struct HomeMediaDetailView: View {
             let ratingSummary = detail.ratings
                 .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
                 .joined(separator: ",")
-            print("[HomeDetail] detail loaded tmdbID=\(item.tmdbID) type=\(item.type) ratings=[\(ratingSummary)]")
+            print("[HomeDetail] detail loaded tmdbID=\(item.tmdbID) type=\(item.mediaType) ratings=[\(ratingSummary)]")
             detailCache.store(detail, for: cacheKey)
+            hydratedDetail = detail
             hydratedItem = item.merged(with: detail)
             didLoadDetail = true
             detailLoadErrorMessage = nil
         } catch {
-            print("[HomeDetail] detail load failed tmdbID=\(item.tmdbID) type=\(item.type) error=\(error.localizedDescription)")
+            print("[HomeDetail] detail load failed tmdbID=\(item.tmdbID) type=\(item.mediaType) error=\(error.localizedDescription)")
             detailLoadErrorMessage = "Ratings unavailable"
             return
         }
@@ -1387,7 +1661,7 @@ private struct HomeMediaDetailView: View {
                 displayItem.title,
                 quickMode: false,
                 tmdbID: displayItem.tmdbID,
-                mediaType: displayItem.type
+                mediaType: displayItem.mediaType
             )
             showCommandResult(response, successMessage: "Search started.")
         } catch {
@@ -1396,7 +1670,7 @@ private struct HomeMediaDetailView: View {
     }
 
     private func addSubscription() async {
-        guard let mediaType = AddSubscriptionRequest.MediaType(homeType: displayItem.type) else {
+        guard let mediaType = AddSubscriptionRequest.MediaType(homeType: displayItem.mediaType) else {
             showAlert(title: "Subscription Failed", message: "Unsupported media type.")
             return
         }
