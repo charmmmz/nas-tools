@@ -1,1 +1,1 @@
-APP_VERSION = 'v2.9.1-fork.1'
+APP_VERSION = 'v3.0.0'

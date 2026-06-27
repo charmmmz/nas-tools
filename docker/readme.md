@@ -40,7 +40,7 @@ docker run -d \
     ghcr.io/charmmmz/nas-tools:latest
 ```
 
-如需固定到当前 fork 版本，可将镜像标签改为 `ghcr.io/charmmmz/nas-tools:2.9.1-fork.1`。
+如需固定到当前 fork 版本，可将镜像标签改为 `ghcr.io/charmmmz/nas-tools:3.0.0`。
 
 **docker-compose**
 
