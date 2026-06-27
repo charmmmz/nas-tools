@@ -124,6 +124,8 @@ struct SettingsView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(.clear)
         .navigationTitle("Settings")
         .task {
             await configureStoreIfNeeded()

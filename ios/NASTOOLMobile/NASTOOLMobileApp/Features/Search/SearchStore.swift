@@ -24,6 +24,7 @@ final class SearchStore {
     private(set) var results: [SearchMediaResult] = []
     private(set) var isSearching = false
     private(set) var downloadingIDs: Set<String> = []
+    private(set) var statusMessage: String?
     var errorMessage: String?
     private var activeSearchID: String?
 
@@ -39,8 +40,10 @@ final class SearchStore {
             let response = try await api.fetchSearchHistory()
             histories = response.result
             errorMessage = nil
+            statusMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+            statusMessage = nil
         }
     }
 
@@ -50,6 +53,7 @@ final class SearchStore {
         results = []
         candidates = []
         activeSearchID = nil
+        statusMessage = nil
     }
 
     func submitSearch() async {
@@ -74,8 +78,10 @@ final class SearchStore {
             results = []
             activeSearchID = nil
             errorMessage = nil
+            statusMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+            statusMessage = nil
         }
     }
 
@@ -92,20 +98,19 @@ final class SearchStore {
             )
             guard command.isSuccess else {
                 errorMessage = command.message ?? command.msg ?? command.retmsg ?? "Search failed."
+                statusMessage = nil
                 return
             }
 
-            let response = try await api.fetchSearchResults(searchID: command.searchID)
-            results = response.result.values.sorted { lhs, rhs in
-                lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-            }
             candidates = []
-            selectedCandidate = candidate
+            selectedCandidate = nil
             selectedHistory = nil
             activeSearchID = command.searchID
             errorMessage = nil
+            statusMessage = command.message ?? command.msg ?? command.retmsg ?? "Search task submitted."
         } catch {
             errorMessage = error.localizedDescription
+            statusMessage = nil
         }
     }
 
@@ -123,8 +128,10 @@ final class SearchStore {
             selectedHistory = history
             activeSearchID = history.searchID
             errorMessage = nil
+            statusMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+            statusMessage = nil
         }
     }
 
@@ -144,11 +151,14 @@ final class SearchStore {
             let response = try await api.downloadSearchResult(id: id, searchID: activeSearchID, directory: nil, setting: nil)
             guard response.isSuccess else {
                 errorMessage = response.message ?? response.msg ?? response.retmsg ?? "Download failed."
+                statusMessage = nil
                 return
             }
             errorMessage = nil
+            statusMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+            statusMessage = nil
         }
     }
 }

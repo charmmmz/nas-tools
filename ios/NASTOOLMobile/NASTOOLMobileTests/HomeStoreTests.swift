@@ -17,6 +17,26 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomeDetailActionLayout.preferred(for: nil), .vertical)
     }
 
+    func testHomeDetailSearchActionDoesNotShowLongRunningSpinner() {
+        XCTAssertFalse(HomeDetailSearchActionPresentation.showsSubmittingSpinner(isSubmitting: true))
+        XCTAssertFalse(HomeDetailSearchActionPresentation.showsSubmittingSpinner(isSubmitting: false))
+        XCTAssertTrue(HomeDetailSearchActionPresentation.isDisabled(isSubmitting: true))
+        XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(isSubmitting: false))
+    }
+
+    func testHomeDetailSearchActionShowsSubmittedSuccessStateInline() {
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .idle), "搜索")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .idle), "magnifyingglass")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .idle), .normal)
+        XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .idle))
+
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .submitted), "已提交")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .submitted), "checkmark.circle.fill")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .submitted), .success)
+        XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .submitted))
+        XCTAssertFalse(HomeDetailSearchActionPresentation.showsSuccessAlert)
+    }
+
     func testDetailPaddedContentWidthStaysInsideContainer() {
         XCTAssertEqual(HomeDetailLayout.contentWidth(for: 390), 358)
         XCTAssertEqual(HomeDetailLayout.contentWidth(for: 31), 0)

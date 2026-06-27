@@ -1444,6 +1444,7 @@ struct SearchMediaResult: Decodable, Equatable, Hashable, Identifiable {
     let overview: String?
     let existsInLibrary: Bool
     let torrents: [SearchTorrent]
+    let torrentSections: [SearchTorrentSeasonSection]
 
     enum CodingKeys: String, CodingKey {
         case id = "key"
@@ -1465,7 +1466,8 @@ struct SearchMediaResult: Decodable, Equatable, Hashable, Identifiable {
         posterPath: String? = nil,
         overview: String? = nil,
         existsInLibrary: Bool = false,
-        torrents: [SearchTorrent] = []
+        torrents: [SearchTorrent] = [],
+        torrentSections: [SearchTorrentSeasonSection] = []
     ) {
         self.id = id
         self.title = title
@@ -1475,6 +1477,7 @@ struct SearchMediaResult: Decodable, Equatable, Hashable, Identifiable {
         self.overview = overview
         self.existsInLibrary = existsInLibrary
         self.torrents = torrents
+        self.torrentSections = torrentSections
     }
 
     init(from decoder: Decoder) throws {
@@ -1487,19 +1490,176 @@ struct SearchMediaResult: Decodable, Equatable, Hashable, Identifiable {
             ?? (try? container.decode(String.self, forKey: .imagePath))
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         existsInLibrary = try container.decodeIfPresent(Bool.self, forKey: .existsInLibrary) ?? false
-        torrents = Self.decodeTorrents(from: container)
+        torrentSections = Self.decodeTorrentSections(from: container)
+        torrents = torrentSections.flatMap(\.torrents)
     }
 
     private static func decodeTorrents(from container: KeyedDecodingContainer<CodingKeys>) -> [SearchTorrent] {
+        decodeTorrentSections(from: container).flatMap(\.torrents)
+    }
+
+    private static func decodeTorrentSections(from container: KeyedDecodingContainer<CodingKeys>) -> [SearchTorrentSeasonSection] {
         if let seasonEntries = try? container.decode([SearchSeasonTorrentEntry].self, forKey: .torrentDict) {
-            return seasonEntries.flatMap(\.torrents)
-        }
-        if let seasonDictionary = try? container.decode([String: [String: SearchTorrentGroup]].self, forKey: .torrentDict) {
-            return seasonDictionary.values.flatMap { groupDictionary in
-                groupDictionary.values.flatMap(\.torrents)
+            return seasonEntries.map { entry in
+                SearchTorrentSeasonSection(seasonKey: entry.seasonKey, groups: entry.qualityGroups)
             }
         }
+        if let seasonDictionary = try? container.decode([String: [String: SearchTorrentGroup]].self, forKey: .torrentDict) {
+            return seasonDictionary
+                .sorted { lhs, rhs in
+                    if lhs.key == "MOV" {
+                        return true
+                    }
+                    if rhs.key == "MOV" {
+                        return false
+                    }
+                    return lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
+                }
+                .map { seasonKey, groupDictionary in
+                    SearchTorrentSeasonSection(
+                        seasonKey: seasonKey,
+                        groups: SearchTorrentSeasonSection.qualityGroups(from: groupDictionary)
+                    )
+                }
+        }
         return []
+    }
+}
+
+struct SearchTorrentSeasonSection: Equatable, Hashable, Identifiable {
+    let seasonKey: String
+    let groups: [SearchTorrentQualityGroup]
+
+    var id: String { seasonKey }
+
+    var isMovieSection: Bool {
+        seasonKey == "MOV"
+    }
+
+    var displayTitle: String {
+        isMovieSection ? "Movie" : seasonKey
+    }
+
+    var torrents: [SearchTorrent] {
+        groups.flatMap(\.torrents)
+    }
+
+    fileprivate static func qualityGroups(from groupDictionary: [String: SearchTorrentGroup]) -> [SearchTorrentQualityGroup] {
+        groupDictionary
+            .sorted { lhs, rhs in
+                lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
+            }
+            .map { groupKey, group in
+                SearchTorrentQualityGroup(
+                    groupKey: groupKey,
+                    restype: group.restype,
+                    respix: group.respix,
+                    total: group.groupTotal ?? group.torrents.count,
+                    torrents: group.torrents
+                )
+            }
+    }
+}
+
+struct SearchTorrentQualityGroup: Equatable, Hashable, Identifiable {
+    let groupKey: String
+    let restype: String?
+    let respix: String?
+    let total: Int
+    let torrents: [SearchTorrent]
+
+    var id: String { groupKey }
+
+    var restypeDisplay: String {
+        normalized(restype) ?? normalized(torrents.first?.restype) ?? "Unknown Media"
+    }
+
+    var respixDisplay: String {
+        normalized(respix) ?? normalized(torrents.first?.respix) ?? "Unknown Resolution"
+    }
+
+    private func normalized(_ value: String?) -> String? {
+        let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+}
+
+private struct SearchTorrentGroupInfo: Decodable {
+    let restype: String?
+    let respix: String?
+
+    enum CodingKeys: String, CodingKey {
+        case restype
+        case respix
+    }
+}
+
+private struct SearchSeasonTorrentEntry: Decodable {
+    let seasonKey: String
+    let groups: [String: SearchTorrentGroup]
+
+    var torrents: [SearchTorrent] {
+        qualityGroups.flatMap(\.torrents)
+    }
+
+    var qualityGroups: [SearchTorrentQualityGroup] {
+        SearchTorrentSeasonSection.qualityGroups(from: groups)
+    }
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        seasonKey = try container.decode(String.self)
+        groups = try container.decode([String: SearchTorrentGroup].self)
+    }
+}
+
+private struct SearchTorrentGroup: Decodable {
+    let groupInfo: SearchTorrentGroupInfo?
+    let groupTotal: Int?
+    let groupTorrents: [String: SearchTorrentUnique]
+
+    var restype: String? {
+        groupInfo?.restype ?? torrents.first?.restype
+    }
+
+    var respix: String? {
+        groupInfo?.respix ?? torrents.first?.respix
+    }
+
+    var torrents: [SearchTorrent] {
+        groupTorrents
+            .sorted { lhs, rhs in
+                lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
+            }
+            .flatMap { _, unique in
+                unique.torrentList
+            }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case groupInfo = "group_info"
+        case groupTotal = "group_total"
+        case groupTorrents = "group_torrents"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        groupInfo = try container.decodeIfPresent(SearchTorrentGroupInfo.self, forKey: .groupInfo)
+        groupTotal = try container.decodeFlexibleIntIfPresent(forKey: .groupTotal)
+        groupTorrents = try container.decodeIfPresent([String: SearchTorrentUnique].self, forKey: .groupTorrents) ?? [:]
+    }
+}
+
+private struct SearchTorrentUnique: Decodable {
+    let torrentList: [SearchTorrent]
+
+    enum CodingKeys: String, CodingKey {
+        case torrentList = "torrent_list"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        torrentList = try container.decodeIfPresent([SearchTorrent].self, forKey: .torrentList) ?? []
     }
 }
 
@@ -1606,43 +1766,6 @@ struct SearchTorrent: Decodable, Equatable, Hashable, Identifiable {
         seeders = try container.decodeFlexibleIntIfPresent(forKey: .seeders)
         uploadValue = try container.decodeFlexibleDoubleIfPresent(forKey: .uploadValue)
         downloadValue = try container.decodeFlexibleDoubleIfPresent(forKey: .downloadValue)
-    }
-}
-
-private struct SearchSeasonTorrentEntry: Decodable {
-    let seasonKey: String
-    let groups: [String: SearchTorrentGroup]
-
-    var torrents: [SearchTorrent] {
-        groups.values.flatMap(\.torrents)
-    }
-
-    init(from decoder: Decoder) throws {
-        var container = try decoder.unkeyedContainer()
-        seasonKey = try container.decode(String.self)
-        groups = try container.decode([String: SearchTorrentGroup].self)
-    }
-}
-
-private struct SearchTorrentGroup: Decodable {
-    let groupTotal: Int?
-    let groupTorrents: [String: SearchTorrentUnique]
-
-    var torrents: [SearchTorrent] {
-        groupTorrents.values.flatMap(\.torrentList)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case groupTotal = "group_total"
-        case groupTorrents = "group_torrents"
-    }
-}
-
-private struct SearchTorrentUnique: Decodable {
-    let torrentList: [SearchTorrent]
-
-    enum CodingKeys: String, CodingKey {
-        case torrentList = "torrent_list"
     }
 }
 

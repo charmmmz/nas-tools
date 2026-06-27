@@ -125,7 +125,7 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.result.map(\.title), ["Arrival"])
     }
 
-    func testSearchKeywordWithCandidateOmitsQuickModeAndPostsTMDBIdentity() async throws {
+    func testSearchKeywordWithCandidateSubmitsAsyncTaskAndPostsTMDBIdentity() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let session = URLSession(configuration: configuration)
@@ -139,7 +139,7 @@ final class NastoolAPIClientTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/api/v1/search/keyword")
             XCTAssertEqual(
                 String(data: try requestBodyData(from: request), encoding: .utf8),
-                "media_type=%E7%94%B5%E5%BD%B1&search_word=Arrival&tmdbid=101"
+                "async=1&media_type=%E7%94%B5%E5%BD%B1&search_word=Arrival&tmdbid=101"
             )
 
             let data = Data("""
@@ -274,6 +274,64 @@ final class NastoolAPIClientTests: XCTestCase {
         let response = try await client.downloadSearchResult(id: "202", searchID: "search-123")
 
         XCTAssertTrue(response.isSuccess)
+    }
+
+    func testDownloadSearchResultAcceptsSuccessfulCommandBodyFromHTTP500() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            let data = Data("""
+            {
+              "retcode": 0,
+              "retmsg": "添加下载成功"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 500, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+
+        XCTAssertTrue(response.isSuccess)
+        XCTAssertEqual(response.retmsg, "添加下载成功")
+    }
+
+    func testDownloadSearchResultStillThrowsWhenHTTP500BodyIsCommandFailure() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            let data = Data("""
+            {
+              "retcode": 1,
+              "retmsg": "添加下载失败"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 500, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        do {
+            _ = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+            XCTFail("Expected HTTP status error.")
+        } catch let error as NastoolAPIError {
+            XCTAssertEqual(error, .httpStatus(500))
+        }
     }
 
     func testFetchMobileSettingsPostsSettingsEndpointAndDecodesSections() async throws {

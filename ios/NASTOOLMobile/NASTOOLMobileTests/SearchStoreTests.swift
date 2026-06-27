@@ -32,6 +32,105 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(response.result["Arrival"]?.id, "101")
     }
 
+    func testSearchResultsResponseKeepsTorrentSeasonAndQualityGroups() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "success": true,
+          "data": {
+            "total": 2,
+            "result": {
+              "Arrival": {
+                "key": "101",
+                "title": "Arrival",
+                "year": "2016",
+                "type": "Movie",
+                "poster": "/poster.jpg",
+                "exist": false,
+                "torrent_dict": [
+                  [
+                    "MOV",
+                    {
+                      "webdl_1080p": {
+                        "group_info": {
+                          "restype": "WEB-DL",
+                          "respix": "1080p"
+                        },
+                        "group_total": 2,
+                        "group_torrents": {
+                          "unique-1": {
+                            "torrent_list": [
+                              {
+                                "id": "torrent-1",
+                                "site": "PTSite",
+                                "torrent_name": "Arrival.2016.1080p.WEB-DL.H265",
+                                "size": "8 GB",
+                                "respix": "1080p",
+                                "restype": "WEB-DL",
+                                "video_encode": "H.265",
+                                "seeders": 24,
+                                "downloadvalue": 0.0,
+                                "uploadvalue": 1.0
+                              }
+                            ]
+                          },
+                          "unique-2": {
+                            "torrent_list": [
+                              {
+                                "id": "torrent-2",
+                                "site": "OtherPT",
+                                "torrent_name": "Arrival.2016.1080p.WEB-DL.H264",
+                                "size": "9 GB",
+                                "respix": "1080p",
+                                "restype": "WEB-DL",
+                                "video_encode": "H.264",
+                                "seeders": 12,
+                                "downloadvalue": 1.0,
+                                "uploadvalue": 2.0
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                ]
+              }
+            }
+          }
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(SearchResultsResponse.self, from: data)
+        let result = try XCTUnwrap(response.result["Arrival"])
+
+        XCTAssertEqual(result.torrents.map(\.id), ["torrent-1", "torrent-2"])
+        XCTAssertEqual(result.torrentSections.count, 1)
+        XCTAssertEqual(result.torrentSections.first?.seasonKey, "MOV")
+        XCTAssertEqual(result.torrentSections.first?.groups.first?.groupKey, "webdl_1080p")
+        XCTAssertEqual(result.torrentSections.first?.groups.first?.restype, "WEB-DL")
+        XCTAssertEqual(result.torrentSections.first?.groups.first?.respix, "1080p")
+        XCTAssertEqual(result.torrentSections.first?.groups.first?.total, 2)
+        XCTAssertEqual(result.torrentSections.first?.groups.first?.torrents.map(\.id), ["torrent-1", "torrent-2"])
+    }
+
+    func testSearchTorrentGroupExpansionStateStartsCollapsedAndUsesSeasonQualifiedKeys() {
+        let firstGroupID = SearchTorrentGroupExpansionState.groupID(seasonKey: "S01", groupKey: "webdl_1080p")
+        let secondGroupID = SearchTorrentGroupExpansionState.groupID(seasonKey: "S02", groupKey: "webdl_1080p")
+
+        var state = SearchTorrentGroupExpansionState()
+        state.seedInitialGroupExpansionState(for: "arrival")
+
+        XCTAssertNotEqual(firstGroupID, secondGroupID)
+        XCTAssertFalse(state.isExpanded(firstGroupID))
+        XCTAssertFalse(state.isExpanded(secondGroupID))
+
+        state.toggle(firstGroupID)
+
+        XCTAssertTrue(state.isExpanded(firstGroupID))
+        XCTAssertFalse(state.isExpanded(secondGroupID))
+    }
+
     func testSearchHistoryResponseDecodesApiActionWrappedResult() throws {
         let data = Data("""
         {
@@ -116,7 +215,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
-    func testSelectingMediaCandidateSearchesResourcesWithTMDBIdentity() async throws {
+    func testSelectingMediaCandidateSubmitsSearchTaskWithTMDBIdentity() async throws {
         let api = SearchAPISpy()
         let result = try makeSearchResult(id: "101", title: "Arrival")
         api.results = SearchResultsResponse(code: 0, total: 1, result: ["Arrival": result])
@@ -138,10 +237,11 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(api.searchedRequests, [
             SearchAPISpy.SearchRequest(keyword: "Arrival", quickMode: false, tmdbID: "101", mediaType: "电影")
         ])
-        XCTAssertEqual(api.fetchedSearchResultIDs, ["search-123"])
-        XCTAssertEqual(store.results.map(\.title), ["Arrival"])
+        XCTAssertEqual(api.fetchedSearchResultIDs, [])
+        XCTAssertEqual(store.results, [])
         XCTAssertEqual(store.candidates, [])
-        XCTAssertEqual(store.selectedCandidate?.id, "101")
+        XCTAssertNil(store.selectedCandidate)
+        XCTAssertEqual(store.statusMessage, "Search task submitted.")
         XCTAssertFalse(store.isSearching)
         XCTAssertNil(store.errorMessage)
     }
@@ -191,6 +291,21 @@ final class SearchStoreTests: XCTestCase {
             SearchAPISpy.DownloadRequest(id: "202", searchID: "search-456")
         ])
     }
+
+    func testDownloadHTTP500WithoutSuccessfulCommandBodySurfacesError() async throws {
+        let api = SearchAPISpy()
+        api.downloadError = NastoolAPIError.httpStatus(500)
+        let result = try makeSearchResult(id: "202", title: "Dune")
+        let store = SearchStore(api: api)
+
+        await store.download(result)
+
+        XCTAssertEqual(api.downloadedRequests, [
+            SearchAPISpy.DownloadRequest(id: "202", searchID: nil)
+        ])
+        XCTAssertEqual(store.errorMessage, "Server returned HTTP 500.")
+        XCTAssertNil(store.statusMessage)
+    }
 }
 
 private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
@@ -215,6 +330,7 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
     var histories = SearchHistoryResponse(code: 0, total: 0, result: [])
     var results = SearchResultsResponse(code: 0, total: 0, result: [:])
     var error: Error?
+    var downloadError: Error?
 
     func fetchMediaCandidates(keyword: String, source: String?) async throws -> NastoolResultResponse<[MediaCandidate]> {
         if let error {
@@ -250,6 +366,9 @@ private final class SearchAPISpy: SearchAPI, @unchecked Sendable {
 
     func downloadSearchResult(id: String, searchID: String?, directory: String?, setting: String?) async throws -> NastoolCommandResponse {
         downloadedRequests.append(DownloadRequest(id: id, searchID: searchID))
+        if let downloadError {
+            throw downloadError
+        }
         return NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil, searchID: nil)
     }
 }

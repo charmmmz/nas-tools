@@ -59,6 +59,8 @@ struct DownloadsView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(.clear)
         .navigationTitle("Downloads")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

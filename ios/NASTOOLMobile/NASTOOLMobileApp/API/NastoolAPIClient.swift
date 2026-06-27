@@ -1,4 +1,10 @@
 import Foundation
+import OSLog
+
+private let mobileDownloadDebugLogger = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "com.charm.nastool.mobile",
+    category: "MobileDownloadDebug"
+)
 
 final class NastoolAPIClient: @unchecked Sendable {
     let baseURL: URL
@@ -80,11 +86,15 @@ final class NastoolAPIClient: @unchecked Sendable {
     func postForm<Response: Decodable>(
         path: String,
         fields: [String: String?] = [:],
-        includeAuth: Bool = true
+        includeAuth: Bool = true,
+        acceptSuccessfulCommandBodyOnHTTPError: Bool = false
     ) async throws -> Response {
         let request = try makeFormRequest(path: path, fields: fields, includeAuth: includeAuth, authorization: token)
         do {
-            return try await perform(request: request)
+            return try await perform(
+                request: request,
+                acceptSuccessfulCommandBodyOnHTTPError: acceptSuccessfulCommandBodyOnHTTPError
+            )
         } catch let error as NastoolAPIError {
             guard includeAuth, case .serverMessage = error, let fallbackAuthorization else {
                 throw error
@@ -95,16 +105,38 @@ final class NastoolAPIClient: @unchecked Sendable {
                 includeAuth: includeAuth,
                 authorization: fallbackAuthorization
             )
-            return try await perform(request: fallbackRequest)
+            return try await perform(
+                request: fallbackRequest,
+                acceptSuccessfulCommandBodyOnHTTPError: acceptSuccessfulCommandBodyOnHTTPError
+            )
         }
     }
 
-    private func perform<Response: Decodable>(request: URLRequest) async throws -> Response {
+    private func perform<Response: Decodable>(
+        request: URLRequest,
+        acceptSuccessfulCommandBodyOnHTTPError: Bool = false
+    ) async throws -> Response {
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NastoolAPIError.invalidResponse
         }
+        logDownloadSearchResponseIfNeeded(
+            request: request,
+            statusCode: httpResponse.statusCode,
+            data: data
+        )
         guard (200..<300).contains(httpResponse.statusCode) else {
+            if acceptSuccessfulCommandBodyOnHTTPError {
+                do {
+                    let command = try decoder.decode(NastoolCommandResponse.self, from: data)
+                    debugLogDownloadCommandDecode(command, statusCode: httpResponse.statusCode)
+                    if command.isSuccess, let response = command as? Response {
+                        return response
+                    }
+                } catch {
+                    debugLogDownloadCommandDecodeFailure(error, statusCode: httpResponse.statusCode)
+                }
+            }
             throw NastoolAPIError.httpStatus(httpResponse.statusCode)
         }
         if let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
@@ -112,6 +144,38 @@ final class NastoolAPIClient: @unchecked Sendable {
             throw NastoolAPIError.serverMessage(status.displayMessage)
         }
         return try decoder.decode(Response.self, from: data)
+    }
+
+    private func logDownloadSearchResponseIfNeeded(request: URLRequest, statusCode: Int, data: Data) {
+        guard request.url?.path == "/api/v1/download/search" else {
+            return
+        }
+        let requestBody = request.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? "<empty>"
+        let responseBody = String(data: data.prefix(2048), encoding: .utf8) ?? "<non-utf8 \(data.count) bytes>"
+        mobileDownloadDebugLog("[MobileDownloadDebug] request path=\(request.url?.path ?? "-") body=\(requestBody)")
+        mobileDownloadDebugLog("[MobileDownloadDebug] response status=\(statusCode) bytes=\(data.count) body=\(responseBody)")
+    }
+
+    private func debugLogDownloadCommandDecode(_ command: NastoolCommandResponse, statusCode: Int) {
+        mobileDownloadDebugLog(
+            "[MobileDownloadDebug] decoded command on HTTP \(statusCode): " +
+            "success=\(String(describing: command.success)) " +
+            "code=\(String(describing: command.code)) " +
+            "retcode=\(String(describing: command.retcode)) " +
+            "message=\(String(describing: command.message)) " +
+            "msg=\(String(describing: command.msg)) " +
+            "retmsg=\(String(describing: command.retmsg)) " +
+            "isSuccess=\(command.isSuccess)"
+        )
+    }
+
+    private func debugLogDownloadCommandDecodeFailure(_ error: Error, statusCode: Int) {
+        mobileDownloadDebugLog("[MobileDownloadDebug] command decode failed on HTTP \(statusCode): \(error.localizedDescription)")
+    }
+
+    private func mobileDownloadDebugLog(_ message: String) {
+        print(message)
+        mobileDownloadDebugLogger.info("\(message, privacy: .public)")
     }
 
     func login(username: String, password: String) async throws -> LoginResponse {
@@ -243,6 +307,7 @@ final class NastoolAPIClient: @unchecked Sendable {
         try await postForm(
             path: "/api/v1/search/keyword",
             fields: [
+                "async": "1",
                 "search_word": keyword,
                 "unident": quickMode ? "1" : nil,
                 "tmdbid": tmdbID,
@@ -390,7 +455,8 @@ final class NastoolAPIClient: @unchecked Sendable {
                 "search_id": searchID,
                 "dir": directory,
                 "setting": setting
-            ]
+            ],
+            acceptSuccessfulCommandBodyOnHTTPError: true
         )
     }
 

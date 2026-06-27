@@ -13,12 +13,18 @@ struct HomeView: View {
 
     private let detailAPI: any HomeDetailAPI
     private let imageBaseURL: URL?
+    let onAmbientPosterPathsChange: ([String]) -> Void
 
-    init(api: any HomeViewAPI, imageBaseURL: URL? = nil) {
+    init(
+        api: any HomeViewAPI,
+        imageBaseURL: URL? = nil,
+        onAmbientPosterPathsChange: @escaping ([String]) -> Void = { _ in }
+    ) {
         _store = State(initialValue: HomeStore(api: api))
         _playbackStore = State(initialValue: PlaybackStore(api: api))
         self.detailAPI = api
         self.imageBaseURL = imageBaseURL
+        self.onAmbientPosterPathsChange = onAmbientPosterPathsChange
     }
 
     var body: some View {
@@ -92,7 +98,8 @@ struct HomeView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(.systemGroupedBackground))
+        .scrollContentBackground(.hidden)
+        .background(.clear)
         .navigationTitle("Home")
         .toolbar {
             if store.selectedGroup == .popular {
@@ -112,7 +119,11 @@ struct HomeView: View {
         }
         .task {
             await store.loadIfNeeded()
+            reportAmbientPosterPaths()
             await playbackStore.load()
+        }
+        .onChange(of: store.items) { _, _ in
+            reportAmbientPosterPaths()
         }
         .sheet(isPresented: $isShowingRegionSheet) {
             HomeRegionSelectionSheet(
@@ -182,6 +193,39 @@ struct HomeView: View {
                 await store.loadInitial()
             }
         }
+    }
+
+    private func reportAmbientPosterPaths() {
+        onAmbientPosterPathsChange(HomeAmbientPosterPaths.paths(from: store.items))
+    }
+}
+
+enum HomeAmbientPosterPaths {
+    static func paths(from items: [HomePosterItem], limit: Int = 48) -> [String] {
+        var seenPaths = Set<String>()
+        var posterPaths: [String] = []
+        var backdropPaths: [String] = []
+
+        for item in items {
+            append(item.posterPath, to: &posterPaths, seenPaths: &seenPaths)
+            append(item.backdropPath, to: &backdropPaths, seenPaths: &seenPaths)
+            if posterPaths.count + backdropPaths.count >= limit {
+                break
+            }
+        }
+
+        return Array((backdropPaths + posterPaths).prefix(limit))
+    }
+
+    private static func append(_ path: String?, to paths: inout [String], seenPaths: inout Set<String>) {
+        guard let path else {
+            return
+        }
+        let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedPath.isEmpty, seenPaths.insert(normalizedPath).inserted else {
+            return
+        }
+        paths.append(normalizedPath)
     }
 }
 
@@ -956,6 +1000,58 @@ enum HomeDetailActionLayout: Equatable {
     }
 }
 
+enum HomeDetailSearchSubmissionState: Equatable {
+    case idle
+    case submitting
+    case submitted
+}
+
+enum HomeDetailSearchActionTintRole: Equatable {
+    case normal
+    case success
+}
+
+enum HomeDetailSearchActionPresentation {
+    static let showsSuccessAlert = false
+
+    static func showsSubmittingSpinner(isSubmitting: Bool) -> Bool {
+        false
+    }
+
+    static func showsSubmittingSpinner(state: HomeDetailSearchSubmissionState) -> Bool {
+        false
+    }
+
+    static func isDisabled(isSubmitting: Bool) -> Bool {
+        isSubmitting
+    }
+
+    static func isDisabled(state: HomeDetailSearchSubmissionState) -> Bool {
+        state == .submitting
+    }
+
+    static func title(for state: HomeDetailSearchSubmissionState) -> String {
+        state == .submitted ? "已提交" : "搜索"
+    }
+
+    static func systemImageName(for state: HomeDetailSearchSubmissionState) -> String {
+        state == .submitted ? "checkmark.circle.fill" : "magnifyingglass"
+    }
+
+    static func tintRole(for state: HomeDetailSearchSubmissionState) -> HomeDetailSearchActionTintRole {
+        state == .submitted ? .success : .normal
+    }
+
+    static func tintColor(for state: HomeDetailSearchSubmissionState) -> Color {
+        switch tintRole(for: state) {
+        case .normal:
+            return .blue
+        case .success:
+            return .green
+        }
+    }
+}
+
 enum HomeDetailLayout {
     static let horizontalInset: CGFloat = 16
     static let compactActionSpacing: CGFloat = 10
@@ -1299,7 +1395,7 @@ struct HomeMediaDetailView: View {
     let imageBaseURL: URL?
     @Binding var selectedDetent: PresentationDetent
 
-    @State private var isSearching = false
+    @State private var searchSubmissionState: HomeDetailSearchSubmissionState = .idle
     @State private var isSubscribing = false
     @State private var alertTitle = ""
     @State private var alertMessage = ""
@@ -1594,11 +1690,14 @@ struct HomeMediaDetailView: View {
 
     @ViewBuilder
     private var searchButtonLabel: some View {
-        if isSearching {
+        if HomeDetailSearchActionPresentation.showsSubmittingSpinner(state: searchSubmissionState) {
             ProgressView()
                 .frame(maxWidth: .infinity)
         } else {
-            Label("搜索", systemImage: "magnifyingglass")
+            Label(
+                HomeDetailSearchActionPresentation.title(for: searchSubmissionState),
+                systemImage: HomeDetailSearchActionPresentation.systemImageName(for: searchSubmissionState)
+            )
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .frame(maxWidth: .infinity)
@@ -1620,6 +1719,9 @@ struct HomeMediaDetailView: View {
 
     private var searchButton: some View {
         Button {
+            guard searchSubmissionState != .submitted else {
+                return
+            }
             Task {
                 await searchResources()
             }
@@ -1627,8 +1729,9 @@ struct HomeMediaDetailView: View {
             searchButtonLabel
         }
         .buttonStyle(.borderedProminent)
+        .tint(HomeDetailSearchActionPresentation.tintColor(for: searchSubmissionState))
         .frame(maxWidth: .infinity)
-        .disabled(isSearching)
+        .disabled(HomeDetailSearchActionPresentation.isDisabled(state: searchSubmissionState))
     }
 
     private var subscriptionButton: some View {
@@ -1653,8 +1756,11 @@ struct HomeMediaDetailView: View {
     }
 
     private func searchResources() async {
-        isSearching = true
-        defer { isSearching = false }
+        guard searchSubmissionState != .submitting, searchSubmissionState != .submitted else {
+            return
+        }
+
+        searchSubmissionState = .submitting
 
         do {
             let response = try await api.searchKeyword(
@@ -1663,8 +1769,17 @@ struct HomeMediaDetailView: View {
                 tmdbID: displayItem.tmdbID,
                 mediaType: displayItem.mediaType
             )
-            showCommandResult(response, successMessage: "Search started.")
+            if response.isSuccess {
+                searchSubmissionState = .submitted
+            } else {
+                searchSubmissionState = .idle
+                showAlert(
+                    title: "Request Failed",
+                    message: response.message ?? response.msg ?? response.retmsg ?? "The server did not accept the request."
+                )
+            }
         } catch {
+            searchSubmissionState = .idle
             showAlert(title: "Search Failed", message: error.localizedDescription)
         }
     }

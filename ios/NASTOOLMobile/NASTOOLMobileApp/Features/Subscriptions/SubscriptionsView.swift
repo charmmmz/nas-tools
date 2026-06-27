@@ -53,6 +53,8 @@ struct SubscriptionsView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(.clear)
         .navigationTitle("Subscriptions")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -148,6 +150,8 @@ private struct AddSubscriptionSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(.clear)
             .navigationTitle("Add Subscription")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
