@@ -65,6 +65,13 @@ def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratin
     return merge_ratings([tmdb_rating], external_ratings)
 
 
+def safe_current_username():
+    try:
+        return getattr(current_user, "username", "") or ""
+    except Exception:
+        return ""
+
+
 class WebAction:
     dbhelper = None
     _actions = {}
@@ -476,10 +483,18 @@ class WebAction:
         if search_word:
             search_id = new_search_id()
             if data.get("async"):
-                start_search_task(search_id=search_id, keyword=search_word)
-                ThreadHelper().start_thread(WebAction.__run_async_search,
-                                            (search_id, search_word, ident_flag, filters, tmdbid, media_type))
-                return {"code": 0, "search_id": search_id, "state": "running"}
+                task_started = False
+                try:
+                    start_search_task(search_id=search_id, keyword=search_word)
+                    task_started = True
+                    ThreadHelper().start_thread(WebAction.__run_async_search,
+                                                (search_id, search_word, ident_flag, filters, tmdbid, media_type))
+                except Exception as err:
+                    ExceptionUtils.exception_traceback(err)
+                    if task_started:
+                        finish_search_task(search_id=search_id, code=-1, msg=str(err))
+                    return {"code": 1, "msg": str(err), "search_id": search_id}
+                return {"code": 0, "msg": "搜索任务已提交", "search_id": search_id, "state": "submitted"}
             ret, ret_msg, search_id = search_medias_for_web(content=search_word,
                                                             ident_flag=ident_flag,
                                                             filters=filters,
@@ -527,14 +542,24 @@ class WebAction:
         """
         从WEB添加下载
         """
+        started_at = time.time()
         dl_id = data.get("id")
         dl_dir = data.get("dir")
         dl_setting = data.get("setting")
         search_id = data.get("search_id")
+        log.info("【MobileDownload】start id=%s search_id=%s dir=%s setting=%s"
+                 % (dl_id, search_id or "-", dl_dir or "-", dl_setting or "-"))
         results = self.dbhelper.get_search_result_by_id(dl_id, search_id=search_id)
+        log.info("【MobileDownload】lookup id=%s search_id=%s results=%s cost=%.2fs"
+                 % (dl_id, search_id or "-", len(results or []), time.time() - started_at))
         for res in results:
+            log.info("【MobileDownload】candidate id=%s site=%s title=%s size=%s"
+                     % (getattr(res, "ID", dl_id), getattr(res, "SITE", "-"),
+                        getattr(res, "TORRENT_NAME", "-"), getattr(res, "SIZE", "-")))
             media = Media().get_media_info(title=res.TORRENT_NAME, subtitle=res.DESCRIPTION)
             if not media:
+                log.info("【MobileDownload】skip id=%s reason=media_info_missing title=%s"
+                         % (dl_id, getattr(res, "TORRENT_NAME", "-")))
                 continue
             media.set_torrent_info(enclosure=res.ENCLOSURE,
                                    size=res.SIZE,
@@ -547,16 +572,22 @@ class WebAction:
             ret, ret_msg = Downloader().download(media_info=media,
                                                  download_dir=dl_dir,
                                                  download_setting=dl_setting)
+            log.info("【MobileDownload】downloader id=%s ret_type=%s ret=%s ret_msg=%s cost=%.2fs"
+                     % (dl_id, type(ret).__name__, str(ret), ret_msg or "", time.time() - started_at))
             if ret:
                 self.dbhelper.upsert_download_media_identity(
                     build_download_media_identity_payload(res, download_result=ret)
                 )
                 # 发送消息
-                media.user_name = current_user.username
+                media.user_name = safe_current_username()
                 Message().send_download_message(in_from=SearchType.WEB,
                                                 can_item=media)
             else:
+                log.info("【MobileDownload】failed id=%s ret_msg=%s total=%.2fs"
+                         % (dl_id, ret_msg or "", time.time() - started_at))
                 return {"retcode": -1, "retmsg": ret_msg}
+        log.info("【MobileDownload】done id=%s search_id=%s total=%.2fs"
+                 % (dl_id, search_id or "-", time.time() - started_at))
         return {"retcode": 0, "retmsg": ""}
 
     @staticmethod
@@ -591,7 +622,7 @@ class WebAction:
                                              download_setting=dl_setting)
         if ret:
             # 发送消息
-            media.user_name = current_user.username
+            media.user_name = safe_current_username()
             Message().send_download_message(SearchType.WEB, media)
             return {"code": 0, "msg": "下载成功"}
         else:
@@ -611,7 +642,7 @@ class WebAction:
                                                  download_setting=dl_setting,
                                                  torrent_file=_file_path)
             # 发送消息
-            _media_info.user_name = current_user.username
+            _media_info.user_name = safe_current_username()
             if ret:
                 Message().send_download_message(SearchType.WEB, _media_info)
             else:

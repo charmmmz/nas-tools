@@ -15,6 +15,7 @@ from app.search_result_scope import (
     search_result_matches,
     start_search_task,
 )
+from app import search_result_scope
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -53,6 +54,17 @@ class SearchResultScopeTest(TestCase):
         self.assertEqual(1, finished["code"])
         self.assertEqual("not found", finished["msg"])
 
+    def test_rss_subscription_searches_are_recorded_in_query_history(self):
+        should_record_query_history = getattr(search_result_scope, "should_record_query_history", None)
+        rss_search_type = SimpleNamespace(name="RSS", value="电影/电视剧订阅")
+        wx_search_type = SimpleNamespace(name="WX", value="微信")
+        web_search_type = SimpleNamespace(name="WEB", value="WEB")
+
+        self.assertTrue(callable(should_record_query_history))
+        self.assertTrue(should_record_query_history(rss_search_type, []))
+        self.assertTrue(should_record_query_history(wx_search_type, [wx_search_type]))
+        self.assertFalse(should_record_query_history(web_search_type, [wx_search_type]))
+
 
 class SearchResultSchemaGuardTest(TestCase):
     def test_ensure_search_result_scope_schema_adds_missing_columns_and_indexes(self):
@@ -78,12 +90,34 @@ class SearchResultSchemaGuardTest(TestCase):
 
 
 class SearchResultTemplateTest(TestCase):
-    def test_wait_search_result_builds_encoded_result_url(self):
+    def test_web_search_submission_does_not_build_result_navigation(self):
         navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
 
-        self.assertIn("build_search_result_page(title, search_id)", navigation)
-        self.assertIn("encodeURIComponent(title || \"\")", navigation)
-        self.assertIn("encodeURIComponent(search_id || \"\")", navigation)
+        self.assertNotIn("function build_search_result_page", navigation)
+        self.assertNotIn("encodeURIComponent(search_id || \"\")", navigation)
+
+    def test_web_search_submission_reports_task_submission_without_polling(self):
+        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
+        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
+
+        self.assertIn("function show_search_submitted(title, search_id)", navigation)
+        self.assertIn("搜索任务已提交", navigation)
+        self.assertIn("show_search_submitted(ret.name || title, ret.search_id)", navigation)
+        self.assertIn("show_search_submitted(keyword, ret.search_id)", search)
+        self.assertNotIn("正在提交搜索", navigation)
+        self.assertNotIn("正在提交重新搜索", search)
+        self.assertNotIn("show_refresh_process(\"正在提交搜索", navigation)
+        self.assertNotIn("show_refresh_process(`正在提交搜索", navigation)
+        self.assertNotIn("show_refresh_process(\"正在提交重新搜索", search)
+        self.assertNotIn("function wait_search_result", navigation)
+        self.assertNotIn("wait_search_result(ret.search_id", navigation + search)
+
+    def test_async_search_endpoint_returns_submission_result(self):
+        action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+
+        self.assertIn('"msg": "搜索任务已提交"', action)
+        self.assertIn('"state": "submitted"', action)
+        self.assertNotIn('"state": "running"', action)
 
     def test_download_modal_posts_search_id(self):
         navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
@@ -92,6 +126,13 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn('id="search_download_search_id"', navigation)
         self.assertIn('"search_id": search_id', navigation)
         self.assertIn("torrent.search_id", search)
+
+    def test_download_action_uses_safe_current_username_for_api_requests(self):
+        action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+
+        self.assertIn("def safe_current_username()", action)
+        self.assertIn("media.user_name = safe_current_username()", action)
+        self.assertNotIn("current_user.username", action)
 
     def test_search_page_lists_histories_when_no_search_id(self):
         search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")

@@ -231,6 +231,27 @@ def search_result_matches(item, search_id=None):
     return getattr(item, "SEARCH_ID", None) == search_id
 
 
+def should_record_query_history(in_from, interactive_search_types=None):
+    """
+    判断 search_one_media 触发的搜索是否需要进入 Query 历史。
+    """
+    if in_from in (interactive_search_types or []):
+        return True
+    return _search_type_name(in_from) == "RSS"
+
+
+def _search_type_name(search_type):
+    if search_type is None:
+        return ""
+    name = getattr(search_type, "name", None)
+    if name:
+        return str(name)
+    value = getattr(search_type, "value", None)
+    if value:
+        return str(value)
+    return str(search_type)
+
+
 def start_search_task(search_id, keyword=None):
     """
     记录一个后台 Web 搜索任务已开始。

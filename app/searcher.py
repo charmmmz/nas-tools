@@ -7,6 +7,7 @@ from app.downloader import Downloader
 from app.media import Media
 from app.helper import ProgressHelper
 from app.utils.types import SearchType
+from app.search_result_scope import build_search_result_key, new_search_id, normalize_media_type, should_record_query_history
 
 
 class Searcher:
@@ -148,7 +149,8 @@ class Searcher:
             log.info("【Searcher】%s 未搜索到任何资源" % second_search_name)
             return None, no_exists, 0, 0
         else:
-            if in_from in self.message.get_search_types():
+            interactive_search_types = self.message.get_search_types()
+            if in_from in interactive_search_types:
                 # 保存搜索记录
                 self.dbhelper.delete_all_search_torrents()
                 # 搜索结果排序
@@ -162,6 +164,17 @@ class Searcher:
                 # 微信未开自动下载时返回
                 if not self._search_auto:
                     return None, no_exists, len(media_list), None
+            elif should_record_query_history(in_from, interactive_search_types):
+                history_media_list = sorted(media_list, key=lambda x: "%s%s%s%s" % (str(x.title).ljust(100, ' '),
+                                                                                    str(x.res_order).rjust(3, '0'),
+                                                                                    str(x.site_order).rjust(3, '0'),
+                                                                                    str(x.seeders).rjust(10, '0')),
+                                            reverse=True)
+                self.__record_query_history(media_list=history_media_list,
+                                            media_info=media_info,
+                                            search_name=first_search_name,
+                                            filters=filters,
+                                            in_from=in_from)
             # 择优下载
             download_items, left_medias = self.downloader.batch_download(in_from=in_from,
                                                                          media_list=media_list,
@@ -179,3 +192,47 @@ class Searcher:
                 # 全部下完了
                 else:
                     return download_items[0], no_exists, len(media_list), len(download_items)
+
+    def __record_query_history(self, media_list, media_info, search_name, filters=None, in_from=None):
+        """
+        保存自动触发的资源检索结果，使其与手动搜索同处 Query 历史。
+        """
+        search_id = new_search_id()
+        content = self.__query_history_title(media_info, search_name)
+        identity_tmdbid = getattr(media_info, "tmdb_id", None)
+        identity_type = getattr(media_info, "type", None)
+        search_key = build_search_result_key(content=content,
+                                             ident_flag=True,
+                                             filters=filters or {},
+                                             tmdbid=identity_tmdbid,
+                                             media_type=identity_type)
+        search_meta = {
+            "search_word": content,
+            "filters": filters or {},
+            "unident": False,
+            "tmdbid": str(identity_tmdbid or ""),
+            "media_type": normalize_media_type(identity_type),
+            "search_key": search_key,
+            "source": getattr(in_from, "value", str(in_from or "")),
+        }
+        self.dbhelper.delete_search_torrents_by_search_key(search_key=search_key,
+                                                           tmdbid=identity_tmdbid,
+                                                           media_type=identity_type,
+                                                           exclude_search_id=search_id)
+        self.dbhelper.insert_search_results(media_items=media_list,
+                                            ident_flag=True,
+                                            title=content,
+                                            search_id=search_id,
+                                            search_key=search_key,
+                                            search_meta=search_meta)
+
+    @staticmethod
+    def __query_history_title(media_info, search_name):
+        if getattr(media_info, "keyword", None):
+            return media_info.keyword
+        get_title_string = getattr(media_info, "get_title_string", None)
+        if callable(get_title_string):
+            title = get_title_string()
+            if title:
+                return title
+        return search_name

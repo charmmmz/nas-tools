@@ -606,12 +606,10 @@
       param.unident = true;
     }
 
-    show_refresh_process("正在重新搜索 " + keyword + " ...", "search");
     ajax_post("search", param, function (ret) {
       if (ret.code === 0) {
-        wait_search_result(ret.search_id, keyword);
+        show_search_submitted(keyword, ret.search_id);
       } else {
-        hide_refresh_process();
         show_fail_modal(ret.msg || "重新搜索失败");
       }
     }, true, false);

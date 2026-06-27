@@ -976,54 +976,18 @@
   <!-- 媒体弹窗 -->
   <script type="text/javascript">
 
-  function build_search_result_page(title, search_id) {
-    let page = 'search?s=' + encodeURIComponent(title || "");
-    if (search_id) {
-      page = page + '&search_id=' + encodeURIComponent(search_id || "");
-    }
-    return page;
-  }
-
-  //搜索
-  function wait_search_result(search_id, title, retry_count) {
-    retry_count = retry_count || 0;
-    ajax_post("search_state", {"search_id": search_id}, function (ret) {
-      if (ret.code === -99 && retry_count < 120) {
-        setTimeout(function () {
-          wait_search_result(search_id, title, retry_count + 1);
-        }, 1000);
-        return;
-      }
-      if (ret.code !== 0) {
-        hide_refresh_process();
-        show_fail_modal(ret.msg || "搜索任务不存在");
-        return;
-      }
-      if (ret.state === "finished") {
-        hide_refresh_process();
-        if (ret.code === 0 && (ret.retcode === undefined || ret.retcode === 0)) {
-          navmenu(build_search_result_page(title, search_id));
-        } else if (ret.code === 0 && ret.retcode !== undefined && ret.retcode !== 0) {
-          show_fail_modal(ret.msg || "搜索失败");
-        } else {
-          show_fail_modal(ret.msg || "搜索失败");
-        }
-      } else {
-        setTimeout(function () {
-          wait_search_result(search_id, title);
-        }, 1000);
-      }
-    }, true, false);
+  function show_search_submitted(title, search_id) {
+    const label = title ? `${title} ` : "";
+    const hint = search_id ? "可稍后在搜索历史中查看结果。" : "请稍后在搜索历史中查看结果。";
+    show_success_modal(`${label}搜索任务已提交，${hint}`);
   }
 
   function media_search(tmdbid, title, type) {
     const param = {"tmdbid": tmdbid, "search_word": title, "media_type": type, "async": true};
-    show_refresh_process("正在搜索 " + title + " ...", "search");
     ajax_post("search", param, function (ret) {
       if (ret.code === 0) {
-        wait_search_result(ret.search_id, title);
+        show_search_submitted(ret.name || title, ret.search_id);
       } else {
-        hide_refresh_process();
         show_fail_modal(ret.msg);
       }
     }, true, false);
@@ -1307,12 +1271,10 @@
   function search_mediainfo_media(tmdbid, title, typestr) {
     hide_mediainfo_modal();
     const param = {"tmdbid": tmdbid, "search_word": title, "media_type": typestr, "async": true};
-    show_refresh_process("正在搜索 " + title + " ...", "search");
     ajax_post("search", param, function (ret) {
       if (ret.code === 0) {
-        wait_search_result(ret.search_id, title);
+        show_search_submitted(ret.name || title, ret.search_id);
       } else {
-        hide_refresh_process();
         show_fail_modal(ret.msg);
       }
     }, true, false);
@@ -1861,12 +1823,10 @@
     };
     const param = {"search_word": keyword, "filters": filters, "unident": true, "async": true};
     $("#modal-search-advanced").modal("hide");
-    show_refresh_process(`正在搜索 ${keyword} ...`, "search");
     ajax_post("search", param, function (ret) {
       if (ret.code === 0) {
-        wait_search_result(ret.search_id, keyword);
+        show_search_submitted(ret.name || keyword, ret.search_id);
       } else {
-        hide_refresh_process();
         show_fail_modal(ret.msg,function () {
           $("#modal-search-advanced").modal("show");
         });
