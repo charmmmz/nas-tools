@@ -30,6 +30,23 @@ final class DownloadsStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
+    func testLoadDownloadsAlsoLoadsRecentCompletedHistory() async {
+        let api = DownloadsAPISpy()
+        api.completedTasks = [
+            CompletedDownloadTask(id: "old", title: "Older Movie", mediaType: "MOV", year: "2024", date: "2026-06-28 20:00:00", site: "OldSite", tmdbID: "11"),
+            CompletedDownloadTask(id: "new", title: "New Movie", mediaType: "MOV", year: "2026", imagePath: "/poster.jpg", date: "2026-06-29 12:00:00", site: "NewSite", tmdbID: "22")
+        ]
+        let store = DownloadsStore(api: api)
+
+        await store.load()
+
+        XCTAssertEqual(api.historyPages, [1])
+        XCTAssertEqual(store.completedTasks.map(\.id), ["new", "old"])
+        XCTAssertEqual(store.completedTasks.first?.mediaDetailItem?.tmdbID, "22")
+        XCTAssertEqual(store.completedTasks.first?.mediaDetailItem?.posterPath, "/poster.jpg")
+        XCTAssertNil(store.errorMessage)
+    }
+
     func testDownloadSnapshotsUpdateState() async {
         let api = DownloadsAPISpy()
         let events = DownloadEventsSpy()
@@ -91,7 +108,10 @@ final class DownloadsStoreTests: XCTestCase {
 
 private final class DownloadsAPISpy: DownloadsAPI, @unchecked Sendable {
     var tasks: [DownloadTask] = []
+    var completedTasks: [CompletedDownloadTask] = []
     var error: Error?
+    var historyError: Error?
+    var historyPages: [Int] = []
     var startedIDs: [String] = []
     var stoppedIDs: [String] = []
     var removedIDs: [String] = []
@@ -101,6 +121,14 @@ private final class DownloadsAPISpy: DownloadsAPI, @unchecked Sendable {
             throw error
         }
         return NastoolResultResponse(code: 0, success: true, message: nil, msg: nil, total: tasks.count, result: tasks)
+    }
+
+    func fetchDownloadHistory(page: Int) async throws -> DownloadHistoryResponse {
+        historyPages.append(page)
+        if let historyError {
+            throw historyError
+        }
+        return DownloadHistoryResponse(code: 0, items: completedTasks)
     }
 
     func startDownload(id: String) async throws -> NastoolCommandResponse {

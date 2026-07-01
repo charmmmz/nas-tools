@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SearchView: View {
     @State private var store: SearchStore
+    @State private var presentedResult: SearchMediaResult?
     private let imageBaseURL: URL?
 
     init(api: SearchAPI, imageBaseURL: URL? = nil) {
@@ -12,95 +13,121 @@ struct SearchView: View {
     var body: some View {
         @Bindable var store = store
 
-        List {
-            if let errorMessage = store.errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            if let statusMessage = store.statusMessage {
-                Section {
-                    Label(statusMessage, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
-            }
-
-            if store.isSearching {
-                Section {
-                    ProgressView("Searching")
-                }
-            }
-
-            if store.selectedHistory != nil || store.selectedCandidate != nil {
-                Section {
-                    Button {
-                        store.showHistory()
-                    } label: {
-                        Label("Query History", systemImage: "clock.arrow.circlepath")
-                    }
-                }
-            }
-
-            if !store.candidates.isEmpty {
-                Section("Media Matches") {
-                    ForEach(store.candidates) { candidate in
+        ZStack(alignment: .top) {
+            List {
+                if store.selectedHistory != nil || store.selectedCandidate != nil {
+                    Section {
                         Button {
-                            Task {
-                                await store.searchResources(for: candidate)
-                            }
+                            store.showHistory()
                         } label: {
-                            MediaCandidateRow(candidate: candidate, imageBaseURL: imageBaseURL)
+                            Image(systemName: "clock.arrow.circlepath")
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("History")
                     }
                 }
-            }
 
-            if !store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
-                Section("Query History") {
-                    ForEach(store.histories) { history in
-                        Button {
-                            Task {
-                                await store.openHistory(history)
+                if !store.candidates.isEmpty {
+                    Section("Media Matches") {
+                        ForEach(store.candidates) { candidate in
+                            Button {
+                                Task {
+                                    await store.searchResources(for: candidate)
+                                }
+                            } label: {
+                                MediaCandidateRow(
+                                    candidate: candidate,
+                                    imageBaseURL: imageBaseURL,
+                                    isDownloaded: store.isDownloaded(candidate)
+                                )
                             }
-                        } label: {
-                            SearchHistoryRow(history: history, imageBaseURL: imageBaseURL)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-            }
 
-            if !store.results.isEmpty {
-                Section(resourceSectionTitle) {
-                    ForEach(store.results) { result in
-                        SearchResourceResultRow(
-                            result: result,
-                            imageBaseURL: imageBaseURL,
-                            downloadingIDs: store.downloadingIDs,
-                            onDownloadResult: {
+                if !store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                    Section {
+                        ForEach(store.histories) { history in
+                            Button {
                                 Task {
-                                    await store.download(result)
+                                    if let result = await store.openHistoryResultCard(history) {
+                                        presentedResult = result
+                                    }
                                 }
-                            },
-                            onDownloadTorrent: { torrent in
-                                Task {
-                                    await store.download(torrent)
-                                }
+                            } label: {
+                                SearchHistoryRow(
+                                    history: history,
+                                    imageBaseURL: imageBaseURL,
+                                    isDownloaded: store.isDownloaded(history)
+                                )
                             }
-                        )
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                Button {
+                                    Task {
+                                        await store.searchAgain(from: history)
+                                    }
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                .tint(.blue)
+                                .accessibilityLabel("Search Again")
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    Task {
+                                        await store.deleteHistory(history)
+                                    }
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .tint(.red)
+                                .accessibilityLabel("Delete History")
+                            }
+                        }
                     }
                 }
-            }
 
-            if !store.isSearching && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
-                ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
+                if !store.results.isEmpty {
+                    Section(resourceSectionTitle) {
+                        ForEach(store.results) { result in
+                            Button {
+                                presentedResult = result
+                            } label: {
+                                SearchResourceResultSummary(
+                                    result: result,
+                                    imageBaseURL: imageBaseURL,
+                                    isDownloaded: store.isDownloaded(result),
+                                    showsChevron: true
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
+                        .listRowBackground(Color.clear)
+                }
+
+                if !store.isSearching && !store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                    ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(.clear)
+
+            if let statusToast {
+                SearchTopToastHost(content: statusToast)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(1)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(.clear)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: statusToast)
         .navigationTitle("Query")
         .searchable(text: $store.query, prompt: "Movie or TV title")
         .onSubmit(of: .search) {
@@ -111,17 +138,32 @@ struct SearchView: View {
         .task {
             await store.loadHistory()
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task {
-                        await store.submitSearch()
-                    }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("Search")
+        .task(id: statusToast) {
+            guard statusToast?.kind == .success else {
+                return
             }
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            store.dismissStatusMessage()
+        }
+        .sheet(item: $presentedResult) { result in
+            SearchResourceResultCard(
+                result: result,
+                imageBaseURL: imageBaseURL,
+                isDownloaded: store.isDownloaded(result),
+                downloadingIDs: store.downloadingIDs,
+                onDownloadResult: {
+                    Task {
+                        await store.download(result)
+                    }
+                },
+                onDownloadTorrent: { torrent in
+                    Task {
+                        await store.download(torrent)
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 
@@ -142,21 +184,135 @@ struct SearchView: View {
         if !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "No Media Matches"
         }
-        return "No Query History"
+        return "No History"
     }
 
     private var emptySystemImage: String {
         store.selectedCandidate == nil && store.selectedHistory == nil ? "clock.arrow.circlepath" : "tray"
+    }
+
+    private var statusToast: SearchStatusToastContent? {
+        if store.isSearching {
+            return SearchStatusToastContent(kind: .loading, message: "Searching")
+        }
+
+        if let errorMessage = store.errorMessage {
+            return SearchStatusToastContent(kind: .error, message: errorMessage)
+        }
+
+        if let statusMessage = store.statusMessage {
+            return SearchStatusToastContent(kind: .success, message: statusMessage)
+        }
+
+        return nil
+    }
+}
+
+private struct SearchStatusToastContent: Equatable {
+    enum Kind: Equatable {
+        case loading
+        case success
+        case error
+    }
+
+    let kind: Kind
+    let message: String
+}
+
+private enum SearchTopToastPlacement {
+    static let minimumTopPadding: CGFloat = 74
+
+    static func topPadding(for safeAreaTop: CGFloat) -> CGFloat {
+        max(safeAreaTop + 12, minimumTopPadding)
+    }
+}
+
+private struct SearchTopToastHost: View {
+    let content: SearchStatusToastContent
+
+    var body: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .ignoresSafeArea(.container, edges: .top)
+                .overlay(alignment: .top) {
+                    SearchStatusToast(content: content)
+                        .padding(.horizontal, 16)
+                        .padding(.top, SearchTopToastPlacement.topPadding(for: proxy.safeAreaInsets.top))
+                }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct SearchStatusToast: View {
+    let content: SearchStatusToastContent
+
+    var body: some View {
+        HStack(spacing: 10) {
+            leadingIcon
+
+            Text(content.message)
+                .font(.footnote.weight(.semibold))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 360, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var leadingIcon: some View {
+        switch content.kind {
+        case .loading:
+            ProgressView()
+                .controlSize(.small)
+                .tint(tint)
+        case .success:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+        case .error:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+        }
+    }
+
+    private var tint: Color {
+        switch content.kind {
+        case .loading:
+            return .blue
+        case .success:
+            return .green
+        case .error:
+            return .red
+        }
     }
 }
 
 private struct SearchHistoryRow: View {
     let history: SearchHistoryItem
     let imageBaseURL: URL?
+    let isDownloaded: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            PosterThumbnail(path: history.posterPath, baseURL: imageBaseURL, width: 56, height: 84)
+            ZStack(alignment: .bottomTrailing) {
+                PosterThumbnail(path: history.posterPath, baseURL: imageBaseURL, width: 56, height: 84)
+                if isDownloaded {
+                    DownloadedCornerBadge()
+                }
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(history.title)
@@ -195,10 +351,16 @@ private struct SearchHistoryRow: View {
 private struct MediaCandidateRow: View {
     let candidate: MediaCandidate
     let imageBaseURL: URL?
+    let isDownloaded: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            PosterThumbnail(path: candidate.posterPath, baseURL: imageBaseURL, width: 64, height: 96)
+            ZStack(alignment: .bottomTrailing) {
+                PosterThumbnail(path: candidate.posterPath, baseURL: imageBaseURL, width: 64, height: 96)
+                if isDownloaded {
+                    DownloadedCornerBadge()
+                }
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(candidate.title)
@@ -244,16 +406,132 @@ private struct MediaCandidateRow: View {
     }
 }
 
-private struct SearchResourceResultRow: View {
+private struct SearchResourceResultSummary: View {
     let result: SearchMediaResult
     let imageBaseURL: URL?
+    let isDownloaded: Bool
+    var showsChevron = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                PosterThumbnail(path: result.posterPath, baseURL: imageBaseURL, width: 68, height: 102)
+                if isDownloaded {
+                    DownloadedCornerBadge()
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(result.title)
+                    .font(.headline)
+                    .lineLimit(2)
+
+                Text(resultSubtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                if let overview = result.overview, !overview.isEmpty {
+                    Text(overview)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var resultSubtitle: String {
+        var parts: [String] = []
+        if let year = result.year, !year.isEmpty {
+            parts.append(year)
+        }
+        if let mediaType = result.mediaType, !mediaType.isEmpty {
+            parts.append(mediaType)
+        }
+        if !result.torrents.isEmpty {
+            parts.append("\(result.torrents.count) torrents")
+        }
+        return parts.joined(separator: " / ")
+    }
+}
+
+private struct SearchResourceResultCard: View {
+    let result: SearchMediaResult
+    let imageBaseURL: URL?
+    let isDownloaded: Bool
     let downloadingIDs: Set<String>
     let onDownloadResult: () -> Void
     let onDownloadTorrent: (SearchTorrent) -> Void
     @State private var groupExpansionState = SearchTorrentGroupExpansionState()
 
     var body: some View {
-        DisclosureGroup {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SearchResourceResultSummary(
+                    result: result,
+                    imageBaseURL: imageBaseURL,
+                    isDownloaded: isDownloaded
+                )
+
+                Divider()
+
+                SearchResourceResultDetailView(
+                    result: result,
+                    groupExpansionState: groupExpansionState,
+                    onToggleGroup: toggleGroup,
+                    downloadingIDs: downloadingIDs,
+                    onDownloadResult: onDownloadResult,
+                    onDownloadTorrent: onDownloadTorrent
+                )
+            }
+            .padding(16)
+        }
+        .onAppear {
+            seedInitialGroupExpansionState()
+        }
+        .onChange(of: result.torrentSections) { _, _ in
+            seedInitialGroupExpansionState(reset: true)
+        }
+    }
+
+    private func seedInitialGroupExpansionState(reset: Bool = false) {
+        groupExpansionState.seedInitialGroupExpansionState(
+            for: result.id,
+            reset: reset
+        )
+    }
+
+    private func toggleGroup(_ groupID: String) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            groupExpansionState.toggle(groupID)
+        }
+    }
+}
+
+private struct SearchResourceResultDetailView: View {
+    let result: SearchMediaResult
+    let groupExpansionState: SearchTorrentGroupExpansionState
+    let onToggleGroup: (String) -> Void
+    let downloadingIDs: Set<String>
+    let onDownloadResult: () -> Void
+    let onDownloadTorrent: (SearchTorrent) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if result.torrents.isEmpty {
                 Button(action: onDownloadResult) {
                     Label("Download", systemImage: "arrow.down.circle")
@@ -271,96 +549,27 @@ private struct SearchResourceResultRow: View {
                     groupID: fallbackGroupID,
                     isExpanded: groupExpansionState.isExpanded(fallbackGroupID),
                     onToggle: {
-                        toggleGroup(fallbackGroupID)
+                        onToggleGroup(fallbackGroupID)
                     },
                     downloadingIDs: downloadingIDs,
                     onDownloadTorrent: onDownloadTorrent
                 )
             } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(result.torrentSections) { section in
-                        SearchTorrentSeasonSectionView(
-                            section: section,
-                            groupExpansionState: groupExpansionState,
-                            onToggleGroup: toggleGroup,
-                            downloadingIDs: downloadingIDs,
-                            onDownloadTorrent: onDownloadTorrent
-                        )
-                    }
-                }
-                .padding(.top, 6)
-            }
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                PosterThumbnail(path: result.posterPath, baseURL: imageBaseURL, width: 68, height: 102)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(result.title)
-                            .font(.headline)
-                            .lineLimit(2)
-
-                        if result.existsInLibrary {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                                .accessibilityLabel("Exists in Library")
-                        }
-                    }
-
-                    Text(resultSubtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    if let overview = result.overview, !overview.isEmpty {
-                        Text(overview)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
+                ForEach(result.torrentSections) { section in
+                    SearchTorrentSeasonSectionView(
+                        section: section,
+                        groupExpansionState: groupExpansionState,
+                        onToggleGroup: onToggleGroup,
+                        downloadingIDs: downloadingIDs,
+                        onDownloadTorrent: onDownloadTorrent
+                    )
                 }
             }
-            .padding(.vertical, 4)
         }
-        .onAppear {
-            seedInitialGroupExpansionState()
-        }
-        .onChange(of: result.torrentSections) { _, _ in
-            seedInitialGroupExpansionState(reset: true)
-        }
-    }
-
-    private var resultSubtitle: String {
-        var parts: [String] = []
-        if let year = result.year, !year.isEmpty {
-            parts.append(year)
-        }
-        if let mediaType = result.mediaType, !mediaType.isEmpty {
-            parts.append(mediaType)
-        }
-        if !result.torrents.isEmpty {
-            parts.append("\(result.torrents.count) torrents")
-        }
-        return parts.joined(separator: " / ")
     }
 
     private var fallbackGroupID: String {
         SearchTorrentGroupExpansionState.groupID(seasonKey: "ALL", groupKey: "all")
-    }
-
-    private func seedInitialGroupExpansionState(reset: Bool = false) {
-        groupExpansionState.seedInitialGroupExpansionState(
-            for: result.id,
-            reset: reset
-        )
-    }
-
-    private func toggleGroup(_ groupID: String) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            groupExpansionState.toggle(groupID)
-        }
     }
 }
 
@@ -677,6 +886,18 @@ private struct SearchTorrentRow: View {
 
 }
 
+private struct DownloadedCornerBadge: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.callout)
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, .green)
+            .background(Circle().fill(.background))
+            .offset(x: 5, y: 5)
+            .accessibilityLabel("Downloaded")
+    }
+}
+
 private struct PosterThumbnail: View {
     let path: String?
     let baseURL: URL?
@@ -767,7 +988,13 @@ private struct PreviewSearchAPI: SearchAPI {
         )
     }
 
-    func searchKeyword(_ keyword: String, quickMode: Bool, tmdbID: String?, mediaType: String?) async throws -> NastoolCommandResponse {
+    func searchKeyword(
+        _ keyword: String,
+        quickMode: Bool,
+        tmdbID: String?,
+        mediaType: String?,
+        searchID: String?
+    ) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 
@@ -780,9 +1007,22 @@ private struct PreviewSearchAPI: SearchAPI {
                 torrentCount: 1,
                 siteCount: 1,
                 latestID: 1,
-                posterPath: "/poster.jpg"
+                posterPath: "/poster.jpg",
+                mediaIdentities: [
+                    SearchMediaIdentity(title: "Example Movie", year: "2024", mediaType: "MOV", tmdbID: "preview")
+                ]
             )
         ])
+    }
+
+    func fetchDownloadHistory(page: Int) async throws -> DownloadHistoryResponse {
+        DownloadHistoryResponse(code: 0, items: [
+            CompletedDownloadTask(id: "preview", title: "Example Movie", mediaType: "MOV", year: "2024", tmdbID: "preview")
+        ])
+    }
+
+    func deleteSearchHistory(searchID: String) async throws -> NastoolCommandResponse {
+        NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
 
     func fetchSearchResults(searchID: String?) async throws -> SearchResultsResponse {

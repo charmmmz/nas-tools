@@ -3,6 +3,7 @@ import Observation
 
 protocol DownloadsAPI: Sendable {
     func fetchDownloading() async throws -> NastoolResultResponse<[DownloadTask]>
+    func fetchDownloadHistory(page: Int) async throws -> DownloadHistoryResponse
     func startDownload(id: String) async throws -> NastoolCommandResponse
     func stopDownload(id: String) async throws -> NastoolCommandResponse
     func removeDownload(id: String) async throws -> NastoolCommandResponse
@@ -28,6 +29,7 @@ final class DownloadsStore {
     private var eventsTask: Task<Void, Never>?
 
     private(set) var tasks: [DownloadTask] = []
+    private(set) var completedTasks: [CompletedDownloadTask] = []
     private(set) var isLoading = false
     var errorMessage: String?
 
@@ -45,6 +47,15 @@ final class DownloadsStore {
             apply(response.result)
         } catch {
             errorMessage = error.localizedDescription
+        }
+
+        do {
+            let response = try await api.fetchDownloadHistory(page: 1)
+            applyCompleted(response.items)
+        } catch {
+            if tasks.isEmpty {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -109,6 +120,21 @@ final class DownloadsStore {
     private func sorted(_ snapshot: [DownloadTask]) -> [DownloadTask] {
         snapshot.sorted { lhs, rhs in
             lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
+        }
+    }
+
+    private func applyCompleted(_ snapshot: [CompletedDownloadTask]) {
+        completedTasks = Array(sortedCompleted(snapshot).prefix(8))
+    }
+
+    private func sortedCompleted(_ snapshot: [CompletedDownloadTask]) -> [CompletedDownloadTask] {
+        snapshot.sorted { lhs, rhs in
+            let leftDate = lhs.date ?? ""
+            let rightDate = rhs.date ?? ""
+            if leftDate != rightDate {
+                return leftDate > rightDate
+            }
+            return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
         }
     }
 }

@@ -566,12 +566,33 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
     let tmdbID: String?
     let mediaType: String?
     let year: String?
+    let resolutionText: String?
+    let sourceText: String?
+    let effectText: String?
+    let videoCodec: String?
+    let audioCodec: String?
 
     var displayTitle: String {
         if let title, !title.isEmpty {
             return title
         }
         return name ?? id
+    }
+
+    var liveActivityTitle: String {
+        title?.nilIfEmpty ?? "NASTOOL 下载"
+    }
+
+    var liveActivityMediaInfoText: String {
+        [
+            year?.nilIfEmpty,
+            resolutionText?.nilIfEmpty,
+            sourceText?.nilIfEmpty,
+            effectText?.nilIfEmpty,
+            audioCodec?.nilIfEmpty
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
     }
 
     var mediaDetailItem: MediaDetailItem? {
@@ -611,6 +632,15 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         case mediaType = "type"
         case mediaTypeAlt = "media_type"
         case year
+        case resolutionText = "respix"
+        case resolutionTextAlt = "pix"
+        case sourceText = "restype"
+        case effectText = "effect"
+        case effectTextAlt = "reseffect"
+        case videoCodec = "video_codec"
+        case videoCodecAlt = "video_encode"
+        case audioCodec = "audio_codec"
+        case audioCodecAlt = "audio_encode"
     }
 
     init(from decoder: Decoder) throws {
@@ -627,6 +657,15 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         mediaType = (try? container.decodeFlexibleStringIfPresent(forKey: .mediaType))
             ?? (try? container.decodeFlexibleStringIfPresent(forKey: .mediaTypeAlt))
         year = try container.decodeFlexibleStringIfPresent(forKey: .year)
+        resolutionText = (try? container.decodeFlexibleStringIfPresent(forKey: .resolutionText))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .resolutionTextAlt))
+        sourceText = try? container.decodeFlexibleStringIfPresent(forKey: .sourceText)
+        effectText = (try? container.decodeFlexibleStringIfPresent(forKey: .effectText))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .effectTextAlt))
+        videoCodec = (try? container.decodeFlexibleStringIfPresent(forKey: .videoCodec))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .videoCodecAlt))
+        audioCodec = (try? container.decodeFlexibleStringIfPresent(forKey: .audioCodec))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .audioCodecAlt))
     }
 
     init(
@@ -639,7 +678,12 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         imagePath: String? = nil,
         tmdbID: String? = nil,
         mediaType: String? = nil,
-        year: String? = nil
+        year: String? = nil,
+        resolutionText: String? = nil,
+        sourceText: String? = nil,
+        effectText: String? = nil,
+        videoCodec: String? = nil,
+        audioCodec: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -651,6 +695,165 @@ struct DownloadTask: Decodable, Equatable, Hashable, Identifiable {
         self.tmdbID = tmdbID
         self.mediaType = mediaType
         self.year = year
+        self.resolutionText = resolutionText
+        self.sourceText = sourceText
+        self.effectText = effectText
+        self.videoCodec = videoCodec
+        self.audioCodec = audioCodec
+    }
+}
+
+struct DownloadHistoryResponse: Decodable, Equatable {
+    let code: Int
+    let items: [CompletedDownloadTask]
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case items
+        case itemsUpper = "Items"
+        case result
+        case data
+    }
+
+    init(code: Int, items: [CompletedDownloadTask]) {
+        self.code = code
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let dataContainer = try? container.nestedContainer(keyedBy: CodingKeys.self, forKey: .data)
+
+        code = (try? container.decode(Int.self, forKey: .code))
+            ?? (try? dataContainer?.decode(Int.self, forKey: .code))
+            ?? 0
+
+        items = (try? container.decode([CompletedDownloadTask].self, forKey: .itemsUpper))
+            ?? (try? container.decode([CompletedDownloadTask].self, forKey: .items))
+            ?? (try? container.decode([CompletedDownloadTask].self, forKey: .result))
+            ?? (try? dataContainer?.decode([CompletedDownloadTask].self, forKey: .itemsUpper))
+            ?? (try? dataContainer?.decode([CompletedDownloadTask].self, forKey: .items))
+            ?? (try? dataContainer?.decode([CompletedDownloadTask].self, forKey: .result))
+            ?? []
+    }
+}
+
+struct CompletedDownloadTask: Decodable, Equatable, Hashable, Identifiable {
+    let id: String
+    let title: String
+    let mediaType: String?
+    let year: String?
+    let voteText: String?
+    let imagePath: String?
+    let overview: String?
+    let date: String?
+    let site: String?
+    let torrent: String?
+    let tmdbID: String?
+
+    var displayTitle: String {
+        title.nilIfEmpty ?? tmdbID?.nilIfEmpty ?? id
+    }
+
+    var mediaDetailItem: MediaDetailItem? {
+        guard let tmdbID = tmdbID?.nilIfEmpty,
+              let mediaType = normalizedCompletedDownloadMediaType(mediaType) else {
+            return nil
+        }
+        return MediaDetailItem(
+            tmdbID: tmdbID,
+            mediaType: mediaType,
+            title: displayTitle,
+            year: year?.nilIfEmpty,
+            posterPath: imagePath?.nilIfEmpty,
+            backdropPath: nil,
+            overview: nil,
+            voteText: voteText?.nilIfEmpty,
+            ratings: [],
+            isFavorite: false,
+            rssID: nil
+        )
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case orgID = "orgid"
+        case title
+        case type
+        case mediaType = "media_type"
+        case year
+        case vote
+        case imagePath = "image"
+        case overview
+        case date
+        case site
+        case torrent
+        case tmdbID = "tmdbid"
+        case tmdbIDAlt = "tmdb_id"
+    }
+
+    init(
+        id: String,
+        title: String,
+        mediaType: String? = nil,
+        year: String? = nil,
+        voteText: String? = nil,
+        imagePath: String? = nil,
+        overview: String? = nil,
+        date: String? = nil,
+        site: String? = nil,
+        torrent: String? = nil,
+        tmdbID: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.mediaType = mediaType
+        self.year = year
+        self.voteText = voteText
+        self.imagePath = imagePath
+        self.overview = overview
+        self.date = date
+        self.site = site
+        self.torrent = torrent
+        self.tmdbID = tmdbID
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedID = try container.decodeFlexibleStringIfPresent(forKey: .id)
+        let orgID = try container.decodeFlexibleStringIfPresent(forKey: .orgID)
+        tmdbID = (try? container.decodeFlexibleStringIfPresent(forKey: .tmdbID))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .tmdbIDAlt))
+            ?? orgID?.nilIfEmpty
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? tmdbID ?? decodedID ?? "Unknown"
+        mediaType = (try? container.decodeFlexibleStringIfPresent(forKey: .type))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .mediaType))
+        year = try container.decodeFlexibleStringIfPresent(forKey: .year)
+        voteText = try container.decodeFlexibleStringIfPresent(forKey: .vote)
+        imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        date = try container.decodeIfPresent(String.self, forKey: .date)
+        site = try container.decodeIfPresent(String.self, forKey: .site)
+        torrent = try container.decodeIfPresent(String.self, forKey: .torrent)
+        let fallbackID = [title.nilIfEmpty, year?.nilIfEmpty, date?.nilIfEmpty]
+            .compactMap { $0 }
+            .joined(separator: "-")
+            .nilIfEmpty
+        id = decodedID?.nilIfEmpty
+            ?? tmdbID?.nilIfEmpty
+            ?? fallbackID
+            ?? UUID().uuidString
+    }
+}
+
+private func normalizedCompletedDownloadMediaType(_ value: String?) -> String? {
+    switch value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "mov", "movie", "movies", "电影":
+        return "MOV"
+    case "tv", "show", "shows", "series", "电视剧", "剧集":
+        return "TV"
+    default:
+        return nil
     }
 }
 
@@ -658,11 +861,13 @@ struct SearchResultsResponse: Decodable {
     let code: Int
     let total: Int?
     let result: [String: SearchMediaResult]
+    let orderedResults: [SearchMediaResult]
 
     enum CodingKeys: String, CodingKey {
         case code
         case total
         case result
+        case resultOrder = "result_order"
         case data
     }
 
@@ -670,6 +875,7 @@ struct SearchResultsResponse: Decodable {
         self.code = code
         self.total = total
         self.result = result
+        orderedResults = Array(result.values)
     }
 
     init(from decoder: Decoder) throws {
@@ -680,13 +886,44 @@ struct SearchResultsResponse: Decodable {
         total = (try? container.decode(Int.self, forKey: .total))
             ?? (try? dataContainer?.decode(Int.self, forKey: .total))
 
-        if let topLevelResult = try? container.decode([String: SearchMediaResult].self, forKey: .result) {
-            result = topLevelResult
-        } else if let nestedResult = try? dataContainer?.decode([String: SearchMediaResult].self, forKey: .result) {
-            result = nestedResult
+        let entries: [(String, SearchMediaResult)]
+        if let topLevelOrderedEntries = try? container.decode([SearchResultOrderEntry].self, forKey: .resultOrder) {
+            entries = topLevelOrderedEntries.map { ($0.key, $0.value) }
+        } else if let dataContainer,
+                  let nestedOrderedEntries = try? dataContainer.decode([SearchResultOrderEntry].self, forKey: .resultOrder) {
+            entries = nestedOrderedEntries.map { ($0.key, $0.value) }
+        } else if let topLevelEntries = try? container.decodeOrderedEntries(SearchMediaResult.self, forKey: .result) {
+            entries = topLevelEntries
+        } else if let dataContainer,
+                  let nestedEntries = try? dataContainer.decodeOrderedEntries(SearchMediaResult.self, forKey: .result) {
+            entries = nestedEntries
+        } else if let topLevelResult = try? container.decode([String: SearchMediaResult].self, forKey: .result) {
+            entries = topLevelResult.map { ($0.key, $0.value) }
+        } else if let dataContainer,
+                  let nestedResult = try? dataContainer.decode([String: SearchMediaResult].self, forKey: .result) {
+            entries = nestedResult.map { ($0.key, $0.value) }
         } else {
-            result = try container.decode([String: SearchMediaResult].self, forKey: .result)
+            let fallbackResult = try container.decode([String: SearchMediaResult].self, forKey: .result)
+            entries = fallbackResult.map { ($0.key, $0.value) }
         }
+
+        var resultMap: [String: SearchMediaResult] = [:]
+        for (key, value) in entries {
+            resultMap[key] = value
+        }
+        result = resultMap
+        orderedResults = entries.map { $0.1 }
+    }
+}
+
+private struct SearchResultOrderEntry: Decodable {
+    let key: String
+    let value: SearchMediaResult
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        key = try container.decode(String.self)
+        value = try container.decode(SearchMediaResult.self)
     }
 }
 
@@ -726,6 +963,72 @@ struct SearchHistoryResponse: Decodable {
     }
 }
 
+struct SearchMediaIdentity: Decodable, Equatable, Hashable {
+    let title: String?
+    let year: String?
+    let mediaType: String?
+    let tmdbID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case year
+        case type
+        case mediaType = "media_type"
+        case tmdbID = "tmdbid"
+        case tmdbIDAlt = "tmdb_id"
+    }
+
+    init(title: String? = nil, year: String? = nil, mediaType: String? = nil, tmdbID: String? = nil) {
+        self.title = title
+        self.year = year
+        self.mediaType = mediaType
+        self.tmdbID = tmdbID
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        year = try container.decodeFlexibleStringIfPresent(forKey: .year)
+        mediaType = (try? container.decodeFlexibleStringIfPresent(forKey: .mediaType))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .type))
+        tmdbID = (try? container.decodeFlexibleStringIfPresent(forKey: .tmdbID))
+            ?? (try? container.decodeFlexibleStringIfPresent(forKey: .tmdbIDAlt))
+    }
+}
+
+struct SearchHistorySearchMeta: Decodable, Equatable, Hashable {
+    let searchWord: String?
+    let unident: Bool?
+    let tmdbID: String?
+    let mediaType: String?
+
+    enum CodingKeys: String, CodingKey {
+        case searchWord = "search_word"
+        case unident
+        case type
+        case mediaType = "media_type"
+        case tmdbID = "tmdbid"
+        case tmdbIDAlt = "tmdb_id"
+    }
+
+    init(searchWord: String? = nil, unident: Bool? = nil, tmdbID: String? = nil, mediaType: String? = nil) {
+        self.searchWord = searchWord
+        self.unident = unident
+        self.tmdbID = tmdbID
+        self.mediaType = mediaType
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        searchWord = try container.decodeNonEmptyFlexibleStringIfPresent(forKey: .searchWord)
+        unident = try container.decodeFlexibleBoolIfPresent(forKey: .unident)
+        tmdbID = (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .tmdbID))
+            ?? (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .tmdbIDAlt))
+        mediaType = (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .mediaType))
+            ?? (try? container.decodeNonEmptyFlexibleStringIfPresent(forKey: .type))
+    }
+}
+
 struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
     let searchID: String
     let title: String
@@ -736,6 +1039,8 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
     let latestID: Int?
     let posterPath: String?
     let backdropPath: String?
+    let mediaIdentities: [SearchMediaIdentity]
+    let searchMeta: SearchHistorySearchMeta?
 
     var id: String { searchID }
 
@@ -749,6 +1054,8 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         case latestID = "latest_id"
         case posterPath = "poster"
         case backdropPath = "backdrop"
+        case mediaIdentities = "media_keys"
+        case searchMeta = "search_meta"
     }
 
     init(
@@ -760,7 +1067,9 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         searchTime: String? = nil,
         latestID: Int? = nil,
         posterPath: String? = nil,
-        backdropPath: String? = nil
+        backdropPath: String? = nil,
+        mediaIdentities: [SearchMediaIdentity] = [],
+        searchMeta: SearchHistorySearchMeta? = nil
     ) {
         self.searchID = searchID
         self.title = title
@@ -771,6 +1080,8 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         self.latestID = latestID
         self.posterPath = posterPath
         self.backdropPath = backdropPath
+        self.mediaIdentities = mediaIdentities
+        self.searchMeta = searchMeta
     }
 
     init(from decoder: Decoder) throws {
@@ -784,13 +1095,15 @@ struct SearchHistoryItem: Decodable, Equatable, Hashable, Identifiable {
         latestID = try container.decodeFlexibleIntIfPresent(forKey: .latestID)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
+        mediaIdentities = try container.decodeIfPresent([SearchMediaIdentity].self, forKey: .mediaIdentities) ?? []
+        searchMeta = try? container.decodeIfPresent(SearchHistorySearchMeta.self, forKey: .searchMeta)
     }
 }
 
 enum HomeFeedGroup: String, CaseIterable, Codable, Identifiable {
-    case recommend
     case trending
     case popular
+    case recommend
 
     var id: String { rawValue }
 
@@ -1456,6 +1769,7 @@ struct SearchMediaResult: Decodable, Equatable, Hashable, Identifiable {
         case overview
         case existsInLibrary = "exist"
         case torrentDict = "torrent_dict"
+        case torrentOrder = "torrent_order"
     }
 
     init(
@@ -1499,28 +1813,23 @@ struct SearchMediaResult: Decodable, Equatable, Hashable, Identifiable {
     }
 
     private static func decodeTorrentSections(from container: KeyedDecodingContainer<CodingKeys>) -> [SearchTorrentSeasonSection] {
+        if let seasonEntries = try? container.decode([SearchOrderedSeasonTorrentEntry].self, forKey: .torrentOrder) {
+            return seasonEntries.map { entry in
+                SearchTorrentSeasonSection(seasonKey: entry.seasonKey, groups: entry.qualityGroups)
+            }
+        }
         if let seasonEntries = try? container.decode([SearchSeasonTorrentEntry].self, forKey: .torrentDict) {
             return seasonEntries.map { entry in
                 SearchTorrentSeasonSection(seasonKey: entry.seasonKey, groups: entry.qualityGroups)
             }
         }
-        if let seasonDictionary = try? container.decode([String: [String: SearchTorrentGroup]].self, forKey: .torrentDict) {
-            return seasonDictionary
-                .sorted { lhs, rhs in
-                    if lhs.key == "MOV" {
-                        return true
-                    }
-                    if rhs.key == "MOV" {
-                        return false
-                    }
-                    return lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
-                }
-                .map { seasonKey, groupDictionary in
-                    SearchTorrentSeasonSection(
-                        seasonKey: seasonKey,
-                        groups: SearchTorrentSeasonSection.qualityGroups(from: groupDictionary)
-                    )
-                }
+        if let seasonEntries = try? container.decodeOrderedEntries(SearchTorrentGroupEntries.self, forKey: .torrentDict) {
+            return seasonEntries.map { seasonKey, groupEntries in
+                SearchTorrentSeasonSection(
+                    seasonKey: seasonKey,
+                    groups: SearchTorrentSeasonSection.qualityGroups(from: groupEntries.entries)
+                )
+            }
         }
         return []
     }
@@ -1544,11 +1853,8 @@ struct SearchTorrentSeasonSection: Equatable, Hashable, Identifiable {
         groups.flatMap(\.torrents)
     }
 
-    fileprivate static func qualityGroups(from groupDictionary: [String: SearchTorrentGroup]) -> [SearchTorrentQualityGroup] {
-        groupDictionary
-            .sorted { lhs, rhs in
-                lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
-            }
+    fileprivate static func qualityGroups(from groupEntries: [(String, SearchTorrentGroup)]) -> [SearchTorrentQualityGroup] {
+        groupEntries
             .map { groupKey, group in
                 SearchTorrentQualityGroup(
                     groupKey: groupKey,
@@ -1596,27 +1902,64 @@ private struct SearchTorrentGroupInfo: Decodable {
 
 private struct SearchSeasonTorrentEntry: Decodable {
     let seasonKey: String
-    let groups: [String: SearchTorrentGroup]
+    let groupEntries: [(String, SearchTorrentGroup)]
 
     var torrents: [SearchTorrent] {
         qualityGroups.flatMap(\.torrents)
     }
 
     var qualityGroups: [SearchTorrentQualityGroup] {
-        SearchTorrentSeasonSection.qualityGroups(from: groups)
+        SearchTorrentSeasonSection.qualityGroups(from: groupEntries)
     }
 
     init(from decoder: Decoder) throws {
         var container = try decoder.unkeyedContainer()
         seasonKey = try container.decode(String.self)
-        groups = try container.decode([String: SearchTorrentGroup].self)
+        groupEntries = try container.decode(SearchTorrentGroupEntries.self).entries
+    }
+}
+
+private struct SearchOrderedSeasonTorrentEntry: Decodable {
+    let seasonKey: String
+    let groupEntries: [(String, SearchTorrentGroup)]
+
+    var qualityGroups: [SearchTorrentQualityGroup] {
+        SearchTorrentSeasonSection.qualityGroups(from: groupEntries)
+    }
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        seasonKey = try container.decode(String.self)
+        groupEntries = try container.decode([SearchTorrentGroupEntry].self).map { ($0.key, $0.value) }
+    }
+}
+
+private struct SearchTorrentGroupEntry: Decodable {
+    let key: String
+    let value: SearchTorrentGroup
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        key = try container.decode(String.self)
+        value = try container.decode(SearchTorrentGroup.self)
+    }
+}
+
+private struct SearchTorrentGroupEntries: Decodable {
+    let entries: [(String, SearchTorrentGroup)]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: DynamicCodingKey.self)
+        entries = try container.allKeys.map { key in
+            (key.stringValue, try container.decode(SearchTorrentGroup.self, forKey: key))
+        }
     }
 }
 
 private struct SearchTorrentGroup: Decodable {
     let groupInfo: SearchTorrentGroupInfo?
     let groupTotal: Int?
-    let groupTorrents: [String: SearchTorrentUnique]
+    let groupTorrentEntries: [(String, SearchTorrentUnique)]
 
     var restype: String? {
         groupInfo?.restype ?? torrents.first?.restype
@@ -1627,10 +1970,7 @@ private struct SearchTorrentGroup: Decodable {
     }
 
     var torrents: [SearchTorrent] {
-        groupTorrents
-            .sorted { lhs, rhs in
-                lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
-            }
+        groupTorrentEntries
             .flatMap { _, unique in
                 unique.torrentList
             }
@@ -1646,7 +1986,22 @@ private struct SearchTorrentGroup: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         groupInfo = try container.decodeIfPresent(SearchTorrentGroupInfo.self, forKey: .groupInfo)
         groupTotal = try container.decodeFlexibleIntIfPresent(forKey: .groupTotal)
-        groupTorrents = try container.decodeIfPresent([String: SearchTorrentUnique].self, forKey: .groupTorrents) ?? [:]
+        if let orderedEntries = try? container.decode([SearchTorrentUniqueEntry].self, forKey: .groupTorrents) {
+            groupTorrentEntries = orderedEntries.map { ($0.key, $0.value) }
+        } else {
+            groupTorrentEntries = (try? container.decodeOrderedEntries(SearchTorrentUnique.self, forKey: .groupTorrents)) ?? []
+        }
+    }
+}
+
+private struct SearchTorrentUniqueEntry: Decodable {
+    let key: String
+    let value: SearchTorrentUnique
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        key = try container.decode(String.self)
+        value = try container.decode(SearchTorrentUnique.self)
     }
 }
 
@@ -1855,6 +2210,13 @@ enum NastoolAPIError: LocalizedError, Equatable {
 }
 
 extension KeyedDecodingContainer {
+    func decodeOrderedEntries<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> [(String, Value)] {
+        let nested = try nestedContainer(keyedBy: DynamicCodingKey.self, forKey: key)
+        return try nested.allKeys.map { nestedKey in
+            (nestedKey.stringValue, try nested.decode(Value.self, forKey: nestedKey))
+        }
+    }
+
     func decodeFlexibleString(forKey key: Key) throws -> String {
         if let value = try? decode(String.self, forKey: key) {
             return value

@@ -38,7 +38,12 @@ final class NastoolModelDecodingTests: XCTestCase {
           "speed": "↓1.2MB/s ↑30KB/s 10m",
           "state": "Downloading",
           "progress": "41.5",
-          "image": "/poster.jpg"
+          "image": "/poster.jpg",
+          "respix": "2160p",
+          "restype": "WEB-DL",
+          "effect": "HDR",
+          "video_codec": "HEVC",
+          "audio_codec": "Atmos TrueHD 7.1"
         }
         """.utf8)
 
@@ -48,6 +53,7 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(task.displayTitle, "Identified Movie")
         XCTAssertEqual(task.speedText, "↓1.2MB/s ↑30KB/s 10m")
         XCTAssertEqual(task.progress, 41.5)
+        XCTAssertEqual(task.liveActivityMediaInfoText, "2160p · WEB-DL · HDR · Atmos TrueHD 7.1")
         XCTAssertTrue(task.isDownloading)
     }
 
@@ -75,6 +81,28 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(task.mediaDetailItem?.tmdbID, "278")
         XCTAssertEqual(task.mediaDetailItem?.mediaType, "MOV")
         XCTAssertEqual(task.mediaDetailItem?.title, "Movie Title")
+    }
+
+    func testHomeImageResolverProxiesTMDBImagesThroughNAS() throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://nas.example.com"))
+        let posterURL = "https://image.tmdb.org/t/p/w500/bfXjFTytfFTdo9WeO7lYqzkHG7g.jpg"
+
+        let resolvedURL = try XCTUnwrap(HomeImageURLResolver.resolvedURL(path: posterURL, baseURL: baseURL))
+        let components = try XCTUnwrap(URLComponents(url: resolvedURL, resolvingAgainstBaseURL: false))
+
+        XCTAssertEqual(components.scheme, "https")
+        XCTAssertEqual(components.host, "nas.example.com")
+        XCTAssertEqual(components.path, "/tmdb/image")
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "url" })?.value, posterURL)
+    }
+
+    func testHomeImageResolverKeepsNonTMDBAbsoluteURLs() throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://nas.example.com"))
+        let posterURL = "https://image.example.com/poster.jpg"
+
+        let resolvedURL = HomeImageURLResolver.resolvedURL(path: posterURL, baseURL: baseURL)
+
+        XCTAssertEqual(resolvedURL?.absoluteString, posterURL)
     }
 
     func testDownloadingResponseDecodesApiActionWrappedResult() throws {
@@ -156,6 +184,38 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(event.data.result.first?.progress, 42)
     }
 
+    func testDownloadHistoryResponseDecodesItemsPayload() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "Items": [
+            {
+              "id": 278,
+              "orgid": 278,
+              "tmdbid": 278,
+              "title": "The Shawshank Redemption",
+              "type": "MOV",
+              "media_type": "电影",
+              "year": "1994",
+              "vote": "8.7",
+              "image": "/poster.jpg",
+              "overview": "Example.Movie.1994.1080p",
+              "date": "2026-06-29 16:40:00",
+              "site": "Example"
+            }
+          ]
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(DownloadHistoryResponse.self, from: data)
+
+        XCTAssertEqual(response.code, 0)
+        XCTAssertEqual(response.items.first?.id, "278")
+        XCTAssertEqual(response.items.first?.displayTitle, "The Shawshank Redemption")
+        XCTAssertEqual(response.items.first?.mediaDetailItem?.tmdbID, "278")
+        XCTAssertEqual(response.items.first?.mediaDetailItem?.posterPath, "/poster.jpg")
+    }
+
     func testMediaCandidateResponseDecodesApiActionWrappedTMDBResults() throws {
         let data = Data("""
         {
@@ -186,6 +246,49 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(response.result.first?.id, "101")
         XCTAssertEqual(response.result.first?.tmdbID, "101")
         XCTAssertEqual(response.result.first?.posterPath, "https://image.tmdb.org/t/p/w500/poster.jpg")
+    }
+
+    func testSearchHistoryResponseDecodesSearchMetaIdentity() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "total": 1,
+          "result": [
+            {
+              "search_id": "search-1",
+              "title": "Obsession (2026)",
+              "media_count": 1,
+              "torrent_count": 61,
+              "site_count": 4,
+              "latest_id": 123,
+              "poster": "/obsession.jpg",
+              "search_meta": {
+                "search_word": "Obsession (2026)",
+                "unident": false,
+                "tmdbid": 12345,
+                "media_type": "MOV"
+              },
+              "media_keys": [
+                {
+                  "title": "Obsession",
+                  "year": "2026",
+                  "media_type": "MOV",
+                  "tmdbid": "12345"
+                }
+              ]
+            }
+          ]
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(SearchHistoryResponse.self, from: data)
+        let history = try XCTUnwrap(response.result.first)
+
+        XCTAssertEqual(history.searchMeta?.searchWord, "Obsession (2026)")
+        XCTAssertEqual(history.searchMeta?.unident, false)
+        XCTAssertEqual(history.searchMeta?.tmdbID, "12345")
+        XCTAssertEqual(history.searchMeta?.mediaType, "MOV")
+        XCTAssertEqual(history.mediaIdentities.first?.tmdbID, "12345")
     }
 
     func testHomeFeedResponseDecodesApiActionWrappedPosterItems() throws {

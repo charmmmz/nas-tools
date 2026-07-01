@@ -45,6 +45,42 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(request.url?.scheme, "ws")
     }
 
+    func testFetchDownloadHistoryPostsFirstPage() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/history")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "page=1")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "Items": [
+                {
+                  "id": "278",
+                  "title": "Movie",
+                  "type": "MOV",
+                  "date": "2026-06-29 16:40:00"
+                }
+              ]
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchDownloadHistory(page: 1)
+
+        XCTAssertEqual(response.items.first?.id, "278")
+    }
+
     func testLoginPostsCredentialsAndDecodesResponse() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
@@ -162,6 +198,46 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.searchID, "search-123")
     }
 
+    func testSearchKeywordCanReuseExistingSearchID() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/keyword")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "async=1&media_type=MOV&search_id=search-1&search_word=Obsession%20%282026%29"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "msg": "搜索任务已提交",
+              "search_id": "search-1"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.searchKeyword(
+            "Obsession (2026)",
+            quickMode: false,
+            tmdbID: nil,
+            mediaType: "MOV",
+            searchID: "search-1"
+        )
+
+        XCTAssertEqual(response.searchID, "search-1")
+    }
+
     func testFetchSearchResultsPostsSearchIDWhenAvailable() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
@@ -174,7 +250,7 @@ final class NastoolAPIClientTests: XCTestCase {
 
         MockURLProtocol.requestHandler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/search/result")
-            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "search_id=search-123")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "ordered=1&search_id=search-123")
 
             let data = Data("""
             {
@@ -241,6 +317,36 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.result.first?.searchID, "search-123")
         XCTAssertEqual(response.result.first?.searchTime, "2026-06-09 20:10:00")
         XCTAssertEqual(response.result.first?.torrentCount, 12)
+    }
+
+    func testDeleteSearchHistoryPostsSearchID() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/history/delete")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "search_id=search-123")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "deleted"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.deleteSearchHistory(searchID: "search-123")
+
+        XCTAssertTrue(response.isSuccess)
     }
 
     func testDownloadSearchResultPostsSearchIDWhenAvailable() async throws {

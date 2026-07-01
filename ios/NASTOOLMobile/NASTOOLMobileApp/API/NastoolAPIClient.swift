@@ -193,6 +193,10 @@ final class NastoolAPIClient: @unchecked Sendable {
         try await postForm(path: "/api/v1/download/now")
     }
 
+    func fetchDownloadHistory(page: Int = 1) async throws -> DownloadHistoryResponse {
+        try await postForm(path: "/api/v1/download/history", fields: ["page": String(page)])
+    }
+
     func downloadSnapshots() -> AsyncThrowingStream<[DownloadTask], Error> {
         AsyncThrowingStream { continuation in
             let request: URLRequest
@@ -302,7 +306,8 @@ final class NastoolAPIClient: @unchecked Sendable {
         _ keyword: String,
         quickMode: Bool = true,
         tmdbID: String? = nil,
-        mediaType: String? = nil
+        mediaType: String? = nil,
+        searchID: String? = nil
     ) async throws -> NastoolCommandResponse {
         try await postForm(
             path: "/api/v1/search/keyword",
@@ -311,7 +316,8 @@ final class NastoolAPIClient: @unchecked Sendable {
                 "search_word": keyword,
                 "unident": quickMode ? "1" : nil,
                 "tmdbid": tmdbID,
-                "media_type": mediaType
+                "media_type": mediaType,
+                "search_id": searchID
             ]
         )
     }
@@ -320,6 +326,7 @@ final class NastoolAPIClient: @unchecked Sendable {
         try await postForm(
             path: "/api/v1/search/result",
             fields: [
+                "ordered": "1",
                 "search_id": searchID
             ]
         )
@@ -329,6 +336,15 @@ final class NastoolAPIClient: @unchecked Sendable {
         try await postForm(
             path: "/api/v1/search/history",
             fields: [:]
+        )
+    }
+
+    func deleteSearchHistory(searchID: String) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/search/history/delete",
+            fields: [
+                "search_id": searchID
+            ]
         )
     }
 

@@ -32,30 +32,48 @@ struct DownloadsView: View {
                 }
             }
 
-            if store.tasks.isEmpty {
+            if store.tasks.isEmpty && store.completedTasks.isEmpty {
                 if store.isLoading {
                     ProgressView()
                 } else {
                     ContentUnavailableView("No Downloads", systemImage: "tray")
                 }
             } else {
-                ForEach(store.tasks) { task in
-                    DownloadTaskRow(
-                        task: task,
-                        imageBaseURL: imageBaseURL,
-                        onSelect: {
-                            selectedTask = task
-                        },
-                        onTrack: {
-                            trackLiveActivity(for: task)
-                        },
-                        onToggle: {
-                            toggle(task)
-                        },
-                        onRemove: {
-                            remove(task)
+                if !store.tasks.isEmpty {
+                    Section("Active Downloads") {
+                        ForEach(store.tasks) { task in
+                            DownloadTaskRow(
+                                task: task,
+                                imageBaseURL: imageBaseURL,
+                                onSelect: {
+                                    selectedTask = task
+                                },
+                                onTrack: {
+                                    trackLiveActivity(for: task)
+                                },
+                                onToggle: {
+                                    toggle(task)
+                                },
+                                onRemove: {
+                                    remove(task)
+                                }
+                            )
                         }
-                    )
+                    }
+                }
+
+                if !store.completedTasks.isEmpty {
+                    Section("Recently Completed") {
+                        ForEach(store.completedTasks) { task in
+                            CompletedDownloadTaskRow(
+                                task: task,
+                                imageBaseURL: imageBaseURL,
+                                onOpen: task.mediaDetailItem == nil ? nil : {
+                                    openCompletedTask(task)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -130,7 +148,7 @@ struct DownloadsView: View {
 
     private func trackLiveActivity(for task: DownloadTask) {
         Task {
-            let result = await liveActivityController.startOrUpdate(task: task)
+            let result = await liveActivityController.startOrUpdate(task: task, imageBaseURL: imageBaseURL)
             liveActivityMessage = result.message
             liveActivityMessageIsError = result.isError
             isShowingLiveActivityMessage = true
@@ -167,6 +185,13 @@ struct DownloadsView: View {
             try? await Task.sleep(nanoseconds: 220_000_000)
             selectedMediaDetailItem = item
         }
+    }
+
+    private func openCompletedTask(_ task: CompletedDownloadTask) {
+        guard let item = task.mediaDetailItem else {
+            return
+        }
+        openMediaDetail(item)
     }
 }
 
@@ -247,6 +272,85 @@ private struct DownloadTaskRow: View {
 
     private var clampedProgress: Double {
         min(max(task.progress, 0), 100)
+    }
+}
+
+private struct CompletedDownloadTaskRow: View {
+    let task: CompletedDownloadTask
+    let imageBaseURL: URL?
+    let onOpen: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                HomeRemoteImage(
+                    path: task.imagePath,
+                    baseURL: imageBaseURL,
+                    contentMode: .fit
+                )
+                .aspectRatio(HomePosterLayout.posterAspectRatio, contentMode: .fit)
+                .frame(width: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.callout)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .green)
+                    .background(Circle().fill(.background))
+                    .offset(x: 4, y: 4)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(task.displayTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+
+                    Spacer(minLength: 8)
+
+                    if onOpen != nil {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+
+                Text(subtitleText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                if let detailText {
+                    Text(detailText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onOpen?()
+        }
+        .contextMenu {
+            if let onOpen {
+                Button("Open Details", action: onOpen)
+            }
+        }
+    }
+
+    private var subtitleText: String {
+        let parts = [task.year?.nilIfEmpty, task.site?.nilIfEmpty, task.date?.nilIfEmpty]
+            .compactMap { $0 }
+        if parts.isEmpty {
+            return "Completed"
+        }
+        return parts.joined(separator: " / ")
+    }
+
+    private var detailText: String? {
+        task.torrent?.nilIfEmpty ?? task.overview?.nilIfEmpty
     }
 }
 
@@ -501,6 +605,25 @@ private struct PreviewDownloadsAPI: DownloadsAPI, DownloadMediaMatchAPI {
                     tmdbID: "278",
                     mediaType: "MOV",
                     year: "1994"
+                )
+            ]
+        )
+    }
+
+    func fetchDownloadHistory(page: Int) async throws -> DownloadHistoryResponse {
+        DownloadHistoryResponse(
+            code: 0,
+            items: [
+                CompletedDownloadTask(
+                    id: "278",
+                    title: "The Shawshank Redemption",
+                    mediaType: "MOV",
+                    year: "1994",
+                    imagePath: "/poster.jpg",
+                    date: "2026-06-29 16:40:00",
+                    site: "Example",
+                    torrent: "Example.Movie.1994.1080p",
+                    tmdbID: "278"
                 )
             ]
         )

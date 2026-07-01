@@ -281,6 +281,10 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomeFeedGroup.popular.posterRatingSource, "tmdb")
     }
 
+    func testHomeFeedGroupDisplayOrderPutsRecommendThird() {
+        XCTAssertEqual(HomeFeedGroup.allCases, [.trending, .popular, .recommend])
+    }
+
     func testHomeDetailSubtitleOmitsLegacyRating() {
         let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
 
@@ -376,9 +380,9 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
-    func testInitialLoadDefaultsToRecommendWithoutRegion() async {
+    func testInitialLoadDefaultsToTrendingWithoutRegion() async {
         let api = HomeAPISpy()
-        api.pages = [[makeItem(id: "1", title: "Recommended Movie")]]
+        api.pages = [[makeItem(id: "1", title: "Trending Movie")]]
         let store = HomeStore(
             api: api,
             localeRegionProvider: { "CN" },
@@ -388,13 +392,13 @@ final class HomeStoreTests: XCTestCase {
 
         await store.loadInitial()
 
-        XCTAssertEqual(store.selectedGroup, .recommend)
-        XCTAssertEqual(store.selectedFilter, .trakt)
-        XCTAssertTrue(store.filters.isEmpty)
+        XCTAssertEqual(store.selectedGroup, .trending)
+        XCTAssertEqual(store.selectedFilter, .today)
+        XCTAssertEqual(store.filters, [.today, .week])
         XCTAssertEqual(api.requests, [
-            HomeAPISpy.Request(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+            HomeAPISpy.Request(group: .trending, filter: .today, region: nil, language: "zh-CN", page: 1)
         ])
-        XCTAssertEqual(store.items.map(\.title), ["Recommended Movie"])
+        XCTAssertEqual(store.items.map(\.title), ["Trending Movie"])
     }
 
     func testLoadIfNeededSkipsAlreadyLoadedCurrentFeed() async {
@@ -409,10 +413,10 @@ final class HomeStoreTests: XCTestCase {
 
         await store.loadIfNeeded()
         await store.loadIfNeeded()
-        store.select(group: .trending)
+        store.select(group: .recommend)
         await store.loadIfNeeded()
 
-        XCTAssertEqual(api.requests.map(\.group), [.recommend, .trending])
+        XCTAssertEqual(api.requests.map(\.group), [.trending, .recommend])
         XCTAssertEqual(api.requests.map(\.page), [1, 1])
     }
 

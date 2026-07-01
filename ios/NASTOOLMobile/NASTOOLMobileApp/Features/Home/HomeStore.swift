@@ -19,7 +19,8 @@ protocol HomeDetailAPI: Sendable {
         _ keyword: String,
         quickMode: Bool,
         tmdbID: String?,
-        mediaType: String?
+        mediaType: String?,
+        searchID: String?
     ) async throws -> NastoolCommandResponse
     func addSubscription(_ request: AddSubscriptionRequest) async throws -> NastoolCommandResponse
 }
@@ -201,8 +202,8 @@ final class HomeStore {
     private var loadGeneration = 0
     private var loadedFeedKey: HomeFeedRequestKey?
 
-    var selectedGroup: HomeFeedGroup = .recommend
-    var selectedFilter: HomeFeedFilter = .trakt
+    var selectedGroup: HomeFeedGroup = .trending
+    var selectedFilter: HomeFeedFilter = .today
     var regionSelection: HomeRegionSelection {
         didSet {
             regionStorage.saveRegionCode(regionSelection.storedRegionCode)

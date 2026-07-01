@@ -1767,7 +1767,8 @@ struct HomeMediaDetailView: View {
                 displayItem.title,
                 quickMode: false,
                 tmdbID: displayItem.tmdbID,
-                mediaType: displayItem.mediaType
+                mediaType: displayItem.mediaType,
+                searchID: nil
             )
             if response.isSuccess {
                 searchSubmissionState = .submitted
@@ -1941,6 +1942,9 @@ enum HomeImageURLResolver {
             return nil
         }
         if let absoluteURL = URL(string: path), absoluteURL.scheme != nil {
+            if let proxiedURL = tmdbProxyURL(for: absoluteURL, baseURL: baseURL) {
+                return proxiedURL
+            }
             return absoluteURL
         }
         guard let baseURL else {
@@ -1954,6 +1958,20 @@ enum HomeImageURLResolver {
             return components.url
         }
         return URL(string: path, relativeTo: baseURL)?.absoluteURL
+    }
+
+    private static func tmdbProxyURL(for url: URL, baseURL: URL?) -> URL? {
+        guard let baseURL,
+              let host = url.host,
+              ["image.tmdb.org", "media.themoviedb.org"].contains(host),
+              url.path.hasPrefix("/t/p/"),
+              var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        else {
+            return nil
+        }
+        components.path = "/tmdb/image"
+        components.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
+        return components.url
     }
 }
 
@@ -2123,7 +2141,8 @@ private struct PreviewHomeAPI: HomeViewAPI {
         _ keyword: String,
         quickMode: Bool,
         tmdbID: String?,
-        mediaType: String?
+        mediaType: String?,
+        searchID: String?
     ) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
     }
