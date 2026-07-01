@@ -46,6 +46,14 @@ class IndexerSearchTest(TestCase):
             indexer_search_config.is_probable_same_media_name("Pretty Obsession", ["Obsession"])
         )
 
+    def test_media_name_match_rejects_episode_subtitle_hits(self):
+        self.assertFalse(
+            indexer_search_config.is_probable_same_media_name(
+                "Love Story 2026 S01E07 Obsession",
+                ["Obsession"]
+            )
+        )
+
     def test_media_name_match_accepts_punctuation_variants(self):
         self.assertTrue(
             indexer_search_config.is_probable_same_media_name(

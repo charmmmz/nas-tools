@@ -39,6 +39,48 @@ def build_search_result_key(content, ident_flag=True, filters=None, tmdbid=None,
     return "query:%s" % hashlib.sha1(raw_key.encode("utf-8")).hexdigest()
 
 
+def build_search_meta(search_word, filters=None, unident=False, tmdbid=None,
+                      media_type=None, search_key=None, source=None, media_info=None):
+    """
+    生成搜索历史与结果页复用的搜索元数据。
+    """
+    search_meta = {
+        "search_word": search_word,
+        "filters": filters or {},
+        "unident": bool(unident),
+        "tmdbid": str(tmdbid or ""),
+        "media_type": normalize_media_type(media_type),
+        "search_key": search_key,
+    }
+    if source:
+        search_meta["source"] = source
+    poster = _media_info_image(media_info, "get_poster_image")
+    if poster:
+        search_meta["poster"] = poster
+    backdrop = _media_info_image(media_info, "get_backdrop_image",
+                                 default=False, original=True)
+    if backdrop:
+        search_meta["backdrop"] = backdrop
+    return search_meta
+
+
+def _media_info_image(media_info, method_name, **kwargs):
+    if not media_info:
+        return ""
+    method = getattr(media_info, method_name, None)
+    if not callable(method):
+        return ""
+    try:
+        return method(**kwargs) if kwargs else method()
+    except TypeError:
+        try:
+            return method()
+        except Exception:
+            return ""
+    except Exception:
+        return ""
+
+
 def normalize_media_type(media_type):
     """
     将媒体类型统一成搜索结果表里使用的 MOV/TV/ANI。
@@ -107,11 +149,12 @@ def build_search_history(items):
         search_id = getattr(item, "SEARCH_ID", None)
         if not search_id:
             continue
+        search_meta = _decode_search_meta(getattr(item, "SEARCH_META", None))
 
         history = histories.setdefault(search_id, {
             "search_id": search_id,
             "search_key": getattr(item, "SEARCH_KEY", None) or "",
-            "search_meta": _decode_search_meta(getattr(item, "SEARCH_META", None)),
+            "search_meta": search_meta,
             "latest_id": getattr(item, "ID", 0) or 0,
             "search_time": getattr(item, "SEARCH_TIME", None) or "",
             "torrent_count": 0,
@@ -119,9 +162,11 @@ def build_search_history(items):
             "site_count": 0,
             "sites": [],
             "title": "",
-            "poster": getattr(item, "POSTER", None) or "",
-            "backdrop": getattr(item, "IMAGE", None) or "",
+            "poster": getattr(item, "POSTER", None) or search_meta.get("poster", "") or "",
+            "backdrop": getattr(item, "IMAGE", None) or search_meta.get("backdrop", "") or "",
             "_media_keys": set(),
+            "_media_identity_keys": [],
+            "_media_identity_seen": set(),
             "_sites": set(),
             "_first_title": _format_search_history_title(item),
         })
@@ -141,15 +186,34 @@ def build_search_history(items):
         if media_key not in history["_media_keys"]:
             history["_media_keys"].add(media_key)
             history["media_count"] += 1
+        media_identity = {
+            "title": media_key[0],
+            "year": media_key[1],
+            "type": media_key[2],
+            "tmdbid": media_key[3],
+        }
+        identity_key = tuple(media_identity.values())
+        if any(media_identity.values()) and identity_key not in history["_media_identity_seen"]:
+            history["_media_identity_seen"].add(identity_key)
+            history["_media_identity_keys"].append(media_identity)
 
         site = getattr(item, "SITE", None)
         if site:
             history["_sites"].add(site)
 
+        if not history["poster"]:
+            history["poster"] = getattr(item, "POSTER", None) \
+                or history["search_meta"].get("poster", "") or ""
+        if not history["backdrop"]:
+            history["backdrop"] = getattr(item, "IMAGE", None) \
+                or history["search_meta"].get("backdrop", "") or ""
+
     result = []
     for history in histories.values():
         first_title = history.pop("_first_title") or history["search_id"]
         history.pop("_media_keys", None)
+        history["media_keys"] = history.pop("_media_identity_keys", [])
+        history.pop("_media_identity_seen", None)
         sites = sorted(history.pop("_sites", set()))
         history["sites"] = sites
         history["site_count"] = len(sites)

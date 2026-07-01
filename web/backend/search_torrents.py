@@ -13,7 +13,7 @@ from app.sites import Sites
 from app.subscribe import Subscribe
 from app.utils import StringUtils, Torrent
 from app.utils.types import SearchType, IndexerType
-from app.search_result_scope import build_search_result_key, new_search_id, normalize_media_type
+from app.search_result_scope import build_search_meta, build_search_result_key, new_search_id
 from config import Config
 from web.backend.web_utils import WebUtils
 
@@ -175,14 +175,19 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
                                              filters=filters,
                                              tmdbid=identity_tmdbid,
                                              media_type=identity_type)
-        search_meta = {
-            "search_word": content,
-            "filters": filters or {},
-            "unident": not ident_flag,
-            "tmdbid": str(identity_tmdbid or ""),
-            "media_type": normalize_media_type(identity_type),
-            "search_key": search_key,
-        }
+        display_media_info = _get_search_display_media_info(media_info=media_info,
+                                                            content=content,
+                                                            ident_flag=ident_flag,
+                                                            tmdbid=tmdbid,
+                                                            media_type=media_type,
+                                                            fallback_type=mtype)
+        search_meta = build_search_meta(search_word=content,
+                                        filters=filters or {},
+                                        unident=not ident_flag,
+                                        tmdbid=identity_tmdbid,
+                                        media_type=identity_type,
+                                        search_key=search_key,
+                                        media_info=display_media_info)
         dbhepler.delete_search_torrents_by_search_key(search_key=search_key,
                                                       tmdbid=identity_tmdbid,
                                                       media_type=identity_type,
@@ -213,6 +218,22 @@ def _get_search_identity(media_info=None, media_list=None, tmdbid=None, media_ty
         fallback_type,
     )
     return identity_tmdbid, identity_type
+
+
+def _get_search_display_media_info(media_info=None, content=None, ident_flag=True,
+                                   tmdbid=None, media_type=None, fallback_type=None):
+    if media_info:
+        return media_info
+    try:
+        if tmdbid:
+            return WebUtils.get_mediainfo_from_id(mtype=media_type or fallback_type,
+                                                  mediaid=tmdbid)
+        if not ident_flag and content:
+            return Media().get_media_info(mtype=media_type or fallback_type,
+                                          title=content)
+    except Exception as err:
+        log.warn("【Web】获取搜索历史封面失败：%s" % err)
+    return None
 
 
 def _first_not_empty(*values):

@@ -98,12 +98,39 @@ def douban_image():
     return response
 
 
+@App.route('/tmdb/image', methods=['GET'])
+def tmdb_image():
+    target = request.args.get("url") or ""
+    if not __is_tmdb_image_url(target):
+        return make_response("", 400)
+
+    res = RequestUtils(headers={
+        "User-Agent": Config().get_ua(),
+        "Referer": "https://www.themoviedb.org/"
+    }, proxies=Config().get_proxies(), timeout=10).get_res(url=target)
+    if not res or res.status_code != 200 or not res.content:
+        return make_response("", 404)
+
+    response = make_response(res.content)
+    response.headers["Content-Type"] = res.headers.get("content-type") or "image/jpeg"
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
 def __is_douban_image_url(url):
     parsed = parse.urlparse(url or "")
     hostname = parsed.hostname or ""
     return parsed.scheme in ("http", "https") \
         and hostname.endswith(".doubanio.com") \
         and parsed.path.startswith("/view/photo/")
+
+
+def __is_tmdb_image_url(url):
+    parsed = parse.urlparse(url or "")
+    hostname = parsed.hostname or ""
+    return parsed.scheme in ("http", "https") \
+        and hostname in ("image.tmdb.org", "media.themoviedb.org") \
+        and parsed.path.startswith("/t/p/")
 
 
 # 定义获取登录用户的方法

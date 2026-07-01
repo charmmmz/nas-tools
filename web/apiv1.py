@@ -459,9 +459,11 @@ class SearchKeyword(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('search_word', type=str, help='搜索关键字', location='form', required=True)
     parser.add_argument('unident', type=int, help='快速模式（0-否/1-是）', location='form')
+    parser.add_argument('async', type=int, help='异步搜索（0-否/1-是）', location='form')
     parser.add_argument('filters', type=str, help='过滤条件', location='form')
     parser.add_argument('tmdbid', type=str, help='TMDBID', location='form')
     parser.add_argument('media_type', type=str, help='类型（电影/电视剧）', location='form')
+    parser.add_argument('search_id', type=str, help='搜索结果集ID', location='form')
 
     @search.doc(parser=parser)
     def post(self):
@@ -475,6 +477,7 @@ class SearchKeyword(ClientResource):
 class SearchResult(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('search_id', type=str, help='搜索结果集ID', location='form')
+    parser.add_argument('ordered', type=int, help='返回移动端有序结构（0-否/1-是）', location='form')
 
     @search.doc(parser=parser)
     def post(self):

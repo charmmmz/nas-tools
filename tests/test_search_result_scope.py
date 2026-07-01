@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 from app.search_result_scope import (
+    build_search_meta,
     build_search_history,
     ensure_search_result_scope_schema,
     finish_search_task,
@@ -54,6 +55,20 @@ class SearchResultScopeTest(TestCase):
         self.assertEqual(1, finished["code"])
         self.assertEqual("not found", finished["msg"])
 
+    def test_async_search_reuses_requested_search_id(self):
+        action = (ROOT_DIR / "web" / "action.py").read_text(encoding="utf-8")
+        search_block = action.split("def __search(data):", 1)[1] \
+            .split("def __run_async_search", 1)[0]
+
+        self.assertIn('search_id = data.get("search_id") or new_search_id()', search_block)
+
+    def test_search_keyword_api_accepts_search_id(self):
+        apiv1 = (ROOT_DIR / "web" / "apiv1.py").read_text(encoding="utf-8")
+        search_keyword_block = apiv1.split("@search.route('/keyword')", 1)[1] \
+            .split("@search.route('/result')", 1)[0]
+
+        self.assertIn("parser.add_argument('search_id'", search_keyword_block)
+
     def test_rss_subscription_searches_are_recorded_in_query_history(self):
         should_record_query_history = getattr(search_result_scope, "should_record_query_history", None)
         rss_search_type = SimpleNamespace(name="RSS", value="电影/电视剧订阅")
@@ -64,6 +79,33 @@ class SearchResultScopeTest(TestCase):
         self.assertTrue(should_record_query_history(rss_search_type, []))
         self.assertTrue(should_record_query_history(wx_search_type, [wx_search_type]))
         self.assertFalse(should_record_query_history(web_search_type, [wx_search_type]))
+
+    def test_search_history_exposes_media_identity_keys_for_download_markers(self):
+        histories = build_search_history([
+            SimpleNamespace(
+                SEARCH_ID="search-1",
+                SEARCH_KEY="Arrival",
+                SEARCH_META="{}",
+                SEARCH_TIME="2026-06-29 12:00:00",
+                ID=1,
+                TITLE="Arrival",
+                YEAR="2016",
+                TYPE="MOV",
+                TMDBID="101",
+                POSTER="/arrival.jpg",
+                IMAGE="",
+                SITE="PTSite",
+            )
+        ])
+
+        self.assertEqual(histories[0]["media_keys"], [
+            {
+                "title": "Arrival",
+                "year": "2016",
+                "type": "MOV",
+                "tmdbid": "101",
+            }
+        ])
 
 
 class SearchResultSchemaGuardTest(TestCase):
@@ -118,6 +160,33 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn('"msg": "搜索任务已提交"', action)
         self.assertIn('"state": "submitted"', action)
         self.assertNotIn('"state": "running"', action)
+
+    def test_mobile_search_keyword_endpoint_preserves_async_flag(self):
+        apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
+
+        self.assertIn("parser.add_argument('async'", apiv1)
+        self.assertIn('data.get("async")', (ROOT_DIR / "web/action.py").read_text(encoding="utf-8"))
+
+    def test_mobile_search_result_endpoint_can_request_ordered_payload(self):
+        apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
+        action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+
+        self.assertIn("parser.add_argument('ordered'", apiv1)
+        self.assertIn('"result_order"', action)
+        self.assertIn('"torrent_order"', action)
+
+    def test_search_result_response_uses_search_meta_images_as_fallback(self):
+        action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+
+        self.assertIn('item.POSTER or search_meta.get("poster"', action)
+        self.assertIn('item.IMAGE or search_meta.get("backdrop"', action)
+
+    def test_web_search_meta_records_display_images(self):
+        search_torrents = (ROOT_DIR / "web/backend/search_torrents.py").read_text(encoding="utf-8")
+
+        self.assertIn("build_search_meta", search_torrents)
+        self.assertIn("_get_search_display_media_info", search_torrents)
+        self.assertIn("media_info=display_media_info", search_torrents)
 
     def test_download_modal_posts_search_id(self):
         navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
@@ -271,3 +340,55 @@ class SearchResultHistoryTest(TestCase):
         self.assertEqual(history[1]["torrent_count"], 2)
         self.assertEqual(history[1]["site_count"], 2)
         self.assertEqual(history[1]["search_time"], "2026-06-09 20:00:00")
+
+    def test_build_search_history_uses_first_available_poster_in_search_group(self):
+        items = [
+            SimpleNamespace(
+                ID=11, SEARCH_ID="search-supergirl", TITLE="Supergirl", YEAR="", TYPE="TV",
+                SITE="SiteA", POSTER="", IMAGE="", SEARCH_TIME="2026-06-28 01:16:06"
+            ),
+            SimpleNamespace(
+                ID=10, SEARCH_ID="search-supergirl", TITLE="Supergirl", YEAR="", TYPE="TV",
+                SITE="SiteB", POSTER="/supergirl.jpg", IMAGE="/supergirl-bg.jpg",
+                SEARCH_TIME="2026-06-28 01:16:06"
+            ),
+        ]
+
+        history = build_search_history(items)
+
+        self.assertEqual(history[0]["poster"], "/supergirl.jpg")
+        self.assertEqual(history[0]["backdrop"], "/supergirl-bg.jpg")
+
+    def test_build_search_history_uses_search_meta_poster_fallback(self):
+        items = [
+            SimpleNamespace(
+                ID=12, SEARCH_ID="search-supergirl", SEARCH_KEY="query:supergirl",
+                SEARCH_META='{"poster": "/meta-supergirl.jpg", "backdrop": "/meta-supergirl-bg.jpg"}',
+                TITLE="Supergirl", YEAR="", TYPE="TV", SITE="SiteA", POSTER="", IMAGE="",
+                SEARCH_TIME="2026-06-28 01:16:06"
+            )
+        ]
+
+        history = build_search_history(items)
+
+        self.assertEqual(history[0]["poster"], "/meta-supergirl.jpg")
+        self.assertEqual(history[0]["backdrop"], "/meta-supergirl-bg.jpg")
+
+    def test_build_search_meta_includes_display_images_from_media_info(self):
+        media_info = SimpleNamespace(
+            get_poster_image=lambda: "/supergirl.jpg",
+            get_backdrop_image=lambda default=False, original=False: "/supergirl-bg.jpg",
+        )
+
+        search_meta = build_search_meta(
+            search_word="Supergirl",
+            filters={"site": ["SiteA"]},
+            unident=True,
+            tmdbid="",
+            media_type="TV",
+            search_key="query:supergirl",
+            media_info=media_info,
+        )
+
+        self.assertEqual(search_meta["poster"], "/supergirl.jpg")
+        self.assertEqual(search_meta["backdrop"], "/supergirl-bg.jpg")

@@ -481,7 +481,7 @@ class WebAction:
             else:
                 media_type = MediaType.TV
         if search_word:
-            search_id = new_search_id()
+            search_id = data.get("search_id") or new_search_id()
             if data.get("async"):
                 task_started = False
                 try:
@@ -3737,6 +3737,7 @@ class WebAction:
         """
         SearchResults = {}
         search_id = data.get("search_id") if data else None
+        ordered_payload = bool(data.get("ordered")) if data else False
         res = self.dbhelper.get_search_results(search_id=search_id)
         total = len(res)
         for item in res:
@@ -3876,6 +3877,8 @@ class WebAction:
                         title=item.TITLE, year=item.YEAR, tmdbid=item.TMDBID)
                 else:
                     exist_flag = False
+                poster = item.POSTER or search_meta.get("poster", "")
+                backdrop = item.IMAGE or search_meta.get("backdrop", "")
                 SearchResults[title_string] = {
                     "key": item.ID,
                     "search_id": item.SEARCH_ID,
@@ -3884,12 +3887,12 @@ class WebAction:
                     "title": item.TITLE,
                     "year": item.YEAR,
                     "type_key": mtype,
-                    "image": item.IMAGE,
+                    "image": backdrop,
                     "type": media_type,
                     "vote": item.VOTE,
                     "tmdbid": item.TMDBID,
-                    "backdrop": item.IMAGE,
-                    "poster": item.POSTER,
+                    "backdrop": backdrop,
+                    "poster": poster,
                     "overview": item.OVERVIEW,
                     "exist": exist_flag,
                     "torrent_dict": {
@@ -3928,7 +3931,31 @@ class WebAction:
             item["torrent_dict"] = sorted(item["torrent_dict"].items(),
                                           key=se_sort,
                                           reverse=True)
-        return {"code": 0, "total": total, "result": SearchResults}
+            if ordered_payload:
+                item["torrent_order"] = self.__build_ordered_torrent_tree(item["torrent_dict"])
+        result = {"code": 0, "total": total, "result": SearchResults}
+        if ordered_payload:
+            result["result_order"] = [[title, item] for title, item in SearchResults.items()]
+        return result
+
+    @staticmethod
+    def __build_ordered_torrent_tree(torrent_dict):
+        """
+        Build an explicit array representation of the web result order for clients
+        whose JSON decoders do not preserve object key ordering.
+        """
+        ordered_seasons = []
+        for se_key, se_dict in torrent_dict or []:
+            ordered_groups = []
+            for group_key, group in (se_dict or {}).items():
+                ordered_group = dict(group)
+                group_torrents = ordered_group.get("group_torrents") or {}
+                ordered_group["group_torrents"] = [
+                    [unique_key, unique] for unique_key, unique in group_torrents.items()
+                ]
+                ordered_groups.append([group_key, ordered_group])
+            ordered_seasons.append([se_key, ordered_groups])
+        return ordered_seasons
 
     def get_search_history(self, data=None):
         """

@@ -7,7 +7,7 @@ from app.downloader import Downloader
 from app.media import Media
 from app.helper import ProgressHelper
 from app.utils.types import SearchType
-from app.search_result_scope import build_search_result_key, new_search_id, normalize_media_type, should_record_query_history
+from app.search_result_scope import build_search_meta, build_search_result_key, new_search_id, should_record_query_history
 
 
 class Searcher:
@@ -206,15 +206,14 @@ class Searcher:
                                              filters=filters or {},
                                              tmdbid=identity_tmdbid,
                                              media_type=identity_type)
-        search_meta = {
-            "search_word": content,
-            "filters": filters or {},
-            "unident": False,
-            "tmdbid": str(identity_tmdbid or ""),
-            "media_type": normalize_media_type(identity_type),
-            "search_key": search_key,
-            "source": getattr(in_from, "value", str(in_from or "")),
-        }
+        search_meta = build_search_meta(search_word=content,
+                                        filters=filters or {},
+                                        unident=False,
+                                        tmdbid=identity_tmdbid,
+                                        media_type=identity_type,
+                                        search_key=search_key,
+                                        source=getattr(in_from, "value", str(in_from or "")),
+                                        media_info=media_info)
         self.dbhelper.delete_search_torrents_by_search_key(search_key=search_key,
                                                            tmdbid=identity_tmdbid,
                                                            media_type=identity_type,
