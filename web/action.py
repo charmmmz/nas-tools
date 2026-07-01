@@ -1325,17 +1325,22 @@ class WebAction:
         cfgs = dict(data).items()
         # 仅测试不保存
         config_test = False
+        reload_subtitle = False
         # 修改配置
         for key, value in cfgs:
             if key == "test" and value:
                 config_test = True
                 continue
+            if str(key).startswith("subtitle."):
+                reload_subtitle = True
             # 生效配置
             cfg = self.set_config_value(cfg, key, value)
 
         # 保存配置
         if not config_test:
             Config().save_config(cfg)
+            if reload_subtitle:
+                Subtitle().init_config()
 
         return {"code": 0}
 
