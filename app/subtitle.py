@@ -423,21 +423,21 @@ class Subtitle:
     def __assrt_subtitle_tags(cls, sub_file):
         lang_tag = cls.__subtitle_language_tag(sub_file)
         if lang_tag:
-            return [".assrt%s" % lang_tag] + [".assrt.%s%s" % (index, lang_tag) for index in range(1, 6)]
+            return ["%s.assrt" % lang_tag] + ["%s.assrt.%s" % (lang_tag, index) for index in range(1, 6)]
         return [".assrt"] + [".assrt.%s" % index for index in range(1, 6)]
 
     @staticmethod
     def __subtitle_language_tag(sub_file):
         file_name = os.path.basename(sub_file or "").lower()
         if any(keyword in file_name for keyword in ["langchs", "zh-cn", "zh_cn", "chs", "简", "简中", "简体"]):
-            return ".chi.zh-cn"
+            return ".zh-CN"
         if any(keyword in file_name for keyword in ["langcht", "zh-tw", "zh_tw", "cht", "繁", "繁中", "繁体"]):
-            return ".zh-tw"
+            return ".zh-TW"
         if re.search(r"(^|[._\-\[\]() ])(eng|en|english)([._\-\[\]() ]|$)", file_name) \
                 or any(keyword in file_name for keyword in ["英文", "英语"]):
             return ".eng"
         if any(keyword in file_name for keyword in ["中文", "中字", "chinese", "zh", "中"]):
-            return ".chi"
+            return ".zh"
         return ""
 
     @staticmethod

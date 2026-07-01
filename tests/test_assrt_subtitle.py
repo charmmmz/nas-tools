@@ -395,9 +395,9 @@ class SubtitleAssrtIntegrationTest(TestCase):
             self.assertTrue(success, message)
             self.assertIn("3 个字幕", message)
             expected_files = {
-                "Obsession.2026.assrt.chi.zh-cn.srt": b"simplified",
-                "Obsession.2026.assrt.zh-tw.srt": b"traditional",
-                "Obsession.2026.assrt.eng.srt": b"english",
+                "Obsession.2026.zh-CN.assrt.srt": b"simplified",
+                "Obsession.2026.zh-TW.assrt.srt": b"traditional",
+                "Obsession.2026.eng.assrt.srt": b"english",
             }
             self.assertEqual(set(os.listdir(temp_dir)), set(expected_files.keys()))
             for file_name, expected_content in expected_files.items():
