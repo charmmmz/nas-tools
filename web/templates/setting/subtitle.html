@@ -28,6 +28,18 @@
         </div>
       </a>
       {% endif %}
+      <a class="card card-link-pop p-0" href="#" data-bs-toggle="modal" data-bs-target="#modal-assrt">
+        <div class="card-cover card-cover-blurred text-center bg-cyan">
+          <span class="avatar avatar-xl avatar-thumb avatar-rounded bg-cyan-lt text-cyan">
+            ASSRT
+          </span>
+        </div>
+        <div class="card-body text-center">
+          <div class="card-title mb-1">Assrt</div>
+          <div class="text-muted">{% if Config.subtitle %}{% if Config.subtitle.server == "assrt" %}<span
+                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}{% endif %}</div>
+        </div>
+      </a>
       <a class="card card-link-pop p-0" href="#" data-bs-toggle="modal"
          data-bs-target="#modal-chinesesubfinder">
         <div class="card-cover card-cover-blurred text-center bg-lime">
@@ -70,6 +82,39 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
         <a href="javascript:save_subtitle_config('opensubtitles')" id="opensubtitles_save_btn"
+           class="btn btn-primary">确定</a>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal modal-blur fade" id="modal-assrt" tabindex="-1" role="dialog" aria-hidden="true"
+     data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-md modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Assrt</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col">
+            <div class="mb-3">
+              <label class="form-label required">Token <span class="form-help"
+                                                             title="注册Assrt账号后在用户面板获取API Token"
+                                                             data-bs-toggle="tooltip">?</span></label>
+              <input type="password"
+                     value="{% if Config.subtitle %}{% if Config.subtitle.assrt %}{{ Config.subtitle.assrt.token or '' }}{% endif %}{% endif %}"
+                     id="subtitle.assrt.token" class="form-control" autocomplete="off">
+              <input type="hidden"
+                     value="{% if Config.subtitle %}{% if Config.subtitle.assrt %}{{ Config.subtitle.assrt.base_url or 'https://api.assrt.net' }}{% else %}https://api.assrt.net{% endif %}{% else %}https://api.assrt.net{% endif %}"
+                     id="subtitle.assrt.base_url">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
+        <a href="javascript:save_subtitle_config('assrt')" id="assrt_save_btn"
            class="btn btn-primary">确定</a>
       </div>
     </div>

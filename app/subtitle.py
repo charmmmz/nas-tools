@@ -2,12 +2,13 @@ import datetime
 import os.path
 import re
 import shutil
+from urllib.parse import unquote, urlparse
 
 from lxml import etree
 
 import log
 from app.conf import SiteConf
-from app.helper import OpenSubtitles
+from app.helper import OpenSubtitles, Assrt
 from app.utils import RequestUtils, PathUtils, SystemUtils, StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType
@@ -17,6 +18,7 @@ from config import Config, RMT_SUBEXT
 @singleton
 class Subtitle:
     opensubtitles = None
+    assrt = None
     _save_tmp_path = None
     _server = None
     _host = None
@@ -24,18 +26,33 @@ class Subtitle:
     _remote_path = None
     _local_path = None
     _opensubtitles_enable = False
+    _assrt_token = None
+    _assrt_base_url = None
 
     def __init__(self):
         self.init_config()
 
     def init_config(self):
+        self._server = None
+        self._host = None
+        self._api_key = None
+        self._remote_path = None
+        self._local_path = None
+        self._opensubtitles_enable = False
+        self._assrt_token = None
+        self._assrt_base_url = None
         self.opensubtitles = OpenSubtitles()
+        self.assrt = None
         self._save_tmp_path = Config().get_temp_path()
         if not os.path.exists(self._save_tmp_path):
             os.makedirs(self._save_tmp_path)
         subtitle = Config().get_config('subtitle')
         if subtitle:
             self._server = subtitle.get("server")
+            assrt_config = subtitle.get("assrt", {})
+            self._assrt_token = assrt_config.get("token")
+            self._assrt_base_url = assrt_config.get("base_url")
+            self.assrt = Assrt(token=self._assrt_token, base_url=self._assrt_base_url)
             if self._server == "chinesesubfinder":
                 self._api_key = subtitle.get("chinesesubfinder", {}).get("api_key")
                 self._host = subtitle.get("chinesesubfinder", {}).get('host')
@@ -46,7 +63,7 @@ class Subtitle:
                         self._host = self._host + "/"
                 self._local_path = subtitle.get("chinesesubfinder", {}).get("local_path")
                 self._remote_path = subtitle.get("chinesesubfinder", {}).get("remote_path")
-            else:
+            elif self._server == "opensubtitles":
                 self._opensubtitles_enable = subtitle.get("opensubtitles", {}).get("enable")
 
     def download_subtitle(self, items, server=None):
@@ -66,6 +83,8 @@ class Subtitle:
                 return self.__download_opensubtitles(items)
         elif _server == "chinesesubfinder":
             return self.__download_chinesesubfinder(items)
+        elif _server == "assrt":
+            return self.__download_assrt(items)
         return False, "未配置字幕下载器"
 
     def __search_opensubtitles(self, item):
@@ -248,6 +267,107 @@ class Subtitle:
         else:
             return False, ret_msg
 
+    def __download_assrt(self, items):
+        """
+        调用Assrt API下载字幕
+        """
+        if not self.assrt or not self.assrt.is_configured():
+            return False, "未配置Assrt Token"
+        subtitles_cache = {}
+        success = False
+        ret_msg = ""
+        for item in items:
+            if not item:
+                continue
+            if not item.get("name") or not item.get("file"):
+                continue
+            cache_key = item.get("file") or item.get("name")
+            subtitles = subtitles_cache.get(cache_key)
+            if subtitles is None:
+                log.info("【Subtitle】开始从Assrt检索字幕: %s" % item.get("file"))
+                subtitles = self.assrt.search_subtitles(item)
+                subtitles_cache[cache_key] = subtitles or []
+                if not subtitles:
+                    log.info("【Subtitle】%s 未检索到Assrt字幕" % item.get("name"))
+                    ret_msg = "%s 未检索到Assrt字幕" % item.get("name")
+            if not subtitles:
+                continue
+            subtitle_count = 0
+            media_file = "%s.chi.zh-cn%s" % (item.get("file"), item.get("file_ext"))
+            for subtitle in subtitles:
+                if subtitle_count > 2:
+                    break
+                subtitle_id = subtitle.get("id")
+                if not subtitle_id:
+                    continue
+                downloads = self.assrt.get_downloads(subtitle_id)
+                if not downloads:
+                    continue
+                for download in downloads:
+                    if subtitle_count > 2:
+                        break
+                    if self.__download_assrt_file(download, media_file):
+                        subtitle_count += 1
+            if not subtitle_count:
+                log.info("【Subtitle】%s 未找到可下载的Assrt字幕" % item.get("name"))
+                ret_msg = "%s 未找到可下载的Assrt字幕" % item.get("name")
+            else:
+                log.info("【Subtitle】%s 从Assrt共下载了 %s 个字幕" % (item.get("name"), subtitle_count))
+                ret_msg = "%s 从Assrt共下载了 %s 个字幕" % (item.get("name"), subtitle_count)
+                success = True
+        if success:
+            return True, ret_msg
+        else:
+            return False, ret_msg
+
+    def __download_assrt_file(self, download, media_file):
+        url = download.get("url") if download else None
+        if not url:
+            return False
+        file_name = self.__safe_filename(download.get("filename")) \
+            or self.__get_url_subtitle_name(None, url)
+        file_ext = os.path.splitext(file_name)[-1].lower()
+        if file_ext not in (RMT_SUBEXT + ['.zip']):
+            log.warn("【Subtitle】Assrt下载链接不是支持的字幕文件：%s" % url)
+            return False
+        log.info("【Subtitle】正在从Assrt下载字幕 %s 到 %s " % (file_name, media_file))
+        ret = RequestUtils().get_res(url)
+        if not ret or ret.status_code != 200:
+            log.error("【Subtitle】下载Assrt字幕文件失败：%s" % url)
+            return False
+        download_file = os.path.join(self._save_tmp_path, file_name)
+        with open(download_file, 'wb') as f:
+            f.write(ret.content)
+        if file_ext == ".zip":
+            return self.__transfer_assrt_zip(download_file, media_file)
+        transfer_ret = self.__transfer_subtitle(download_file, media_file)
+        try:
+            os.remove(download_file)
+        except Exception as err:
+            ExceptionUtils.exception_traceback(err)
+        return self.__is_transfer_success(transfer_ret)
+
+    def __transfer_assrt_zip(self, zip_file, media_file):
+        zip_path = os.path.splitext(zip_file)[0]
+        try:
+            shutil.unpack_archive(zip_file, zip_path, format='zip')
+            transferred = False
+            for sub_file in PathUtils.get_dir_files(in_path=zip_path, exts=RMT_SUBEXT):
+                if self.__is_transfer_success(self.__transfer_subtitle(sub_file, media_file)):
+                    transferred = True
+            return transferred
+        except Exception as err:
+            ExceptionUtils.exception_traceback(err)
+            return False
+        finally:
+            try:
+                if os.path.exists(zip_path):
+                    shutil.rmtree(zip_path)
+                if os.path.exists(zip_file):
+                    os.remove(zip_file)
+            except Exception as err:
+                ExceptionUtils.exception_traceback(err)
+
     @staticmethod
     def __transfer_subtitle(sub_file, media_file):
         """
@@ -258,6 +378,14 @@ class Subtitle:
             return 1
         else:
             return SystemUtils.copy(sub_file, new_sub_file)
+
+    @staticmethod
+    def __is_transfer_success(ret):
+        if ret == 1:
+            return True
+        if isinstance(ret, tuple):
+            return ret[0] == 0
+        return ret == 0
 
     def download_subtitle_from_site(self, media_info, cookie, ua, download_dir):
         """
@@ -356,8 +484,19 @@ class Subtitle:
             file_name = str(file_name[0].encode('ISO-8859-1').decode()).split(";")[0].strip()
             if file_name.endswith('"'):
                 file_name = file_name[:-1]
-        elif url and os.path.splitext(url)[-1] in (RMT_SUBEXT + ['.zip']):
-            file_name = url.split("/")[-1]
+            file_name = Subtitle.__safe_filename(file_name)
+        elif url:
+            url_file = Subtitle.__safe_filename(unquote(os.path.basename(urlparse(url).path)))
+            if os.path.splitext(url_file)[-1].lower() in (RMT_SUBEXT + ['.zip']):
+                file_name = url_file
+            else:
+                file_name = str(datetime.datetime.now())
         else:
             file_name = str(datetime.datetime.now())
         return file_name
+
+    @staticmethod
+    def __safe_filename(file_name):
+        if not file_name:
+            return ""
+        return os.path.basename(str(file_name).replace("\\", "/"))
