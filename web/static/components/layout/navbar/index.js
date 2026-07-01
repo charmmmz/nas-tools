@@ -682,11 +682,16 @@ export class LayoutNavbar extends CustomElement {
           position:fixed;
           top:0;
           left:0;
-          z-index:1031
+          z-index:1031;
+          height:100vh;
+          max-height:100vh;
+          overflow:hidden!important;
         }
 
         .lit-navbar-canvas {
           width:calc(var(--tblr-offcanvas-width) - 120px)!important;
+          height:100vh;
+          max-height:100vh;
         }
 
         .theme-light .lit-navbar-canvas {
@@ -702,7 +707,9 @@ export class LayoutNavbar extends CustomElement {
         }
 
         .lit-navbar-hide-scrollbar {
-          overflow-y: scroll!important;
+          min-height:0;
+          max-height:100vh;
+          overflow-y:auto!important;
           overscroll-behavior-y: contain!important;
           scrollbar-width: none!important;
           -ms-overflow-style: none!important;
@@ -732,6 +739,7 @@ export class LayoutNavbar extends CustomElement {
         /* 屏蔽lg以下顶栏 */
         @media (max-width: 992px) {
           .lit-navbar {
+            height:0!important;
             max-height:0!important;
             min-height:0!important;
             padding:0!important;

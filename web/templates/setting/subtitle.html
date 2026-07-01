@@ -1,3 +1,8 @@
+{% set SubtitleConfig = Config.get("subtitle", {}) if Config and Config.get is defined else {} %}
+{% set SubtitleServer = SubtitleConfig.get("server", "") if SubtitleConfig.get is defined else "" %}
+{% set OpenSubtitlesConfig = SubtitleConfig.get("opensubtitles", {}) if SubtitleConfig.get is defined else {} %}
+{% set AssrtConfig = SubtitleConfig.get("assrt", {}) if SubtitleConfig.get is defined else {} %}
+{% set ChineseSubFinderConfig = SubtitleConfig.get("chinesesubfinder", {}) if SubtitleConfig.get is defined else {} %}
 <div class="container-xl">
   <!-- Page title -->
   <div class="page-header d-print-none">
@@ -23,8 +28,8 @@
         </div>
         <div class="card-body text-center">
           <div class="card-title mb-1">OpenSubtitles</div>
-          <div class="text-muted">{% if Config.subtitle %}{% if Config.subtitle.server == "opensubtitles" %}<span
-                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}{% endif %}</div>
+          <div class="text-muted">{% if SubtitleServer == "opensubtitles" %}<span
+                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}</div>
         </div>
       </a>
       {% endif %}
@@ -36,8 +41,8 @@
         </div>
         <div class="card-body text-center">
           <div class="card-title mb-1">Assrt</div>
-          <div class="text-muted">{% if Config.subtitle %}{% if Config.subtitle.server == "assrt" %}<span
-                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}{% endif %}</div>
+          <div class="text-muted">{% if SubtitleServer == "assrt" %}<span
+                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}</div>
         </div>
       </a>
       <a class="card card-link-pop p-0" href="#" data-bs-toggle="modal"
@@ -49,8 +54,8 @@
         </div>
         <div class="card-body text-center">
           <div class="card-title mb-1">ChineseSubFinder</div>
-          <div class="text-muted">{% if Config.subtitle %}{% if Config.subtitle.server == "chinesesubfinder" %}<span
-                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}{% endif %}</div>
+          <div class="text-muted">{% if SubtitleServer == "chinesesubfinder" %}<span
+                  class="badge bg-green" title="已开启"></span> 正在使用{% endif %}</div>
         </div>
       </a>
     </div>
@@ -70,7 +75,7 @@
             <div class="mb-3">
               <label class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" id="subtitle.opensubtitles.enable" {% if
-                  Config.subtitle.opensubtitles and Config.subtitle.opensubtitles.enable %}checked{% endif %}>
+                  OpenSubtitlesConfig.get("enable") %}checked{% endif %}>
                 <span class="form-check-label">开启opensubtitles.org字幕下载 <span class="form-help"
                                                                                    title="需要确保网络能正常连通www.opensubtitles.org"
                                                                                    data-bs-toggle="tooltip">?</span></span>
@@ -103,10 +108,10 @@
                                                              title="注册Assrt账号后在用户面板获取API Token"
                                                              data-bs-toggle="tooltip">?</span></label>
               <input type="password"
-                     value="{% if Config.subtitle %}{% if Config.subtitle.assrt %}{{ Config.subtitle.assrt.token or '' }}{% endif %}{% endif %}"
+                     value="{{ AssrtConfig.get('token') or '' }}"
                      id="subtitle.assrt.token" class="form-control" autocomplete="off">
               <input type="hidden"
-                     value="{% if Config.subtitle %}{% if Config.subtitle.assrt %}{{ Config.subtitle.assrt.base_url or 'https://api.assrt.net' }}{% else %}https://api.assrt.net{% endif %}{% else %}https://api.assrt.net{% endif %}"
+                     value="{{ AssrtConfig.get('base_url') or 'https://api.assrt.net' }}"
                      id="subtitle.assrt.base_url">
             </div>
           </div>
@@ -136,7 +141,7 @@
                                                                   title="配置IP地址和端口，如为https则需要增加https://前缀"
                                                                   data-bs-toggle="tooltip">?</span></label>
               <input type="text"
-                     value="{% if Config.subtitle %}{% if Config.subtitle.chinesesubfinder %}{{ Config.subtitle.chinesesubfinder.host or '' }}{% endif %}{% endif %}"
+                     value="{{ ChineseSubFinderConfig.get('host') or '' }}"
                      id="subtitle.chinesesubfinder.host" class="form-control" placeholder="http://127.0.0.1:19035">
             </div>
           </div>
@@ -146,7 +151,7 @@
                                                                title="在ChineseSubFinder->配置中心->实验室->API Key处生成"
                                                                data-bs-toggle="tooltip">?</span></label>
               <input type="text"
-                     value="{% if Config.subtitle %}{% if Config.subtitle.chinesesubfinder %}{{ Config.subtitle.chinesesubfinder.api_key or '' }}{% endif %}{% endif %}"
+                     value="{{ ChineseSubFinderConfig.get('api_key') or '' }}"
                      id="subtitle.chinesesubfinder.api_key" class="form-control">
             </div>
           </div>
@@ -158,7 +163,7 @@
                                                        title="NASTool本地媒体库的路径，如为Docker安装则为映射路径，如NASTool与ChineseSubFinder的媒体目录路径一致则不用配置"
                                                        data-bs-toggle="tooltip">?</span></label>
               <input type="text"
-                     value="{% if Config.subtitle %}{% if Config.subtitle.chinesesubfinder %}{{ Config.subtitle.chinesesubfinder.local_path or '' }}{% endif %}{% endif %}"
+                     value="{{ ChineseSubFinderConfig.get('local_path') or '' }}"
                      id="subtitle.chinesesubfinder.local_path" class="form-control filetree-folders-only"
                      placeholder="本地映射路径" autocomplete="off">
             </div>
@@ -169,7 +174,7 @@
                                                        title="ChineseSubFinder的媒体目录映射路径，会用此路径替换掉本地路径后传递给ChineseSubFinder下载字幕，如NASTool与ChineseSubFinder的媒体目录路径一致则不用配置"
                                                        data-bs-toggle="tooltip">?</span></label>
               <input type="text"
-                     value="{% if Config.subtitle %}{% if Config.subtitle.chinesesubfinder %}{{ Config.subtitle.chinesesubfinder.remote_path or '' }}{% endif %}{% endif %}"
+                     value="{{ ChineseSubFinderConfig.get('remote_path') or '' }}"
                      id="subtitle.chinesesubfinder.remote_path" class="form-control" placeholder="远程映射路径"
                      autocomplete="off">
             </div>
