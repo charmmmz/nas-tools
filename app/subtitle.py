@@ -315,7 +315,7 @@ class Subtitle:
             if not subtitles:
                 continue
             subtitle_count = 0
-            media_file = "%s.chi.zh-cn%s" % (item.get("file"), item.get("file_ext"))
+            media_file = "%s%s" % (item.get("file"), item.get("file_ext"))
             for subtitle in subtitles:
                 if subtitle_count > 2:
                     break
@@ -362,7 +362,7 @@ class Subtitle:
             f.write(ret.content)
         if file_ext == ".zip":
             return self.__transfer_assrt_zip(download_file, media_file)
-        transfer_ret = self.__transfer_subtitle(download_file, media_file)
+        transfer_ret = self.__transfer_assrt_subtitle(download_file, media_file)
         try:
             os.remove(download_file)
         except Exception as err:
@@ -375,7 +375,7 @@ class Subtitle:
             shutil.unpack_archive(zip_file, zip_path, format='zip')
             transferred = False
             for sub_file in PathUtils.get_dir_files(in_path=zip_path, exts=RMT_SUBEXT):
-                if self.__is_transfer_success(self.__transfer_subtitle(sub_file, media_file)):
+                if self.__is_transfer_success(self.__transfer_assrt_subtitle(sub_file, media_file)):
                     transferred = True
             return transferred
         except Exception as err:
@@ -400,6 +400,45 @@ class Subtitle:
             return 1
         else:
             return SystemUtils.copy(sub_file, new_sub_file)
+
+    @classmethod
+    def __transfer_assrt_subtitle(cls, sub_file, media_file):
+        """
+        转移Assrt字幕，文件名保留来源和语言，避免与其它字幕服务命名冲突。
+        """
+        file_ext = os.path.splitext(sub_file)[-1]
+        media_base = os.path.splitext(media_file)[0]
+        for sub_tag in cls.__assrt_subtitle_tags(sub_file):
+            new_sub_file = "%s%s%s" % (media_base, sub_tag, file_ext)
+            if not os.path.exists(new_sub_file):
+                return SystemUtils.copy(sub_file, new_sub_file)
+            try:
+                if os.path.getsize(new_sub_file) == os.path.getsize(sub_file):
+                    return 1
+            except OSError:
+                continue
+        return -1
+
+    @classmethod
+    def __assrt_subtitle_tags(cls, sub_file):
+        lang_tag = cls.__subtitle_language_tag(sub_file)
+        if lang_tag:
+            return [".assrt%s" % lang_tag] + [".assrt.%s%s" % (index, lang_tag) for index in range(1, 6)]
+        return [".assrt"] + [".assrt.%s" % index for index in range(1, 6)]
+
+    @staticmethod
+    def __subtitle_language_tag(sub_file):
+        file_name = os.path.basename(sub_file or "").lower()
+        if any(keyword in file_name for keyword in ["langchs", "zh-cn", "zh_cn", "chs", "简", "简中", "简体"]):
+            return ".chi.zh-cn"
+        if any(keyword in file_name for keyword in ["langcht", "zh-tw", "zh_tw", "cht", "繁", "繁中", "繁体"]):
+            return ".zh-tw"
+        if re.search(r"(^|[._\-\[\]() ])(eng|en|english)([._\-\[\]() ]|$)", file_name) \
+                or any(keyword in file_name for keyword in ["英文", "英语"]):
+            return ".eng"
+        if any(keyword in file_name for keyword in ["中文", "中字", "chinese", "zh", "中"]):
+            return ".chi"
+        return ""
 
     @staticmethod
     def __is_transfer_success(ret):

@@ -52,6 +52,7 @@ class FakeAssrt:
     def __init__(self):
         self.search_calls = []
         self.detail_calls = []
+        self.downloads = [{"url": "https://file.assrt.test/movie.srt?api=1", "filename": "movie.srt"}]
 
     def is_configured(self):
         return True
@@ -62,7 +63,7 @@ class FakeAssrt:
 
     def get_downloads(self, subtitle_id):
         self.detail_calls.append(subtitle_id)
-        return [{"url": "https://file.assrt.test/movie.srt?api=1", "filename": "movie.srt"}]
+        return self.downloads
 
 
 class AssrtClientTest(TestCase):
@@ -303,7 +304,7 @@ class SubtitleAssrtIntegrationTest(TestCase):
 
             self.assertTrue(success, message)
             self.assertEqual(fake_assrt.detail_calls, [602333])
-            output_path = os.path.join(temp_dir, "Movie.2024.chi.zh-cn.srt")
+            output_path = os.path.join(temp_dir, "Movie.2024.assrt.srt")
             self.assertTrue(os.path.exists(output_path))
             with open(output_path, "rb") as subtitle_file:
                 self.assertIn(b"hello", subtitle_file.read())
@@ -347,7 +348,58 @@ class SubtitleAssrtIntegrationTest(TestCase):
             self.assertTrue(success, message)
             self.assertEqual(fake_assrt.search_calls, [])
             self.assertEqual(fake_assrt.detail_calls, ["999001"])
-            output_path = os.path.join(temp_dir, "Movie.2024.chi.zh-cn.srt")
+            output_path = os.path.join(temp_dir, "Movie.2024.assrt.srt")
             self.assertTrue(os.path.exists(output_path))
             with open(output_path, "rb") as subtitle_file:
                 self.assertIn(b"selected", subtitle_file.read())
+
+    def test_download_selected_assrt_subtitle_keeps_source_and_language_specific_names(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fake_assrt = FakeAssrt()
+            fake_assrt.downloads = [
+                {"url": "https://file.assrt.test/chs.srt", "filename": "Obsession.2025.简中.srt"},
+                {"url": "https://file.assrt.test/cht.srt", "filename": "Obsession.2025.繁中.srt"},
+                {"url": "https://file.assrt.test/eng.srt", "filename": "Obsession.2025.eng.srt"},
+            ]
+            fake_download = FakeRequest([
+                FakeResponse(status_code=200, content=b"simplified"),
+                FakeResponse(status_code=200, content=b"traditional"),
+                FakeResponse(status_code=200, content=b"english"),
+            ])
+            subtitle_config = {
+                "server": "assrt",
+                "assrt": {
+                    "token": "token-123",
+                },
+            }
+            media_base = os.path.join(temp_dir, "Obsession.2026")
+
+            with patch("app.subtitle.Config", return_value=FakeConfig(temp_dir, subtitle_config)), \
+                    patch("app.subtitle.OpenSubtitles"), \
+                    patch("app.subtitle.Assrt", return_value=fake_assrt, create=True), \
+                    patch("app.subtitle.RequestUtils", return_value=fake_download):
+                commons.INSTANCES.clear()
+                success, message = Subtitle().download_subtitle([{
+                    "type": MediaType.MOVIE,
+                    "file": media_base,
+                    "file_ext": ".mkv",
+                    "name": "Obsession",
+                    "title": "Obsession",
+                    "year": 2026,
+                    "season": None,
+                    "episode": None,
+                    "bluray": False,
+                    "imdbid": "tt1234567",
+                }], assrt_subtitle_id="730890")
+
+            self.assertTrue(success, message)
+            self.assertIn("3 个字幕", message)
+            expected_files = {
+                "Obsession.2026.assrt.chi.zh-cn.srt": b"simplified",
+                "Obsession.2026.assrt.zh-tw.srt": b"traditional",
+                "Obsession.2026.assrt.eng.srt": b"english",
+            }
+            self.assertEqual(set(os.listdir(temp_dir)), set(expected_files.keys()))
+            for file_name, expected_content in expected_files.items():
+                with open(os.path.join(temp_dir, file_name), "rb") as subtitle_file:
+                    self.assertEqual(subtitle_file.read(), expected_content)
