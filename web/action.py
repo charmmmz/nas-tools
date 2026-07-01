@@ -4396,6 +4396,7 @@ class WebAction:
         """
         path = data.get("path")
         name = data.get("name")
+        mode = data.get("mode")
         media = Media().get_media_info(title=name)
         if not media or not media.tmdb_info:
             return {"code": -1, "msg": f"{name} 无法从TMDB查询到媒体信息"}
@@ -4412,7 +4413,29 @@ class WebAction:
                           "episode": media.begin_episode,
                           "bluray": False,
                           "imdbid": media.imdb_id}]
-        success, retmsg = Subtitle().download_subtitle(items=subtitle_item)
+        subtitle = Subtitle()
+        if mode == "download":
+            subtitle_id = data.get("subtitle_id")
+            if not subtitle_id:
+                return {"code": -1, "msg": "请选择要下载的字幕"}
+            success, retmsg = subtitle.download_subtitle(items=subtitle_item,
+                                                         assrt_subtitle_id=subtitle_id)
+            if success:
+                return {"code": 0, "msg": retmsg}
+            return {"code": -1, "msg": retmsg}
+        if subtitle.current_server() == "assrt":
+            success, retmsg, candidates = subtitle.search_assrt_subtitle_candidates(subtitle_item[0])
+            if success:
+                return {
+                    "code": 0,
+                    "msg": retmsg,
+                    "data": {
+                        "server": "assrt",
+                        "subtitles": candidates
+                    }
+                }
+            return {"code": -1, "msg": retmsg}
+        success, retmsg = subtitle.download_subtitle(items=subtitle_item)
         if success:
             return {"code": 0, "msg": retmsg}
         else:

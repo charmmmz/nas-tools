@@ -54,6 +54,24 @@
     </div>
   </div>
 </div>
+<div class="modal modal-blur fade" id="modal-assrt-subtitles" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title">选择字幕</h5>
+          <div class="text-muted small" id="assrt_subtitle_hint"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0">
+        <input type="hidden" id="assrt_subtitle_path">
+        <input type="hidden" id="assrt_subtitle_name">
+        <div class="list-group list-group-flush" id="assrt_subtitle_candidates"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="modal modal-blur fade" id="modal-mediafile-modify" tabindex="-1" role="dialog" aria-hidden="true"
      data-bs-backdrop="static" data-bs-keyboard="false">
   <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
@@ -270,6 +288,92 @@
   function mediafile_subtitle(name, id) {
     let path = $(`#mediafilepath_${id}`).val();
     ajax_post("download_subtitle", {path: path, name: name}, function (ret) {
+      if (ret.code == 0) {
+        if (ret.data && ret.data.server === "assrt") {
+          show_assrt_subtitle_modal(path, name, ret.data.subtitles, ret.msg);
+        } else {
+          show_success_modal(ret.msg, function () {
+            refresh_files();
+          });
+        }
+      } else {
+        show_fail_modal(`${ret.msg}！`);
+      }
+    });
+  }
+
+  function show_assrt_subtitle_modal(path, name, subtitles, message) {
+    $("#assrt_subtitle_path").val(path);
+    $("#assrt_subtitle_name").val(name);
+    $("#assrt_subtitle_hint").text(message || "");
+    const list = $("#assrt_subtitle_candidates");
+    list.empty();
+    for (let subtitle of subtitles || []) {
+      list.append(build_assrt_subtitle_candidate(subtitle));
+    }
+    $("#modal-assrt-subtitles").modal("show");
+  }
+
+  function build_assrt_subtitle_candidate(subtitle) {
+    const item = $("<div>").addClass("list-group-item");
+    const row = $("<div>").addClass("row align-items-center g-3");
+    const main = $("<div>").addClass("col");
+    const meta = $("<div>").addClass("text-muted small mt-1");
+    const files = (subtitle.files || []).filter(Boolean);
+    $("<div>").addClass("fw-semibold text-truncate")
+      .text(subtitle.name || subtitle.native_name || subtitle.id)
+      .appendTo(main);
+    if (subtitle.video_name || subtitle.native_name) {
+      $("<div>").addClass("text-muted small text-truncate")
+        .text(subtitle.video_name || subtitle.native_name)
+        .appendTo(main);
+    }
+    meta.text(assrt_subtitle_meta_text(subtitle));
+    meta.appendTo(main);
+    if (files.length > 0) {
+      $("<div>").addClass("text-muted small text-truncate mt-1")
+        .text(files.join(" / "))
+        .appendTo(main);
+    }
+    const action = $("<div>").addClass("col-auto");
+    $("<button>").addClass("btn btn-primary btn-sm")
+      .text("下载")
+      .on("click", function () {
+        download_assrt_subtitle(subtitle.id);
+      })
+      .appendTo(action);
+    row.append(main).append(action);
+    item.append(row);
+    return item;
+  }
+
+  function assrt_subtitle_meta_text(subtitle) {
+    const parts = [];
+    if (subtitle.language) {
+      parts.push(subtitle.language);
+    }
+    if (subtitle.format) {
+      parts.push(subtitle.format);
+    }
+    parts.push(`下载 ${subtitle.download_count || 0}`);
+    parts.push(`浏览 ${subtitle.view_count || 0}`);
+    parts.push(`评分 ${subtitle.vote_score || 0}`);
+    if (subtitle.upload_time) {
+      parts.push(subtitle.upload_time);
+    }
+    return parts.join(" · ");
+  }
+
+  function download_assrt_subtitle(subtitle_id) {
+    const path = $("#assrt_subtitle_path").val();
+    const name = $("#assrt_subtitle_name").val();
+    ajax_post("download_subtitle", {
+      path: path,
+      name: name,
+      mode: "download",
+      subtitle_id: subtitle_id
+    }, function (ret) {
+      $("#modal-assrt-subtitles").modal("hide");
       if (ret.code == 0) {
         show_success_modal(ret.msg, function () {
           refresh_files();

@@ -42,7 +42,18 @@ class Assrt:
                 return subtitles
         return []
 
-    def get_downloads(self, subtitle_id):
+    def search_candidates(self, item):
+        subtitles = self.search_subtitles(item)
+        candidates = []
+        for subtitle in subtitles[:self._search_count]:
+            subtitle_id = subtitle.get("id")
+            if not subtitle_id:
+                continue
+            details = self.get_subtitle_detail(subtitle_id)
+            candidates.append(self.__candidate_from_subtitle(subtitle, details[0] if details else None))
+        return candidates
+
+    def get_subtitle_detail(self, subtitle_id):
         if not self.is_configured() or not subtitle_id:
             return []
         payload = self.__get_json("/v1/sub/detail", params={
@@ -51,7 +62,12 @@ class Assrt:
         })
         if not payload:
             return []
-        subs = (payload.get("sub") or {}).get("subs") or []
+        return (payload.get("sub") or {}).get("subs") or []
+
+    def get_downloads(self, subtitle_id):
+        if not self.is_configured() or not subtitle_id:
+            return []
+        subs = self.get_subtitle_detail(subtitle_id)
         downloads = []
         for subtitle in subs:
             for file_item in subtitle.get("filelist") or []:
@@ -138,6 +154,53 @@ class Assrt:
     @classmethod
     def __sort_downloads(cls, downloads):
         return sorted(downloads, key=lambda download: cls.__text_rank(download.get("filename")))
+
+    @classmethod
+    def __candidate_from_subtitle(cls, subtitle, detail):
+        subtitle = subtitle or {}
+        detail = detail or {}
+        combined = dict(subtitle)
+        combined.update(detail)
+        subtitle_id = subtitle.get("id") or subtitle.get("fileid") or detail.get("id")
+        filename = combined.get("filename") or combined.get("sub_name") or ""
+        files = []
+        for file_item in combined.get("filelist") or []:
+            if not isinstance(file_item, dict):
+                continue
+            file_name = file_item.get("f")
+            if file_name:
+                files.append(file_name)
+        return {
+            "id": subtitle_id,
+            "name": subtitle.get("sub_name")
+            or combined.get("native_name")
+            or combined.get("title")
+            or filename
+            or str(subtitle_id),
+            "native_name": combined.get("native_name") or "",
+            "video_name": combined.get("videoname") or combined.get("m_videoname") or "",
+            "language": cls.__language_text(combined),
+            "format": combined.get("subtype") or os.path.splitext(filename)[-1].lstrip("."),
+            "upload_time": combined.get("upload_time") or "",
+            "download_count": combined.get("down_count") or combined.get("download_count") or 0,
+            "view_count": combined.get("view_count") or 0,
+            "vote_score": combined.get("vote_score") or 0,
+            "release_site": combined.get("release_site") or "",
+            "files": files[:8],
+        }
+
+    @staticmethod
+    def __language_text(subtitle):
+        lang = subtitle.get("lang") or {}
+        if isinstance(lang, dict) and lang.get("desc"):
+            return lang.get("desc")
+        for key in ["m_lang", "m_langn"]:
+            value = subtitle.get(key)
+            if isinstance(value, list):
+                return ", ".join([str(item) for item in value if item])
+            if value:
+                return str(value)
+        return ""
 
     @classmethod
     def __subtitle_rank(cls, subtitle):

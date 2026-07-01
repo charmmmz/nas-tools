@@ -66,11 +66,30 @@ class Subtitle:
             elif self._server == "opensubtitles":
                 self._opensubtitles_enable = subtitle.get("opensubtitles", {}).get("enable")
 
-    def download_subtitle(self, items, server=None):
+    def current_server(self):
+        return self._server
+
+    def search_assrt_subtitle_candidates(self, item):
+        if self._server != "assrt":
+            return False, "当前字幕服务不支持候选选择", []
+        if not self.assrt or not self.assrt.is_configured():
+            return False, "未配置Assrt Token", []
+        if not item or not item.get("name") or not item.get("file"):
+            return False, "参数有误", []
+        log.info("【Subtitle】开始从Assrt检索字幕候选: %s" % item.get("file"))
+        candidates = self.assrt.search_candidates(item)
+        if not candidates:
+            log.info("【Subtitle】%s 未检索到Assrt字幕" % item.get("name"))
+            return False, "%s 未检索到Assrt字幕" % item.get("name"), []
+        log.info("【Subtitle】Assrt返回字幕候选：%s" % len(candidates))
+        return True, "检索到 %s 个Assrt字幕候选" % len(candidates), candidates
+
+    def download_subtitle(self, items, server=None, assrt_subtitle_id=None):
         """
         字幕下载入口
         :param items: {"type":, "file", "file_ext":, "name":, "title", "year":, "season":, "episode":, "bluray":}
         :param server: 字幕下载服务器
+        :param assrt_subtitle_id: 手动选择的Assrt字幕ID
         :return: 是否成功，消息内容
         """
         if not items:
@@ -84,7 +103,7 @@ class Subtitle:
         elif _server == "chinesesubfinder":
             return self.__download_chinesesubfinder(items)
         elif _server == "assrt":
-            return self.__download_assrt(items)
+            return self.__download_assrt(items, subtitle_id=assrt_subtitle_id)
         return False, "未配置字幕下载器"
 
     def __search_opensubtitles(self, item):
@@ -267,7 +286,7 @@ class Subtitle:
         else:
             return False, ret_msg
 
-    def __download_assrt(self, items):
+    def __download_assrt(self, items, subtitle_id=None):
         """
         调用Assrt API下载字幕
         """
@@ -281,15 +300,18 @@ class Subtitle:
                 continue
             if not item.get("name") or not item.get("file"):
                 continue
-            cache_key = item.get("file") or item.get("name")
-            subtitles = subtitles_cache.get(cache_key)
-            if subtitles is None:
-                log.info("【Subtitle】开始从Assrt检索字幕: %s" % item.get("file"))
-                subtitles = self.assrt.search_subtitles(item)
-                subtitles_cache[cache_key] = subtitles or []
-                if not subtitles:
-                    log.info("【Subtitle】%s 未检索到Assrt字幕" % item.get("name"))
-                    ret_msg = "%s 未检索到Assrt字幕" % item.get("name")
+            if subtitle_id:
+                subtitles = [{"id": subtitle_id}]
+            else:
+                cache_key = item.get("file") or item.get("name")
+                subtitles = subtitles_cache.get(cache_key)
+                if subtitles is None:
+                    log.info("【Subtitle】开始从Assrt检索字幕: %s" % item.get("file"))
+                    subtitles = self.assrt.search_subtitles(item)
+                    subtitles_cache[cache_key] = subtitles or []
+                    if not subtitles:
+                        log.info("【Subtitle】%s 未检索到Assrt字幕" % item.get("name"))
+                        ret_msg = "%s 未检索到Assrt字幕" % item.get("name")
             if not subtitles:
                 continue
             subtitle_count = 0

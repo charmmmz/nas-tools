@@ -186,6 +186,80 @@ class AssrtClientTest(TestCase):
             "filename": "Obsession.2025.简中.srt",
         })
 
+    def test_search_candidates_enriches_results_with_detail_metadata(self):
+        request = FakeRequest([
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {
+                    "subs": [
+                        {
+                            "fileid": "730890",
+                            "sub_name": "痴迷.Obsession.2025.简繁英.rar",
+                            "m_langn": ["langeng", "langchs", "langcht"],
+                        },
+                        {
+                            "fileid": "730913",
+                            "sub_name": "痴迷.Obsession.2025.eng.srt",
+                            "m_langn": ["langeng"],
+                        },
+                    ]
+                }
+            }),
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {
+                    "subs": [{
+                        "id": 730890,
+                        "filename": "Obsession.2025.rar",
+                        "subtype": "srt",
+                        "down_count": 42,
+                        "view_count": 120,
+                        "vote_score": 8,
+                        "upload_time": "2026-07-01 12:00:00",
+                        "filelist": [
+                            {"f": "Obsession.2025.简中.srt"},
+                            {"f": "Obsession.2025.繁中.srt"},
+                        ],
+                    }]
+                }
+            }),
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {
+                    "subs": [{
+                        "id": 730913,
+                        "filename": "Obsession.2025.eng.srt",
+                        "subtype": "srt",
+                        "down_count": 5,
+                        "view_count": 9,
+                        "vote_score": 2,
+                    }]
+                }
+            }),
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        candidates = assrt.search_candidates({
+            "file": "/media/Obsession (2026) - 2160p WEB-DL HDR10 DV",
+            "name": "Obsession",
+            "title": "Obsession",
+            "year": 2026,
+        })
+
+        self.assertEqual(len(candidates), 2)
+        self.assertEqual(candidates[0]["id"], "730890")
+        self.assertEqual(candidates[0]["name"], "痴迷.Obsession.2025.简繁英.rar")
+        self.assertEqual(candidates[0]["download_count"], 42)
+        self.assertEqual(candidates[0]["view_count"], 120)
+        self.assertEqual(candidates[0]["vote_score"], 8)
+        self.assertEqual(candidates[0]["format"], "srt")
+        self.assertEqual(candidates[0]["files"], [
+            "Obsession.2025.简中.srt",
+            "Obsession.2025.繁中.srt",
+        ])
+        self.assertEqual(request.gets[1]["params"]["id"], "730890")
+        self.assertEqual(request.gets[2]["params"]["id"], "730913")
+
 
 class SubtitleAssrtIntegrationTest(TestCase):
     def tearDown(self):
@@ -233,3 +307,47 @@ class SubtitleAssrtIntegrationTest(TestCase):
             self.assertTrue(os.path.exists(output_path))
             with open(output_path, "rb") as subtitle_file:
                 self.assertIn(b"hello", subtitle_file.read())
+
+    def test_download_subtitle_can_use_selected_assrt_subtitle_id_without_searching(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fake_assrt = FakeAssrt()
+            fake_download = FakeRequest([
+                FakeResponse(
+                    status_code=200,
+                    content=b"1\n00:00:01,000 --> 00:00:02,000\nselected\n",
+                    headers={"content-disposition": 'filename="movie.srt"'},
+                )
+            ])
+            subtitle_config = {
+                "server": "assrt",
+                "assrt": {
+                    "token": "token-123",
+                },
+            }
+            media_base = os.path.join(temp_dir, "Movie.2024")
+
+            with patch("app.subtitle.Config", return_value=FakeConfig(temp_dir, subtitle_config)), \
+                    patch("app.subtitle.OpenSubtitles"), \
+                    patch("app.subtitle.Assrt", return_value=fake_assrt, create=True), \
+                    patch("app.subtitle.RequestUtils", return_value=fake_download):
+                commons.INSTANCES.clear()
+                success, message = Subtitle().download_subtitle([{
+                    "type": MediaType.MOVIE,
+                    "file": media_base,
+                    "file_ext": ".mkv",
+                    "name": "Movie",
+                    "title": "Movie",
+                    "year": 2024,
+                    "season": None,
+                    "episode": None,
+                    "bluray": False,
+                    "imdbid": "tt1234567",
+                }], assrt_subtitle_id="999001")
+
+            self.assertTrue(success, message)
+            self.assertEqual(fake_assrt.search_calls, [])
+            self.assertEqual(fake_assrt.detail_calls, ["999001"])
+            output_path = os.path.join(temp_dir, "Movie.2024.chi.zh-cn.srt")
+            self.assertTrue(os.path.exists(output_path))
+            with open(output_path, "rb") as subtitle_file:
+                self.assertIn(b"selected", subtitle_file.read())

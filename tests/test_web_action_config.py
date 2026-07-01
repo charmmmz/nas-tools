@@ -1,6 +1,8 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.utils.types import MediaType
 from web.action import WebAction
 
 
@@ -26,6 +28,36 @@ class FakeSubtitle:
         self.__class__.init_calls += 1
 
 
+class FakeSubtitleSelector:
+    def __init__(self):
+        self.download_calls = []
+
+    def current_server(self):
+        return "assrt"
+
+    def search_assrt_subtitle_candidates(self, item):
+        return True, "", [{
+            "id": "730890",
+            "name": "痴迷.Obsession.2025.简繁英.rar",
+            "download_count": 42,
+        }]
+
+    def download_subtitle(self, items, assrt_subtitle_id=None):
+        self.download_calls.append({
+            "items": items,
+            "assrt_subtitle_id": assrt_subtitle_id,
+        })
+        return True, "下载完成"
+
+
+class FakeMediaFactory:
+    def __init__(self, media):
+        self.media = media
+
+    def get_media_info(self, title):
+        return self.media
+
+
 class WebActionConfigTest(unittest.TestCase):
 
     def test_update_subtitle_config_reloads_subtitle_singleton(self):
@@ -44,6 +76,59 @@ class WebActionConfigTest(unittest.TestCase):
         self.assertEqual(fake_config.saved_config["subtitle"]["server"], "assrt")
         self.assertEqual(fake_config.saved_config["subtitle"]["assrt"]["token"], "token-123")
         self.assertEqual(FakeSubtitle.init_calls, 1)
+
+    def test_download_subtitle_returns_assrt_candidates_for_manual_selection(self):
+        media = SimpleNamespace(
+            type=MediaType.MOVIE,
+            tmdb_info={"id": 123},
+            imdb_id="tt1234567",
+            en_name="Obsession",
+            cn_name="痴迷",
+            title="痴迷",
+            year=2026,
+            begin_season=None,
+            begin_episode=None,
+        )
+        fake_subtitle = FakeSubtitleSelector()
+
+        with patch("web.action.Media", return_value=FakeMediaFactory(media)), \
+                patch("web.action.Subtitle", return_value=fake_subtitle):
+            result = WebAction._WebAction__download_subtitle({
+                "path": "/video/Obsession (2026)/Obsession.mkv",
+                "name": "Obsession.mkv",
+            })
+
+        self.assertEqual(result["code"], 0)
+        self.assertEqual(result["data"]["server"], "assrt")
+        self.assertEqual(result["data"]["subtitles"][0]["id"], "730890")
+        self.assertEqual(result["data"]["subtitles"][0]["download_count"], 42)
+        self.assertEqual(fake_subtitle.download_calls, [])
+
+    def test_download_subtitle_downloads_selected_assrt_candidate(self):
+        media = SimpleNamespace(
+            type=MediaType.MOVIE,
+            tmdb_info={"id": 123},
+            imdb_id="tt1234567",
+            en_name="Obsession",
+            cn_name="痴迷",
+            title="痴迷",
+            year=2026,
+            begin_season=None,
+            begin_episode=None,
+        )
+        fake_subtitle = FakeSubtitleSelector()
+
+        with patch("web.action.Media", return_value=FakeMediaFactory(media)), \
+                patch("web.action.Subtitle", return_value=fake_subtitle):
+            result = WebAction._WebAction__download_subtitle({
+                "path": "/video/Obsession (2026)/Obsession.mkv",
+                "name": "Obsession.mkv",
+                "mode": "download",
+                "subtitle_id": "730890",
+            })
+
+        self.assertEqual(result, {"code": 0, "msg": "下载完成"})
+        self.assertEqual(fake_subtitle.download_calls[0]["assrt_subtitle_id"], "730890")
 
 
 if __name__ == "__main__":
