@@ -92,6 +92,45 @@ class AssrtClientTest(TestCase):
         self.assertEqual(request.gets[0]["params"]["is_file"], 1)
         self.assertEqual(request.gets[0]["params"]["no_muxer"], 1)
 
+    def test_search_falls_back_to_title_and_normalizes_fileid(self):
+        request = FakeRequest([
+            FakeResponse(payload={"status": 0, "sub": {"subs": []}}),
+            FakeResponse(payload={"status": 0, "sub": {"subs": []}}),
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {
+                    "subs": [
+                        {
+                            "fileid": "730913",
+                            "m_langn": ["langeng"],
+                            "sub_name": "Obsession.2025.eng.srt",
+                        },
+                        {
+                            "fileid": "730890",
+                            "m_langn": ["langeng", "langchs", "langcht"],
+                            "sub_name": "Obsession.2025.chs.cht.eng.rar",
+                        },
+                    ]
+                }
+            }),
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        result = assrt.search_subtitles({
+            "file": "/media/Obsession (2026) - 2160p WEB-DL HDR10 DV",
+            "name": "Obsession",
+            "title": "Obsession",
+            "year": 2026,
+        })
+
+        self.assertEqual([call["params"]["q"] for call in request.gets], [
+            "Obsession (2026) - 2160p WEB-DL HDR10 DV",
+            "Obsession 2026",
+            "Obsession",
+        ])
+        self.assertEqual(result[0]["id"], "730890")
+        self.assertEqual(result[1]["id"], "730913")
+
     def test_detail_prefers_supported_filelist_downloads(self):
         request = FakeRequest([
             FakeResponse(payload={
@@ -119,6 +158,33 @@ class AssrtClientTest(TestCase):
         }])
         self.assertEqual(request.gets[0]["url"], "https://api.assrt.net/v1/sub/detail")
         self.assertEqual(request.gets[0]["params"]["id"], 602333)
+
+    def test_detail_prefers_chinese_filelist_downloads(self):
+        request = FakeRequest([
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {
+                    "subs": [{
+                        "id": 730890,
+                        "url": "https://file.assrt.test/archive.rar?api=1",
+                        "filename": "archive.rar",
+                        "filelist": [
+                            {"f": "Obsession.2025.eng.srt", "url": "https://file.assrt.test/eng.srt"},
+                            {"f": "Obsession.2025.简中.srt", "url": "https://file.assrt.test/chs.srt"},
+                            {"f": "Obsession.2025.繁中.srt", "url": "https://file.assrt.test/cht.srt"},
+                        ],
+                    }]
+                }
+            })
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        downloads = assrt.get_downloads(730890)
+
+        self.assertEqual(downloads[0], {
+            "url": "https://file.assrt.test/chs.srt",
+            "filename": "Obsession.2025.简中.srt",
+        })
 
 
 class SubtitleAssrtIntegrationTest(TestCase):
