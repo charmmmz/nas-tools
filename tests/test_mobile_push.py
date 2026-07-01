@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 
 from app.mobile_push import (
@@ -90,6 +91,8 @@ class MobilePushTest(TestCase):
             speed="down 1MB/s",
             state="Downloading",
             progress=42,
+            media_info_text="2026 · 2160p · WEB-DL · HEVC · Atmos TrueHD 7.1",
+            poster_url="https://image.example/poster.jpg",
         )
 
         self.assertEqual(payload["aps"]["event"], "update")
@@ -97,6 +100,11 @@ class MobilePushTest(TestCase):
         self.assertEqual(payload["aps"]["content-state"]["speedText"], "down 1MB/s")
         self.assertEqual(payload["aps"]["content-state"]["state"], "Downloading")
         self.assertEqual(payload["aps"]["content-state"]["progress"], 42)
+        self.assertEqual(
+            payload["aps"]["content-state"]["mediaInfoText"],
+            "2026 · 2160p · WEB-DL · HEVC · Atmos TrueHD 7.1"
+        )
+        self.assertEqual(payload["aps"]["content-state"]["posterURLString"], "https://image.example/poster.jpg")
         self.assertIn("timestamp", payload["aps"])
 
     def test_live_activity_end_payload_uses_final_content_state(self):
@@ -291,6 +299,108 @@ class MobilePushTest(TestCase):
         self.assertEqual(store.updated_activity_ids, ["activity-1"])
         self.assertEqual(sender.alert_titles, [])
 
+    def test_download_monitor_uses_recognized_title_and_media_info_for_live_activity(self):
+        store = FakeActivityStore([
+            activity_record(download_id="hash-1", last_payload="")
+        ])
+        downloader = FakeDownloader([
+            {
+                "id": "hash-1",
+                "name": "Raw.File.Name.2026.2160p.WEB-DL.mkv",
+                "title": "",
+                "year": "2026",
+                "progress": 35,
+                "state": "Downloading",
+                "speed": "down 1MB/s",
+                "respix": "2160p",
+                "restype": "WEB-DL",
+                "video_codec": "HEVC",
+                "audio_codec": "Atmos TrueHD 7.1",
+                "image": "https://image.example/poster.jpg",
+            }
+        ])
+        sender = FakeAPNsSender()
+
+        MobileDownloadMonitor(store=store, downloader=downloader, sender=sender).run_once()
+
+        content_state = sender.live_activity_payloads[0]["aps"]["content-state"]
+        self.assertEqual(content_state["title"], "NASTOOL 下载")
+        self.assertNotIn("Raw.File.Name", content_state["title"])
+        self.assertEqual(content_state["mediaInfoText"], "2026 · 2160p · WEB-DL · Atmos TrueHD 7.1")
+        self.assertEqual(content_state["posterURLString"], "https://image.example/poster.jpg")
+
+    def test_download_monitor_merges_saved_identity_before_live_activity_update(self):
+        store = FakeActivityStore([
+            activity_record(download_id="hash-1", last_payload="")
+        ])
+        downloader = FakeDownloader([
+            {
+                "id": "hash-1",
+                "name": "The.Bank.Job.2008.1080p.BDRip.x265.mkv",
+                "progress": 50,
+                "state": "Downloading",
+                "speed": "↓0B/s ↑0B/s 100天",
+            }
+        ])
+        sender = FakeAPNsSender()
+        monitor = MobileDownloadMonitor(store=store, downloader=downloader, sender=sender)
+        monitor.dbhelper = FakeDownloadIdentityDb([
+            SimpleNamespace(
+                DOWNLOAD_ID="hash-1",
+                TORRENT_NAME="The.Bank.Job.2008.1080p.BDRip.x265.mkv",
+                TMDBID="8848",
+                TYPE="MOV",
+                TITLE="The Bank Job",
+                YEAR="2008",
+                POSTER="https://image.tmdb.org/t/p/w500/bfXjFTytfFTdo9WeO7lYqzkHG7g.jpg",
+                IMAGE="",
+                OVERVIEW="",
+                RESPIX="1080p",
+                RESTYPE="BDRip",
+                EFFECT="",
+                VIDEO_CODEC="x265",
+                AUDIO_CODEC="EAC3 5.1",
+            )
+        ])
+
+        monitor.run_once()
+
+        content_state = sender.live_activity_payloads[0]["aps"]["content-state"]
+        self.assertEqual(content_state["title"], "The Bank Job (2008)")
+        self.assertEqual(
+            content_state["posterURLString"],
+            "https://image.tmdb.org/t/p/w500/bfXjFTytfFTdo9WeO7lYqzkHG7g.jpg"
+        )
+        self.assertEqual(content_state["mediaInfoText"], "2008 · 1080p · BDRip · EAC3 5.1")
+
+    def test_download_monitor_falls_back_to_media_recognition_for_live_activity_update(self):
+        store = FakeActivityStore([
+            activity_record(download_id="hash-1", last_payload="")
+        ])
+        downloader = FakeDownloader([
+            {
+                "id": "hash-1",
+                "name": "The Bank Job (2008) (1080p BDRip x265 10bit EAC3 5.1).mkv",
+                "progress": 50,
+                "state": "Downloading",
+                "speed": "↓0B/s ↑0B/s 100天",
+            }
+        ])
+        sender = FakeAPNsSender()
+        monitor = MobileDownloadMonitor(store=store, downloader=downloader, sender=sender)
+        monitor.dbhelper = FakeDownloadIdentityDb([])
+        monitor.media_handler = FakeMediaHandler(FakeMediaInfo())
+
+        monitor.run_once()
+
+        content_state = sender.live_activity_payloads[0]["aps"]["content-state"]
+        self.assertEqual(content_state["title"], "The Bank Job (2008)")
+        self.assertEqual(
+            content_state["posterURLString"],
+            "https://image.tmdb.org/t/p/w500/bfXjFTytfFTdo9WeO7lYqzkHG7g.jpg"
+        )
+        self.assertEqual(content_state["mediaInfoText"], "2008 · 1080p · BDRip")
+
     def test_download_monitor_honors_disabled_live_activity_updates(self):
         store = FakeActivityStore([
             activity_record(download_id="hash-1", last_payload="")
@@ -476,14 +586,60 @@ class FakeDownloader:
         return self.tasks
 
 
+class FakeDownloadIdentityDb:
+    def __init__(self, records):
+        self.records = records
+        self.queries = []
+
+    def get_download_media_identities(self, download_ids=None, torrent_names=None):
+        self.queries.append((download_ids, torrent_names))
+        return self.records
+
+
+class FakeMediaInfo:
+    tmdb_info = {"id": 8848}
+    tmdb_id = "8848"
+    type = "MOV"
+    year = "2008"
+    resource_pix = "1080p"
+    resource_type = "BDRip"
+    resource_effect = ""
+    video_encode = "X265 10bit"
+    audio_encode = ""
+
+    def get_name(self):
+        return "The Bank Job"
+
+    def get_title_string(self):
+        return "The Bank Job (2008)"
+
+    def get_season_episode_string(self):
+        return ""
+
+    def get_poster_image(self):
+        return "https://image.tmdb.org/t/p/w500/bfXjFTytfFTdo9WeO7lYqzkHG7g.jpg"
+
+
+class FakeMediaHandler:
+    def __init__(self, media_info):
+        self.media_info = media_info
+        self.titles = []
+
+    def get_media_info(self, title):
+        self.titles.append(title)
+        return self.media_info
+
+
 class FakeAPNsSender:
     def __init__(self):
         self.live_activity_events = []
+        self.live_activity_payloads = []
         self.alert_titles = []
         self.alert_tokens = []
 
     def send_live_activity(self, activity_token, payload):
         self.live_activity_events.append(payload["aps"]["event"])
+        self.live_activity_payloads.append(payload)
         return APNsResponse(status_code=200)
 
     def send_alert(self, device_token, payload):

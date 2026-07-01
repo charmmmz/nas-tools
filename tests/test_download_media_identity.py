@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import json
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -41,6 +42,10 @@ class DownloadMediaIdentitySchemaTest(TestCase):
         self.assertIn("DOWNLOAD_ID", columns)
         self.assertIn("TORRENT_NAME", columns)
         self.assertIn("TMDBID", columns)
+        self.assertIn("RESPIX", columns)
+        self.assertIn("RESTYPE", columns)
+        self.assertIn("VIDEO_CODEC", columns)
+        self.assertIn("AUDIO_CODEC", columns)
         self.assertIn("ix_DOWNLOAD_MEDIA_IDENTITY_DOWNLOAD_ID", indexes)
         self.assertIn("ix_DOWNLOAD_MEDIA_IDENTITY_TORRENT_NAME", indexes)
 
@@ -66,6 +71,15 @@ class DownloadMediaIdentityHelperTest(TestCase):
             POSTER="/poster.jpg",
             IMAGE="/backdrop.jpg",
             OVERVIEW="Overview text",
+            RES_TYPE=json.dumps({
+                "respix": "2160p",
+                "restype": "WEB-DL",
+                "reseffect": "HDR",
+                "video_encode": "HEVC"
+            }),
+            SEARCH_META=json.dumps({
+                "audio_codec": "Atmos TrueHD 7.1"
+            }),
         )
 
         payload = build_download_media_identity_payload(search_result, download_result=True)
@@ -80,6 +94,11 @@ class DownloadMediaIdentityHelperTest(TestCase):
         self.assertEqual(payload["image"], "/backdrop.jpg")
         self.assertEqual(payload["search_id"], "search-1")
         self.assertEqual(payload["search_result_id"], "12")
+        self.assertEqual(payload["respix"], "2160p")
+        self.assertEqual(payload["restype"], "WEB-DL")
+        self.assertEqual(payload["effect"], "HDR")
+        self.assertEqual(payload["video_codec"], "HEVC")
+        self.assertEqual(payload["audio_codec"], "Atmos TrueHD 7.1")
 
     def test_index_finds_identity_by_download_id_then_torrent_name(self):
         by_id = SimpleNamespace(
@@ -92,6 +111,11 @@ class DownloadMediaIdentityHelperTest(TestCase):
             POSTER="/id.jpg",
             IMAGE="",
             OVERVIEW="",
+            RESPIX="1080p",
+            RESTYPE="WEB-DL",
+            VIDEO_CODEC="H264",
+            AUDIO_CODEC="AAC",
+            EFFECT="",
         )
         by_name = SimpleNamespace(
             DOWNLOAD_ID="",
@@ -103,6 +127,11 @@ class DownloadMediaIdentityHelperTest(TestCase):
             POSTER="/poster.jpg",
             IMAGE="/backdrop.jpg",
             OVERVIEW="Overview text",
+            RESPIX="2160p",
+            RESTYPE="WEB-DL",
+            VIDEO_CODEC="HEVC",
+            AUDIO_CODEC="Atmos TrueHD 7.1",
+            EFFECT="HDR",
         )
         index = build_download_identity_index([by_id, by_name])
 
@@ -135,6 +164,11 @@ class DownloadMediaIdentityHelperTest(TestCase):
             POSTER="/poster.jpg",
             IMAGE="/backdrop.jpg",
             OVERVIEW="Overview text",
+            RESPIX="2160p",
+            RESTYPE="WEB-DL",
+            VIDEO_CODEC="HEVC",
+            AUDIO_CODEC="Atmos TrueHD 7.1",
+            EFFECT="HDR",
         )
 
         merge_download_identity(torrent, identity)
@@ -148,6 +182,11 @@ class DownloadMediaIdentityHelperTest(TestCase):
         self.assertEqual(torrent["image"], "/poster.jpg")
         self.assertEqual(torrent["backdrop"], "/backdrop.jpg")
         self.assertEqual(torrent["overview"], "Overview text")
+        self.assertEqual(torrent["respix"], "2160p")
+        self.assertEqual(torrent["restype"], "WEB-DL")
+        self.assertEqual(torrent["effect"], "HDR")
+        self.assertEqual(torrent["video_codec"], "HEVC")
+        self.assertEqual(torrent["audio_codec"], "Atmos TrueHD 7.1")
 
 
 class DownloadMediaIdentityWiringTest(TestCase):

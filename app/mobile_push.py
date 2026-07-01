@@ -182,17 +182,45 @@ def build_live_activity_registration_response(registered, config):
     }
 
 
-def build_content_state(title, speed, state, progress):
+def build_live_activity_media_info_text(task):
+    """
+    Build a compact media technical summary for Live Activity display.
+    """
+    if not isinstance(task, dict):
+        return ""
+    parts = [
+        task.get("year"),
+        task.get("respix") or task.get("pix"),
+        task.get("restype"),
+        task.get("effect") or task.get("reseffect"),
+        task.get("audio_codec") or task.get("audio_encode"),
+    ]
+    return " · ".join([str(part).strip() for part in parts if str(part or "").strip()])
+
+
+def live_activity_display_title(task):
+    """
+    Live Activities should prefer recognized media names and avoid raw torrent filenames.
+    """
+    if not isinstance(task, dict):
+        return "NASTOOL 下载"
+    return str(task.get("title") or "").strip() or "NASTOOL 下载"
+
+
+def build_content_state(title, speed, state, progress, media_info_text="", poster_url=""):
     return {
         "title": title or "NASTOOL 下载",
         "speedText": speed or "",
         "state": state or "",
         "progress": clamp_progress(progress),
+        "mediaInfoText": media_info_text or "",
+        "posterURLString": poster_url or "",
         "updatedAt": time.time()
     }
 
 
-def build_live_activity_payload(event, title, speed, state, progress, timestamp=None):
+def build_live_activity_payload(event, title, speed, state, progress, timestamp=None,
+                                media_info_text="", poster_url=""):
     if event not in ["update", "end"]:
         raise ValueError("event must be update or end")
     payload = {
@@ -203,7 +231,9 @@ def build_live_activity_payload(event, title, speed, state, progress, timestamp=
                 title=title,
                 speed=speed,
                 state=state,
-                progress=progress
+                progress=progress,
+                media_info_text=media_info_text,
+                poster_url=poster_url
             )
         }
     }

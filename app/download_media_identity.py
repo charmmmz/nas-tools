@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import datetime
+import json
 import sqlite3
 
 from app.search_result_scope import normalize_media_type
@@ -27,6 +28,11 @@ def ensure_download_media_identity_schema(db_location):
                 POSTER TEXT,
                 IMAGE TEXT,
                 OVERVIEW TEXT,
+                RESPIX TEXT,
+                RESTYPE TEXT,
+                EFFECT TEXT,
+                VIDEO_CODEC TEXT,
+                AUDIO_CODEC TEXT,
                 SEARCH_ID TEXT,
                 SEARCH_RESULT_ID TEXT,
                 CREATE_TIME TEXT,
@@ -34,6 +40,13 @@ def ensure_download_media_identity_schema(db_location):
                 PRIMARY KEY (ID)
             )
         """)
+        _ensure_columns(conn, "DOWNLOAD_MEDIA_IDENTITY", {
+            "RESPIX": "ALTER TABLE DOWNLOAD_MEDIA_IDENTITY ADD COLUMN RESPIX TEXT",
+            "RESTYPE": "ALTER TABLE DOWNLOAD_MEDIA_IDENTITY ADD COLUMN RESTYPE TEXT",
+            "EFFECT": "ALTER TABLE DOWNLOAD_MEDIA_IDENTITY ADD COLUMN EFFECT TEXT",
+            "VIDEO_CODEC": "ALTER TABLE DOWNLOAD_MEDIA_IDENTITY ADD COLUMN VIDEO_CODEC TEXT",
+            "AUDIO_CODEC": "ALTER TABLE DOWNLOAD_MEDIA_IDENTITY ADD COLUMN AUDIO_CODEC TEXT",
+        })
         conn.execute("""
             CREATE INDEX IF NOT EXISTS ix_DOWNLOAD_MEDIA_IDENTITY_DOWNLOAD_ID
             ON DOWNLOAD_MEDIA_IDENTITY (DOWNLOAD_ID)
@@ -72,6 +85,7 @@ def build_download_media_identity_payload(search_result, download_result=None):
     """
     Build a DbHelper-friendly payload from a SEARCH_RESULT_INFO row.
     """
+    metadata = _metadata_from_search_result(search_result)
     return {
         "download_id": extract_download_id(download_result),
         "torrent_name": _value(search_result, "TORRENT_NAME", "torrent_name"),
@@ -82,6 +96,11 @@ def build_download_media_identity_payload(search_result, download_result=None):
         "poster": _value(search_result, "POSTER", "poster"),
         "image": _value(search_result, "IMAGE", "image"),
         "overview": _value(search_result, "OVERVIEW", "overview"),
+        "respix": metadata.get("respix", ""),
+        "restype": metadata.get("restype", ""),
+        "effect": metadata.get("effect", ""),
+        "video_codec": metadata.get("video_codec", ""),
+        "audio_codec": metadata.get("audio_codec", ""),
         "search_id": _value(search_result, "SEARCH_ID", "search_id"),
         "search_result_id": _value(search_result, "ID", "id"),
         "create_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -135,6 +154,11 @@ def merge_download_identity(torrent, identity):
     poster = _value(identity, "POSTER", "poster")
     backdrop = _value(identity, "IMAGE", "image")
     overview = _value(identity, "OVERVIEW", "overview")
+    respix = _value(identity, "RESPIX", "respix")
+    restype = _value(identity, "RESTYPE", "restype")
+    effect = _value(identity, "EFFECT", "effect")
+    video_codec = _value(identity, "VIDEO_CODEC", "video_codec")
+    audio_codec = _value(identity, "AUDIO_CODEC", "audio_codec")
 
     if tmdbid:
         torrent["tmdbid"] = tmdbid
@@ -151,6 +175,16 @@ def merge_download_identity(torrent, identity):
         torrent["backdrop"] = backdrop
     if overview:
         torrent["overview"] = overview
+    if respix:
+        torrent["respix"] = respix
+    if restype:
+        torrent["restype"] = restype
+    if effect:
+        torrent["effect"] = effect
+    if video_codec:
+        torrent["video_codec"] = video_codec
+    if audio_codec:
+        torrent["audio_codec"] = audio_codec
     return torrent
 
 
@@ -173,6 +207,74 @@ def _value(source, *keys):
         value = _clean(value)
         if value:
             return value
+    return ""
+
+
+def _ensure_columns(conn, table_name, column_sql):
+    columns = {
+        row[1]
+        for row in conn.execute("PRAGMA table_info('%s')" % table_name)
+    }
+    for column, sql in column_sql.items():
+        if column not in columns:
+            conn.execute(sql)
+
+
+def _metadata_from_search_result(search_result):
+    res_type = _decode_json(_value(search_result, "RES_TYPE", "res_type"))
+    search_meta = _decode_json(_value(search_result, "SEARCH_META", "search_meta"))
+    torrent_name = _value(search_result, "TORRENT_NAME", "torrent_name")
+    metadata = {
+        "respix": _first_value(res_type.get("respix"), search_meta.get("respix"), search_meta.get("pix"),
+                              ""),
+        "restype": _first_value(res_type.get("restype"), search_meta.get("restype"), ""),
+        "effect": _first_value(res_type.get("reseffect"), res_type.get("effect"), search_meta.get("effect"),
+                               ""),
+        "video_codec": _first_value(res_type.get("video_encode"), res_type.get("video_codec"),
+                                    search_meta.get("video_codec"), ""),
+        "audio_codec": _first_value(res_type.get("audio_encode"), res_type.get("audio_codec"),
+                                    search_meta.get("audio_codec"), ""),
+    }
+    if any(not value for value in metadata.values()):
+        parsed = _parse_media_metadata(torrent_name)
+        for key, value in parsed.items():
+            if not metadata.get(key) and value:
+                metadata[key] = value
+    return metadata
+
+
+def _decode_json(value):
+    if not value:
+        return {}
+    try:
+        decoded = json.loads(value)
+    except (TypeError, ValueError):
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
+
+
+def _parse_media_metadata(title):
+    if not title:
+        return {}
+    try:
+        from app.media.meta import MetaInfo
+        media_info = MetaInfo(title=title)
+    except BaseException:
+        return {}
+    return {
+        "respix": _clean(getattr(media_info, "resource_pix", None)),
+        "restype": _clean(getattr(media_info, "resource_type", None)),
+        "effect": _clean(getattr(media_info, "resource_effect", None)),
+        "video_codec": _clean(getattr(media_info, "video_encode", None)),
+        "audio_codec": _clean(getattr(media_info, "audio_encode", None)),
+    }
+
+
+def _first_value(*values):
+    for value in values:
+        cleaned = _clean(value)
+        if cleaned:
+            return cleaned
     return ""
 
 

@@ -1597,10 +1597,14 @@ class DbHelper:
         if not media_info.title or not media_info.tmdb_id:
             return
         if self.is_exists_download_history(media_info.title, media_info.tmdb_id, media_info.type.value):
-            self._db.query(DOWNLOADHISTORY).filter(DOWNLOADHISTORY.TITLE == media_info.title,
-                                                   DOWNLOADHISTORY.TMDBID == media_info.tmdb_id,
+            self._db.query(DOWNLOADHISTORY).filter(DOWNLOADHISTORY.TMDBID == media_info.tmdb_id,
                                                    DOWNLOADHISTORY.TYPE == media_info.type.value).update(
                 {
+                    "TITLE": media_info.title,
+                    "YEAR": media_info.year,
+                    "VOTE": media_info.vote_average,
+                    "POSTER": media_info.get_poster_image(),
+                    "OVERVIEW": media_info.overview,
                     "TORRENT": media_info.org_string,
                     "ENCLOSURE": media_info.enclosure,
                     "DESC": media_info.description,
@@ -1648,6 +1652,11 @@ class DbHelper:
             "POSTER": payload.get("poster"),
             "IMAGE": payload.get("image"),
             "OVERVIEW": payload.get("overview"),
+            "RESPIX": payload.get("respix"),
+            "RESTYPE": payload.get("restype"),
+            "EFFECT": payload.get("effect"),
+            "VIDEO_CODEC": payload.get("video_codec"),
+            "AUDIO_CODEC": payload.get("audio_codec"),
             "SEARCH_ID": payload.get("search_id"),
             "SEARCH_RESULT_ID": payload.get("search_result_id"),
             "CREATE_TIME": payload.get("create_time") or time.strftime('%Y-%m-%d %H:%M:%S',
