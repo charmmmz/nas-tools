@@ -77,9 +77,164 @@ final class SettingsStore {
     }
 }
 
+enum SettingsTab: String, CaseIterable, Identifiable, Equatable {
+    case account
+    case notifications
+    case status
+    case downloads
+
+    static let defaultTab: SettingsTab = .account
+
+    var id: String { rawValue }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .account:
+            return "Account"
+        case .notifications:
+            return "Notifications"
+        case .status:
+            return "Status"
+        case .downloads:
+            return "Downloads"
+        }
+    }
+
+    var title: String {
+        accessibilityLabel
+    }
+
+    var systemImageName: String {
+        switch self {
+        case .notifications:
+            return "bell.badge"
+        case .account:
+            return "person.crop.circle"
+        case .status:
+            return "link.circle"
+        case .downloads:
+            return "arrow.down.circle"
+        }
+    }
+
+    var requiresLoadedSettings: Bool {
+        self != .account
+    }
+}
+
+struct SettingsTabBarPresentation: Equatable {
+    enum Placement: Equatable {
+        case standalone
+    }
+
+    enum Shape: Equatable {
+        case capsule
+    }
+
+    let placement: Placement
+    let shape: Shape
+    let usesLiquidGlassWhenAvailable: Bool
+
+    static let current = SettingsTabBarPresentation(
+        placement: .standalone,
+        shape: .capsule,
+        usesLiquidGlassWhenAvailable: true
+    )
+}
+
+enum SettingsStatusSection: Equatable, Identifiable {
+    case serviceGroup(SettingsServiceStatusGroup)
+    case externalAPIs([MobileExternalService])
+
+    static func sections(for settings: MobileSettings) -> [SettingsStatusSection] {
+        var sections = SettingsServiceStatusGroup.groups(for: settings.serviceStatus)
+            .map(SettingsStatusSection.serviceGroup)
+        if !settings.externalServices.isEmpty {
+            sections.append(.externalAPIs(settings.externalServices))
+        }
+        return sections
+    }
+
+    var id: String {
+        switch self {
+        case .serviceGroup(let group):
+            return "service-\(group.group)"
+        case .externalAPIs:
+            return "external-apis"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .serviceGroup(let group):
+            return group.title
+        case .externalAPIs:
+            return "External APIs"
+        }
+    }
+}
+
+struct SettingsServiceStatusGroup: Equatable {
+    let group: String
+    let title: String
+    let services: [MobileServiceStatus]
+
+    static func groups(for services: [MobileServiceStatus]) -> [SettingsServiceStatusGroup] {
+        let grouped = Dictionary(grouping: services, by: \.group)
+        return grouped.keys
+            .sorted { lhs, rhs in
+                let leftPriority = priority(for: lhs)
+                let rightPriority = priority(for: rhs)
+                if leftPriority == rightPriority {
+                    return title(for: lhs) < title(for: rhs)
+                }
+                return leftPriority < rightPriority
+            }
+            .map { group in
+                SettingsServiceStatusGroup(
+                    group: group,
+                    title: title(for: group),
+                    services: grouped[group] ?? []
+                )
+            }
+    }
+
+    private static func priority(for group: String) -> Int {
+        switch group {
+        case "downloaders":
+            return 0
+        case "indexers":
+            return 1
+        case "mediaservers":
+            return 2
+        default:
+            return 100
+        }
+    }
+
+    private static func title(for group: String) -> String {
+        switch group {
+        case "downloaders":
+            return "Downloaders"
+        case "indexers":
+            return "Indexers"
+        case "mediaservers":
+            return "Media Servers"
+        default:
+            return group
+                .split(separator: ".")
+                .flatMap { $0.split(separator: "_") }
+                .flatMap { $0.split(separator: "-") }
+                .map { $0.capitalized }
+                .joined(separator: " ")
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(SessionStore.self) private var sessionStore
     private let injectedAPI: (any SettingsAPI)?
+    @State private var selectedTab = SettingsTab.defaultTab
     @State private var store: SettingsStore?
 
     init(api: (any SettingsAPI)? = nil) {
@@ -87,51 +242,46 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            if let credentials = sessionStore.credentials {
-                Section("Account") {
-                    LabeledContent("Server", value: credentials.serverURL.absoluteString)
-                    LabeledContent("Username", value: credentials.username)
-                }
-            }
+        VStack(spacing: 0) {
+            SettingsTabBar(selection: $selectedTab)
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
 
-            if let store {
-                if let errorMessage = store.errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
+            Form {
+                if let store {
+                    if let errorMessage = store.errorMessage {
+                        Section {
+                            Text(errorMessage)
+                                .foregroundStyle(.red)
+                        }
+                    }
+
+                    if store.isLoading && store.settings == nil {
+                        Section {
+                            ProgressView()
+                        }
+                    }
+
+                    if selectedTab.requiresLoadedSettings, let settings = store.settings {
+                        selectedTabSections(settings: settings, store: store)
                     }
                 }
 
-                if store.isLoading && store.settings == nil {
-                    Section {
-                        ProgressView()
-                    }
-                }
-
-                if let settings = store.settings {
-                    serviceStatusSection(settings.serviceStatus, store: store)
-                    downloadSettingsSection(settings.downloadSettings, store: store)
-                    mobilePushSection(settings.mobilePush, store: store)
-                    notificationsSection(settings.notificationClients, store: store)
-                    externalServicesSection(settings.externalServices)
+                if !selectedTab.requiresLoadedSettings {
+                    accountSection
                 }
             }
-
-            Section {
-                Button("Log Out", role: .destructive) {
-                    try? sessionStore.logout()
-                }
+            .scrollContentBackground(.hidden)
+            .background(.clear)
+            .refreshable {
+                await store?.load()
             }
         }
-        .scrollContentBackground(.hidden)
         .background(.clear)
         .navigationTitle("Settings")
         .task {
             await configureStoreIfNeeded()
-        }
-        .refreshable {
-            await store?.load()
         }
     }
 
@@ -145,15 +295,60 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private func serviceStatusSection(_ services: [MobileServiceStatus], store: SettingsStore) -> some View {
-        Section("Service Status") {
-            if services.isEmpty {
-                Text("No services configured.")
+    private func selectedTabSections(settings: MobileSettings, store: SettingsStore) -> some View {
+        switch selectedTab {
+        case .status:
+            statusSections(settings, store: store)
+        case .downloads:
+            downloadSettingsSection(settings.downloadSettings, store: store)
+        case .notifications:
+            mobilePushSection(settings.mobilePush, store: store)
+            notificationsSection(settings.notificationClients, store: store)
+        case .account:
+            accountSection
+        }
+    }
+
+    @ViewBuilder
+    private func statusSections(_ settings: MobileSettings, store: SettingsStore) -> some View {
+        let sections = SettingsStatusSection.sections(for: settings)
+        if sections.isEmpty {
+            Section("Connection Status") {
+                Text("No service or API connections configured.")
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(services) { service in
-                    ServiceStatusRow(service: service, store: store)
+            }
+        } else {
+            ForEach(sections) { section in
+                switch section {
+                case .serviceGroup(let group):
+                    Section(section.title) {
+                        ForEach(group.services) { service in
+                            ServiceStatusRow(service: service, store: store)
+                        }
+                    }
+                case .externalAPIs(let services):
+                    Section(section.title) {
+                        ForEach(services) { service in
+                            ExternalServiceStatusRow(service: service)
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var accountSection: some View {
+        if let credentials = sessionStore.credentials {
+            Section("Account") {
+                LabeledContent("Server", value: credentials.serverURL.absoluteString)
+                LabeledContent("Username", value: credentials.username)
+            }
+        }
+
+        Section {
+            Button("Log Out", role: .destructive) {
+                try? sessionStore.logout()
             }
         }
     }
@@ -214,17 +409,120 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private func externalServicesSection(_ services: [MobileExternalService]) -> some View {
-        Section("External Services") {
-            ForEach(services) { service in
-                LabeledContent {
-                    Text(service.authorized ? "Authorized" : (service.configured ? "Configured" : "Not configured"))
-                        .foregroundStyle(service.authorized || service.configured ? Color.secondary : Color.red)
-                } label: {
-                    Text(service.name)
+}
+
+private struct SettingsTabBar: View {
+    @Binding var selection: SettingsTab
+
+    private let presentation = SettingsTabBarPresentation.current
+
+    var body: some View {
+        if #available(iOS 26.0, *), presentation.usesLiquidGlassWhenAvailable {
+            GlassEffectContainer(spacing: 8) {
+                tabButtons
+            }
+        } else {
+            tabButtons
+        }
+    }
+
+    private var tabButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(SettingsTab.allCases) { tab in
+                SettingsTabCapsuleButton(
+                    tab: tab,
+                    isSelected: selection == tab,
+                    presentation: presentation
+                ) {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        selection = tab
+                    }
                 }
             }
+        }
+    }
+}
+
+private struct SettingsTabCapsuleButton: View {
+    let tab: SettingsTab
+    let isSelected: Bool
+    let presentation: SettingsTabBarPresentation
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: tab.systemImageName)
+                .font(.system(size: 17, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .contentShape(Capsule())
+                .modifier(SettingsTabCapsuleSurface(isSelected: isSelected, presentation: presentation))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SettingsTabCapsuleSurface: ViewModifier {
+    let isSelected: Bool
+    let presentation: SettingsTabBarPresentation
+
+    func body(content: Content) -> some View {
+        switch presentation.shape {
+        case .capsule:
+            capsule(content)
+        }
+    }
+
+    @ViewBuilder
+    private func capsule(_ content: Content) -> some View {
+        if #available(iOS 26.0, *), presentation.usesLiquidGlassWhenAvailable {
+            content
+                .glassEffect(glass, in: .capsule)
+        } else {
+            content
+                .background(fallbackFill, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(fallbackStroke, lineWidth: 1)
+                }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private var glass: Glass {
+        if isSelected {
+            return .regular.tint(Color.accentColor.opacity(0.22)).interactive()
+        }
+        return .regular.interactive()
+    }
+
+    private var fallbackFill: AnyShapeStyle {
+        if isSelected {
+            return AnyShapeStyle(Color.accentColor.opacity(0.18))
+        }
+        return AnyShapeStyle(.ultraThinMaterial)
+    }
+
+    private var fallbackStroke: Color {
+        isSelected ? Color.accentColor.opacity(0.28) : Color.secondary.opacity(0.16)
+    }
+}
+
+private struct ExternalServiceStatusRow: View {
+    let service: MobileExternalService
+
+    var body: some View {
+        LabeledContent {
+            Text(service.authorized ? "Authorized" : (service.configured ? "Configured" : "Not configured"))
+                .foregroundStyle(service.authorized || service.configured ? Color.secondary : Color.red)
+        } label: {
+            Text(service.name)
         }
     }
 }

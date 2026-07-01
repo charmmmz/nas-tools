@@ -3,6 +3,61 @@ import XCTest
 
 @MainActor
 final class SettingsStoreTests: XCTestCase {
+    func testSettingsTabsExposeAccountFirstIconOrder() {
+        XCTAssertEqual(SettingsTab.defaultTab, .account)
+        XCTAssertEqual(SettingsTab.allCases, [.account, .notifications, .status, .downloads])
+        XCTAssertEqual(SettingsTab.allCases.map(\.systemImageName), [
+            "person.crop.circle",
+            "bell.badge",
+            "link.circle",
+            "arrow.down.circle",
+        ])
+        XCTAssertEqual(SettingsTab.allCases.map(\.accessibilityLabel), [
+            "Account",
+            "Notifications",
+            "Status",
+            "Downloads",
+        ])
+    }
+
+    func testAccountTabDoesNotRequireLoadedSettings() {
+        XCTAssertFalse(SettingsTab.account.requiresLoadedSettings)
+        XCTAssertTrue(SettingsTab.status.requiresLoadedSettings)
+        XCTAssertTrue(SettingsTab.downloads.requiresLoadedSettings)
+        XCTAssertTrue(SettingsTab.notifications.requiresLoadedSettings)
+    }
+
+    func testSettingsTabsUseStandaloneLiquidGlassCapsules() {
+        let presentation = SettingsTabBarPresentation.current
+
+        XCTAssertEqual(presentation.placement, .standalone)
+        XCTAssertEqual(presentation.shape, .capsule)
+        XCTAssertTrue(presentation.usesLiquidGlassWhenAvailable)
+    }
+
+    func testStatusSectionsGroupConfiguredServicesByTypeBeforeExternalAPIs() {
+        let downloader = MobileServiceStatus(id: "downloader.qbittorrent", group: "downloaders", name: "Qbittorrent", subtitle: "127.0.0.1:8080", configured: true, testCommand: "app.downloader.client.qbittorrent|Qbittorrent")
+        let indexer = MobileServiceStatus(id: "indexer.jackett", group: "indexers", name: "Jackett", subtitle: "http://127.0.0.1:9117", configured: true, testCommand: "app.indexer.client.jackett|Jackett")
+        let mediaServer = MobileServiceStatus(id: "mediaserver.emby", group: "mediaservers", name: "Emby", subtitle: "http://emby.local:8096", configured: true, testCommand: "app.mediaserver.client.emby|Emby")
+        let settings = MobileSettings(
+            serviceStatus: [downloader, indexer, mediaServer],
+            downloadSettings: [],
+            notificationClients: [],
+            mobilePush: .unavailable,
+            externalServices: [
+                MobileExternalService(id: "trakt", name: "Trakt", configured: true, authorized: true)
+            ]
+        )
+
+        let sections = SettingsStatusSection.sections(for: settings)
+
+        XCTAssertEqual(sections.map(\.title), ["Downloaders", "Indexers", "Media Servers", "External APIs"])
+        XCTAssertEqual(sections[0], .serviceGroup(SettingsServiceStatusGroup(group: "downloaders", title: "Downloaders", services: [downloader])))
+        XCTAssertEqual(sections[1], .serviceGroup(SettingsServiceStatusGroup(group: "indexers", title: "Indexers", services: [indexer])))
+        XCTAssertEqual(sections[2], .serviceGroup(SettingsServiceStatusGroup(group: "mediaservers", title: "Media Servers", services: [mediaServer])))
+        XCTAssertEqual(sections[3], .externalAPIs(settings.externalServices))
+    }
+
     func testLoadSettingsUpdatesSections() async {
         let api = SettingsAPISpy()
         api.settings = MobileSettings(

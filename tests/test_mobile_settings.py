@@ -99,6 +99,45 @@ class MobileSettingsTest(TestCase):
             {"id": "mdblist", "name": "MDBList", "configured": True, "authorized": True},
         ])
 
+    def test_plex_mobile_status_requires_host_and_authentication(self):
+        plex_conf = {
+            "plex": {
+                "name": "Plex",
+                "test_command": "app.mediaserver.client.plex|Plex",
+                "config": {
+                    "host": {"id": "plex.host", "required": True},
+                    "token": {"id": "plex.token", "required": False},
+                    "servername": {"id": "plex.servername", "required": False},
+                    "username": {"id": "plex.username", "required": False},
+                    "password": {"id": "plex.password", "required": False},
+                },
+            }
+        }
+
+        host_only = build_mobile_settings(
+            config={"plex": {"host": "http://127.0.0.1:32400"}},
+            mediaserver_conf=plex_conf,
+        )
+        with_token = build_mobile_settings(
+            config={"plex": {"host": "http://127.0.0.1:32400", "token": "plex-token"}},
+            mediaserver_conf=plex_conf,
+        )
+        with_account = build_mobile_settings(
+            config={
+                "plex": {
+                    "host": "http://127.0.0.1:32400",
+                    "servername": "NAS Plex",
+                    "username": "user",
+                    "password": "pass",
+                }
+            },
+            mediaserver_conf=plex_conf,
+        )
+
+        self.assertFalse(host_only["service_status"][0]["configured"])
+        self.assertTrue(with_token["service_status"][0]["configured"])
+        self.assertTrue(with_account["service_status"][0]["configured"])
+
     def test_update_mobile_push_preferences_only_updates_app_controlled_switches(self):
         updated = update_mobile_push_preferences(
             {

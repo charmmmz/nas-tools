@@ -35,6 +35,8 @@ targets:
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
   NASTOOLMobileWidgets:
@@ -50,6 +52,8 @@ targets:
     info:
       path: NASTOOLMobileWidgets/Info.plist
       properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
   NASTOOLMobileTests:

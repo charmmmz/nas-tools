@@ -46,7 +46,7 @@ def _build_service_group(config, group, conf):
     items = []
     for service_id, service in conf.items():
         fields = service.get("config") or {}
-        configured = _required_fields_configured(config, fields)
+        configured = _service_configured(config, group, service_id, fields)
         items.append({
             "id": "%s.%s" % (group, service_id),
             "group": "%ss" % group,
@@ -56,6 +56,23 @@ def _build_service_group(config, group, conf):
             "test_command": service.get("test_command") or "",
         })
     return items
+
+
+def _service_configured(config, group, service_id, fields):
+    if group == "mediaserver" and service_id == "plex":
+        return _plex_configured(config)
+    return _required_fields_configured(config, fields)
+
+
+def _plex_configured(config):
+    if not _config_value(config, "plex.host"):
+        return False
+    if _config_value(config, "plex.token"):
+        return True
+    return all(
+        _config_value(config, field)
+        for field in ["plex.servername", "plex.username", "plex.password"]
+    )
 
 
 def _required_fields_configured(config, fields):
