@@ -1,0 +1,311 @@
+<div class="container-xl">
+  <div class="page-header d-print-none">
+    <div class="row align-items-center">
+      <div class="col">
+        <h2 class="page-title">字幕下载</h2>
+        <div class="text-muted mt-1">从已同步的媒体库电影中搜索并下载字幕</div>
+      </div>
+      <div class="col-auto ms-auto d-print-none">
+        <div class="input-group">
+          <input type="text" class="form-control" id="library_subtitle_keyword" placeholder="搜索标题、路径">
+          <button class="btn btn-primary" type="button" onclick="search_library_subtitles()">搜索</button>
+          <button class="btn" type="button" onclick="reset_library_subtitle_search()">重置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page-body">
+  <div class="container-xl">
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table table-vcenter card-table">
+          <thead>
+          <tr>
+            <th>媒体</th>
+            <th>文件</th>
+            <th>现有字幕</th>
+            <th class="w-1"></th>
+          </tr>
+          </thead>
+          <tbody id="library_subtitle_items">
+          </tbody>
+        </table>
+      </div>
+      <div class="card-footer d-flex align-items-center">
+        <div class="text-muted" id="library_subtitle_status"></div>
+        <div class="ms-auto btn-list">
+          <button class="btn btn-sm" type="button" onclick="prev_library_subtitle_page()">上一页</button>
+          <button class="btn btn-sm" type="button" onclick="next_library_subtitle_page()">下一页</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="modal-library-assrt-subtitles" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title">选择字幕</h5>
+          <div class="text-muted small" id="library_assrt_subtitle_hint"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0">
+        <input type="hidden" id="library_assrt_subtitle_path">
+        <input type="hidden" id="library_assrt_subtitle_name">
+        <div class="list-group list-group-flush" id="library_assrt_subtitle_candidates"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="text/javascript">
+  var LibrarySubtitlePage = 1;
+  var LibrarySubtitlePageSize = 30;
+  var LibrarySubtitleTotal = 0;
+  var LibrarySubtitleItems = {};
+
+  function library_subtitle_escape(value) {
+    return (value || "").toString()
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function load_library_subtitles() {
+    $("#library_subtitle_items").html(`
+      <tr>
+        <td colspan="4" class="text-muted py-4 text-center">加载中...</td>
+      </tr>
+    `);
+    ajax_post("list_library_subtitles", {
+      page: LibrarySubtitlePage,
+      page_size: LibrarySubtitlePageSize,
+      keyword: $("#library_subtitle_keyword").val()
+    }, function (ret) {
+      if (ret.code !== 0) {
+        show_fail_modal(`${ret.msg || "媒体库字幕列表加载失败"}！`);
+        render_library_subtitle_items([]);
+        return;
+      }
+      LibrarySubtitleTotal = ret.total || 0;
+      render_library_subtitle_items(ret.items || []);
+    });
+  }
+
+  function render_library_subtitle_items(items) {
+    const body = $("#library_subtitle_items");
+    LibrarySubtitleItems = {};
+    body.empty();
+    if (!items.length) {
+      body.html(`
+        <tr>
+          <td colspan="4" class="text-muted py-4 text-center">没有可下载字幕的电影资源</td>
+        </tr>
+      `);
+      $("#library_subtitle_status").text("共 0 项");
+      return;
+    }
+
+    for (let item of items) {
+      LibrarySubtitleItems[item.id] = item;
+      body.append(build_library_subtitle_row(item));
+    }
+    const start = (LibrarySubtitlePage - 1) * LibrarySubtitlePageSize + 1;
+    const end = Math.min(LibrarySubtitleTotal, start + items.length - 1);
+    $("#library_subtitle_status").text(`第 ${LibrarySubtitlePage} 页，${start}-${end} / ${LibrarySubtitleTotal}`);
+  }
+
+  function build_library_subtitle_row(item) {
+    const disabled = item.downloadable ? "" : "disabled";
+    const buttonText = item.downloadable ? "搜索字幕" : "路径不可用";
+    const pathTitle = library_subtitle_escape(item.path || "");
+    return `
+      <tr>
+        <td>
+          <div class="fw-semibold">${library_subtitle_escape(item.title)} ${item.year ? `(${library_subtitle_escape(item.year)})` : ""}</div>
+          <div class="text-muted small">${library_subtitle_escape(item.library || item.server || "")}</div>
+        </td>
+        <td>
+          <div class="text-truncate" style="max-width: 520px;" title="${pathTitle}">
+            ${library_subtitle_escape(item.name || item.path)}
+          </div>
+          <div class="text-muted small text-truncate" style="max-width: 520px;" title="${pathTitle}">
+            ${pathTitle}
+          </div>
+        </td>
+        <td>${build_existing_subtitle_badges(item.subtitles || [])}</td>
+        <td>
+          <button class="btn btn-sm btn-primary" ${disabled} onclick="search_library_item_subtitles('${library_subtitle_escape(item.id)}')">
+            ${buttonText}
+          </button>
+        </td>
+      </tr>
+    `;
+  }
+
+  function build_existing_subtitle_badges(subtitles) {
+    if (!subtitles.length) {
+      return '<span class="text-muted small">无</span>';
+    }
+    return subtitles.map(function (subtitle) {
+      const label = library_subtitle_badge_label(subtitle);
+      return `<span class="badge bg-blue-lt me-1 mb-1" title="${library_subtitle_escape(subtitle.filename)}">${library_subtitle_escape(label)}</span>`;
+    }).join("");
+  }
+
+  function library_subtitle_badge_label(subtitle) {
+    const sourceNames = {
+      assrt: "Assrt",
+      opensubtitles: "OpenSubtitles"
+    };
+    return [
+      sourceNames[subtitle.source] || subtitle.source || "",
+      subtitle.language || "",
+      subtitle.extension || ""
+    ].filter(Boolean).join(".") || subtitle.filename;
+  }
+
+  function search_library_subtitles() {
+    LibrarySubtitlePage = 1;
+    load_library_subtitles();
+  }
+
+  function reset_library_subtitle_search() {
+    $("#library_subtitle_keyword").val("");
+    LibrarySubtitlePage = 1;
+    load_library_subtitles();
+  }
+
+  function prev_library_subtitle_page() {
+    if (LibrarySubtitlePage <= 1) {
+      return;
+    }
+    LibrarySubtitlePage--;
+    load_library_subtitles();
+  }
+
+  function next_library_subtitle_page() {
+    if (LibrarySubtitlePage * LibrarySubtitlePageSize >= LibrarySubtitleTotal) {
+      return;
+    }
+    LibrarySubtitlePage++;
+    load_library_subtitles();
+  }
+
+  function search_library_item_subtitles(item_id) {
+    const item = LibrarySubtitleItems[item_id];
+    if (!item || !item.downloadable) {
+      show_fail_modal("媒体文件路径不可用！");
+      return;
+    }
+    ajax_post("download_subtitle", {path: item.path, name: item.name}, function (ret) {
+      if (ret.code === 0) {
+        if (ret.data && ret.data.server === "assrt") {
+          show_library_assrt_subtitle_modal(item.path, item.name, ret.data.subtitles, ret.msg);
+        } else {
+          show_success_modal(ret.msg, function () {
+            load_library_subtitles();
+          });
+        }
+      } else {
+        show_fail_modal(`${ret.msg}！`);
+      }
+    });
+  }
+
+  function show_library_assrt_subtitle_modal(path, name, subtitles, message) {
+    $("#library_assrt_subtitle_path").val(path);
+    $("#library_assrt_subtitle_name").val(name);
+    $("#library_assrt_subtitle_hint").text(message || "");
+    const list = $("#library_assrt_subtitle_candidates");
+    list.empty();
+    for (let subtitle of subtitles || []) {
+      list.append(build_library_assrt_subtitle_candidate(subtitle));
+    }
+    $("#modal-library-assrt-subtitles").modal("show");
+  }
+
+  function build_library_assrt_subtitle_candidate(subtitle) {
+    const item = $("<div>").addClass("list-group-item");
+    const row = $("<div>").addClass("row align-items-center g-3");
+    const main = $("<div>").addClass("col");
+    const files = (subtitle.files || []).filter(Boolean);
+    $("<div>").addClass("fw-semibold text-truncate")
+      .text(subtitle.name || subtitle.native_name || subtitle.id)
+      .appendTo(main);
+    if (subtitle.video_name || subtitle.native_name) {
+      $("<div>").addClass("text-muted small text-truncate")
+        .text(subtitle.video_name || subtitle.native_name)
+        .appendTo(main);
+    }
+    $("<div>").addClass("text-muted small mt-1")
+      .text(library_assrt_subtitle_meta_text(subtitle))
+      .appendTo(main);
+    if (files.length > 0) {
+      $("<div>").addClass("text-muted small text-truncate mt-1")
+        .text(files.join(" / "))
+        .appendTo(main);
+    }
+    const action = $("<div>").addClass("col-auto");
+    $("<button>").addClass("btn btn-primary btn-sm")
+      .text("下载")
+      .on("click", function () {
+        download_library_assrt_subtitle(subtitle.id);
+      })
+      .appendTo(action);
+    row.append(main).append(action);
+    item.append(row);
+    return item;
+  }
+
+  function library_assrt_subtitle_meta_text(subtitle) {
+    const parts = [];
+    if (subtitle.language) {
+      parts.push(subtitle.language);
+    }
+    if (subtitle.format) {
+      parts.push(subtitle.format);
+    }
+    parts.push(`下载 ${subtitle.download_count || 0}`);
+    parts.push(`浏览 ${subtitle.view_count || 0}`);
+    parts.push(`评分 ${subtitle.vote_score || 0}`);
+    if (subtitle.upload_time) {
+      parts.push(subtitle.upload_time);
+    }
+    return parts.join(" · ");
+  }
+
+  function download_library_assrt_subtitle(subtitle_id) {
+    const path = $("#library_assrt_subtitle_path").val();
+    const name = $("#library_assrt_subtitle_name").val();
+    ajax_post("download_subtitle", {
+      path: path,
+      name: name,
+      mode: "download",
+      subtitle_id: subtitle_id
+    }, function (ret) {
+      $("#modal-library-assrt-subtitles").modal("hide");
+      if (ret.code === 0) {
+        show_success_modal(ret.msg, function () {
+          load_library_subtitles();
+        });
+      } else {
+        show_fail_modal(`${ret.msg}！`);
+      }
+    });
+  }
+
+  $("#library_subtitle_keyword").on("keydown", function (event) {
+    if (event.key === "Enter") {
+      search_library_subtitles();
+    }
+  });
+
+  load_library_subtitles();
+</script>

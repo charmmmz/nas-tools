@@ -29,6 +29,7 @@ from app.media import Category, Media, Bangumi, DouBan, Trakt
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.detail_cache import MobileMediaDetailCache
 from app.media.recommendation import RecommendationService
+from app.library_subtitle import LibrarySubtitleService
 from app.media.meta import MetaInfo, MetaBase
 from app.mediaserver import MediaServer
 from app.message import Message, MessageCenter
@@ -209,6 +210,7 @@ class WebAction:
             "rename_file": self.__rename_file,
             "delete_files": self.__delete_files,
             "download_subtitle": self.__download_subtitle,
+            "list_library_subtitles": self.__list_library_subtitles,
             "get_download_setting": self.__get_download_setting,
             "update_download_setting": self.__update_download_setting,
             "delete_download_setting": self.__delete_download_setting,
@@ -1861,6 +1863,31 @@ class WebAction:
         return {"code": 0}
 
     @staticmethod
+    def __obj_get(obj, key, default=None):
+        if hasattr(obj, "get"):
+            return obj.get(key, default)
+        return getattr(obj, key, default)
+
+    @classmethod
+    def __tmdb_digital_release_date(cls, release_dates_info):
+        digital_dates = []
+        for country in cls.__obj_get(release_dates_info, "results", []) or []:
+            for release in cls.__obj_get(country, "release_dates", []) or []:
+                try:
+                    release_type = int(cls.__obj_get(release, "type", 0) or 0)
+                except (TypeError, ValueError):
+                    release_type = 0
+                if release_type != 4:
+                    continue
+                release_date = cls.__obj_get(release, "release_date")
+                if not release_date:
+                    continue
+                release_date = str(release_date).split("T", 1)[0]
+                if re.match(r"^\d{4}-\d{2}-\d{2}$", release_date):
+                    digital_dates.append(release_date)
+        return min(digital_dates) if digital_dates else ""
+
+    @staticmethod
     def __movie_calendar_data(data):
         """
         查询电影上映日期
@@ -1896,7 +1923,8 @@ class WebAction:
                         }
         else:
             if tid:
-                tmdb_info = Media().get_tmdb_info(mtype=MediaType.MOVIE, tmdbid=tid)
+                media = Media()
+                tmdb_info = media.get_tmdb_info(mtype=MediaType.MOVIE, tmdbid=tid)
             else:
                 return {"code": 1, "retmsg": "没有TMDBID信息"}
             if not tmdb_info:
@@ -1905,12 +1933,14 @@ class WebAction:
                 'poster_path') else ""
             title = tmdb_info.get('title')
             vote_average = tmdb_info.get("vote_average")
-            release_date = tmdb_info.get('release_date')
+            release_dates_info = media.get_tmdb_movie_release_dates(tid)
+            release_date = WebAction.__tmdb_digital_release_date(release_dates_info)
             if not release_date:
-                return {"code": 1, "retmsg": "上映日期不正确"}
+                return {"code": 1, "retmsg": "数字发行日期不正确"}
             else:
                 return {"code": 0,
                         "type": "电影",
+                        "release_type": "数字发行",
                         "title": title,
                         "start": release_date,
                         "id": tid,
@@ -4440,6 +4470,16 @@ class WebAction:
             return {"code": 0, "msg": retmsg}
         else:
             return {"code": -1, "msg": retmsg}
+
+    @staticmethod
+    def __list_library_subtitles(data):
+        """
+        查询媒体库字幕下载列表
+        """
+        data = data or {}
+        return LibrarySubtitleService().list_items(page=data.get("page"),
+                                                   page_size=data.get("page_size"),
+                                                   keyword=data.get("keyword"))
 
     @staticmethod
     def __get_download_setting(data):

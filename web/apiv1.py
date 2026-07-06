@@ -885,6 +885,21 @@ class LibrarySpace(ClientResource):
         return WebAction().api_action(cmd='get_library_spacesize')
 
 
+@library.route('/subtitles/items')
+class LibrarySubtitlesItems(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('page', type=str, help='页码', location='form')
+    parser.add_argument('page_size', type=str, help='每页数量', location='form')
+    parser.add_argument('keyword', type=str, help='搜索关键词', location='form')
+
+    @library.doc(parser=parser)
+    def post(self):
+        """
+        查询媒体库字幕下载列表
+        """
+        return WebAction().api_action(cmd='list_library_subtitles', data=self.parser.parse_args())
+
+
 @system.route('/logging')
 class SystemLogging(ClientResource):
     parser = reqparse.RequestParser()

@@ -437,7 +437,7 @@ class Subtitle:
                 or any(keyword in file_name for keyword in ["英文", "英语"]):
             return ".eng"
         if any(keyword in file_name for keyword in ["中文", "中字", "chinese", "zh", "中"]):
-            return ".zh"
+            return ".zh-CN"
         return ""
 
     @staticmethod

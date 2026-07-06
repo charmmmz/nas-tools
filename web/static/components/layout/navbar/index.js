@@ -295,6 +295,22 @@ const navbar_list = [
         `,
       },
       {
+        name: "字幕下载",
+        page: "library_subtitles",
+        icon: html`
+          <!-- https://tabler-icons.io/static/tabler-icons/icons-png/subtitles.png -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-subtitles" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+            <path d="M7 13h4"></path>
+            <path d="M15 13h2"></path>
+            <path d="M7 9h2"></path>
+            <path d="M13 9h4"></path>
+            <path d="M21 15v2a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-2"></path>
+            <path d="M21 9v-2a2 2 0 0 0 -2 -2h-14a2 2 0 0 0 -2 2v2"></path>
+          </svg>
+        `,
+      },
+      {
         name: "自动删种",
         page: "torrent_remove",
         icon: html`

@@ -375,6 +375,7 @@ def rss_calendar():
     # 电影订阅
     RssMovieItems = [
         {
+            "id": movie.get("tmdbid"),
             "tmdbid": movie.get("tmdbid"),
             "rssid": movie.get("id")
         } for movie in Subscribe().get_subscribe_movies().values() if movie.get("tmdbid")
@@ -1151,6 +1152,13 @@ def indexer():
 @login_required
 def library():
     return render_template("setting/library.html", Config=Config().get_config())
+
+
+# 媒体库字幕下载页面
+@App.route('/library_subtitles', methods=['POST', 'GET'])
+@login_required
+def library_subtitles():
+    return render_template("library/subtitles.html")
 
 
 # 媒体服务器页面

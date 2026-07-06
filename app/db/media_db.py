@@ -1,6 +1,7 @@
 import os
 import threading
 import time
+from sqlalchemy import or_
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session
 from sqlalchemy.pool import QueuePool
@@ -119,6 +120,37 @@ class MediaDb:
                 return True
         else:
             return False
+
+    def list_synced_items(self, server_type=None, item_type=None, keyword=None, page=1, page_size=30):
+        try:
+            page = max(1, int(page or 1))
+            page_size = max(1, min(100, int(page_size or 30)))
+        except (TypeError, ValueError):
+            page = 1
+            page_size = 30
+
+        query = self.session.query(MEDIASYNCITEMS)
+        if server_type:
+            query = query.filter(MEDIASYNCITEMS.SERVER == server_type)
+        if item_type:
+            if isinstance(item_type, (list, tuple, set)):
+                query = query.filter(MEDIASYNCITEMS.ITEM_TYPE.in_(list(item_type)))
+            else:
+                query = query.filter(MEDIASYNCITEMS.ITEM_TYPE == item_type)
+        if keyword:
+            keyword_like = "%%%s%%" % keyword
+            query = query.filter(or_(MEDIASYNCITEMS.TITLE.ilike(keyword_like),
+                                     MEDIASYNCITEMS.ORGIN_TITLE.ilike(keyword_like),
+                                     MEDIASYNCITEMS.PATH.ilike(keyword_like)))
+        total = query.count()
+        items = query.order_by(MEDIASYNCITEMS.TITLE.asc(),
+                               MEDIASYNCITEMS.YEAR.desc()).offset((page - 1) * page_size).limit(page_size).all()
+        return items, total
+
+    def get_synced_item(self, item_id):
+        if not item_id:
+            return None
+        return self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.ID == item_id).first()
 
     def get_statistics(self, server_type):
         if not server_type:

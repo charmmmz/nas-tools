@@ -508,6 +508,19 @@ class Media:
 
         return tmdb_info
 
+    def get_tmdb_movie_release_dates(self, tmdbid):
+        """
+        获取电影按地区拆分的发行日期。
+        """
+        if not self.movie:
+            return {}
+        try:
+            log.info("【Meta】正在查询TMDB电影发行日期：%s ..." % tmdbid)
+            return self.movie.release_dates(tmdbid) or {}
+        except Exception as e:
+            print(str(e))
+            return {}
+
     @staticmethod
     def __tmdb_language(language=None):
         if not language:

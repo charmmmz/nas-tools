@@ -403,3 +403,41 @@ class SubtitleAssrtIntegrationTest(TestCase):
             for file_name, expected_content in expected_files.items():
                 with open(os.path.join(temp_dir, file_name), "rb") as subtitle_file:
                     self.assertEqual(subtitle_file.read(), expected_content)
+
+    def test_download_selected_assrt_subtitle_normalizes_generic_chinese_tag(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fake_assrt = FakeAssrt()
+            fake_assrt.downloads = [
+                {"url": "https://file.assrt.test/movie.zh.ass", "filename": "movie.zh.ass"},
+            ]
+            fake_download = FakeRequest([
+                FakeResponse(status_code=200, content=b"ass subtitle"),
+            ])
+            subtitle_config = {
+                "server": "assrt",
+                "assrt": {
+                    "token": "token-123",
+                },
+            }
+            media_base = os.path.join(temp_dir, "Movie.2024")
+
+            with patch("app.subtitle.Config", return_value=FakeConfig(temp_dir, subtitle_config)), \
+                    patch("app.subtitle.OpenSubtitles"), \
+                    patch("app.subtitle.Assrt", return_value=fake_assrt, create=True), \
+                    patch("app.subtitle.RequestUtils", return_value=fake_download):
+                commons.INSTANCES.clear()
+                success, message = Subtitle().download_subtitle([{
+                    "type": MediaType.MOVIE,
+                    "file": media_base,
+                    "file_ext": ".mkv",
+                    "name": "Movie",
+                    "title": "Movie",
+                    "year": 2024,
+                    "season": None,
+                    "episode": None,
+                    "bluray": False,
+                    "imdbid": "tt1234567",
+                }], assrt_subtitle_id="730891")
+
+            self.assertTrue(success, message)
+            self.assertTrue(os.path.exists(os.path.join(temp_dir, "Movie.2024.zh-CN.assrt.ass")))
