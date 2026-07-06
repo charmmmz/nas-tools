@@ -25,38 +25,49 @@ final class ScaffoldTests: XCTestCase {
         XCTAssertFalse(source.contains("\"Query History\""))
     }
 
-    func testSearchStatusUsesOverlayToastInsteadOfListSections() throws {
+    func testSearchStatusUsesContentBannerInsideList() throws {
         let source = try appSource("Features/Search/SearchView.swift")
         let listBody = try XCTUnwrap(source.slice(from: "List {", to: ".scrollContentBackground"))
 
-        XCTAssertFalse(listBody.contains("store.errorMessage"))
-        XCTAssertFalse(listBody.contains("store.statusMessage"))
-        XCTAssertFalse(listBody.contains("ProgressView(\"Searching\")"))
-        XCTAssertFalse(listBody.contains(".overlay(alignment: .top)"))
-        XCTAssertTrue(source.contains(".overlay(alignment: .top)"))
-        XCTAssertTrue(source.contains("SearchStatusToast"))
+        XCTAssertTrue(listBody.contains("if let statusToast"))
+        XCTAssertTrue(listBody.contains("SearchStatusBanner(content: statusToast)"))
+        XCTAssertTrue(listBody.contains(".listRowInsets"))
+        XCTAssertFalse(source.contains(".overlay(alignment: .top)"))
+        XCTAssertFalse(source.contains("SearchTopToastHost"))
+        XCTAssertTrue(source.contains("SearchStatusBanner"))
         XCTAssertTrue(source.contains(".transition(.move(edge: .top).combined(with: .opacity))"))
     }
 
-    func testSearchSubmittedToastDropsFromScreenTopAndAutoDismisses() throws {
+    func testSearchSubmittedBannerAutoDismisses() throws {
         let source = try appSource("Features/Search/SearchView.swift")
         let bodyShell = try XCTUnwrap(source.slice(from: "var body: some View", to: ".navigationTitle(\"Query\")"))
 
-        XCTAssertTrue(bodyShell.contains("SearchTopToastHost"))
-        XCTAssertTrue(source.contains(".ignoresSafeArea(.container, edges: .top)"))
+        XCTAssertTrue(bodyShell.contains("SearchStatusBanner(content: statusToast)"))
+        XCTAssertFalse(bodyShell.contains("ZStack(alignment: .top)"))
+        XCTAssertFalse(source.contains(".ignoresSafeArea(.container, edges: .top)"))
         XCTAssertTrue(source.contains(".task(id: statusToast)"))
         XCTAssertTrue(source.contains("guard statusToast?.kind == .success else"))
         XCTAssertTrue(source.contains("try? await Task.sleep(nanoseconds: 2_400_000_000)"))
         XCTAssertTrue(source.contains("store.dismissStatusMessage()"))
     }
 
-    func testSearchTopToastKeepsDynamicIslandClearance() throws {
+    func testSearchStatusBannerLivesBeforeOtherListSections() throws {
         let source = try appSource("Features/Search/SearchView.swift")
-        let placement = try XCTUnwrap(source.slice(from: "private enum SearchTopToastPlacement", to: "private struct SearchTopToastHost"))
+        let listLeadingContent = try XCTUnwrap(source.slice(from: "List {", to: "if store.selectedHistory != nil"))
 
-        XCTAssertTrue(placement.contains("minimumTopPadding: CGFloat = 74"))
-        XCTAssertTrue(placement.contains("max(safeAreaTop + 12, minimumTopPadding)"))
-        XCTAssertTrue(source.contains(".padding(.top, SearchTopToastPlacement.topPadding(for: proxy.safeAreaInsets.top))"))
+        XCTAssertTrue(listLeadingContent.contains("if let statusToast"))
+        XCTAssertTrue(listLeadingContent.contains("SearchStatusBanner(content: statusToast)"))
+        XCTAssertFalse(source.contains("SearchTopToastPlacement"))
+        XCTAssertFalse(source.contains("minimumTopPadding"))
+    }
+
+    func testSearchViewSupportsPullToRefreshHistory() throws {
+        let source = try appSource("Features/Search/SearchView.swift")
+        let refreshable = try XCTUnwrap(source.slice(from: ".refreshable {", to: ".task {"))
+
+        XCTAssertTrue(refreshable.contains("await store.loadHistory()"))
+        XCTAssertFalse(refreshable.contains("await store.submitSearch()"))
+        XCTAssertFalse(refreshable.contains("await store.searchResources"))
     }
 
     func testSearchResultsOpenCardSheetInsteadOfInlineDisclosure() throws {

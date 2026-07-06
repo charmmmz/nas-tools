@@ -13,120 +13,120 @@ struct SearchView: View {
     var body: some View {
         @Bindable var store = store
 
-        ZStack(alignment: .top) {
-            List {
-                if store.selectedHistory != nil || store.selectedCandidate != nil {
-                    Section {
-                        Button {
-                            store.showHistory()
-                        } label: {
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("History")
+        List {
+            if let statusToast {
+                SearchStatusBanner(content: statusToast)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+
+            if store.selectedHistory != nil || store.selectedCandidate != nil {
+                Section {
+                    Button {
+                        store.showHistory()
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
                     }
-                }
-
-                if !store.candidates.isEmpty {
-                    Section("Media Matches") {
-                        ForEach(store.candidates) { candidate in
-                            Button {
-                                Task {
-                                    await store.searchResources(for: candidate)
-                                }
-                            } label: {
-                                MediaCandidateRow(
-                                    candidate: candidate,
-                                    imageBaseURL: imageBaseURL,
-                                    isDownloaded: store.isDownloaded(candidate)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if !store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
-                    Section {
-                        ForEach(store.histories) { history in
-                            Button {
-                                Task {
-                                    if let result = await store.openHistoryResultCard(history) {
-                                        presentedResult = result
-                                    }
-                                }
-                            } label: {
-                                SearchHistoryRow(
-                                    history: history,
-                                    imageBaseURL: imageBaseURL,
-                                    isDownloaded: store.isDownloaded(history)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                                Button {
-                                    Task {
-                                        await store.searchAgain(from: history)
-                                    }
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                .tint(.blue)
-                                .accessibilityLabel("Search Again")
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    Task {
-                                        await store.deleteHistory(history)
-                                    }
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .tint(.red)
-                                .accessibilityLabel("Delete History")
-                            }
-                        }
-                    }
-                }
-
-                if !store.results.isEmpty {
-                    Section(resourceSectionTitle) {
-                        ForEach(store.results) { result in
-                            Button {
-                                presentedResult = result
-                            } label: {
-                                SearchResourceResultSummary(
-                                    result: result,
-                                    imageBaseURL: imageBaseURL,
-                                    isDownloaded: store.isDownloaded(result),
-                                    showsChevron: true
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 40)
-                        .listRowBackground(Color.clear)
-                }
-
-                if !store.isSearching && !store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
-                    ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("History")
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(.clear)
 
-            if let statusToast {
-                SearchTopToastHost(content: statusToast)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(1)
+            if !store.candidates.isEmpty {
+                Section("Media Matches") {
+                    ForEach(store.candidates) { candidate in
+                        Button {
+                            Task {
+                                await store.searchResources(for: candidate)
+                            }
+                        } label: {
+                            MediaCandidateRow(
+                                candidate: candidate,
+                                imageBaseURL: imageBaseURL,
+                                isDownloaded: store.isDownloaded(candidate)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                Section {
+                    ForEach(store.histories) { history in
+                        Button {
+                            Task {
+                                if let result = await store.openHistoryResultCard(history) {
+                                    presentedResult = result
+                                }
+                            }
+                        } label: {
+                            SearchHistoryRow(
+                                history: history,
+                                imageBaseURL: imageBaseURL,
+                                isDownloaded: store.isDownloaded(history)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            Button {
+                                Task {
+                                    await store.searchAgain(from: history)
+                                }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .tint(.blue)
+                            .accessibilityLabel("Search Again")
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                Task {
+                                    await store.deleteHistory(history)
+                                }
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .tint(.red)
+                            .accessibilityLabel("Delete History")
+                        }
+                    }
+                }
+            }
+
+            if !store.results.isEmpty {
+                Section(resourceSectionTitle) {
+                    ForEach(store.results) { result in
+                        Button {
+                            presentedResult = result
+                        } label: {
+                            SearchResourceResultSummary(
+                                result: result,
+                                imageBaseURL: imageBaseURL,
+                                isDownloaded: store.isDownloaded(result),
+                                showsChevron: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                    .listRowBackground(Color.clear)
+            }
+
+            if !store.isSearching && !store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(.clear)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: statusToast)
         .navigationTitle("Query")
         .searchable(text: $store.query, prompt: "Movie or TV title")
@@ -134,6 +134,9 @@ struct SearchView: View {
             Task {
                 await store.submitSearch()
             }
+        }
+        .refreshable {
+            await store.loadHistory()
         }
         .task {
             await store.loadHistory()
@@ -219,33 +222,7 @@ private struct SearchStatusToastContent: Equatable {
     let message: String
 }
 
-private enum SearchTopToastPlacement {
-    static let minimumTopPadding: CGFloat = 74
-
-    static func topPadding(for safeAreaTop: CGFloat) -> CGFloat {
-        max(safeAreaTop + 12, minimumTopPadding)
-    }
-}
-
-private struct SearchTopToastHost: View {
-    let content: SearchStatusToastContent
-
-    var body: some View {
-        GeometryReader { proxy in
-            Color.clear
-                .ignoresSafeArea(.container, edges: .top)
-                .overlay(alignment: .top) {
-                    SearchStatusToast(content: content)
-                        .padding(.horizontal, 16)
-                        .padding(.top, SearchTopToastPlacement.topPadding(for: proxy.safeAreaInsets.top))
-                }
-        }
-        .ignoresSafeArea(.container, edges: .top)
-        .allowsHitTesting(false)
-    }
-}
-
-private struct SearchStatusToast: View {
+private struct SearchStatusBanner: View {
     let content: SearchStatusToastContent
 
     var body: some View {
@@ -260,14 +237,13 @@ private struct SearchStatusToast: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(maxWidth: 360, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(tint.opacity(0.28), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
-        .frame(maxWidth: .infinity, alignment: .top)
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
     }
 
     @ViewBuilder
