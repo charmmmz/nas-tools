@@ -50,8 +50,32 @@ jobs:
     steps:
       - name: Checkout
         uses: https://github.com/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          submodules: recursive
+
+      - name: Configure GitHub submodule fetch
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 120
+
+      - name: Fetch submodules
+        run: |
+          set -eu
+          for attempt in 1 2 3 4 5; do
+            echo "Submodule fetch attempt ${attempt}/5"
+            git submodule sync --recursive
+            if git -c protocol.version=2 submodule update --init --force --depth=1 --recursive --jobs 2; then
+              exit 0
+            fi
+            if [ "$attempt" = "5" ]; then
+              break
+            fi
+            git submodule deinit --all --force || true
+            rm -rf .git/modules/third_party
+            find third_party -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+            sleep $((attempt * 10))
+          done
+          echo "Submodule fetch failed after 5 attempts" >&2
+          exit 1
 
       - name: Resolve registry
         run: |
