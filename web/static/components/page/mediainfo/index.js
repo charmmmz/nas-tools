@@ -127,7 +127,7 @@ export class PageMediainfo extends CustomElement {
               ${logoUrl
                 ? html`<img class="lit-media-info-rating-logo" src=${logoUrl} alt="" title=${label}>`
                 : label ? html`<span class="lit-media-info-rating-label">${label}</span>` : nothing}
-              <strong>${display}</strong>`;
+              <strong class="lit-media-info-rating-value">${display}</strong>`;
           return linkUrl
             ? html`
               <a class="lit-media-info-rating lit-media-info-rating-link"
@@ -173,6 +173,13 @@ export class PageMediainfo extends CustomElement {
           background: rgba(0, 0, 0, 0.42);
           border: 1px solid rgba(255, 255, 255, 0.18);
           backdrop-filter: blur(8px);
+        }
+
+        .lit-media-info-rating-value {
+          color: #f8fafc;
+          font-size: 0.86rem;
+          font-weight: 800;
+          line-height: 1;
         }
 
         .lit-media-info-rating-label {

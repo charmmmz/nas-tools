@@ -11,6 +11,7 @@ from app.message import Message
 from app.searcher import Searcher
 from app.sites import Sites
 from app.indexer import Indexer
+from app.subscription_filters import normalize_filter_values
 from app.utils import Torrent
 from app.utils.types import MediaType, SearchType
 from web.backend.web_utils import WebUtils
@@ -50,6 +51,7 @@ class Subscribe:
                           search_sites=None,
                           over_edition=False,
                           filter_restype=None,
+                          filter_audio=None,
                           filter_pix=None,
                           filter_team=None,
                           filter_rule=None,
@@ -72,6 +74,7 @@ class Subscribe:
         :param search_sites: 搜索站点列表，为空则表示全部站点
         :param over_edition: 是否选版
         :param filter_restype: 质量过滤
+        :param filter_audio: 音频质量过滤
         :param filter_pix: 分辨率过滤
         :param filter_team: 制作组/字幕组过滤
         :param filter_rule: 关键字过滤
@@ -153,6 +156,7 @@ class Subscribe:
                                                    search_sites=search_sites,
                                                    over_edition=over_edition,
                                                    filter_restype=filter_restype,
+                                                   filter_audio=filter_audio,
                                                    filter_pix=filter_pix,
                                                    filter_team=filter_team,
                                                    filter_rule=filter_rule,
@@ -174,6 +178,7 @@ class Subscribe:
                                                       search_sites=search_sites,
                                                       over_edition=over_edition,
                                                       filter_restype=filter_restype,
+                                                      filter_audio=filter_audio,
                                                       filter_pix=filter_pix,
                                                       filter_team=filter_team,
                                                       filter_rule=filter_rule,
@@ -199,6 +204,7 @@ class Subscribe:
                                                       search_sites=search_sites,
                                                       over_edition=over_edition,
                                                       filter_restype=filter_restype,
+                                                      filter_audio=filter_audio,
                                                       filter_pix=filter_pix,
                                                       filter_team=filter_team,
                                                       filter_rule=filter_rule,
@@ -217,6 +223,7 @@ class Subscribe:
                                                    search_sites=search_sites,
                                                    over_edition=over_edition,
                                                    filter_restype=filter_restype,
+                                                   filter_audio=filter_audio,
                                                    filter_pix=filter_pix,
                                                    filter_team=filter_team,
                                                    filter_rule=filter_rule,
@@ -304,6 +311,7 @@ class Subscribe:
             search_sites = json.loads(rss_movie.SEARCH_SITES) if rss_movie.SEARCH_SITES else []
             over_edition = True if rss_movie.OVER_EDITION == 1 else False
             filter_restype = rss_movie.FILTER_RESTYPE
+            filter_audio = rss_movie.FILTER_AUDIO
             filter_pix = rss_movie.FILTER_PIX
             filter_team = rss_movie.FILTER_TEAM
             filter_rule = rss_movie.FILTER_RULE
@@ -318,12 +326,15 @@ class Subscribe:
                 search_sites = desc.get("search_sites")
                 over_edition = True if desc.get("over_edition") == 'Y' else False
                 filter_restype = desc.get("restype")
+                filter_audio = desc.get("audio")
                 filter_pix = desc.get("pix")
                 filter_team = desc.get("team")
                 filter_rule = desc.get("rule")
                 download_setting = ""
                 save_path = ""
                 fuzzy_match = False if tmdbid else True
+            filter_restype = normalize_filter_values(filter_restype)
+            filter_audio = normalize_filter_values(filter_audio)
             if note:
                 note_info = self.__parse_rss_desc(note)
             else:
@@ -341,6 +352,7 @@ class Subscribe:
                 "search_sites": search_sites,
                 "over_edition": over_edition,
                 "filter_restype": filter_restype,
+                "filter_audio": filter_audio,
                 "filter_pix": filter_pix,
                 "filter_team": filter_team,
                 "filter_rule": filter_rule,
@@ -369,6 +381,7 @@ class Subscribe:
             search_sites = json.loads(rss_tv.SEARCH_SITES) if rss_tv.SEARCH_SITES else []
             over_edition = True if rss_tv.OVER_EDITION == 1 else False
             filter_restype = rss_tv.FILTER_RESTYPE
+            filter_audio = rss_tv.FILTER_AUDIO
             filter_pix = rss_tv.FILTER_PIX
             filter_team = rss_tv.FILTER_TEAM
             filter_rule = rss_tv.FILTER_RULE
@@ -385,6 +398,7 @@ class Subscribe:
                 search_sites = desc.get("search_sites")
                 over_edition = True if desc.get("over_edition") == 'Y' else False
                 filter_restype = desc.get("restype")
+                filter_audio = desc.get("audio")
                 filter_pix = desc.get("pix")
                 filter_team = desc.get("team")
                 filter_rule = desc.get("rule")
@@ -393,6 +407,8 @@ class Subscribe:
                 total_ep = desc.get("total")
                 current_ep = desc.get("current")
                 fuzzy_match = False if tmdbid else True
+            filter_restype = normalize_filter_values(filter_restype)
+            filter_audio = normalize_filter_values(filter_audio)
             if note:
                 note_info = self.__parse_rss_desc(note)
             else:
@@ -411,6 +427,7 @@ class Subscribe:
                 "search_sites": search_sites,
                 "over_edition": over_edition,
                 "filter_restype": filter_restype,
+                "filter_audio": filter_audio,
                 "filter_pix": filter_pix,
                 "filter_team": filter_team,
                 "filter_rule": filter_rule,
@@ -623,6 +640,7 @@ class Subscribe:
             # 开始检索
             filter_dict = {
                 "restype": rss_info.get('filter_restype'),
+                "audio": rss_info.get('filter_audio'),
                 "pix": rss_info.get('filter_pix'),
                 "team": rss_info.get('filter_team'),
                 "rule": rss_info.get('filter_rule'),
@@ -748,6 +766,7 @@ class Subscribe:
             # 开始检索
             filter_dict = {
                 "restype": rss_info.get('filter_restype'),
+                "audio": rss_info.get('filter_audio'),
                 "pix": rss_info.get('filter_pix'),
                 "team": rss_info.get('filter_team'),
                 "rule": rss_info.get('filter_rule'),

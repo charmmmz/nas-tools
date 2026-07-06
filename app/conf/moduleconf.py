@@ -503,6 +503,19 @@ class ModuleConf(object):
             "4k": r"4K|2160P|X2160",
             "1080p": r"1080[PIX]|X1080",
             "720p": r"720P"
+        },
+        "audio": {
+            "Atmos": r"Atmos",
+            "TrueHD": r"TrueHD",
+            "DTS-HD MA": r"DTS-?HD\s*MA|DTSHDMA",
+            "DTS-HD": r"DTS-?HD|DTSHD",
+            "DTS": r"^DTS(?![-\s]?HD)",
+            "DDP": r"DDP|E-?AC-?3|EAC3",
+            "DD": r"^DD(?!P)|Dolby\s+Digital",
+            "AC3": r"AC-?3",
+            "AAC": r"AAC",
+            "FLAC": r"FLAC",
+            "LPCM": r"LPCM"
         }
     }
 

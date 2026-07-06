@@ -331,162 +331,197 @@
   </div>
 </div>
 <!-- 手动订阅 -->
-<div class="modal modal-blur fade" id="modal-manual-rss" tabindex="-1" role="dialog" aria-hidden="true"
+<div class="modal modal-blur fade manual-rss-modal" id="modal-manual-rss" tabindex="-1" role="dialog" aria-hidden="true"
      data-bs-backdrop="static" data-bs-keyboard="false">
-  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" role="document">
     <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="rss_modal_title">新增订阅</h5>
+      <div class="modal-header manual-rss-modal__header">
+        <div class="manual-rss-modal__title">
+          <span class="manual-rss-modal__icon">{{ SVG.rss('') }}</span>
+          <span>
+            <span class="manual-rss-modal__eyebrow">订阅任务</span>
+            <h5 class="modal-title" id="rss_modal_title">新增订阅</h5>
+          </span>
+        </div>
         <input type="hidden" id="rss_id">
         <input type="hidden" id="rss_type">
         <input type="hidden" id="rss_tmdbid">
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <div class="modal-body">
-        <div class="row">
-          <div class="col-lg-6">
-            <div class="mb-3">
-              <label class="form-label required">标题</label>
-              <input type="text" value="" id="rss_name" class="form-control" placeholder="标题">
+      <div class="modal-body manual-rss-modal__body">
+        <section class="manual-rss-section">
+          <div class="manual-rss-section__header">
+            <div>
+              <span class="manual-rss-section__kicker">01</span>
+              <h6>媒体信息</h6>
             </div>
           </div>
-          <div class="col-lg-2">
-            <div class="mb-3">
-              <label class="form-label required">年份</label>
-              <input type="text" value="" id="rss_year" class="form-control" placeholder="年份">
+          <div class="row">
+            <div class="col-lg-6">
+              <div class="mb-3">
+                <label class="form-label required">标题</label>
+                <input type="text" value="" id="rss_name" class="form-control" placeholder="标题">
+              </div>
+            </div>
+            <div class="col-lg-2">
+              <div class="mb-3">
+                <label class="form-label required">年份</label>
+                <input type="text" value="" id="rss_year" class="form-control" placeholder="年份">
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">自定义搜索词</label>
+                <input type="text" value="" id="rss_keyword" class="form-control" placeholder="留空使用TMDB数据">
+              </div>
             </div>
           </div>
-          <div class="col-lg-4">
-            <div class="mb-3">
-              <label class="form-label">自定义搜索词</label>
-              <input type="text" value="" id="rss_keyword" class="form-control" placeholder="留空使用TMDB数据">
+          <div class="row" id="rss_tv_season_div">
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label required">季</label>
+                <select class="form-select" id="rss_season">
+                  <option value="" selected>请选择</option>
+                </select>
+              </div>
             </div>
-          </div>
-        </div>
-        <div class="row" id="rss_tv_season_div">
-          <div class="col-lg-4">
-            <div class="mb-3">
-              <label class="form-label required">季</label>
-              <select class="form-select" id="rss_season">
-                <option value="" selected>请选择</option>
-              </select>
-            </div>
-          </div>
-          <div class="col-lg-4">
-            <div class="mb-3">
-              <label class="form-label">总集数 <span class="form-help"
-                                                     title="可留空应用TMDB剧集信息"
-                                                     data-bs-toggle="tooltip">?</span></label>
-              <input type="text" value="" id="rss_total_ep" class="form-control" placeholder="总集数">
-            </div>
-          </div>
-          <div class="col-lg-4">
-            <div class="mb-3">
-              <label class="form-label">开始订阅集数</label>
-              <input type="text" value="" id="rss_current_ep" class="form-control" placeholder="开始订阅集数">
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div class="col-xl-4">
-            <div class="mb-3">
-              <label class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" id="fuzzy_match"
-                       onclick="change_match_check(this)">
-                <span class="form-check-label">模糊匹配 <span class="form-help"
-                                                              title="开启后不检查TMDB是否有媒体信息，只要种子名称、标题、年份任一匹配关键字即会下载，此时标题可以配置正则表达式实现模糊匹配"
-                                                              data-bs-toggle="tooltip">?</span></span>
-              </label>
-            </div>
-          </div>
-          <div class="col-xl-4">
-            <div class="mb-3">
-              <label class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" id="over_edition"
-                       onclick="change_over_edition_check(this)">
-                <span class="form-check-label">洗版 <span class="form-help"
-                                                          title="开启洗版后不会检查本地是否已存在，满足订阅条件即会下载；除非匹配了对应的过滤规则中最高优先级的那条规则否则不会删除订阅（未明确过滤规则时使用默认规则），同一优先级的资源只下载一次；多个资源下载后如命名一致，则只会保留文件体积较大的，如需都保留则需要在文件重命名规则中增加相关要素以做区分"
-                                                          data-bs-toggle="tooltip">?</span></span>
-              </label>
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div class="col-lg-3">
-            <div class="mb-3">
-              <label class="form-label">质量</label>
-              <select class="form-select" id="rss_restype">
-                <option value="" selected>全部</option>
-                {% for Restype in RestypeDict %}
-                  <option value="{{ Restype }}">{{ Restype }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          <div class="col-lg-3">
-            <div class="mb-3">
-              <label class="form-label">分辨率</label>
-              <select class="form-select" id="rss_pix">
-                <option value="" selected>全部</option>
-                {% for Pix in PixDict %}
-                  <option value="{{ Pix }}">{{ Pix }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          <div class="col-lg-3">
-            <div class="mb-3">
-              <label class="form-label">制作组/字幕组</label>
-              <input type="text" value="" id="rss_team" class="form-control" placeholder="支持正则表达式">
-            </div>
-          </div>
-          <div class="col-lg-3">
-            <div class="mb-3">
-              <label class="form-label">过滤规则 <span class="form-help"
-                                                       title="质量、分辨率与过滤规则为“与”的关系，过滤规则不选择时将使用站点的过滤规则，站点也未设置过滤规则时将使用默认过滤规则"
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">总集数 <span class="form-help"
+                                                       title="可留空应用TMDB剧集信息"
                                                        data-bs-toggle="tooltip">?</span></label>
-              <select class="form-select" id="rss_rule">
-              </select>
+                <input type="text" value="" id="rss_total_ep" class="form-control" placeholder="总集数">
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">开始订阅集数</label>
+                <input type="text" value="" id="rss_current_ep" class="form-control" placeholder="开始订阅集数">
+              </div>
             </div>
           </div>
-        </div>
-        <div class="row">
-          <div class="col-lg-4">
+        </section>
+        <section class="manual-rss-section">
+          <div class="manual-rss-section__header">
+            <div>
+              <span class="manual-rss-section__kicker">02</span>
+              <h6>匹配策略</h6>
+            </div>
+          </div>
+          <div class="manual-rss-switches">
+            <label class="form-check form-switch manual-rss-switch">
+              <input class="form-check-input" type="checkbox" id="fuzzy_match"
+                     onclick="change_match_check(this)">
+              <span class="form-check-label">模糊匹配 <span class="form-help"
+                                                            title="开启后不检查TMDB是否有媒体信息，只要种子名称、标题、年份任一匹配关键字即会下载，此时标题可以配置正则表达式实现模糊匹配"
+                                                            data-bs-toggle="tooltip">?</span></span>
+            </label>
+            <label class="form-check form-switch manual-rss-switch">
+              <input class="form-check-input" type="checkbox" id="over_edition"
+                     onclick="change_over_edition_check(this)">
+              <span class="form-check-label">洗版 <span class="form-help"
+                                                        title="开启洗版后不会检查本地是否已存在，满足订阅条件即会下载；除非匹配了对应的过滤规则中最高优先级的那条规则否则不会删除订阅（未明确过滤规则时使用默认规则），同一优先级的资源只下载一次；多个资源下载后如命名一致，则只会保留文件体积较大的，如需都保留则需要在文件重命名规则中增加相关要素以做区分"
+                                                        data-bs-toggle="tooltip">?</span></span>
+            </label>
+          </div>
+          <div class="manual-rss-quality-grid">
+            <div class="manual-rss-quality-card">
+              <label class="form-label">视频质量</label>
+              <div class="form-selectgroup manual-rss-selectgroup">
+                {% for Restype in RestypeDict %}
+                  <label class="form-selectgroup-item">
+                    <input type="checkbox" name="rss_restype" value="{{ Restype }}" class="form-selectgroup-input">
+                    <span class="form-selectgroup-label">{{ Restype }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="manual-rss-quality-card">
+              <label class="form-label">音频质量</label>
+              <div class="form-selectgroup manual-rss-selectgroup">
+                {% for Audio in AudioDict %}
+                  <label class="form-selectgroup-item">
+                    <input type="checkbox" name="rss_audio" value="{{ Audio }}" class="form-selectgroup-input">
+                    <span class="form-selectgroup-label">{{ Audio }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">分辨率</label>
+                <select class="form-select" id="rss_pix">
+                  <option value="" selected>全部</option>
+                  {% for Pix in PixDict %}
+                    <option value="{{ Pix }}">{{ Pix }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">制作组/字幕组</label>
+                <input type="text" value="" id="rss_team" class="form-control" placeholder="支持正则表达式">
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">过滤规则 <span class="form-help"
+                                                         title="质量、分辨率与过滤规则为“与”的关系，过滤规则不选择时将使用站点的过滤规则，站点也未设置过滤规则时将使用默认过滤规则"
+                                                         data-bs-toggle="tooltip">?</span></label>
+                <select class="form-select" id="rss_rule">
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="manual-rss-section">
+          <div class="manual-rss-section__header">
+            <div>
+              <span class="manual-rss-section__kicker">03</span>
+              <h6>保存与站点</h6>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-lg-4">
+              <div class="mb-3">
+                <label class="form-label">下载设置</label>
+                <select class="form-select" id="rss_download_setting"
+                        onchange="refresh_savepath_select('rss_save_path', true, $(this).val())">
+                </select>
+              </div>
+            </div>
+            <div class="col-lg-8">
+              <div class="mb-3">
+                <label class="form-label">保存路径</label>
+                <select class="form-select" id="rss_save_path" aria-label="保存目录">
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="row rss_sites_container" id="rss_sites_div">
             <div class="mb-3">
-              <label class="form-label">下载设置</label>
-              <select class="form-select" id="rss_download_setting"
-                      onchange="refresh_savepath_select('rss_save_path', true, $(this).val())">
-              </select>
+              <div class="btn-list manual-rss-sites-header">
+                <label class="form-label">订阅站点</label>
+                <a href="javascript:void(0)" class="ms-auto" onclick="select_btn_SelectALL(this, 'rss_sites')">全选</a>
+              </div>
+              <div class="form-selectgroup manual-rss-selectgroup" id="rss_sites_group"></div>
             </div>
           </div>
-          <div class="col-lg-8">
+          <div class="row rss_sites_container" id="rss_search_sites_div">
             <div class="mb-3">
-              <label class="form-label">保存路径</label>
-              <select class="form-select" id="rss_save_path" aria-label="保存目录">
-              </select>
+              <div class="btn-list manual-rss-sites-header">
+                <label class="form-label">搜索站点</label>
+                <a href="javascript:void(0)" class="ms-auto" onclick="select_btn_SelectALL(this, 'search_sites')">全选</a>
+              </div>
+              <div class="form-selectgroup manual-rss-selectgroup" id="rss_search_sites_group"></div>
             </div>
           </div>
-        </div>
-        <div class="row rss_sites_container" id="rss_sites_div">
-          <div class="mb-3">
-            <div class="btn-list">
-              <label class="form-label">订阅站点</label>
-              <a href="javascript:void(0)" class="ms-auto" onclick="select_btn_SelectALL(this, 'rss_sites')">全选</a>
-            </div>
-            <div class="form-selectgroup" id="rss_sites_group"></div>
-          </div>
-        </div>
-        <div class="row rss_sites_container" id="rss_search_sites_div">
-          <div class="mb-3">
-            <div class="btn-list">
-              <label class="form-label">搜索站点</label>
-              <a href="javascript:void(0)" class="ms-auto" onclick="select_btn_SelectALL(this, 'search_sites')">全选</a>
-            </div>
-            <div class="form-selectgroup" id="rss_search_sites_group"></div>
-          </div>
-        </div>
+        </section>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer manual-rss-modal__footer">
         <a href="#" class="btn btn-link text-red me-auto" id="rss_delete_btn">
           取消订阅
         </a>
@@ -1051,7 +1086,7 @@
       const logoUrl = rating_logo_url(rating.source);
       const linkUrl = rating_link_url(rating);
       const $badge = $(linkUrl ? "<a/>" : "<span/>")
-          .addClass("badge bg-dark-lt text-nowrap rating-platform-chip");
+          .addClass("badge text-nowrap rating-platform-chip");
       if (linkUrl) {
         $badge
             .addClass("rating-platform-chip-link")
@@ -1072,7 +1107,10 @@
             .text(label)
             .appendTo($badge);
       }
-      $("<strong/>").text(display).appendTo($badge);
+      $("<strong/>")
+          .addClass("rating-platform-chip-value")
+          .text(display)
+          .appendTo($badge);
       $container.append($badge);
     });
     $container.toggle($container.children().length > 0);
@@ -1290,7 +1328,8 @@
     const fuzzy_match = $("#fuzzy_match").prop("checked");
     const mediaid = $("#rss_tmdbid").val();
     const over_edition = $("#over_edition").prop("checked");
-    const filter_restype = $("#rss_restype").val();
+    const filter_restype = select_GetSelectedVAL("rss_restype");
+    const filter_audio = select_GetSelectedVAL("rss_audio");
     const filter_pix = $("#rss_pix").val();
     const filter_team = $("#rss_team").val();
     const filter_rule = $("#rss_rule").val();
@@ -1345,6 +1384,7 @@
     // 储存订阅设置
     const rss_setting = {
       "filter_restype": filter_restype,
+      "filter_audio": filter_audio,
       "filter_pix": filter_pix,
       "filter_team": filter_team,
       "filter_rule": filter_rule,
@@ -1461,7 +1501,8 @@
     }
     if (rss_setting) {
       rss_setting = JSON.parse(rss_setting);
-      $("#rss_restype").val(rss_setting.filter_restype);
+      select_SelectPart(rss_setting.filter_restype, 'rss_restype');
+      select_SelectPart(rss_setting.filter_audio, 'rss_audio');
       $("#rss_pix").val(rss_setting.filter_pix);
       $("#rss_team").val(rss_setting.filter_team);
       $("#rss_rule").val(rss_setting.filter_rule);
@@ -1479,7 +1520,8 @@
         select_SelectPart(rss_setting.rss_sites, 'rss_sites');
       }
     } else {
-      $("#rss_restype").val('');
+      select_SelectALL(false, 'rss_restype');
+      select_SelectALL(false, 'rss_audio');
       $("#rss_pix").val('');
       $("#rss_team").val('');
       $("#rss_rule").val('');
@@ -1546,7 +1588,8 @@
         } else {
           $("#over_edition").prop("checked", false);
         }
-        $("#rss_restype").val(ret.detail.filter_restype);
+        select_SelectPart(ret.detail.filter_restype, 'rss_restype');
+        select_SelectPart(ret.detail.filter_audio, 'rss_audio');
         $("#rss_pix").val(ret.detail.filter_pix);
         $("#rss_team").val(ret.detail.filter_team);
         $("#rss_rule").val(ret.detail.filter_rule);

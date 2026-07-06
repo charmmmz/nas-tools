@@ -180,6 +180,7 @@ def login():
             SyncMod = "link"
         RmtModeDict = WebAction().get_rmt_modes()
         RestypeDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("restype")
+        AudioDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("audio")
         PixDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("pix")
         SiteFavicons = Sites().get_site_favicon()
         Indexers = Indexer().get_indexers()
@@ -193,6 +194,7 @@ def login():
                                TMDBFlag=TMDBFlag,
                                AppVersion=WebUtils.get_current_version(),
                                RestypeDict=RestypeDict,
+                               AudioDict=AudioDict,
                                PixDict=PixDict,
                                SyncMod=SyncMod,
                                SiteFavicons=SiteFavicons,
@@ -492,7 +494,8 @@ def recommend():
 @login_required
 def ranking():
     return render_template("discovery/ranking.html",
-                           DiscoveryType="RANKING")
+                           DiscoveryType="RANKING",
+                           DiscoveryTab=request.args.get("tab") or "upnext")
 
 
 # 豆瓣电影
@@ -546,7 +549,8 @@ def tmdb_tv():
 @login_required
 def discovery_bangumi():
     return render_template("discovery/ranking.html",
-                           DiscoveryType="BANGUMI")
+                           DiscoveryType="BANGUMI",
+                           DiscoveryTab="ranking")
 
 
 # 媒体详情页面
@@ -1222,6 +1226,7 @@ def user_rss():
     RuleGroups = {str(group["id"]): group["name"] for group in Filter().get_rule_groups()}
     DownloadSettings = {did: attr["name"] for did, attr in Downloader().get_download_setting().items()}
     RestypeDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("restype")
+    AudioDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("audio")
     PixDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("pix")
     return render_template("rss/user_rss.html",
                            Tasks=Tasks,
@@ -1229,6 +1234,7 @@ def user_rss():
                            RssParsers=RssParsers,
                            RuleGroups=RuleGroups,
                            RestypeDict=RestypeDict,
+                           AudioDict=AudioDict,
                            PixDict=PixDict,
                            DownloadSettings=DownloadSettings)
 

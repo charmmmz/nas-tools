@@ -352,6 +352,7 @@ class RssChecker(object):
                     search_sites=taskinfo.get("sites", {}).get("search_sites"),
                     over_edition=True if taskinfo.get("over_edition") else False,
                     filter_restype=taskinfo.get("filter_args", {}).get("restype"),
+                    filter_audio=taskinfo.get("filter_args", {}).get("audio"),
                     filter_pix=taskinfo.get("filter_args", {}).get("pix"),
                     filter_team=taskinfo.get("filter_args", {}).get("team"),
                     filter_rule=taskinfo.get("filter"),

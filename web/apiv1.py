@@ -1105,6 +1105,7 @@ class SubscribeAdd(ClientResource):
     parser.add_argument('search_sites', type=list, help='搜索站点', location='form')
     parser.add_argument('over_edition', type=int, help='洗版（0-否/1-是）', location='form')
     parser.add_argument('filter_restype', type=str, help='资源类型', location='form')
+    parser.add_argument('filter_audio', type=str, help='音频质量', location='form')
     parser.add_argument('filter_pix', type=str, help='分辨率', location='form')
     parser.add_argument('filter_team', type=str, help='字幕组/发布组', location='form')
     parser.add_argument('filter_rule', type=int, help='过滤规则', location='form')

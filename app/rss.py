@@ -523,6 +523,7 @@ class Rss:
             filter_rule = match_rss_info.get('filter_rule') or site_filter_rule
             filter_dict = {
                 "restype": match_rss_info.get('filter_restype'),
+                "audio": match_rss_info.get('filter_audio'),
                 "pix": match_rss_info.get('filter_pix'),
                 "team": match_rss_info.get('filter_team'),
                 "rule": filter_rule

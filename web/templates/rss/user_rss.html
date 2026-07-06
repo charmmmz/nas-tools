@@ -377,18 +377,35 @@
               订阅设置 <span class="form-help" title="订阅设置将在添加电影/电视剧订阅时同步" data-bs-toggle="tooltip">?</span>
             </summary>
             <div class="row mt-2">
-              <div class="col-lg-3">
+              <div class="col-lg-6">
                 <div class="mb-3">
-                  <label class="form-label">质量</label>
-                  <select class="form-select" id="userrss_rss_restype">
-                    <option value="" selected>全部</option>
+                  <label class="form-label">视频质量</label>
+                  <div class="form-selectgroup">
                     {% for Restype in RestypeDict %}
-                      <option value="{{ Restype }}">{{ Restype }}</option>
+                      <label class="form-selectgroup-item">
+                        <input type="checkbox" name="userrss_rss_restype" value="{{ Restype }}" class="form-selectgroup-input">
+                        <span class="form-selectgroup-label">{{ Restype }}</span>
+                      </label>
                     {% endfor %}
-                  </select>
+                  </div>
                 </div>
               </div>
-              <div class="col-lg-3">
+              <div class="col-lg-6">
+                <div class="mb-3">
+                  <label class="form-label">音频质量</label>
+                  <div class="form-selectgroup">
+                    {% for Audio in AudioDict %}
+                      <label class="form-selectgroup-item">
+                        <input type="checkbox" name="userrss_rss_audio" value="{{ Audio }}" class="form-selectgroup-input">
+                        <span class="form-selectgroup-label">{{ Audio }}</span>
+                      </label>
+                    {% endfor %}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="row mt-2">
+              <div class="col-lg-4">
                 <div class="mb-3">
                   <label class="form-label">分辨率</label>
                   <select class="form-select" id="userrss_rss_pix">
@@ -399,13 +416,13 @@
                   </select>
                 </div>
               </div>
-              <div class="col-lg-3">
+              <div class="col-lg-4">
                 <div class="mb-3">
                   <label class="form-label">制作组/字幕组</label>
                   <input type="text" value="" id="userrss_rss_team" class="form-control" placeholder="支持正则表达式">
                 </div>
               </div>
-              <div class="col-lg-3">
+              <div class="col-lg-4">
                 <div class="mb-3">
                   <label class="form-label">过滤规则 <span class="form-help"
                                                            title="质量、分辨率与过滤规则为“与”的关系，过滤规则不选择时将使用站点的过滤规则，站点也未设置过滤规则时将使用默认过滤规则"
@@ -575,7 +592,8 @@
       // 订阅
       $("#userrss_rss_include").val('');
       $("#userrss_rss_exclude").val('');
-      $("#userrss_rss_restype").val('');
+      select_SelectALL(false, 'userrss_rss_restype');
+      select_SelectALL(false, 'userrss_rss_audio');
       $("#userrss_rss_pix").val('');
       $("#userrss_rss_team").val('');
       $("#userrss_rss_rule").val('');
@@ -598,7 +616,8 @@
     } else if (detail.uses === "R") {
       $("#userrss_rss_include").val(detail.include);
       $("#userrss_rss_exclude").val(detail.exclude);
-      $("#userrss_rss_restype").val(detail.filter_args.restype);
+      select_SelectPart(detail.filter_args.restype, 'userrss_rss_restype');
+      select_SelectPart(detail.filter_args.audio, 'userrss_rss_audio');
       $("#userrss_rss_pix").val(detail.filter_args.pix);
       $("#userrss_rss_team").val(detail.filter_args.team);
       $("#userrss_rss_rule").val(detail.filter);
@@ -698,6 +717,8 @@
       userrss_detail = input_select_GetVal('userrss_download_div', 'userrss_download_');
     } else if (uses === "R") {
       userrss_detail = input_select_GetVal('userrss_rss_div', 'userrss_rss_');
+      userrss_detail.restype = select_GetSelectedVAL('userrss_rss_restype');
+      userrss_detail.audio = select_GetSelectedVAL('userrss_rss_audio');
       let rss_sites = select_GetSelectedVAL('userrss_rss_rss_sites');
       let search_sites = select_GetSelectedVAL('userrss_rss_search_sites');
       userrss_detail.sites = {

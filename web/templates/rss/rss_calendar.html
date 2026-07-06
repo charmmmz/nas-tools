@@ -44,14 +44,29 @@
       } else {
         border_color = 'bg-primary';
       }
-      const releaseType = eventData.release_type ? ' · ' + eventData.release_type : '';
-      const innerText = '<a class="card card-link" href="javascript:void(0)"><div class="card-status-start ' + border_color + '"></div><div class="card-body" style="padding: 0.5rem 1rem; overflow: hidden;"><div class="row"><div class="col-auto rounded" style="width:40px; height:50px; background-image:url(' + eventData.poster + '); background-size:cover;"></div><div class="col media_calendar_item_info d-none d-xl-block"><div class="font-weight-medium" style="white-space:pre-wrap;word-break:break-all;"><strong>' + info.event.title + '</strong></div><div class="text-muted">' + eventData.type + releaseType + ' 评分: ' + eventData.vote_average + '</div></div></div></div></a>';
+      const metaText = calendar_event_meta(eventData);
+      const innerText = '<a class="card card-link" href="javascript:void(0)"><div class="card-status-start ' + border_color + '"></div><div class="card-body" style="padding: 0.5rem 1rem; overflow: hidden;"><div class="row g-2 align-items-center"><div class="col-auto rounded" style="width:40px; height:50px; background-image:url(' + eventData.poster + '); background-size:cover;"></div><div class="col media_calendar_item_info d-none d-xl-block"><div class="font-weight-medium text-truncate"><strong>' + info.event.title + '</strong></div><div class="text-muted text-truncate media-calendar-meta">' + metaText + '</div></div></div></div></a>';
       return {html: innerText};
     }
   });
   calendar.render();
 </script>
 <script type="text/javascript">
+  function calendar_rating_display(value) {
+    const raw = (value ?? "").toString().trim();
+    if (!raw || raw === "无") {
+      return "无";
+    }
+    const numeric = Number(raw);
+    return Number.isFinite(numeric) ? numeric.toFixed(1) : raw;
+  }
+
+  function calendar_event_meta(eventData) {
+    const prefix = eventData.release_type || eventData.type || "";
+    const rating = calendar_rating_display(eventData.vote_average);
+    return prefix ? prefix + ' · ' + rating : rating;
+  }
+
   //查询订阅电影的上映日期
   RssMovieItems = {{ RssMovieItems| safe }};
 

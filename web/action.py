@@ -29,6 +29,7 @@ from app.media import Category, Media, Bangumi, DouBan, Trakt
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.detail_cache import MobileMediaDetailCache
 from app.media.recommendation import RecommendationService
+from app.media.upnext import UpNextService
 from app.library_subtitle import LibrarySubtitleService
 from app.media.meta import MetaInfo, MetaBase
 from app.mediaserver import MediaServer
@@ -145,6 +146,7 @@ class WebAction:
             "get_site_activity": self.__get_site_activity,
             "get_site_history": self.__get_site_history,
             "get_recommend": self.get_recommend,
+            "get_up_next": self.get_up_next,
             "get_mobile_home": self.get_mobile_home,
             "get_mobile_settings": self.get_mobile_settings,
             "trakt_device_code": self.__trakt_device_code,
@@ -1487,6 +1489,7 @@ class WebAction:
         search_sites = data.get("search_sites")
         over_edition = data.get("over_edition")
         filter_restype = data.get("filter_restype")
+        filter_audio = data.get("filter_audio")
         filter_pix = data.get("filter_pix")
         filter_team = data.get("filter_team")
         filter_rule = data.get("filter_rule")
@@ -1514,6 +1517,7 @@ class WebAction:
                                                                      search_sites=search_sites,
                                                                      over_edition=over_edition,
                                                                      filter_restype=filter_restype,
+                                                                     filter_audio=filter_audio,
                                                                      filter_pix=filter_pix,
                                                                      filter_team=filter_team,
                                                                      filter_rule=filter_rule,
@@ -1534,6 +1538,7 @@ class WebAction:
                                                                  search_sites=search_sites,
                                                                  over_edition=over_edition,
                                                                  filter_restype=filter_restype,
+                                                                 filter_audio=filter_audio,
                                                                  filter_pix=filter_pix,
                                                                  filter_team=filter_team,
                                                                  filter_rule=filter_rule,
@@ -2493,6 +2498,10 @@ class WebAction:
         ).get_recommend(data)
 
     @staticmethod
+    def get_up_next(data):
+        return UpNextService().get_up_next(data)
+
+    @staticmethod
     def get_mobile_home(data):
         """
         移动端首页海报墙数据。
@@ -3037,6 +3046,7 @@ class WebAction:
                 "sites": data.get("sites"),
                 "filter_args": {
                     "restype": data.get("restype"),
+                    "audio": data.get("audio"),
                     "pix": data.get("pix"),
                     "team": data.get("team")
                 }

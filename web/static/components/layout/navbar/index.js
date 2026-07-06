@@ -20,8 +20,23 @@ const navbar_list = [
     name: "探索",
     list: [
       {
+        name: "Up Next",
+        page: "ranking?tab=upnext",
+        icon: html`
+          <!-- https://tabler-icons.io/static/tabler-icons/icons-png/calendar-event.png -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-calendar-event" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+            <path d="M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path>
+            <path d="M16 3l0 4"></path>
+            <path d="M8 3l0 4"></path>
+            <path d="M4 11l16 0"></path>
+            <path d="M8 15h2v2h-2z"></path>
+          </svg>
+        `,
+      },
+      {
         name: "榜单推荐",
-        page: "ranking",
+        page: "ranking?tab=ranking",
         icon: html`
           <!-- https://tabler-icons.io/static/tabler-icons/icons-png/align-box-bottom-center.png -->
           <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-align-box-bottom-center" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -620,7 +635,7 @@ export class LayoutNavbar extends CustomElement {
         }
       }
       // 默认展开探索
-      setTimeout(() => { this.show_collapse("ranking") }, 200);
+      setTimeout(() => { this.show_collapse("ranking?tab=upnext") }, 200);
     }
     // 删除logo动画 加点延迟切换体验好
     setTimeout(() => {

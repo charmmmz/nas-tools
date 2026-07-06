@@ -8,6 +8,7 @@ from sqlalchemy import cast, func, or_
 from app.db import MainDb, DbPersist
 from app.db.models import *
 from app.search_result_scope import normalize_media_type
+from app.subscription_filters import serialize_filter_values
 from app.utils import StringUtils
 from app.utils.types import MediaType, RmtMode
 
@@ -769,6 +770,7 @@ class DbHelper:
                          search_sites=None,
                          over_edition=0,
                          filter_restype=None,
+                         filter_audio=None,
                          filter_pix=None,
                          filter_team=None,
                          filter_rule=None,
@@ -799,7 +801,8 @@ class DbHelper:
             RSS_SITES=json.dumps(rss_sites),
             SEARCH_SITES=json.dumps(search_sites),
             OVER_EDITION=over_edition,
-            FILTER_RESTYPE=filter_restype,
+            FILTER_RESTYPE=serialize_filter_values(filter_restype),
+            FILTER_AUDIO=serialize_filter_values(filter_audio),
             FILTER_PIX=filter_pix,
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
@@ -965,6 +968,7 @@ class DbHelper:
                       search_sites=None,
                       over_edition=0,
                       filter_restype=None,
+                      filter_audio=None,
                       filter_pix=None,
                       filter_team=None,
                       filter_rule=None,
@@ -1002,7 +1006,8 @@ class DbHelper:
             RSS_SITES=json.dumps(rss_sites),
             SEARCH_SITES=json.dumps(search_sites),
             OVER_EDITION=over_edition,
-            FILTER_RESTYPE=filter_restype,
+            FILTER_RESTYPE=serialize_filter_values(filter_restype),
+            FILTER_AUDIO=serialize_filter_values(filter_audio),
             FILTER_PIX=filter_pix,
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,

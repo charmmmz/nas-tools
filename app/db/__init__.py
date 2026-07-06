@@ -9,6 +9,7 @@ from alembic.command import upgrade as alembic_upgrade
 from app.download_media_identity import ensure_download_media_identity_schema
 from app.mobile_notification_schema import ensure_mobile_notification_schema
 from app.search_result_scope import ensure_search_result_scope_schema
+from app.subscription_filter_schema import ensure_subscription_filter_schema
 
 
 def init_db():
@@ -54,6 +55,10 @@ def update_db():
         print(str(e))
     try:
         ensure_mobile_notification_schema(db_location)
+    except Exception as e:
+        print(str(e))
+    try:
+        ensure_subscription_filter_schema(db_location)
     except Exception as e:
         print(str(e))
     log.console('数据库更新完成')

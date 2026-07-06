@@ -254,6 +254,7 @@ class SearchResultTemplateTest(TestCase):
     def test_media_detail_ratings_use_platform_logos(self):
         navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
         mediainfo = (ROOT_DIR / "web/static/components/page/mediainfo/index.js").read_text(encoding="utf-8")
+        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
         rating_assets = ROOT_DIR / "web/static/img/ratings"
 
         self.assertIn("rating_logo_url(rating.source)", navigation)
@@ -261,13 +262,30 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("rating_link_url(rating)", navigation)
         self.assertIn("rating_link_url(rating)", mediainfo)
         self.assertIn("rating-platform-chip-link", navigation)
+        self.assertIn("rating-platform-chip-value", navigation)
+        self.assertIn(".rating-platform-chip-value", stylesheet)
         self.assertIn("lit-media-info-rating-link", mediainfo)
+        self.assertIn("lit-media-info-rating-value", mediainfo)
         self.assertIn('target="_blank"', mediainfo)
         self.assertIn('rel="noopener noreferrer"', mediainfo)
         self.assertTrue((rating_assets / "rating-imdb.svg").exists())
         self.assertTrue((rating_assets / "rating-tmdb.svg").exists())
         self.assertTrue((rating_assets / "rating-rotten_tomatoes.svg").exists())
         self.assertTrue((rating_assets / "rating-mdblist.svg").exists())
+
+    def test_subscription_calendar_uses_compact_release_and_rating_meta(self):
+        template = (ROOT_DIR / "web/templates/rss/rss_calendar.html").read_text(encoding="utf-8")
+        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
+
+        self.assertIn("calendar_rating_display", template)
+        self.assertIn("calendar_event_meta", template)
+        self.assertIn("media-calendar-meta", template)
+        self.assertIn(".media_calendar_item_info", stylesheet)
+        self.assertIn("min-width: 0", stylesheet)
+        self.assertIn(".media-calendar-meta", stylesheet)
+        self.assertIn(".fc-daygrid-event .fc-event-main", stylesheet)
+        self.assertIn(".fc-daygrid-event .card.card-link", stylesheet)
+        self.assertNotIn("' 评分: '", template)
 
     def test_poster_wall_cards_render_current_source_rating(self):
         template = (ROOT_DIR / "web/templates/discovery/recommend.html").read_text(encoding="utf-8")

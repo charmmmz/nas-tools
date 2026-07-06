@@ -64,6 +64,7 @@
               </div>
               <div{% if Attr.over_edition or
                     Attr.filter_restype or
+                    Attr.filter_audio or
                     Attr.filter_pix or
                     Attr.filter_team or
                     (Attr.download_setting and Attr.download_setting != -1) or
@@ -79,11 +80,16 @@
                       {{ DownloadSettings[Attr.download_setting|string].name }}
                     </span>
                   {% endif %}
-                  {% if Attr.filter_restype %}
-                    <span class="badge bg-yellow me-1 mb-1" title="质量">
-                      {{ Attr.filter_restype }}
+                  {% for Restype in Attr.filter_restype %}
+                    <span class="badge bg-yellow me-1 mb-1" title="视频质量">
+                      {{ Restype }}
                     </span>
-                  {% endif %}
+                  {% endfor %}
+                  {% for Audio in Attr.filter_audio %}
+                    <span class="badge bg-purple me-1 mb-1" title="音频质量">
+                      {{ Audio }}
+                    </span>
+                  {% endfor %}
                   {% if Attr.filter_pix %}
                     <span class="badge bg-yellow me-1 mb-1" title="分辨率">
                       {{ Attr.filter_pix }}

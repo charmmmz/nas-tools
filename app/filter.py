@@ -3,6 +3,7 @@ import re
 from app.conf import ModuleConf
 from app.helper import DbHelper
 from app.media.meta import ReleaseGroupsMatcher
+from app.subscription_filters import filter_values_label, matches_filter_values
 from app.utils import StringUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType
@@ -252,11 +253,22 @@ class Filter:
         """
         # 过滤质量
         if filter_args.get("restype"):
-            restype_re = ModuleConf.TORRENT_SEARCH_PARAMS["restype"].get(filter_args.get("restype"))
             if not meta_info.get_edtion_string():
-                return False, 0, f"{meta_info.org_string} 不符合质量 {filter_args.get('restype')} 要求"
-            if restype_re and not re.search(r"%s" % restype_re, meta_info.get_edtion_string(), re.I):
-                return False, 0, f"{meta_info.org_string} 不符合质量 {filter_args.get('restype')} 要求"
+                return False, 0, f"{meta_info.org_string} 不符合视频质量 {filter_values_label(filter_args.get('restype'))} 要求"
+            if not matches_filter_values(meta_info.get_edtion_string(),
+                                         filter_args.get("restype"),
+                                         ModuleConf.TORRENT_SEARCH_PARAMS["restype"]):
+                return False, 0, f"{meta_info.org_string} 不符合视频质量 {filter_values_label(filter_args.get('restype'))} 要求"
+        # 过滤音频质量
+        if filter_args.get("audio"):
+            audio_encode = meta_info.get_audio_encode_string() if hasattr(meta_info, "get_audio_encode_string") \
+                else meta_info.audio_encode
+            if not audio_encode:
+                return False, 0, f"{meta_info.org_string} 不符合音频质量 {filter_values_label(filter_args.get('audio'))} 要求"
+            if not matches_filter_values(audio_encode,
+                                         filter_args.get("audio"),
+                                         ModuleConf.TORRENT_SEARCH_PARAMS["audio"]):
+                return False, 0, f"{meta_info.org_string} 不符合音频质量 {filter_values_label(filter_args.get('audio'))} 要求"
         # 过滤分辨率
         if filter_args.get("pix"):
             pix_re = ModuleConf.TORRENT_SEARCH_PARAMS["pix"].get(filter_args.get("pix"))
