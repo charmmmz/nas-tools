@@ -26,6 +26,17 @@ _Session = scoped_session(sessionmaker(bind=_Engine,
 
 class MediaDb:
 
+    _SYNC_FIELDS = {
+        "LIBRARY": "library",
+        "ITEM_TYPE": "type",
+        "TITLE": "title",
+        "ORGIN_TITLE": "originalTitle",
+        "YEAR": "year",
+        "TMDBID": "tmdbid",
+        "IMDBID": "imdbid",
+        "PATH": "path"
+    }
+
     @property
     def session(self):
         return _Session()
@@ -60,6 +71,96 @@ class MediaDb:
             ExceptionUtils.exception_traceback(e)
             self.session.rollback()
         return False
+
+    @staticmethod
+    def __text_value(value):
+        return None if value is None else str(value)
+
+    def sync_snapshot(self, server_type, items):
+        """
+        将媒体服务器快照差量同步到本地数据库，全部变更在一个事务中提交。
+        """
+        if not server_type:
+            raise ValueError("媒体服务器类型不能为空")
+
+        snapshot = {}
+        for item in items or []:
+            if not item or item.get("id") is None:
+                continue
+            item_id = str(item.get("id"))
+            snapshot[item_id] = {
+                key: self.__text_value(item.get(source))
+                for key, source in self._SYNC_FIELDS.items()
+            }
+
+        with lock:
+            session = self.session
+            try:
+                existing_items = session.query(MEDIASYNCITEMS).filter(
+                    MEDIASYNCITEMS.SERVER == server_type
+                ).all()
+                existing = {str(item.ITEM_ID): item for item in existing_items}
+
+                added_count = 0
+                updated_count = 0
+                deleted_count = 0
+
+                for item_id, values in snapshot.items():
+                    current = existing.get(item_id)
+                    if current is None:
+                        session.add(MEDIASYNCITEMS(
+                            SERVER=server_type,
+                            ITEM_ID=item_id,
+                            **values
+                        ))
+                        added_count += 1
+                        continue
+
+                    changed = False
+                    for field, value in values.items():
+                        if getattr(current, field) != value:
+                            setattr(current, field, value)
+                            changed = True
+                    if changed:
+                        updated_count += 1
+
+                for item_id in set(existing) - set(snapshot):
+                    session.delete(existing[item_id])
+                    deleted_count += 1
+
+                movie_count = sum(
+                    1 for item in snapshot.values()
+                    if item.get("ITEM_TYPE") in ["Movie", "movie"]
+                )
+                tv_count = sum(
+                    1 for item in snapshot.values()
+                    if item.get("ITEM_TYPE") in ["Series", "show"]
+                )
+                session.query(MEDIASYNCSTATISTIC).filter(
+                    MEDIASYNCSTATISTIC.SERVER == server_type
+                ).delete(synchronize_session=False)
+                session.add(MEDIASYNCSTATISTIC(
+                    SERVER=server_type,
+                    TOTAL_COUNT=str(len(snapshot)),
+                    MOVIE_COUNT=str(movie_count),
+                    TV_COUNT=str(tv_count),
+                    UPDATE_TIME=time.strftime('%Y-%m-%d %H:%M:%S',
+                                              time.localtime(time.time()))
+                ))
+                session.commit()
+                return {
+                    "total_count": len(snapshot),
+                    "movie_count": movie_count,
+                    "tv_count": tv_count,
+                    "added_count": added_count,
+                    "updated_count": updated_count,
+                    "deleted_count": deleted_count,
+                    "unchanged_count": len(snapshot) - added_count - updated_count
+                }
+            except Exception as e:
+                session.rollback()
+                ExceptionUtils.exception_traceback(e)
+                raise
 
     def empty(self, server_type=None, library=None):
         try:

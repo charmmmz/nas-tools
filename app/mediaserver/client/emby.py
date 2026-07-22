@@ -437,39 +437,45 @@ class Emby(_IMediaClient):
 
     def get_items(self, parent):
         """
-        获取媒体服务器所有媒体库列表
+        批量获取媒体库中的电影和剧集
         """
         if not parent:
-            yield {}
+            return
         if not self._host or not self._apikey:
-            yield {}
-        req_url = "%semby/Users/%s/Items?ParentId=%s&api_key=%s" % (self._host, self._user, parent, self._apikey)
+            raise RuntimeError("未配置Emby服务器地址或API Key")
+        req_url = "%semby/Items" % self._host
+        params = {
+            "api_key": self._apikey,
+            "ParentId": parent,
+            "Recursive": True,
+            "IncludeItemTypes": "Movie,Series",
+            "Fields": "Path,ProviderIds,ParentId,ProductionYear,OriginalTitle",
+            "EnableImages": False,
+            "EnableUserData": False,
+            "EnableTotalRecordCount": False
+        }
         try:
-            res = RequestUtils().get_res(req_url)
-            if res and res.status_code == 200:
-                results = res.json().get("Items") or []
-                for result in results:
-                    if not result:
-                        continue
-                    if result.get("Type") in ["Movie", "Series"]:
-                        item_info = self.get_iteminfo(result.get("Id"))
-                        yield {"id": result.get("Id"),
-                               "library": item_info.get("ParentId"),
-                               "type": item_info.get("Type"),
-                               "title": item_info.get("Name"),
-                               "originalTitle": item_info.get("OriginalTitle"),
-                               "year": item_info.get("ProductionYear"),
-                               "tmdbid": item_info.get("ProviderIds", {}).get("Tmdb"),
-                               "imdbid": item_info.get("ProviderIds", {}).get("Imdb"),
-                               "path": item_info.get("Path"),
-                               "json": str(item_info)}
-                    elif "Folder" in result.get("Type"):
-                        for item in self.get_items(parent=result.get('Id')):
-                            yield item
+            res = RequestUtils().get_res(req_url, params=params)
+            if res is None or res.status_code != 200:
+                status_code = res.status_code if res is not None else "无响应"
+                raise RuntimeError(f"Emby批量查询失败，HTTP状态：{status_code}")
+            for result in res.json().get("Items") or []:
+                if not result or result.get("Type") not in ["Movie", "Series"]:
+                    continue
+                yield {"id": result.get("Id"),
+                       "library": result.get("ParentId"),
+                       "type": result.get("Type"),
+                       "title": result.get("Name"),
+                       "originalTitle": result.get("OriginalTitle"),
+                       "year": result.get("ProductionYear"),
+                       "tmdbid": (result.get("ProviderIds") or {}).get("Tmdb"),
+                       "imdbid": (result.get("ProviderIds") or {}).get("Imdb"),
+                       "path": result.get("Path"),
+                       "json": str(result)}
         except Exception as e:
             ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.server_type}】连接Users/Items出错：" + str(e))
-        yield {}
+            log.error(f"【{self.server_type}】批量查询Items出错：" + str(e))
+            raise
 
     def get_playing_sessions(self):
         """

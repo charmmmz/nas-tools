@@ -1,5 +1,7 @@
+import threading
 import time
 
+import log
 from app.message import Message
 from app.mediaserver import MediaServer
 from app.media import Media
@@ -7,6 +9,10 @@ from web.backend.web_utils import WebUtils
 
 
 class WebhookEvent:
+    LIBRARY_SYNC_DELAY_SECONDS = 15
+    _library_sync_lock = threading.Lock()
+    _library_sync_timer = None
+
     message = None
     mediaserver = None
     media = None
@@ -102,6 +108,10 @@ class WebhookEvent:
         """
         执行Emby webhook动作
         """
+        event = message.get("Event")
+        if event in ["library.new", "library.deleted"]:
+            self.__schedule_library_sync(event)
+            return
         event_info = self.__parse_emby_msg(message)
         if event_info.get("event") == "system.webhooktest":
             return
@@ -110,6 +120,22 @@ class WebhookEvent:
                                          "user.authenticated",
                                          "user.authenticationfailed"]:
             self.send_webhook_message(event_info, 'emby')
+
+    def __schedule_library_sync(self, event):
+        """
+        合并Emby扫描时的连续入库事件，待元数据稳定后执行一次快照差量同步。
+        """
+        cls = type(self)
+        with cls._library_sync_lock:
+            if cls._library_sync_timer:
+                cls._library_sync_timer.cancel()
+            cls._library_sync_timer = threading.Timer(
+                cls.LIBRARY_SYNC_DELAY_SECONDS,
+                self.mediaserver.sync_mediaserver
+            )
+            cls._library_sync_timer.daemon = True
+            cls._library_sync_timer.start()
+        log.info("【MediaServer】收到Emby媒体库变更事件 %s，已安排差量同步" % event)
 
     def send_webhook_message(self, event_info, channel):
         """

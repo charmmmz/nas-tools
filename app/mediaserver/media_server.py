@@ -167,46 +167,67 @@ class MediaServer:
         if not self.server:
             return
         with lock:
-            # 开始进度条
             log.info("【MediaServer】开始同步媒体库数据...")
             self.progress.start("mediasync")
             self.progress.update(ptype="mediasync", text="请稍候...")
-            # 汇总统计
-            medias_count = self.get_medias_count()
-            total_media_count = medias_count.get("MovieCount") + medias_count.get("SeriesCount")
-            total_count = 0
-            movie_count = 0
-            tv_count = 0
-            # 清空登记薄
-            self.mediadb.empty()
-            for library in self.get_libraries():
-                # 获取媒体库所有项目
-                self.progress.update(ptype="mediasync",
-                                     text="正在获取 %s 数据..." % (library.get("name")))
-                for item in self.get_items(library.get("id")):
-                    if not item:
-                        continue
-                    if self.mediadb.insert(self._server_type.value, item):
-                        total_count += 1
-                        if item.get("type") in ['Movie', 'movie']:
-                            movie_count += 1
-                        elif item.get("type") in ['Series', 'show']:
-                            tv_count += 1
-                        self.progress.update(ptype="mediasync",
-                                             text="正在同步 %s，已完成：%s / %s ..." % (
-                                                 library.get("name"), total_count, total_media_count),
-                                             value=round(100 * total_count / total_media_count, 1))
-            # 更新总体同步情况
-            self.mediadb.statistics(server_type=self._server_type.value,
-                                    total_count=total_count,
-                                    movie_count=movie_count,
-                                    tv_count=tv_count)
-            # 结束进度条
-            self.progress.update(ptype="mediasync",
-                                 value=100,
-                                 text="媒体库数据同步完成，同步数量：%s" % total_count)
-            self.progress.end("mediasync")
-            log.info("【MediaServer】媒体库数据同步完成，同步数量：%s" % total_count)
+            try:
+                medias_count = self.get_medias_count()
+                if not medias_count:
+                    raise RuntimeError("无法获取媒体库数量")
+                total_media_count = (medias_count.get("MovieCount") or 0) \
+                    + (medias_count.get("SeriesCount") or 0)
+                libraries = self.get_libraries()
+                if total_media_count and not libraries:
+                    raise RuntimeError("媒体库列表为空，取消本次同步")
+
+                snapshot = {}
+                for library in libraries:
+                    self.progress.update(
+                        ptype="mediasync",
+                        text="正在获取 %s 数据..." % library.get("name")
+                    )
+                    for item in self.get_items(library.get("id")):
+                        if not item or item.get("id") is None:
+                            continue
+                        snapshot[str(item.get("id"))] = item
+                        if total_media_count:
+                            self.progress.update(
+                                ptype="mediasync",
+                                value=min(99, round(100 * len(snapshot) / total_media_count, 1)),
+                                text="正在获取 %s，已获取：%s / %s ..." % (
+                                    library.get("name"), len(snapshot), total_media_count
+                                )
+                            )
+
+                if total_media_count and not snapshot:
+                    raise RuntimeError("媒体库快照为空，取消本次同步")
+
+                sync_result = self.mediadb.sync_snapshot(
+                    server_type=self._server_type.value,
+                    items=snapshot.values()
+                )
+                total_count = sync_result.get("total_count")
+                self.progress.update(
+                    ptype="mediasync",
+                    value=100,
+                    text="媒体库数据同步完成，同步数量：%s" % total_count
+                )
+                log.info(
+                    "【MediaServer】媒体库数据同步完成，总数：%s，新增：%s，更新：%s，删除：%s" % (
+                        total_count,
+                        sync_result.get("added_count"),
+                        sync_result.get("updated_count"),
+                        sync_result.get("deleted_count")
+                    )
+                )
+                return sync_result
+            except Exception as e:
+                ExceptionUtils.exception_traceback(e)
+                self.progress.update(ptype="mediasync", text="媒体库数据同步失败：%s" % str(e))
+                log.error("【MediaServer】媒体库数据同步失败：%s" % str(e))
+                return None
+            finally:
+                self.progress.end("mediasync")
 
     def check_item_exists(self, title, year=None, tmdbid=None):
         """
