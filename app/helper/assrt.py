@@ -70,24 +70,32 @@ class Assrt:
         subs = self.get_subtitle_detail(subtitle_id)
         downloads = []
         for subtitle in subs:
+            language = self.__language_metadata(subtitle)
             for file_item in subtitle.get("filelist") or []:
                 filename = file_item.get("f") or ""
                 url = file_item.get("url") or ""
                 if url and self.__is_supported_subtitle(filename):
-                    downloads.append({
+                    download = {
                         "url": url,
                         "filename": filename
-                    })
+                    }
+                    if language:
+                        download["language"] = language
+                    downloads.append(download)
         if downloads:
             return self.__sort_downloads(downloads)
         for subtitle in subs:
+            language = self.__language_metadata(subtitle)
             url = subtitle.get("url") or ""
             filename = subtitle.get("filename") or self.__filename_from_url(url)
             if url and (self.__is_supported_subtitle(filename) or self.__is_supported_archive(filename)):
-                downloads.append({
+                download = {
                     "url": url,
                     "filename": filename
-                })
+                }
+                if language:
+                    download["language"] = language
+                downloads.append(download)
         return self.__sort_downloads(downloads)
 
     def __get_json(self, path, params):
@@ -201,6 +209,31 @@ class Assrt:
             if value:
                 return str(value)
         return ""
+
+    @classmethod
+    def __language_metadata(cls, subtitle):
+        subtitle = subtitle or {}
+        flags = set()
+        lang = subtitle.get("lang") or {}
+        if isinstance(lang, dict):
+            langlist = lang.get("langlist") or {}
+            if isinstance(langlist, dict):
+                flags.update(str(key).lower() for key, enabled in langlist.items() if enabled)
+            elif isinstance(langlist, list):
+                flags.update(str(item).lower() for item in langlist if item)
+        for key in ["m_lang", "m_langn"]:
+            value = subtitle.get(key)
+            if isinstance(value, list):
+                flags.update(str(item).lower() for item in value if item)
+            elif value:
+                flags.add(str(value).lower())
+        description = cls.__language_text(subtitle)
+        if not description and not flags:
+            return None
+        return {
+            "desc": description,
+            "flags": sorted(flags),
+        }
 
     @classmethod
     def __subtitle_rank(cls, subtitle):

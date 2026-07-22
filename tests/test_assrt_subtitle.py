@@ -187,6 +187,38 @@ class AssrtClientTest(TestCase):
             "filename": "Obsession.2025.简中.srt",
         })
 
+    def test_detail_preserves_parent_language_metadata_for_each_download(self):
+        request = FakeRequest([
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {
+                    "subs": [{
+                        "id": 693422,
+                        "lang": {
+                            "desc": "英 简 双语",
+                            "langlist": {
+                                "langdou": True,
+                                "langeng": True,
+                                "langchs": True,
+                            },
+                        },
+                        "filelist": [{
+                            "f": "Spotlight.2015.ass",
+                            "url": "https://file.assrt.test/spotlight.ass",
+                        }],
+                    }]
+                }
+            })
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        downloads = assrt.get_downloads(693422)
+
+        self.assertEqual(downloads[0]["language"], {
+            "desc": "英 简 双语",
+            "flags": ["langchs", "langdou", "langeng"],
+        })
+
     def test_search_candidates_enriches_results_with_detail_metadata(self):
         request = FakeRequest([
             FakeResponse(payload={
@@ -441,3 +473,69 @@ class SubtitleAssrtIntegrationTest(TestCase):
 
             self.assertTrue(success, message)
             self.assertTrue(os.path.exists(os.path.join(temp_dir, "Movie.2024.zh-CN.assrt.ass")))
+
+    def test_download_assrt_uses_api_language_and_file_specific_region_names(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fake_assrt = FakeAssrt()
+            simplified_bilingual = {
+                "desc": "英 简 双语",
+                "flags": ["langchs", "langdou", "langeng"],
+            }
+            simplified = {
+                "desc": "简",
+                "flags": ["langchs"],
+            }
+            fake_assrt.downloads = [
+                {
+                    "url": "https://file.assrt.test/spotlight.ass",
+                    "filename": "聚焦.Spotlight.2015.ass",
+                    "language": simplified_bilingual,
+                },
+                {
+                    "url": "https://file.assrt.test/tw.srt",
+                    "filename": "台.srt",
+                    "language": simplified,
+                },
+                {
+                    "url": "https://file.assrt.test/hk.srt",
+                    "filename": "港.srt",
+                    "language": simplified,
+                },
+            ]
+            fake_download = FakeRequest([
+                FakeResponse(status_code=200, content=b"bilingual"),
+                FakeResponse(status_code=200, content=b"taiwan"),
+                FakeResponse(status_code=200, content=b"hong-kong"),
+            ])
+            subtitle_config = {
+                "server": "assrt",
+                "assrt": {
+                    "token": "token-123",
+                },
+            }
+            media_base = os.path.join(temp_dir, "Spotlight.2015")
+
+            with patch("app.subtitle.Config", return_value=FakeConfig(temp_dir, subtitle_config)), \
+                    patch("app.subtitle.OpenSubtitles"), \
+                    patch("app.subtitle.Assrt", return_value=fake_assrt, create=True), \
+                    patch("app.subtitle.RequestUtils", return_value=fake_download):
+                commons.INSTANCES.clear()
+                success, message = Subtitle().download_subtitle([{
+                    "type": MediaType.MOVIE,
+                    "file": media_base,
+                    "file_ext": ".mkv",
+                    "name": "Spotlight",
+                    "title": "Spotlight",
+                    "year": 2015,
+                    "season": None,
+                    "episode": None,
+                    "bluray": False,
+                    "imdbid": "tt1895587",
+                }])
+
+            self.assertTrue(success, message)
+            self.assertEqual(set(os.listdir(temp_dir)), {
+                "Spotlight.2015.zh-CN.assrt.ass",
+                "Spotlight.2015.zh-TW.assrt.srt",
+                "Spotlight.2015.zh-TW.assrt.1.srt",
+            })

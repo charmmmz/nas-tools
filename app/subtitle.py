@@ -360,22 +360,24 @@ class Subtitle:
         download_file = os.path.join(self._save_tmp_path, file_name)
         with open(download_file, 'wb') as f:
             f.write(ret.content)
+        language = download.get("language") or {}
         if file_ext == ".zip":
-            return self.__transfer_assrt_zip(download_file, media_file)
-        transfer_ret = self.__transfer_assrt_subtitle(download_file, media_file)
+            return self.__transfer_assrt_zip(download_file, media_file, language=language)
+        transfer_ret = self.__transfer_assrt_subtitle(download_file, media_file, language=language)
         try:
             os.remove(download_file)
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
         return self.__is_transfer_success(transfer_ret)
 
-    def __transfer_assrt_zip(self, zip_file, media_file):
+    def __transfer_assrt_zip(self, zip_file, media_file, language=None):
         zip_path = os.path.splitext(zip_file)[0]
         try:
             shutil.unpack_archive(zip_file, zip_path, format='zip')
             transferred = False
             for sub_file in PathUtils.get_dir_files(in_path=zip_path, exts=RMT_SUBEXT):
-                if self.__is_transfer_success(self.__transfer_assrt_subtitle(sub_file, media_file)):
+                if self.__is_transfer_success(
+                        self.__transfer_assrt_subtitle(sub_file, media_file, language=language)):
                     transferred = True
             return transferred
         except Exception as err:
@@ -402,13 +404,13 @@ class Subtitle:
             return SystemUtils.copy(sub_file, new_sub_file)
 
     @classmethod
-    def __transfer_assrt_subtitle(cls, sub_file, media_file):
+    def __transfer_assrt_subtitle(cls, sub_file, media_file, language=None):
         """
         转移Assrt字幕，文件名保留来源和语言，避免与其它字幕服务命名冲突。
         """
         file_ext = os.path.splitext(sub_file)[-1]
         media_base = os.path.splitext(media_file)[0]
-        for sub_tag in cls.__assrt_subtitle_tags(sub_file):
+        for sub_tag in cls.__assrt_subtitle_tags(sub_file, language=language):
             new_sub_file = "%s%s%s" % (media_base, sub_tag, file_ext)
             if not os.path.exists(new_sub_file):
                 return SystemUtils.copy(sub_file, new_sub_file)
@@ -420,24 +422,40 @@ class Subtitle:
         return -1
 
     @classmethod
-    def __assrt_subtitle_tags(cls, sub_file):
-        lang_tag = cls.__subtitle_language_tag(sub_file)
+    def __assrt_subtitle_tags(cls, sub_file, language=None):
+        lang_tag = cls.__subtitle_language_tag(sub_file, language=language)
         if lang_tag:
             return ["%s.assrt" % lang_tag] + ["%s.assrt.%s" % (lang_tag, index) for index in range(1, 6)]
         return [".assrt"] + [".assrt.%s" % index for index in range(1, 6)]
 
-    @staticmethod
-    def __subtitle_language_tag(sub_file):
+    @classmethod
+    def __subtitle_language_tag(cls, sub_file, language=None):
         file_name = os.path.basename(sub_file or "").lower()
+        file_stem = os.path.splitext(file_name)[0]
         if any(keyword in file_name for keyword in ["langchs", "zh-cn", "zh_cn", "chs", "简", "简中", "简体"]):
             return ".zh-CN"
-        if any(keyword in file_name for keyword in ["langcht", "zh-tw", "zh_tw", "cht", "繁", "繁中", "繁体"]):
+        if any(keyword in file_name for keyword in ["langcht", "zh-tw", "zh_tw", "cht", "繁", "繁中", "繁体", "台湾", "台灣", "香港"]):
+            return ".zh-TW"
+        if file_stem in ["台", "港"] \
+                or re.search(r"(^|[._\-\[\]() ])(tw|hk|tc)([._\-\[\]() ]|$)", file_name):
             return ".zh-TW"
         if re.search(r"(^|[._\-\[\]() ])(eng|en|english)([._\-\[\]() ]|$)", file_name) \
                 or any(keyword in file_name for keyword in ["英文", "英语"]):
             return ".eng"
         if any(keyword in file_name for keyword in ["中文", "中字", "chinese", "zh", "中"]):
             return ".zh-CN"
+        flags = {
+            str(flag).lower()
+            for flag in (language or {}).get("flags", [])
+            if flag
+        }
+        description = str((language or {}).get("desc") or "").lower()
+        if "langchs" in flags or any(keyword in description for keyword in ["简", "简中", "简体"]):
+            return ".zh-CN"
+        if "langcht" in flags or any(keyword in description for keyword in ["繁", "繁中", "繁体"]):
+            return ".zh-TW"
+        if "langeng" in flags or any(keyword in description for keyword in ["英", "英文", "英语"]):
+            return ".eng"
         return ""
 
     @staticmethod
