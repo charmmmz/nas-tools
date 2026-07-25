@@ -51,7 +51,7 @@ from app.utils.types import RmtMode, OsType, SearchType, DownloaderType, SyncTyp
 from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
 from app.download_media_identity import build_download_identity_index, build_download_media_identity_payload, \
     find_download_identity_for_torrent, merge_download_identity
-from app.search_result_scope import build_search_history, finish_search_task, get_search_task, new_search_id, \
+from app.search_result_scope import build_search_history, finish_search_task, get_search_task, is_search_history_marker, new_search_id, \
     normalize_media_type, start_search_task
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
@@ -3783,7 +3783,10 @@ class WebAction:
         SearchResults = {}
         search_id = data.get("search_id") if data else None
         ordered_payload = bool(data.get("ordered")) if data else False
-        res = self.dbhelper.get_search_results(search_id=search_id)
+        res = [
+            item for item in self.dbhelper.get_search_results(search_id=search_id)
+            if not is_search_history_marker(item)
+        ]
         total = len(res)
         for item in res:
             search_meta = {}

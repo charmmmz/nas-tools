@@ -74,6 +74,34 @@ class DbHelper:
                 ))
         self._db.insert(data_list)
 
+    @DbPersist(_db)
+    def insert_search_history_marker(self, title, search_id, search_key=None,
+                                     search_meta=None, media_info=None):
+        """
+        写入不代表资源的搜索历史标记，供零结果搜索保留历史。
+        """
+        search_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        search_meta_text = json.dumps(search_meta, ensure_ascii=False) \
+            if isinstance(search_meta, (dict, list)) else search_meta
+        media_type = normalize_media_type(
+            getattr(media_info, "type", None)
+            or (search_meta or {}).get("media_type")
+        )
+        self._db.insert(SEARCHRESULTINFO(
+            SEARCH_ID=search_id,
+            SEARCH_TIME=search_time,
+            SEARCH_KEY=search_key,
+            SEARCH_META=search_meta_text,
+            TITLE=getattr(media_info, "title", None) or title,
+            YEAR=getattr(media_info, "year", None) or "",
+            TYPE=media_type,
+            TMDBID=getattr(media_info, "tmdb_id", None)
+            or (search_meta or {}).get("tmdbid")
+            or "",
+            POSTER=(search_meta or {}).get("poster", ""),
+            IMAGE=(search_meta or {}).get("backdrop", ""),
+        ))
+
     def get_search_result_by_id(self, dl_id, search_id=None):
         """
         根据ID从数据库中查询检索结果的一条记录

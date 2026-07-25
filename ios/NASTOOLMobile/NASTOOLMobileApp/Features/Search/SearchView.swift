@@ -303,10 +303,12 @@ private struct SearchHistoryRow: View {
 
             Spacer(minLength: 8)
 
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .padding(.top, 4)
+            if history.hasResults {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
+            }
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
@@ -317,6 +319,10 @@ private struct SearchHistoryRow: View {
         if let searchTime = history.searchTime?.trimmingCharacters(in: .whitespacesAndNewlines),
            !searchTime.isEmpty {
             parts.append(searchTime)
+        }
+        guard history.hasResults else {
+            parts.append("未搜索到资源")
+            return parts.joined(separator: " / ")
         }
         parts.append("\(history.torrentCount) torrents")
         parts.append("\(history.siteCount) sites")

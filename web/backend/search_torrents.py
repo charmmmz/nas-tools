@@ -154,8 +154,44 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
     dbhepler.delete_all_search_torrents(search_id=search_id)
     # 结束进度
     search_process.end('search')
+    identity_tmdbid, identity_type = _get_search_identity(
+        media_info=media_info,
+        media_list=media_list,
+        tmdbid=tmdbid,
+        media_type=media_type,
+        fallback_type=mtype,
+    )
+    search_key = build_search_result_key(content=content,
+                                         ident_flag=ident_flag,
+                                         filters=filters,
+                                         tmdbid=identity_tmdbid,
+                                         media_type=identity_type)
+    display_media_info = _get_search_display_media_info(media_info=media_info,
+                                                        content=content,
+                                                        ident_flag=ident_flag,
+                                                        tmdbid=tmdbid,
+                                                        media_type=media_type,
+                                                        fallback_type=mtype)
+    result_status = "success" if media_list else "no_result"
+    search_meta = build_search_meta(search_word=content,
+                                    filters=filters or {},
+                                    unident=not ident_flag,
+                                    tmdbid=identity_tmdbid,
+                                    media_type=identity_type,
+                                    search_key=search_key,
+                                    media_info=display_media_info,
+                                    result_status=result_status)
+    dbhepler.delete_search_torrents_by_search_key(search_key=search_key,
+                                                  tmdbid=identity_tmdbid,
+                                                  media_type=identity_type,
+                                                  exclude_search_id=search_id)
     if len(media_list) == 0:
         log.info("【Web】%s 未检索到任何资源" % content)
+        dbhepler.insert_search_history_marker(title=content,
+                                              search_id=search_id,
+                                              search_key=search_key,
+                                              search_meta=search_meta,
+                                              media_info=display_media_info)
         return 1, "%s 未检索到任何资源" % content, search_id
     else:
         log.info("【Web】共检索到 %s 个有效资源" % len(media_list))
@@ -163,35 +199,6 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
         media_list = sorted(media_list, key=lambda x: "%s%s%s" % (str(x.res_order).rjust(3, '0'),
                                                                   str(x.site_order).rjust(3, '0'),
                                                                   str(x.seeders).rjust(10, '0')), reverse=True)
-        identity_tmdbid, identity_type = _get_search_identity(
-            media_info=media_info,
-            media_list=media_list,
-            tmdbid=tmdbid,
-            media_type=media_type,
-            fallback_type=mtype,
-        )
-        search_key = build_search_result_key(content=content,
-                                             ident_flag=ident_flag,
-                                             filters=filters,
-                                             tmdbid=identity_tmdbid,
-                                             media_type=identity_type)
-        display_media_info = _get_search_display_media_info(media_info=media_info,
-                                                            content=content,
-                                                            ident_flag=ident_flag,
-                                                            tmdbid=tmdbid,
-                                                            media_type=media_type,
-                                                            fallback_type=mtype)
-        search_meta = build_search_meta(search_word=content,
-                                        filters=filters or {},
-                                        unident=not ident_flag,
-                                        tmdbid=identity_tmdbid,
-                                        media_type=identity_type,
-                                        search_key=search_key,
-                                        media_info=display_media_info)
-        dbhepler.delete_search_torrents_by_search_key(search_key=search_key,
-                                                      tmdbid=identity_tmdbid,
-                                                      media_type=identity_type,
-                                                      exclude_search_id=search_id)
         dbhepler.insert_search_results(media_items=media_list,
                                        ident_flag=ident_flag,
                                        title=content,

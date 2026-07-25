@@ -152,6 +152,9 @@ final class SearchStore {
     }
 
     func openHistoryResultCard(_ history: SearchHistoryItem) async -> SearchMediaResult? {
+        guard history.hasResults else {
+            return nil
+        }
         isSearching = true
         defer { isSearching = false }
 

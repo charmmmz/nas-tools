@@ -70,7 +70,12 @@
               <div class="col text-truncate">
                 <div class="strong text-truncate">{{ History.title }}</div>
                 <div class="text-muted text-truncate">
-                  <span class="d-md-none">{{ History.search_time or '旧记录' }} / </span>{{ History.torrent_count }} 个种子 / {{ History.site_count }} 个站点
+                  <span class="d-md-none">{{ History.search_time or '旧记录' }} / </span>
+                  {% if History.has_results %}
+                  {{ History.torrent_count }} 个种子 / {{ History.site_count }} 个站点
+                  {% else %}
+                  <span class="text-warning">未搜索到资源</span>
+                  {% endif %}
                 </div>
               </div>
               <div class="col-auto d-none d-md-block">
@@ -84,7 +89,7 @@
     </div>
   </div>
   {% else %}
-  {{ OOPS.empty('没有搜索历史', '搜索到资源后会显示在这里。') }}
+  {{ OOPS.empty('没有搜索历史', '提交搜索后会显示在这里。') }}
   {% endif %}
 {% elif Count > 0 and Results|length > 0 %}
   <div class="page-body">
@@ -361,7 +366,7 @@
     </div>
   </div>
 {% else %}
-{{ OOPS.empty('没有搜索结果', '输入想看的电影、电视剧名称，点击搜索试试看吧。') }}
+{{ OOPS.empty('未搜索到资源', '本次搜索没有找到可用资源，可以稍后重新搜索。') }}
 {% endif %}
 <!-- 搜索结果过滤弹窗 -->
 {% for Title, Item in Results.items() %}

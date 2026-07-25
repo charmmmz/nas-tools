@@ -40,7 +40,8 @@ def build_search_result_key(content, ident_flag=True, filters=None, tmdbid=None,
 
 
 def build_search_meta(search_word, filters=None, unident=False, tmdbid=None,
-                      media_type=None, search_key=None, source=None, media_info=None):
+                      media_type=None, search_key=None, source=None, media_info=None,
+                      result_status=None):
     """
     生成搜索历史与结果页复用的搜索元数据。
     """
@@ -54,6 +55,8 @@ def build_search_meta(search_word, filters=None, unident=False, tmdbid=None,
     }
     if source:
         search_meta["source"] = source
+    if result_status:
+        search_meta["result_status"] = result_status
     poster = _media_info_image(media_info, "get_poster_image")
     if poster:
         search_meta["poster"] = poster
@@ -136,7 +139,7 @@ def _normalize_for_key(value):
 
 def build_search_history(items):
     """
-    按搜索结果集聚合有资源结果的搜索历史。
+    按搜索结果集聚合搜索历史，包括未搜索到资源的记录。
     """
     histories = {}
     ordered_items = sorted(
@@ -150,6 +153,8 @@ def build_search_history(items):
         if not search_id:
             continue
         search_meta = _decode_search_meta(getattr(item, "SEARCH_META", None))
+        item_status = search_meta.get("result_status") or "success"
+        item_has_results = item_status != "no_result"
 
         history = histories.setdefault(search_id, {
             "search_id": search_id,
@@ -161,6 +166,8 @@ def build_search_history(items):
             "media_count": 0,
             "site_count": 0,
             "sites": [],
+            "has_results": item_has_results,
+            "result_status": item_status,
             "title": "",
             "poster": getattr(item, "POSTER", None) or search_meta.get("poster", "") or "",
             "backdrop": getattr(item, "IMAGE", None) or search_meta.get("backdrop", "") or "",
@@ -171,11 +178,17 @@ def build_search_history(items):
             "_first_title": _format_search_history_title(item),
         })
 
-        history["torrent_count"] += 1
         history["latest_id"] = max(history["latest_id"], getattr(item, "ID", 0) or 0)
         item_search_time = getattr(item, "SEARCH_TIME", None) or ""
         if item_search_time > history["search_time"]:
             history["search_time"] = item_search_time
+
+        if not item_has_results:
+            continue
+
+        history["has_results"] = True
+        history["result_status"] = "success"
+        history["torrent_count"] += 1
 
         media_key = (
             getattr(item, "TITLE", None) or "",
@@ -245,6 +258,14 @@ def _decode_search_meta(search_meta):
         return json.loads(search_meta)
     except Exception:
         return {}
+
+
+def is_search_history_marker(item):
+    """
+    判断记录是否只是用于保留零结果搜索历史的标记行。
+    """
+    search_meta = _decode_search_meta(getattr(item, "SEARCH_META", None))
+    return search_meta.get("result_status") == "no_result"
 
 
 def ensure_search_result_scope_schema(db_location):

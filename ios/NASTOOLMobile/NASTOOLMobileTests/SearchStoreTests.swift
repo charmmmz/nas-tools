@@ -298,6 +298,31 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(response.result.first?.mediaIdentities.first?.mediaType, "MOV")
     }
 
+    func testSearchHistoryResponseDecodesNoResultStatus() throws {
+        let data = Data("""
+        {
+          "code": 0,
+          "total": 1,
+          "result": [
+            {
+              "search_id": "search-empty",
+              "title": "Missing (2026)",
+              "media_count": 0,
+              "torrent_count": 0,
+              "site_count": 0,
+              "has_results": false,
+              "result_status": "no_result"
+            }
+          ]
+        }
+        """.utf8)
+
+        let response = try JSONDecoder().decode(SearchHistoryResponse.self, from: data)
+
+        XCTAssertEqual(response.result.first?.searchID, "search-empty")
+        XCTAssertEqual(response.result.first?.hasResults, false)
+    }
+
     func testLoadHistoryListsSearchHistory() async throws {
         let api = SearchAPISpy()
         api.histories = SearchHistoryResponse(code: 0, total: 1, result: [
@@ -531,6 +556,24 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(api.downloadedRequests, [
             SearchAPISpy.DownloadRequest(id: "zeta", searchID: "search-card")
         ])
+    }
+
+    func testOpeningNoResultHistoryDoesNotFetchResourceResults() async throws {
+        let api = SearchAPISpy()
+        let store = SearchStore(api: api)
+        let history = SearchHistoryItem(
+            searchID: "search-empty",
+            title: "Missing (2026)",
+            mediaCount: 0,
+            torrentCount: 0,
+            siteCount: 0,
+            hasResults: false
+        )
+
+        let result = await store.openHistoryResultCard(history)
+
+        XCTAssertNil(result)
+        XCTAssertEqual(api.fetchedSearchResultIDs, [])
     }
 
     func testDeletingHistoryCallsAPIAndRemovesLocalItem() async throws {

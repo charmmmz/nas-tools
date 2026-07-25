@@ -12,6 +12,7 @@ from app.search_result_scope import (
     ensure_search_result_scope_schema,
     finish_search_task,
     get_search_task,
+    is_search_history_marker,
     new_search_id,
     search_result_matches,
     start_search_task,
@@ -107,6 +108,34 @@ class SearchResultScopeTest(TestCase):
             }
         ])
 
+    def test_search_history_keeps_no_result_marker_without_counting_it_as_resource(self):
+        marker = SimpleNamespace(
+            SEARCH_ID="search-empty",
+            SEARCH_KEY="query:missing",
+            SEARCH_META='{"search_word": "Missing", "result_status": "no_result"}',
+            SEARCH_TIME="2026-07-23 02:00:00",
+            ID=21,
+            TITLE="Missing",
+            YEAR="2026",
+            TYPE="MOV",
+            TMDBID="999",
+            POSTER="/missing.jpg",
+            IMAGE="",
+            SITE=None,
+            TORRENT_NAME=None,
+        )
+
+        histories = build_search_history([marker])
+
+        self.assertTrue(is_search_history_marker(marker))
+        self.assertEqual(len(histories), 1)
+        self.assertEqual(histories[0]["title"], "Missing (2026)")
+        self.assertFalse(histories[0]["has_results"])
+        self.assertEqual(histories[0]["result_status"], "no_result")
+        self.assertEqual(histories[0]["torrent_count"], 0)
+        self.assertEqual(histories[0]["media_count"], 0)
+        self.assertEqual(histories[0]["site_count"], 0)
+
 
 class SearchResultSchemaGuardTest(TestCase):
     def test_ensure_search_result_scope_schema_adds_missing_columns_and_indexes(self):
@@ -187,6 +216,17 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("build_search_meta", search_torrents)
         self.assertIn("_get_search_display_media_info", search_torrents)
         self.assertIn("media_info=display_media_info", search_torrents)
+
+    def test_web_search_records_and_labels_no_result_history(self):
+        search_torrents = (ROOT_DIR / "web/backend/search_torrents.py").read_text(encoding="utf-8")
+        action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
+
+        self.assertIn('result_status = "success" if media_list else "no_result"', search_torrents)
+        self.assertIn("insert_search_history_marker", search_torrents)
+        self.assertIn("is_search_history_marker(item)", action)
+        self.assertIn("History.has_results", search)
+        self.assertIn("未搜索到资源", search)
 
     def test_download_modal_posts_search_id(self):
         navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
