@@ -12,6 +12,7 @@ import log
 from app.helper import MetaHelper
 from app.media.meta.metainfo import MetaInfo
 from app.media.ratings import build_rating
+from app.media.tmdb_release_cache import TMDBReleaseDatesCache
 from app.media.tmdbv3api import TMDb, Search, Movie, TV, Person, Find, TMDbException, Discover, Trending, Episode, Genre
 from app.utils import PathUtils, EpisodeFormat, RequestUtils, NumberUtils, StringUtils, cacheman
 from app.utils.types import MediaType, MatchMode
@@ -33,6 +34,7 @@ class Media:
     discover = None
     genre = None
     meta = None
+    release_dates_cache = None
     _rmt_match_mode = None
     _search_keyword = None
     _search_tmdbweb = None
@@ -65,6 +67,7 @@ class Media:
                 self.discover = Discover()
                 self.genre = Genre()
                 self.meta = MetaHelper()
+                self.release_dates_cache = TMDBReleaseDatesCache()
             rmt_match_mode = app.get('rmt_match_mode', 'normal')
             if rmt_match_mode:
                 rmt_match_mode = rmt_match_mode.upper()
@@ -514,9 +517,17 @@ class Media:
         """
         if not self.movie:
             return {}
+        cache = getattr(self, "release_dates_cache", None)
+        if cache:
+            cached = cache.get_movie_release_dates(tmdbid)
+            if cached is not None:
+                return cached
         try:
             log.info("【Meta】正在查询TMDB电影发行日期：%s ..." % tmdbid)
-            return self.movie.release_dates(tmdbid) or {}
+            release_dates = self.movie.release_dates(tmdbid) or {}
+            if cache:
+                cache.set_movie_release_dates(tmdbid, release_dates)
+            return release_dates
         except Exception as e:
             print(str(e))
             return {}

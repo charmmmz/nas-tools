@@ -4,6 +4,7 @@ import copy
 import json
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 
 import log
@@ -20,6 +21,7 @@ UP_NEXT_DEFAULT_REGION = "US"
 UP_NEXT_DEFAULT_DAYS = 45
 UP_NEXT_DEFAULT_LIMIT = 30
 UP_NEXT_MAX_PER_DAY = 5
+UP_NEXT_RELEASE_LOOKUP_WORKERS = 6
 
 
 class UpNextCache:
@@ -88,21 +90,21 @@ class UpNextService:
     _source_specs = (
         {
             "key": "upcoming",
-            "label": "TMDB 即将上映",
+            "label": "即将上映",
             "weight": 36,
             "method": "get_tmdb_upcoming_movies",
             "args": ()
         },
         {
             "key": "trending",
-            "label": "TMDB 热门趋势",
+            "label": "热度趋势",
             "weight": 44,
             "method": "get_tmdb_trending",
             "args": (MediaType.MOVIE, "week")
         },
         {
             "key": "popular",
-            "label": "TMDB 热门电影",
+            "label": "热门电影",
             "weight": 26,
             "method": "get_tmdb_hot_movies",
             "args": ()
@@ -190,15 +192,24 @@ class UpNextService:
         media = self._media_factory()
         candidates = self.__fetch_movie_candidates(media)
         events = []
-        for candidate in candidates:
-            try:
-                events.extend(self.__candidate_events(media=media,
-                                                      candidate=candidate,
-                                                      region=region,
-                                                      start_date=start_date,
-                                                      end_date=end_date))
-            except Exception as err:
-                log.warn("【UpNext】处理电影发行事件失败：%s" % err)
+        if not candidates:
+            return events
+        max_workers = min(UP_NEXT_RELEASE_LOOKUP_WORKERS, len(candidates))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = []
+            for candidate in candidates:
+                release_media = self._media_factory()
+                futures.append(executor.submit(self.__candidate_events,
+                                               media=release_media,
+                                               candidate=candidate,
+                                               region=region,
+                                               start_date=start_date,
+                                               end_date=end_date))
+            for future in as_completed(futures):
+                try:
+                    events.extend(future.result())
+                except Exception as err:
+                    log.warn("【UpNext】处理电影发行事件失败：%s" % err)
         return self.__select_events(events, limit=limit)
 
     def __fetch_movie_candidates(self, media):
@@ -421,9 +432,9 @@ class UpNextService:
     @staticmethod
     def __source_label_sort(label):
         order = {
-            "TMDB 热门趋势": 0,
-            "TMDB 即将上映": 1,
-            "TMDB 热门电影": 2
+            "热度趋势": 0,
+            "即将上映": 1,
+            "热门电影": 2
         }
         return order.get(label, 99)
 

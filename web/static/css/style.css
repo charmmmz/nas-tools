@@ -698,38 +698,9 @@ body, .page {
 .up-next-toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 0.75rem;
     margin: 0.75rem 0 1rem;
-}
-
-.up-next-tabs {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    padding: 0.2rem;
-    background: rgba(15, 23, 42, 0.28);
-}
-
-.up-next-tab {
-    min-width: 5.25rem;
-    min-height: 2.1rem;
-    border: 0;
-    border-radius: 6px;
-    padding: 0.35rem 0.75rem;
-    background: transparent;
-    color: var(--tblr-body-color);
-    font-size: 0.86rem;
-    font-weight: 700;
-    line-height: 1;
-}
-
-.up-next-tab.active {
-    background: #ffffff;
-    color: #172033;
-    box-shadow: 0 0.35rem 0.9rem rgba(15, 23, 42, 0.12);
 }
 
 .up-next-filters {
@@ -821,12 +792,27 @@ body, .page {
     background: #2b313b;
 }
 
-.up-next-poster img {
+.up-next-poster > img {
     display: block;
     width: 100%;
     height: 100%;
     min-height: 13.5rem;
     object-fit: cover;
+}
+
+.up-next-card .recommendation-card-rating {
+    top: 0.65rem;
+    right: 0.65rem;
+}
+
+.up-next-card .recommendation-card-rating .rating-platform-logo {
+    width: 1.05rem;
+    min-width: 1.05rem;
+    max-width: 1.05rem;
+    height: 1.05rem;
+    min-height: 0;
+    max-height: 1.05rem;
+    object-fit: contain;
 }
 
 .up-next-poster::after {
@@ -988,18 +974,29 @@ body, .page {
     text-decoration: none;
 }
 
+.up-next-load-more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+}
+
+.up-next-load-more .placeholder {
+    width: 6rem;
+    height: 0.75rem;
+    border-radius: 999px;
+}
+
 @media (max-width: 767.98px) {
     .up-next-toolbar {
         align-items: stretch;
         flex-direction: column;
     }
 
-    .up-next-tabs,
     .up-next-filters {
         width: 100%;
     }
 
-    .up-next-tab,
     .up-next-select {
         flex: 1;
     }
@@ -1025,7 +1022,7 @@ body, .page {
     }
 
     .up-next-poster,
-    .up-next-poster img {
+    .up-next-poster > img {
         min-height: 12.75rem;
     }
 

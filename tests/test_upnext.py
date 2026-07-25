@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+import threading
+import time
 from datetime import datetime
 from unittest import TestCase
 from unittest.mock import patch
@@ -129,6 +131,43 @@ class FakeFileTransfer:
         return ("1" if int(mediaid) == 101 else "0", "rss-101" if int(mediaid) == 101 else "")
 
 
+class SlowReleaseMedia:
+    def __init__(self):
+        self.release_threads = []
+
+    def get_tmdb_upcoming_movies(self, page=1):
+        return [{
+            "id": tmdbid,
+            "tmdbid": tmdbid,
+            "title": "Movie %s" % tmdbid,
+            "year": "2026",
+            "type": "MOV",
+            "media_type": "电影",
+            "image": "https://image.tmdb.org/t/p/w500/%s.jpg" % tmdbid,
+            "overview": "Upcoming",
+            "vote": 7.0
+        } for tmdbid in (501, 502, 503, 504)]
+
+    def get_tmdb_trending(self, mtype, time_window, page=1):
+        return []
+
+    def get_tmdb_hot_movies(self, page=1):
+        return []
+
+    def get_tmdb_movie_release_dates(self, tmdbid):
+        self.release_threads.append(threading.current_thread().name)
+        time.sleep(0.05)
+        return {
+            "results": [{
+                "iso_3166_1": "US",
+                "release_dates": [{
+                    "type": 4,
+                    "release_date": "2026-07-18T00:00:00.000Z"
+                }]
+            }]
+        }
+
+
 class MemoryUpNextCache:
     def __init__(self):
         self.values = {}
@@ -162,7 +201,8 @@ class UpNextServiceTest(TestCase):
         self.assertEqual([item["event_date"] for item in result["Items"]],
                          ["2026-07-18", "2026-07-20", "2026-08-01"])
         self.assertTrue(all(item["tmdbid"] == 101 for item in result["Items"]))
-        self.assertEqual(result["Items"][0]["source_labels"], ["TMDB 热门趋势", "TMDB 即将上映"])
+        self.assertEqual(result["Items"][0]["source_labels"], ["热度趋势", "即将上映"])
+        self.assertTrue(all("TMDB" not in label for label in result["Items"][0]["source_labels"]))
         self.assertNotIn("已订阅", result["Items"][0]["source_labels"])
         self.assertEqual(result["Items"][0]["fav"], "1")
         self.assertEqual(result["Items"][0]["rssid"], "rss-101")
@@ -198,6 +238,19 @@ class UpNextServiceTest(TestCase):
         self.assertEqual(media.release_calls, [])
         self.assertEqual(second["Items"][0]["fav"], "1")
         self.assertGreaterEqual(len(filetransfer.calls), 2)
+
+    def test_get_up_next_fetches_release_dates_concurrently(self):
+        media = SlowReleaseMedia()
+        service = UpNextService(media_factory=lambda: media,
+                                filetransfer_factory=FakeFileTransfer,
+                                cache=False,
+                                now=lambda: datetime(2026, 7, 6, 12, 0, 0))
+
+        result = service.get_up_next({"region": "US", "days": 45, "limit": 4})
+
+        self.assertEqual(result["code"], 0)
+        self.assertEqual(len(result["Items"]), 4)
+        self.assertGreater(len(set(media.release_threads)), 1)
 
     def test_get_up_next_rejects_invalid_controls(self):
         service = UpNextService(media_factory=FakeUpNextMedia,

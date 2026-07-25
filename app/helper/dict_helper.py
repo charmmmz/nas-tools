@@ -62,6 +62,17 @@ class DictHelper:
         return self._db.query(SYSTEMDICT).filter(SYSTEMDICT.TYPE == dtype,
                                                  SYSTEMDICT.KEY == key).delete()
 
+    @DbPersist(_db)
+    def delete_type(self, dtype):
+        """
+        删除某个字典类型的全部值
+        :param dtype: 字典类型
+        :return: True False
+        """
+        if not dtype:
+            return False
+        return self._db.query(SYSTEMDICT).filter(SYSTEMDICT.TYPE == dtype).delete()
+
     def exists(self, dtype, key):
         """
         查询字典是否存在

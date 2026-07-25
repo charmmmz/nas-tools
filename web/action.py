@@ -29,6 +29,7 @@ from app.media import Category, Media, Bangumi, DouBan, Trakt
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.detail_cache import MobileMediaDetailCache
 from app.media.recommendation import RecommendationService
+from app.media.tmdb_release_cache import TMDBReleaseDatesCache
 from app.media.upnext import UpNextService
 from app.library_subtitle import LibrarySubtitleService
 from app.media.meta import MetaInfo, MetaBase
@@ -2889,7 +2890,10 @@ class WebAction:
         """
         try:
             MetaHelper().clear_meta_data()
-            os.remove(MetaHelper().get_meta_data_path())
+            meta_path = MetaHelper().get_meta_data_path()
+            if os.path.exists(meta_path):
+                os.remove(meta_path)
+            TMDBReleaseDatesCache().clear()
         except Exception as e:
             ExceptionUtils.exception_traceback(e)
             return {"code": 0, "msg": str(e)}

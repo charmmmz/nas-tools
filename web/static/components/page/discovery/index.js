@@ -10,9 +10,11 @@ export class PageDiscovery extends CustomElement {
     _active_tab: { state: true },
     _up_next_items: { state: true },
     _up_next_loading: { state: true },
+    _up_next_loading_more: { state: true },
     _up_next_error: { state: true },
     _up_next_region: { state: true },
-    _up_next_days: { state: true },
+    _up_next_window_days: { state: true },
+    _up_next_has_more: { state: true },
   };
 
   constructor() {
@@ -22,11 +24,14 @@ export class PageDiscovery extends CustomElement {
     this._active_tab = "upnext";
     this._up_next_items = [];
     this._up_next_loading = false;
+    this._up_next_loading_more = false;
     this._up_next_error = "";
     this._up_next_region = "US";
-    this._up_next_days = "45";
     this._up_next_regions = ["US", "CN", "HK", "TW", "JP", "GB"];
-    this._up_next_day_options = ["7", "14", "30", "45", "60", "90"];
+    this._up_next_day_steps = [45, 60, 90];
+    this._up_next_window_days = this._up_next_day_steps[0];
+    this._up_next_has_more = true;
+    this._up_next_observer = null;
     this._ranking_loaded = false;
     this._media_type_list = {
       "RANKING": [
@@ -137,6 +142,19 @@ export class PageDiscovery extends CustomElement {
     }
   }
 
+  disconnectedCallback() {
+    this._disconnect_up_next_observer();
+    super.disconnectedCallback();
+  }
+
+  updated() {
+    if (this.discovery_type === "RANKING" && this._active_tab === "upnext") {
+      this._sync_up_next_observer();
+    } else {
+      this._disconnect_up_next_observer();
+    }
+  }
+
   _load_ranking_slides() {
     if (this._ranking_loaded) {
       return;
@@ -154,31 +172,86 @@ export class PageDiscovery extends CustomElement {
     }
   }
 
-  _load_up_next() {
-    this._up_next_loading = true;
-    this._up_next_error = "";
+  _load_up_next({loadMore = false} = {}) {
+    if (loadMore) {
+      this._up_next_loading_more = true;
+    } else {
+      this._up_next_loading = true;
+      this._up_next_error = "";
+    }
+    const requestRegion = this._up_next_region;
+    const requestDays = this._up_next_window_days;
     ajax_post("get_up_next", {
-      region: this._up_next_region,
-      days: this._up_next_days
+      region: requestRegion,
+      days: this._up_next_window_days
     }, (ret) => {
+      if (this._up_next_region !== requestRegion || this._up_next_window_days !== requestDays) {
+        return;
+      }
       this._up_next_loading = false;
+      this._up_next_loading_more = false;
       if (!ret || ret.code !== 0) {
-        this._up_next_error = ret?.msg || "Up Next 加载失败";
-        this._up_next_items = [];
+        if (!loadMore) {
+          this._up_next_error = ret?.msg || "Up Next 加载失败";
+          this._up_next_items = [];
+        }
         return;
       }
       this._up_next_items = ret.Items || ret.events || [];
+      this._up_next_has_more = this._next_up_next_days() !== null;
     });
   }
 
   _change_up_next_region(event) {
     this._up_next_region = event.target.value;
+    this._up_next_window_days = this._up_next_day_steps[0];
+    this._up_next_has_more = true;
+    this._up_next_items = [];
     this._load_up_next();
   }
 
-  _change_up_next_days(event) {
-    this._up_next_days = event.target.value;
-    this._load_up_next();
+  _next_up_next_days() {
+    return this._up_next_day_steps.find((days) => days > Number(this._up_next_window_days)) || null;
+  }
+
+  _load_more_up_next() {
+    if (this._up_next_loading || this._up_next_loading_more) {
+      return;
+    }
+    const nextDays = this._next_up_next_days();
+    if (!nextDays) {
+      this._up_next_has_more = false;
+      return;
+    }
+    this._up_next_window_days = nextDays;
+    this._load_up_next({loadMore: true});
+  }
+
+  _disconnect_up_next_observer() {
+    if (this._up_next_observer) {
+      this._up_next_observer.disconnect();
+      this._up_next_observer = null;
+    }
+  }
+
+  _sync_up_next_observer() {
+    this._disconnect_up_next_observer();
+    if (!this._up_next_has_more || this._up_next_loading || this._up_next_loading_more) {
+      return;
+    }
+    if (!("IntersectionObserver" in window)) {
+      return;
+    }
+    const sentinel = this.querySelector("[data-up-next-sentinel]");
+    if (!sentinel) {
+      return;
+    }
+    this._up_next_observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        this._load_more_up_next();
+      }
+    }, {root: null, rootMargin: "360px 0px", threshold: 0});
+    this._up_next_observer.observe(sentinel);
   }
 
   _open_detail(item) {
@@ -235,26 +308,72 @@ export class PageDiscovery extends CustomElement {
     }).format(date);
   }
 
-  _days_until_text(days) {
-    const value = Number(days);
-    if (value === 0) {
-      return "今天";
-    }
-    if (value === 1) {
-      return "明天";
-    }
-    if (value > 1) {
-      return `${value}天后`;
-    }
-    return "";
+  normalize_rating_source(source) {
+    const text = `${source || ""}`.trim().toLowerCase().replace(/\s+/g, "_");
+    const aliases = {
+      tomatoes: "rotten_tomatoes",
+      rt: "rotten_tomatoes",
+      rottentomatoes: "rotten_tomatoes",
+      popcorn: "rotten_popcorn",
+      audience: "rotten_popcorn",
+      metacriticuser: "metacritic_user",
+      mdb: "mdblist",
+      mal: "myanimelist",
+      roger_ebert: "rogerebert",
+    };
+    return aliases[text] || text;
   }
 
-  _rating_text(item) {
-    const display = `${item?.ratings?.[0]?.display || item?.vote || ""}`.trim();
+  rating_logo_url(source) {
+    const logos = {
+      tmdb: "rating-tmdb",
+      trakt: "rating-trakt",
+      douban: "rating-douban",
+      bangumi: "rating-bangumi",
+      mdblist: "rating-mdblist",
+      rotten_tomatoes: "rating-rotten_tomatoes",
+      rotten_popcorn: "rating-rotten_popcorn",
+      metacritic: "rating-metacritic",
+      metacritic_user: "rating-metacritic_user",
+      imdb: "rating-imdb",
+      letterboxd: "rating-letterboxd",
+      rogerebert: "rating-rogerebert",
+      myanimelist: "rating-myanimelist",
+      vote: "rating-vote",
+    };
+    const logo = logos[this.normalize_rating_source(source)];
+    return logo ? `../static/img/ratings/${logo}.svg` : "";
+  }
+
+  _up_next_rating(item) {
+    const rating = (item?.ratings || []).find((entry) => `${entry?.display || ""}`.trim())
+      || item?.ratings?.[0]
+      || {};
+    const display = `${rating.display || item?.vote || ""}`.trim();
     if (!display || display === "0") {
-      return "";
+      return null;
     }
-    return `TMDB ${display}`;
+    return {
+      source: rating.source || item?.source || "tmdb",
+      label: rating.label || rating.source || item?.source || "TMDB",
+      display,
+    };
+  }
+
+  _render_up_next_rating_badge(item) {
+    const rating = this._up_next_rating(item);
+    if (!rating) {
+      return nothing;
+    }
+    const label = `${rating.label || rating.source || ""}`.trim();
+    const logoUrl = this.rating_logo_url(rating.source);
+    return html`
+      <span class="recommendation-card-rating" title=${label}>
+        ${logoUrl
+          ? html`<img class="rating-platform-logo" src=${logoUrl} alt="">`
+          : label ? html`<span>${label}</span>` : nothing}
+        <strong>${rating.display}</strong>
+      </span>`;
   }
 
   _render_up_next_status(item) {
@@ -267,40 +386,18 @@ export class PageDiscovery extends CustomElement {
     return nothing;
   }
 
-  _render_up_next_controls() {
+  _render_up_next_filters() {
     return html`
       <div class="up-next-toolbar">
-        <div class="up-next-tabs" role="tablist">
-          <button class="up-next-tab ${this._active_tab === "upnext" ? "active" : ""}"
-                  type="button"
-                  @click=${() => { this._active_tab = "upnext"; }}>
-            Up Next
-          </button>
-          <button class="up-next-tab ${this._active_tab === "ranking" ? "active" : ""}"
-                  type="button"
-                  @click=${() => { this._active_tab = "ranking"; this._load_ranking_slides(); }}>
-            榜单
-          </button>
+        <div class="up-next-filters">
+          <select class="form-select form-select-sm up-next-select"
+                  .value=${this._up_next_region}
+                  @change=${this._change_up_next_region}>
+            ${this._up_next_regions.map((region) => html`
+              <option value=${region}>${region}</option>
+            `)}
+          </select>
         </div>
-        ${this._active_tab === "upnext"
-          ? html`
-            <div class="up-next-filters">
-              <select class="form-select form-select-sm up-next-select"
-                      .value=${this._up_next_region}
-                      @change=${this._change_up_next_region}>
-                ${this._up_next_regions.map((region) => html`
-                  <option value=${region}>${region}</option>
-                `)}
-              </select>
-              <select class="form-select form-select-sm up-next-select"
-                      .value=${this._up_next_days}
-                      @change=${this._change_up_next_days}>
-                ${this._up_next_day_options.map((days) => html`
-                  <option value=${days}>${days}天</option>
-                `)}
-              </select>
-            </div>`
-          : nothing}
       </div>`;
   }
 
@@ -340,13 +437,17 @@ export class PageDiscovery extends CustomElement {
             </div>
           </section>
         `)}
+        ${this._up_next_has_more ? html`
+          <div class="up-next-load-more ${this._up_next_loading_more ? "placeholder-glow" : ""}"
+               data-up-next-sentinel>
+            ${this._up_next_loading_more ? html`<span class="placeholder"></span>` : nothing}
+          </div>
+        ` : nothing}
       </div>`;
   }
 
   _render_up_next_item(item) {
-    const rating = this._rating_text(item);
-    const daysText = this._days_until_text(item.days_until);
-    const meta = [item.year, rating, daysText].filter((value) => value).join(" · ");
+    const meta = [item.year].filter((value) => value).join(" · ");
     return html`
       <article class="up-next-card cursor-pointer" @click=${() => this._open_detail(item)}>
         ${this._render_up_next_status(item)}
@@ -354,6 +455,7 @@ export class PageDiscovery extends CustomElement {
           <img src=${item.image || Golbal.noImage}
                alt=""
                @error=${(event) => { event.target.src = Golbal.noImage; }}>
+          ${this._render_up_next_rating_badge(item)}
         </div>
         <div class="up-next-card-body">
           <div class="up-next-badges">
@@ -437,7 +539,7 @@ export class PageDiscovery extends CustomElement {
   render() {
     return html`
       <div class="container-xl">
-        ${this.discovery_type === "RANKING" ? this._render_up_next_controls() : nothing}
+        ${this.discovery_type === "RANKING" && this._active_tab === "upnext" ? this._render_up_next_filters() : nothing}
         ${this.discovery_type === "RANKING" && this._active_tab === "upnext"
           ? this._render_up_next()
           : this._render_ranking_slides()}

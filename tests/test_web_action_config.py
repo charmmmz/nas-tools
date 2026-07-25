@@ -130,6 +130,24 @@ class WebActionConfigTest(unittest.TestCase):
         self.assertEqual(result, {"code": 0, "msg": "下载完成"})
         self.assertEqual(fake_subtitle.download_calls[0]["assrt_subtitle_id"], "730890")
 
+    def test_clear_tmdb_cache_also_clears_release_dates_cache(self):
+        fake_meta = SimpleNamespace(
+            clear_meta_data=unittest.mock.Mock(),
+            get_meta_data_path=unittest.mock.Mock(return_value="/tmp/missing-tmdb.dat")
+        )
+        fake_release_cache = SimpleNamespace(clear=unittest.mock.Mock(return_value=True))
+
+        with patch("web.action.MetaHelper", return_value=fake_meta), \
+                patch("web.action.TMDBReleaseDatesCache", return_value=fake_release_cache), \
+                patch("web.action.os.path.exists", return_value=False), \
+                patch("web.action.os.remove") as remove_file:
+            result = WebAction._WebAction__clear_tmdb_cache({})
+
+        self.assertEqual(result, {"code": 0})
+        fake_meta.clear_meta_data.assert_called_once()
+        fake_release_cache.clear.assert_called_once()
+        remove_file.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
