@@ -132,6 +132,115 @@ class AssrtClientTest(TestCase):
         self.assertEqual(result[0]["id"], "730890")
         self.assertEqual(result[1]["id"], "730913")
 
+    def test_search_filters_disclosure_day_false_positive_from_the_west_wing(self):
+        west_wing_results = [{
+            "fileid": "236949",
+            "sub_name": "白宫风云/白宫西翼",
+            "videoname": "the west wing web 720p",
+        }, {
+            "fileid": "90798",
+            "sub_name": "The West Wing/白宫风云/白宫西厢",
+            "videoname": "白宫风云",
+        }]
+        request = FakeRequest([
+            FakeResponse(payload={"status": 0, "sub": {"subs": west_wing_results}}),
+            FakeResponse(payload={"status": 0, "sub": {"subs": []}}),
+            FakeResponse(payload={"status": 0, "sub": {"subs": west_wing_results}}),
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        result = assrt.search_subtitles({
+            "file": "/media/Disclosure Day (2026) - 2160p WEB-DL HDR10 DV",
+            "name": "Disclosure Day",
+            "title": "Disclosure Day",
+            "year": 2026,
+        })
+
+        self.assertEqual(result, [])
+        self.assertEqual([call["params"]["q"] for call in request.gets], [
+            "Disclosure Day (2026) - 2160p WEB-DL HDR10 DV",
+            "Disclosure Day 2026",
+            "Disclosure Day",
+        ])
+
+    def test_search_continues_after_irrelevant_filename_results(self):
+        request = FakeRequest([
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {"subs": [{
+                    "fileid": "236949",
+                    "sub_name": "白宫风云/白宫西翼",
+                    "videoname": "the west wing web 720p",
+                }]},
+            }),
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {"subs": [{
+                    "fileid": "800001",
+                    "sub_name": "Disclosure.Day.2026.简英双语.srt",
+                    "videoname": "Disclosure.Day.2026.2160p.WEB-DL",
+                }]},
+            }),
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        result = assrt.search_subtitles({
+            "file": "/media/Disclosure Day (2026) - 2160p WEB-DL HDR10 DV",
+            "name": "Disclosure Day",
+            "title": "Disclosure Day",
+            "year": 2026,
+        })
+
+        self.assertEqual([item["id"] for item in result], ["800001"])
+        self.assertEqual([call["params"]["q"] for call in request.gets], [
+            "Disclosure Day (2026) - 2160p WEB-DL HDR10 DV",
+            "Disclosure Day 2026",
+        ])
+
+    def test_search_accepts_localized_title_and_adjacent_release_year(self):
+        request = FakeRequest([
+            FakeResponse(payload={
+                "status": 0,
+                "sub": {"subs": [{
+                    "fileid": "730890",
+                    "sub_name": "痴迷.Obsessed.2025.简繁英.rar",
+                    "videoname": "痴迷 2025",
+                }]},
+            }),
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        result = assrt.search_subtitles({
+            "file": "/media/痴迷 (2026) - 2160p WEB-DL",
+            "name": "痴迷",
+            "title": "Obsessed",
+            "year": 2026,
+        })
+
+        self.assertEqual([item["id"] for item in result], ["730890"])
+
+    def test_search_rejects_same_title_with_clearly_different_year(self):
+        old_release = [{
+            "fileid": "100001",
+            "sub_name": "Disclosure.Day.2016.srt",
+            "videoname": "Disclosure Day 2016",
+        }]
+        request = FakeRequest([
+            FakeResponse(payload={"status": 0, "sub": {"subs": old_release}}),
+            FakeResponse(payload={"status": 0, "sub": {"subs": old_release}}),
+            FakeResponse(payload={"status": 0, "sub": {"subs": old_release}}),
+        ])
+        assrt = Assrt(token="token-123", request=request)
+
+        result = assrt.search_subtitles({
+            "file": "/media/Disclosure Day (2026) - 2160p WEB-DL",
+            "name": "Disclosure Day",
+            "title": "Disclosure Day",
+            "year": 2026,
+        })
+
+        self.assertEqual(result, [])
+
     def test_detail_prefers_supported_filelist_downloads(self):
         request = FakeRequest([
             FakeResponse(payload={

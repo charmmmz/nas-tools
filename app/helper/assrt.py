@@ -1,4 +1,6 @@
 import os
+import re
+import unicodedata
 from urllib.parse import unquote, urlparse
 
 from app.utils import RequestUtils
@@ -38,6 +40,10 @@ class Assrt:
             if payload is None:
                 return []
             subtitles = self.__normalize_search_results((payload.get("sub") or {}).get("subs") or [])
+            subtitles = [
+                subtitle for subtitle in subtitles
+                if self.__is_relevant_subtitle(subtitle, item)
+            ]
             if subtitles:
                 return subtitles
         return []
@@ -158,6 +164,90 @@ class Assrt:
                 normalized["id"] = normalized.get("fileid")
             results.append(normalized)
         return sorted(results, key=cls.__subtitle_rank)
+
+    @classmethod
+    def __is_relevant_subtitle(cls, subtitle, item):
+        """
+        Assrt search is fuzzy and may return unrelated titles that merely share
+        common words. Only accept results whose identity fields match the media
+        title (localized or original), and reject clearly different release years.
+        """
+        titles = cls.__media_titles(item)
+        if not titles:
+            return False
+        identity_texts = [
+            subtitle.get("sub_name"),
+            subtitle.get("native_name"),
+            subtitle.get("title"),
+            subtitle.get("filename"),
+            subtitle.get("videoname"),
+            subtitle.get("m_videoname"),
+        ]
+        matched_texts = []
+        for identity_text in identity_texts:
+            normalized_identity = cls.__normalize_match_text(identity_text)
+            if normalized_identity and any(
+                    cls.__title_matches(title, normalized_identity) for title in titles):
+                matched_texts.append(normalized_identity)
+        if not matched_texts:
+            return False
+
+        target_year = cls.__year_value((item or {}).get("year"))
+        if not target_year:
+            return True
+        candidate_years = {
+            int(year)
+            for text in matched_texts
+            for year in re.findall(r"\b(?:19|20)\d{2}\b", text)
+        }
+        return not candidate_years or any(abs(year - target_year) <= 1 for year in candidate_years)
+
+    @classmethod
+    def __media_titles(cls, item):
+        item = item or {}
+        year = cls.__year_value(item.get("year"))
+        titles = []
+        for value in [item.get("name"), item.get("title")]:
+            title = cls.__normalize_match_text(value)
+            if year:
+                title = re.sub(r"\b%s\b" % year, " ", title)
+                title = " ".join(title.split())
+            if title and title not in titles:
+                titles.append(title)
+        return titles
+
+    @staticmethod
+    def __normalize_match_text(value):
+        value = unicodedata.normalize("NFKC", str(value or "")).casefold()
+        return " ".join(re.sub(r"[^\w]+", " ", value, flags=re.UNICODE).split())
+
+    @staticmethod
+    def __title_matches(title, identity):
+        if not title or not identity:
+            return False
+        title_tokens = title.split()
+        identity_tokens = identity.split()
+        if len(title_tokens) == 1:
+            token = title_tokens[0]
+            if re.search(r"[\u3400-\u9fff]", token):
+                return token in identity
+            return token in identity_tokens
+        if " %s " % title in " %s " % identity:
+            return True
+        stopwords = {"a", "an", "and", "of", "the", "to"}
+        meaningful_tokens = [token for token in title_tokens if token not in stopwords and len(token) > 1]
+        if len(meaningful_tokens) < 3:
+            return False
+        matched = sum(1 for token in meaningful_tokens if token in identity_tokens)
+        return matched >= max(3, (len(meaningful_tokens) * 3 + 3) // 4)
+
+    @staticmethod
+    def __year_value(value):
+        try:
+            year = int(value)
+        except (TypeError, ValueError):
+            return None
+        return year if 1900 <= year <= 2100 else None
 
     @classmethod
     def __sort_downloads(cls, downloads):
