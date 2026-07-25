@@ -1,0 +1,11 @@
+{
+  "package": "@tabler/core",
+  "version": "1.4.0",
+  "source": "https://registry.npmjs.org/@tabler/core/-/core-1.4.0.tgz",
+  "integrity": "sha512-5BigzOlbOH9N0Is4u0rYNRCiwtnUXWO57K9zwuscygcicAa8UV9MGaS4zTgQsZEtZ9tsNANhN/YD8gCBGKYCiw==",
+  "files": {
+    "1.4.0/tabler.min.css": "sha256-7ef750bd10546a695d0b12767ad8048bd8f3ec5de7daefb1067f9d0daa3d1c9a",
+    "1.4.0/tabler.min.js": "sha256-b60c76160e97624574dbb8cf10abe6aee9a6493b60096fdfc15dd1dd2bd99eb9",
+    "1.4.0/LICENSE": "sha256-ef5d45031adce79eeaf17f04a966871137589f9b60d18e4520ade84b291dcd05"
+  }
+}

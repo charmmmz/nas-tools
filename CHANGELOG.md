@@ -2,6 +2,13 @@
 
 本文件记录 Charm Fork 相对上游 NASTOOL 的主要变化。
 
+## [Unreleased]
+
+### Changed
+
+- Web 管理界面底座从 Tabler 1.0.0-beta16 升级至 1.4.0，并兼容保留现有的
+  明暗主题偏好，改善现代浏览器、移动端和 Bootstrap 组件兼容性。
+
 ## v3.0.1 - 2026-07-26
 
 这是本 Fork 基于上游 `v2.9.1` 的首次正式 GitHub Release，汇总了 Fork 以来

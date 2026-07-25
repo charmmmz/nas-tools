@@ -6,10 +6,10 @@
 <head>
   {{ HEAD.meta_link() }}
   <title>NAStool - 资源归集、整理自动化工具</title>
+  <script src="../static/js/theme.js"></script>
   <!-- CSS files -->
   <link href="../static/css/font-awesome.min.css" rel="stylesheet">
-  <link href="../static/css/tabler.min.css" rel="stylesheet"/>
-  <link href="../static/css/demo.min.css" rel="stylesheet"/>
+  <link href="../static/vendor/tabler/1.4.0/tabler.min.css" rel="stylesheet"/>
   <link href="../static/css/fullcalendar.min.css" rel="stylesheet"/>
   <link href="../static/css/jquery.filetree.css" rel="stylesheet"/>
   <link href="../static/css/dropzone.css" rel="stylesheet"/>
@@ -30,7 +30,6 @@
 </head>
 <body class="layout-fluid">
 <div class="page">
-  <script src="../static/js/demo-theme.min.js"></script>
   <script type="module" src="../static/components/lit-index.js"></script>
   <!-- 解决密码填充问题 -->
   <span hidden><input type="text"><input type="password"></span>
@@ -888,8 +887,7 @@
 </div>
 <script src="../static/js/libs/list.min.js"></script>
 <script src="../static/js/jquery-3.3.1.min.js"></script>
-<script src="../static/js/tabler.min.js"></script>
-<script src="../static/js/demo.min.js"></script>
+<script src="../static/vendor/tabler/1.4.0/tabler.min.js"></script>
 <script src="../static/js/echarts.min.js"></script>
 <script src="../static/js/numeral.min.js"></script>
 <script src="../static/js/fullcalendar.min.js"></script>
@@ -1886,7 +1884,7 @@
   function fresh_tooltip() {
     const tooltipTriggerList = Array.prototype.slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
     tooltipTriggerList.map(function (tooltipTriggerEl) {
-      return new bootstrap.Tooltip(tooltipTriggerEl)
+      return tabler.Tooltip.getOrCreateInstance(tooltipTriggerEl)
     });
   }
 
