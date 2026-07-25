@@ -96,7 +96,7 @@ final class NastoolAPIClient: @unchecked Sendable {
                 acceptSuccessfulCommandBodyOnHTTPError: acceptSuccessfulCommandBodyOnHTTPError
             )
         } catch let error as NastoolAPIError {
-            guard includeAuth, case .serverMessage = error, let fallbackAuthorization else {
+            guard includeAuth, case .authorizationFailure = error, let fallbackAuthorization else {
                 throw error
             }
             let fallbackRequest = try makeFormRequest(
@@ -141,6 +141,9 @@ final class NastoolAPIClient: @unchecked Sendable {
         }
         if let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
            status.isFailure {
+            if status.isAuthorizationFailure {
+                throw NastoolAPIError.authorizationFailure(status.displayMessage)
+            }
             throw NastoolAPIError.serverMessage(status.displayMessage)
         }
         return try decoder.decode(Response.self, from: data)

@@ -2198,6 +2198,7 @@ enum NastoolAPIError: LocalizedError, Equatable {
     case invalidBaseURL
     case invalidResponse
     case httpStatus(Int)
+    case authorizationFailure(String)
     case serverMessage(String)
 
     var errorDescription: String? {
@@ -2208,6 +2209,8 @@ enum NastoolAPIError: LocalizedError, Equatable {
             "Invalid server response."
         case .httpStatus(let status):
             "Server returned HTTP \(status)."
+        case .authorizationFailure(let message):
+            message
         case .serverMessage(let message):
             message
         }

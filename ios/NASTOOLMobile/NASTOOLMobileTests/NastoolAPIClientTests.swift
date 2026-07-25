@@ -440,6 +440,42 @@ final class NastoolAPIClientTests: XCTestCase {
         }
     }
 
+    func testDownloadSearchResultDoesNotRetryFallbackTokenAfterCommandFailure() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "api-key",
+            fallbackToken: "stale-jwt-token"
+        )
+
+        var authorizations: [String?] = []
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+            let data = Data("""
+            {
+              "code": -1,
+              "success": false,
+              "message": "请检查下载任务是否已存在"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        do {
+            _ = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+            XCTFail("Expected downloader command failure.")
+        } catch let error as NastoolAPIError {
+            XCTAssertEqual(error, .serverMessage("请检查下载任务是否已存在"))
+        }
+
+        XCTAssertEqual(authorizations, ["api-key"])
+    }
+
     func testFetchMobileSettingsPostsSettingsEndpointAndDecodesSections() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
