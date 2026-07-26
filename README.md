@@ -1,19 +1,19 @@
 ![logo-blue](https://user-images.githubusercontent.com/51039935/197520391-f35db354-6071-4c12-86ea-fc450f04bc85.png)
 # NAS媒体库资源归集、整理自动化工具
 
-[![GitHub stars](https://img.shields.io/github/stars/jxxghp/nas-tools?style=plastic)](https://github.com/jxxghp/nas-tools/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/jxxghp/nas-tools?style=plastic)](https://github.com/jxxghp/nas-tools/network/members)
-[![GitHub issues](https://img.shields.io/github/issues/jxxghp/nas-tools?style=plastic)](https://github.com/jxxghp/nas-tools/issues)
-[![GitHub license](https://img.shields.io/github/license/jxxghp/nas-tools?style=plastic)](https://github.com/jxxghp/nas-tools/blob/master/LICENSE.md)
-[![Docker pulls](https://img.shields.io/docker/pulls/jxxghp/nas-tools?style=plastic)](https://hub.docker.com/r/jxxghp/nas-tools)
-[![Platform](https://img.shields.io/badge/platform-amd64/arm64-pink?style=plastic)](https://hub.docker.com/r/jxxghp/nas-tools)
+[![GitHub stars](https://img.shields.io/github/stars/charmmmz/nas-tools?style=plastic)](https://github.com/charmmmz/nas-tools/stargazers)
+[![GitHub release](https://img.shields.io/github/v/release/charmmmz/nas-tools?style=plastic)](https://github.com/charmmmz/nas-tools/releases/latest)
+[![Image build](https://img.shields.io/github/actions/workflow/status/charmmmz/nas-tools/build.yml?branch=main&style=plastic&label=image)](https://github.com/charmmmz/nas-tools/actions/workflows/build.yml)
+[![GitHub license](https://img.shields.io/github/license/charmmmz/nas-tools?style=plastic)](https://github.com/charmmmz/nas-tools/blob/main/LICENSE.md)
+[![Platform](https://img.shields.io/badge/platform-amd64/arm64-pink?style=plastic)](https://github.com/charmmmz/nas-tools/pkgs/container/nas-tools)
 
 
 Docker：https://github.com/charmmmz/nas-tools/pkgs/container/nas-tools
 
-TG频道：https://t.me/nastool
+文档：
 
-WIKI：https://github.com/jxxghp/nas-tools/wiki
+- [更新日志](CHANGELOG.md)
+- [Changelog 维护规范](docs/changelog-workflow.md)
 
 API: http://localhost:3000/api/v1/
 
@@ -50,21 +50,21 @@ docker pull ghcr.io/charmmmz/nas-tools:latest
 ```
 教程见 [这里](docker/readme.md) 。
 
-fork 镜像会在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`，后续更新通过重新构建镜像发布。稳定版镜像使用 `latest`，明确版本可使用 `3.0.1`。
+项目镜像会在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`，后续更新通过重新构建镜像发布。稳定版镜像使用 `latest`，明确版本可使用 `3.0.1`。
 
 ### 2、本地运行
 python3.10版本，需要预安装cython，如发现缺少依赖包需额外安装
 ```
-git clone -b master https://github.com/jxxghp/nas-tools --recurse-submodule 
+git clone -b main https://github.com/charmmmz/nas-tools --recurse-submodules
 python3 -m pip install -r requirements.txt
 export NASTOOL_CONFIG="/xxx/config/config.yaml"
 nohup python3 run.py & 
 ```
 
 ### 3、Windows
-下载exe文件，双击运行即可，会自动生成配置文件目录
 
-https://github.com/jxxghp/nas-tools/releases
+当前独立维护版本尚未发布经过验证的 Windows 可执行文件。Windows 用户建议使用
+Docker Desktop、WSL2，或参照“本地运行”从源码启动。
 
 ### 4、群晖套件
 添加矿神群晖SPK套件源直接安装：
