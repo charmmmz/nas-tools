@@ -98,7 +98,7 @@ class TablerUpgradeUiTest(TestCase):
         navigation = NAVIGATION_TEMPLATE.read_text(encoding="utf-8")
 
         self.assertLess(
-            navigation.index("../static/js/jquery-3.3.1.min.js"),
+            navigation.index("../static/vendor/jquery/4.0.0/jquery.min.js"),
             navigation.index("../static/vendor/tabler/1.4.0/tabler.min.js")
         )
 

@@ -253,7 +253,7 @@
   }
 
   // 搜索按钮
-  $('#search_word').bind('keypress', function (event) {
+  $('#search_word').on('keypress', function (event) {
     if (event.keyCode == "13") {
       const keyword = $("#search_word").val();
       navmenu("history?s=" + keyword);

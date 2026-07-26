@@ -840,7 +840,7 @@
     }
 
     // 单选框事件
-    $('input[type=radio][name=custom_word_type]').change(function () {
+    $('input[type=radio][name=custom_word_type]').on("change", function () {
       show_custom_word_type(this.value);
     });
 

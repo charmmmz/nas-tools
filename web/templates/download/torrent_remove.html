@@ -649,7 +649,7 @@
   }
 
   // 单选框事件
-  $('input[type=radio][name=downloader]').change(function () {
+  $('input[type=radio][name=downloader]').on("change", function () {
      let use = this.value;
     show_downloader(use);
   });

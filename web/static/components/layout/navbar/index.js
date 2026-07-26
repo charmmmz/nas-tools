@@ -723,10 +723,11 @@ export class LayoutNavbar extends CustomElement {
           width:calc(var(--tblr-offcanvas-width) - 120px)!important;
           height:100vh;
           max-height:100vh;
-        }
-
-        .theme-light .lit-navbar-canvas {
-          background-color: rgb(231, 235, 239);
+          border-right:1px solid var(--nastool-border);
+          background:var(--nastool-sidebar-bg);
+          box-shadow:0.7rem 0 2.2rem rgba(32,52,76,0.08)!important;
+          backdrop-filter:blur(18px) saturate(125%);
+          -webkit-backdrop-filter:blur(18px) saturate(125%);
         }
 
         .lit-navar-close {
@@ -754,8 +755,8 @@ export class LayoutNavbar extends CustomElement {
           max-height:none!important;
         }
 
-        .theme-light .lit-navbar {
-          background-color: rgb(231, 235, 239, 0.5);
+        .lit-navbar {
+          background:transparent!important;
         }
         
         .lit-navbar-logo {
@@ -778,33 +779,23 @@ export class LayoutNavbar extends CustomElement {
           }
         }
 
-        .theme-dark .lit-navbar-accordion-button {
-
-        }
-        .theme-light .lit-navbar-accordion-button {
-
-        }
-        .lit-navbar-accordion-button::after {
-          
+        .lit-navbar-accordion-button {
+          font-weight:650;
         }
 
         .lit-navbar-accordion-item, .lit-navbar-accordion-item-active {
           border-radius:0.75rem;
+          transition:background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
         }
 
-        .theme-dark .lit-navbar-accordion-item:hover {
-          background-color: #2a3551ca!important;
-        }
-        .theme-light .lit-navbar-accordion-item:hover {
-          background-color: #fcfafec5!important;
+        .lit-navbar-accordion-item:hover {
+          background-color:var(--nastool-surface-muted)!important;
         }
 
-        .theme-dark .lit-navbar-accordion-item-active {
-          background-color: #414d6dca!important;
-        }
-        .theme-light .lit-navbar-accordion-item-active {
-          background-color: rgba(123, 178, 233, 0.5)!important;
-          color: #000!important;
+        .lit-navbar-accordion-item-active {
+          background-color:rgba(var(--tblr-primary-rgb),0.14)!important;
+          color:var(--tblr-primary)!important;
+          box-shadow:inset 0 0 0 1px rgba(var(--tblr-primary-rgb),0.16);
         }
 
       </style>

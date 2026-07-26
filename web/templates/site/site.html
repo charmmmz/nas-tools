@@ -651,10 +651,10 @@
   }
 
   //绑定事件
-  $("#add_or_edit_site_btn").unbind("click").click(function () {
+  $("#add_or_edit_site_btn").off("click").on("click", function () {
     add_or_edit_site();
   });
-  $("#site_close_btn").unbind("click").click(function () {
+  $("#site_close_btn").off("click").on("click", function () {
     close_or_del();
   });
 
@@ -889,7 +889,7 @@
   }
 
   // 站点测试按钮
-  $("#sitetest_btn").unbind("click").click(async function () {
+  $("#sitetest_btn").off("click").on("click", async function () {
     let btn_obj = $(this);
     let siteids = select_GetSelectedVAL("test_sites_item");
     let sitetest_count_totol = siteids.length;

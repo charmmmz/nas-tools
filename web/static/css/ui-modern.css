@@ -1,0 +1,230 @@
+:root {
+    --nastool-radius-sm: 0.65rem;
+    --nastool-radius-md: 0.9rem;
+    --nastool-radius-lg: 1.15rem;
+    --nastool-control-height: 2.5rem;
+    --nastool-shell-bg: #eef3f8;
+    --nastool-surface: rgba(255, 255, 255, 0.9);
+    --nastool-surface-solid: #ffffff;
+    --nastool-surface-muted: rgba(241, 245, 249, 0.82);
+    --nastool-sidebar-bg: rgba(240, 246, 252, 0.86);
+    --nastool-border: rgba(71, 91, 118, 0.14);
+    --nastool-shadow-sm: 0 0.25rem 0.9rem rgba(32, 52, 76, 0.07);
+    --nastool-shadow-md: 0 0.8rem 2.2rem rgba(32, 52, 76, 0.11);
+    --nastool-focus-ring: rgba(var(--tblr-primary-rgb), 0.18);
+}
+
+[data-bs-theme="dark"] {
+    --nastool-shell-bg: #121927;
+    --nastool-surface: rgba(27, 37, 55, 0.9);
+    --nastool-surface-solid: #1b2537;
+    --nastool-surface-muted: rgba(38, 50, 72, 0.8);
+    --nastool-sidebar-bg: rgba(19, 28, 43, 0.9);
+    --nastool-border: rgba(181, 198, 221, 0.13);
+    --nastool-shadow-sm: 0 0.3rem 1rem rgba(0, 0, 0, 0.18);
+    --nastool-shadow-md: 0 0.9rem 2.5rem rgba(0, 0, 0, 0.28);
+}
+
+html {
+    color-scheme: light;
+    background: var(--nastool-shell-bg);
+}
+
+html[data-bs-theme="dark"] {
+    color-scheme: dark;
+}
+
+body {
+    background: var(--nastool-shell-bg);
+    font-family:
+        Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+        "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    text-rendering: optimizeLegibility;
+}
+
+.page {
+    background-color: var(--nastool-shell-bg);
+    background-image:
+        radial-gradient(
+            circle at 82% -8rem,
+            rgba(var(--tblr-primary-rgb), 0.16),
+            transparent 34rem
+        ),
+        linear-gradient(
+            180deg,
+            rgba(var(--tblr-primary-rgb), 0.045),
+            transparent 24rem
+        ) !important;
+}
+
+.card,
+.modal-content,
+.dropdown-menu {
+    border-color: var(--nastool-border);
+    background-color: var(--nastool-surface);
+    box-shadow: var(--nastool-shadow-sm);
+}
+
+.card {
+    border-radius: var(--nastool-radius-md);
+    overflow: clip;
+}
+
+.card-header,
+.card-footer {
+    border-color: var(--nastool-border);
+    background: transparent;
+}
+
+.modal-content {
+    border-radius: var(--nastool-radius-lg);
+    box-shadow: var(--nastool-shadow-md);
+}
+
+.dropdown-menu {
+    border-radius: var(--nastool-radius-md);
+    padding: 0.4rem;
+    backdrop-filter: blur(18px) saturate(125%);
+    -webkit-backdrop-filter: blur(18px) saturate(125%);
+}
+
+.dropdown-item {
+    border-radius: var(--nastool-radius-sm);
+    padding: 0.55rem 0.7rem;
+}
+
+.btn {
+    min-height: var(--nastool-control-height);
+    border-radius: var(--nastool-radius-sm);
+    font-weight: 600;
+}
+
+.btn-sm {
+    min-height: 2rem;
+}
+
+.btn-lg {
+    min-height: 3rem;
+}
+
+.form-control,
+.form-select,
+.input-group-text {
+    min-height: var(--nastool-control-height);
+    border-color: var(--nastool-border);
+    background-color: var(--nastool-surface-solid);
+}
+
+.form-control,
+.form-select {
+    border-radius: var(--nastool-radius-sm);
+}
+
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    border-color: rgba(var(--tblr-primary-rgb), 0.62);
+    box-shadow: 0 0 0 0.22rem var(--nastool-focus-ring);
+}
+
+.input-group-flat {
+    border-radius: var(--nastool-radius-md);
+    background: var(--nastool-surface);
+    box-shadow: var(--nastool-shadow-sm);
+}
+
+.input-group-flat > .form-control,
+.input-group-flat > .input-group-text {
+    background: transparent;
+}
+
+.table {
+    --tblr-table-border-color: var(--nastool-border);
+}
+
+.table > :not(caption) > * > * {
+    padding-block: 0.72rem;
+}
+
+.list-group-item,
+.accordion-item {
+    border-color: var(--nastool-border);
+    background-color: transparent;
+}
+
+.offcanvas {
+    border-color: var(--nastool-border);
+    background-color: var(--nastool-surface-solid);
+}
+
+.toast {
+    border-color: var(--nastool-border);
+    border-radius: var(--nastool-radius-md);
+    background-color: var(--nastool-surface);
+    box-shadow: var(--nastool-shadow-md);
+}
+
+.nastool-login-page .page {
+    isolation: isolate;
+}
+
+.nastool-login-page .page::before {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    content: "";
+    background:
+        linear-gradient(135deg, rgba(15, 23, 42, 0.12), transparent 54%),
+        radial-gradient(
+            circle at 78% 12%,
+            rgba(var(--tblr-primary-rgb), 0.24),
+            transparent 30rem
+        );
+    pointer-events: none;
+}
+
+.nastool-login-card {
+    border: 1px solid var(--nastool-border);
+    background-color: var(--nastool-surface);
+    box-shadow: var(--nastool-shadow-md);
+}
+
+.nastool-login-card--wallpaper {
+    background-color: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(18px) saturate(130%);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+}
+
+[data-bs-theme="dark"] .nastool-login-card--wallpaper {
+    background-color: rgba(20, 29, 44, 0.76);
+}
+
+[data-bs-theme="dark"] .nastool-login-card .navbar-brand img {
+    filter: grayscale(1) brightness(0) invert(1);
+}
+
+@media (max-width: 767.98px) {
+    :root {
+        --nastool-radius-md: 0.8rem;
+        --nastool-radius-lg: 1rem;
+    }
+
+    .card {
+        box-shadow: 0 0.2rem 0.75rem rgba(32, 52, 76, 0.07);
+    }
+
+    .nastool-login-page .container-tight {
+        width: min(100% - 1.5rem, 28rem);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}

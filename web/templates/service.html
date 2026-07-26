@@ -257,17 +257,17 @@
   }
 
   // 名称测试
-  $("#nametest_btn").unbind("click").click(function () {
+  $("#nametest_btn").off("click").on("click", function () {
     name_test($(this));
   });
 
   // 规则测试
-  $("#ruletest_btn").unbind("click").click(function () {
+  $("#ruletest_btn").off("click").on("click", function () {
     rule_test($(this));
   });
 
   // 网络测试
-  $("#nettest_btn").unbind("click").click(async function () {
+  $("#nettest_btn").off("click").on("click", async function () {
     let btn_obj = $(this);
     let url_indexs = select_GetHiddenVAL("nettest_item");
     let nettest_count_total = url_indexs.length;
@@ -286,7 +286,7 @@
   });
 
   // 备份
-  $("#backup_btn").unbind("click").click(function () {
+  $("#backup_btn").off("click").on("click", function () {
     $(this).text("备份中...").attr("disabled", true);
     ajax_backup(function () {
       $(this).attr("disabled", false).text("备份当前配置");
@@ -294,7 +294,7 @@
   });
 
   // 恢复备份
-  $("#restore_btn").unbind("click").click(function () {
+  $("#restore_btn").off("click").on("click", function () {
     if (!backup_dropzone || !backup_dropzone.files || !backup_dropzone.files[0]) {
       return;
     }

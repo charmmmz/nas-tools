@@ -292,7 +292,7 @@
 
   // 滚动加载事件
   $(document).ready(function ($) {
-    $(window).scroll(function(){
+    $(window).on("scroll", function(){
       if(getScrollRate() < 0.01){
         loading_data();
       }

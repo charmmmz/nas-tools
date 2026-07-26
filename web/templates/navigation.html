@@ -8,7 +8,6 @@
   <title>NAStool - 资源归集、整理自动化工具</title>
   <script src="../static/js/theme.js"></script>
   <!-- CSS files -->
-  <link href="../static/css/font-awesome.min.css" rel="stylesheet">
   <link href="../static/vendor/tabler/1.4.0/tabler.min.css" rel="stylesheet"/>
   <link href="../static/css/fullcalendar.min.css" rel="stylesheet"/>
   <link href="../static/css/jquery.filetree.css" rel="stylesheet"/>
@@ -17,6 +16,7 @@
   <link href="../static/css/jsoneditor.min.css" rel="stylesheet"/>
   <!-- 附加样式 -->
   <link href="../static/css/style.css" rel="stylesheet"/>
+  <link href="../static/css/ui-modern.css" rel="stylesheet"/>
   <!-- 站点图标 -->
   <style>
   {% for site_name, site_icon in SiteFavicons.items() %}
@@ -886,7 +886,7 @@
   </div>
 </div>
 <script src="../static/js/libs/list.min.js"></script>
-<script src="../static/js/jquery-3.3.1.min.js"></script>
+<script src="../static/vendor/jquery/4.0.0/jquery.min.js"></script>
 <script src="../static/vendor/tabler/1.4.0/tabler.min.js"></script>
 <script src="../static/js/echarts.min.js"></script>
 <script src="../static/js/numeral.min.js"></script>
@@ -961,7 +961,7 @@
   // 显示确认提示框
   function show_confirm_modal(title, func) {
     $("#system_confirm_message").text(title);
-    $("#system_confirm_btn").unbind('click').click(func);
+    $("#system_confirm_btn").off('click').on('click', func);
     $("#system-confirm-modal").modal("show");
   }
 
@@ -973,7 +973,7 @@
   // 显示询问提示框
   function show_ask_modal(title, func) {
     $("#system_ask_message").text(title);
-    $("#system_ask_btn").unbind('click').click(func);
+    $("#system_ask_btn").off('click').on('click', func);
     $("#system-ask-modal").modal("show");
   }
 
@@ -986,9 +986,9 @@
   function show_success_modal(title, func) {
     $("#system_success_message").text(title);
     if (func) {
-      $("#system_success_modal_btn").unbind('click').click(func);
+      $("#system_success_modal_btn").off('click').on('click', func);
     } else {
-      $("#system_success_modal_btn").unbind('click');
+      $("#system_success_modal_btn").off('click');
     }
     $("#system-success-modal").modal("show");
   }
@@ -997,9 +997,9 @@
   function show_fail_modal(title, func) {
     $("#system_fail_message").text(title);
     if (func) {
-      $("#system_fail_modal_btn").unbind('click').click(func);
+      $("#system_fail_modal_btn").off('click').on('click', func);
     } else {
-      $("#system_fail_modal_btn").unbind('click');
+      $("#system_fail_modal_btn").off('click');
     }
     $("#system-fail-modal").modal("show");
   }
@@ -1293,7 +1293,7 @@
                                      </label>`;
     }
     $("#system_rss_seasons_group").empty().append(system_rss_seasons_content)
-    $("#system_rss_seasons_btn").unbind('click').click(function () {
+    $("#system_rss_seasons_btn").off('click').on('click', function () {
       $("#system-rss-seasons").modal('hide');
       let rss_seasons = select_GetSelectedVAL("system_rss_season");
       if (rss_seasons.length > 0) {
@@ -1619,7 +1619,7 @@
     $("#system_success_action_message").text(text);
     if (rssid) {
       $("#system_success_action_btn").text("编辑订阅")
-          .unbind('click').click(function () {
+          .off('click').on('click', function () {
         $("#system-success-action-modal").modal('hide');
         show_edit_rss_media_modal(rssid, type);
       });
@@ -1780,9 +1780,9 @@
 
     // 绑定下载按钮事件
     if (func) {
-      $("#search_download_btn").unbind("click").click(func);
+      $("#search_download_btn").off("click").on("click", func);
     }else{
-      $("#search_download_btn").unbind("click").click(download_link);
+      $("#search_download_btn").off("click").on("click", download_link);
     }
     // 清空
     torrent_dropzone.removeAllFiles();
@@ -1933,7 +1933,7 @@
     // Format fileTree according to parent position, height and width
     ft.css({'left': p.position().left, 'top': (p.position().top + p.outerHeight()), 'width': (p.parent().width())});
     // close if click elsewhere
-    $(document).mouseup(function (e) {
+    $(document).on("mouseup", function (e) {
       if (!ft.is(e.target) && ft.has(e.target).length === 0) {
         ft.slideUp('fast', function () {
           $(ft).remove();
@@ -1941,7 +1941,7 @@
       }
     });
     // close if parent changed
-    p.bind("keydown", function () {
+    p.on("keydown", function () {
       ft.slideUp('fast', function () {
         $(ft).remove();
       });
@@ -2179,7 +2179,7 @@
   // 查示查询TMDBID的对话框
   function show_search_tmdbid_modal(val_obj, modal_id){
     $("#"+modal_id).modal("hide");
-    $("#search_tmdbid_btn").unbind("click").click(function(){
+    $("#search_tmdbid_btn").off("click").on("click", function(){
       let tmdbid = $("#search_tmdbid_list input:radio[name=search_tmdbid_check]:checked").val();
       $("#"+val_obj).val(tmdbid);
       $("#search-tmdbid-modal").modal("hide");
@@ -2359,14 +2359,14 @@
   }
 
   //实时日志关闭
-  $("#logging_close_btn").unbind("click").click(function () {
+  $("#logging_close_btn").off("click").on("click", function () {
     stop_logging();
      // 清空日志
     $("#logging_content").html("")
     logger_source = ""
   });
 
-  $("#logging_close_head").unbind("click").click(function () {
+  $("#logging_close_head").off("click").on("click", function () {
     stop_logging();
      // 清空日志
     $("#logging_content").html("")
@@ -2473,7 +2473,7 @@
     sessionStorage.removeItem("CurrentPage");
 
     document.querySelector("#navbar-menu").update_active(page);
-    $(window).unbind('scroll');
+    $(window).off('scroll');
     page = page.replaceAll(" ", "%20");
     NProgress.start();
     $("#page_content").load(page, {}, function (response, status, xhr) {
@@ -2511,7 +2511,7 @@
           }
           CURRENT_PAGE_URI = e.state.page;
           document.querySelector("#navbar-menu").update_active();
-          $(window).unbind('scroll');
+          $(window).off('scroll');
           document.title = e.state.title;
           $('#page_content').html(e.state.html).ready(function() {
             $(window).scrollTop(e.state.scroll);
@@ -2557,7 +2557,7 @@
     torrent_dropzone.options.acceptedFiles = ".torrent";
 
     // 单选框事件
-    $('input[type=radio][name=rename_type]').change(function () {
+    $('input[type=radio][name=rename_type]').on("change", function () {
       if (this.value === 'MOV') {
         $("#rename_season_div").hide();
         $("#rename_episode_div").hide();

@@ -959,7 +959,7 @@
   }
 
   // 单选框事件
-  $('input[type=radio][name=userrss_uses]').change(function () {
+  $('input[type=radio][name=userrss_uses]').on("change", function () {
     show_userrss_uses(this.value);
   });
 

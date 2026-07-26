@@ -281,7 +281,7 @@
   }
 
   // 搜索按钮
-  $('#search_word').bind('keypress', function (event) {
+  $('#search_word').on('keypress', function (event) {
     if (event.keyCode == "13") {
       navmenu("resources?site={{ SiteId }}" + "&title={{ Title }}" + "&page={{ CurrentPage }}" + "&keyword=" + $("#search_word").val());
     }

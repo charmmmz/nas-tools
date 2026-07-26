@@ -1052,7 +1052,7 @@
 
   // 绑定事件
   $(document).ready(function () {
-    $("#brushtask_site").change(function () {
+    $("#brushtask_site").on("change", function () {
       brushtask_site_change($(this).val());
     });
   });

@@ -417,7 +417,7 @@
   }
 
   // 单选框事件
-  $('input[type=radio][name=client_type]').change(function () {
+  $('input[type=radio][name=client_type]').on("change", function () {
     let type = this.value;
     show_client_type(type);
   });

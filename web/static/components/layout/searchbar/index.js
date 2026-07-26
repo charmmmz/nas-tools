@@ -80,19 +80,15 @@ export class LayoutSearchbar extends CustomElement {
           background-color: rgba(0,0,0,0)!important;
           border-right: none!important;
           box-shadow: none!important;
+          transition:background-color 160ms ease, box-shadow 160ms ease;
         }
 
         .lit-searchbar-blur {
-          backdrop-filter: blur(8px);
-          -webkit-backdrop-filter:blur(8px);
-        }
-
-        .theme-dark .lit-searchbar-blur {
-          background-color: rgba(29,39,59,0.6)!important;
-        }
-
-        .theme-light .lit-searchbar-blur {
-          background-color: rgba(231,235,239,0.7)!important;
+          border-bottom:1px solid var(--nastool-border);
+          background-color:var(--nastool-surface)!important;
+          box-shadow:var(--nastool-shadow-sm)!important;
+          backdrop-filter:blur(18px) saturate(125%);
+          -webkit-backdrop-filter:blur(18px) saturate(125%);
         }
 
       </style>

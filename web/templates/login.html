@@ -9,13 +9,14 @@
   <!-- CSS files -->
   <link href="../static/vendor/tabler/1.4.0/tabler.min.css" rel="stylesheet"/>
   <link href="../static/css/style.css" rel="stylesheet"/>
+  <link href="../static/css/ui-modern.css" rel="stylesheet"/>
 </head>
-<body class="d-flex flex-column"
+<body class="d-flex flex-column nastool-login-page"
       style="position:fixed; top:0; left:0; right:0; bottom:0; overflow:hidden; background-image:url(data:image/jpg;base64,{{ LoginWallpaper|safe }}); background-size:cover; background-position:center; background-repeat:repeat;">
 <div class="page page-center">
   <div class="container-tight py-4">
-    <form class="card card-md" action="/" method="post" autocomplete="off"
-          style="{% if LoginWallpaper %}background-color:rgba(255,255,255,0.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px){% endif %}">
+    <form class="card card-md nastool-login-card {% if LoginWallpaper %}nastool-login-card--wallpaper{% endif %}"
+          action="/" method="post" autocomplete="off">
       <input type="hidden" name="next" value="{{ GoPage }}"/>
       <div class="card-body">
         <div class="text-center mb-4">

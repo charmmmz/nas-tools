@@ -209,7 +209,7 @@
   }
 
   // 回车响应
-  $('#mediafile_path').bind('keypress', function (event) {
+  $('#mediafile_path').on('keypress', function (event) {
     if (event.keyCode == "13") {
       if (!$(this).val()) {
         return;
@@ -435,7 +435,7 @@
 
   // 显示查询目录范围对话框
   function show_findlinks_modal(files) {
-    $("#find_links_dir_btn").unbind("click").click(function(){
+    $("#find_links_dir_btn").off("click").on("click", function(){
       let dir = $("#find_links_dir").val();
       if (!dir) {
         $("#find_links_dir").addClass("is-invalid");
