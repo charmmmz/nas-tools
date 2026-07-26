@@ -15,6 +15,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
     paths:
       - .dockerignore
       - .forgejo/workflows/build.yml
@@ -89,17 +91,29 @@ jobs:
           echo "REGISTRY=${registry}" >> "$GITHUB_ENV"
           echo "IMAGE_NAME=${image_name}" >> "$GITHUB_ENV"
 
-      - name: Release version
+      - name: Resolve image tags
         run: |
-          app_version=$(sed -ne "s/APP_VERSION\s=\s'v\(.*\)'/\1/gp" version.py)
+          app_version=$(sed -ne "s/^APP_VERSION[[:space:]]*=[[:space:]]*'v\([^']*\)'.*/\1/p" version.py)
           app_version="${app_version:-custom}"
           short_sha=$(git rev-parse --short=12 HEAD)
-          run_number="${GITHUB_RUN_NUMBER:-$(date -u +%Y%m%d%H%M%S)}"
-          run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
-          build_tag="${app_version}-${short_sha}-run${run_number}-${run_attempt}"
-          echo "app_version=${app_version}" >> "$GITHUB_ENV"
-          echo "build_tag=${build_tag}" >> "$GITHUB_ENV"
-          echo "Build tag: ${build_tag}"
+          case "${GITHUB_REF:-}" in
+            refs/tags/v*)
+              release_version="${GITHUB_REF#refs/tags/v}"
+              if [ "$app_version" != "$release_version" ]; then
+                echo "::error::Git tag v${release_version} does not match version.py v${app_version}."
+                exit 1
+              fi
+              channel_tag="latest"
+              image_tag="${release_version}"
+              ;;
+            *)
+              channel_tag="edge"
+              image_tag="sha-${short_sha}"
+              ;;
+          esac
+          echo "channel_tag=${channel_tag}" >> "$GITHUB_ENV"
+          echo "image_tag=${image_tag}" >> "$GITHUB_ENV"
+          echo "Image tags: ${channel_tag}, ${image_tag}"
 
       - name: Resolve platforms
         env:
@@ -170,6 +184,5 @@ jobs:
             NO_PROXY=${{ steps.buildx-proxy.outputs.no_proxy }}
             no_proxy=${{ steps.buildx-proxy.outputs.no_proxy }}
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.app_version }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.build_tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.channel_tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.image_tag }}

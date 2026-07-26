@@ -79,15 +79,10 @@ jobs:
           echo "REGISTRY=${registry}" >> "$GITHUB_ENV"
           echo "IMAGE_NAME=${image_name}" >> "$GITHUB_ENV"
 
-      - name: Release version
+      - name: Resolve beta image tag
         run: |
-          app_version=$(sed -ne "s/APP_VERSION\s=\s'v\(.*\)'/\1/gp" version.py)
-          app_version="${app_version:-custom}"
           short_sha=$(git rev-parse --short=12 HEAD)
-          run_number="${GITHUB_RUN_NUMBER:-$(date -u +%Y%m%d%H%M%S)}"
-          run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
-          build_tag="${app_version}-${short_sha}-run${run_number}-${run_attempt}-beta"
-          echo "app_version=${app_version}" >> "$GITHUB_ENV"
+          build_tag="sha-${short_sha}-beta"
           echo "build_tag=${build_tag}" >> "$GITHUB_ENV"
           echo "Build tag: ${build_tag}"
 
@@ -161,5 +156,4 @@ jobs:
             no_proxy=${{ steps.buildx-proxy.outputs.no_proxy }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:beta
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.app_version }}-beta
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.build_tag }}
