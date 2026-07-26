@@ -10,40 +10,49 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_add_custom_word_group_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="add-custom-word-group">
             {{ SVG.plus() }}
             新增
           </a>
-          <a href="javascript:show_add_custom_word_group_modal()" class="btn btn-primary d-sm-none btn-icon">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" aria-label="新增识别词组"
+             data-nastool-action="add-custom-word-group">
             {{ SVG.plus() }}
           </a>
-          <a href="javascript:batch_check_action('enable')" class="btn btn-success ms-auto d-none d-sm-inline-block">
+          <a href="#" class="btn btn-success ms-auto d-none d-sm-inline-block"
+             data-nastool-action="batch-custom-words" data-batch-action="enable">
             {{ SVG.player_play() }}
             启用
           </a>
-          <a href="javascript:batch_check_action('enable')" class="btn btn-success d-sm-none btn-icon">
+          <a href="#" class="btn btn-success d-sm-none btn-icon" aria-label="启用选中的识别词"
+             data-nastool-action="batch-custom-words" data-batch-action="enable">
             {{ SVG.player_play() }}
           </a>
-          <a href="javascript:batch_check_action('disable')" class="btn btn-secondary ms-auto d-none d-sm-inline-block">
+          <a href="#" class="btn btn-secondary ms-auto d-none d-sm-inline-block"
+             data-nastool-action="batch-custom-words" data-batch-action="disable">
             {{ SVG.player_stop() }}
             停用
           </a>
-          <a href="javascript:batch_check_action('disable')" class="btn btn-secondary d-sm-none btn-icon">
+          <a href="#" class="btn btn-secondary d-sm-none btn-icon" aria-label="停用选中的识别词"
+             data-nastool-action="batch-custom-words" data-batch-action="disable">
             {{ SVG.player_stop() }}
           </a>
-          <a href="javascript:show_import_custom_words_modal()"
+          <a href="#" data-nastool-action="show-import-custom-words"
             class="btn btn-twitter ms-auto d-none d-sm-inline-block">
             {{ SVG.transfer_in() }}
             导入
           </a>
-          <a href="javascript:show_import_custom_words_modal()" class="btn btn-twitter d-sm-none btn-icon">
+          <a href="#" class="btn btn-twitter d-sm-none btn-icon" aria-label="导入识别词"
+             data-nastool-action="show-import-custom-words">
             {{ SVG.transfer_in() }}
           </a>
-          <a href="javascript:batch_check_action('export')" class="btn btn-info btn-twitter d-none d-sm-inline-block">
+          <a href="#" class="btn btn-info btn-twitter d-none d-sm-inline-block"
+             data-nastool-action="batch-custom-words" data-batch-action="export">
             {{ SVG.transfer_out() }}
             导出
           </a>
-          <a href="javascript:batch_check_action('export')" class="btn btn-twitter d-sm-none btn-icon">
+          <a href="#" class="btn btn-twitter d-sm-none btn-icon" aria-label="导出选中的识别词"
+             data-nastool-action="batch-custom-words" data-batch-action="export">
             {{ SVG.transfer_out() }}
           </a>
         </div>
@@ -64,15 +73,18 @@
               <h3 class="card-title"><strong>{{ Group.name }}</strong></h3>
             </a>
             <div class="card-actions btn-actions">
-              <a href="javascript:$('#div_group{{ Group.id }}').slideToggle()" class="btn-action ms-1" title="折叠">
+              <a href="#" class="btn-action ms-1" title="折叠"
+                 data-nastool-action="toggle-custom-word-group" data-group-id="{{ Group.id }}">
                 {{ SVG.menu_2() }}
               </a>
-              <a href="javascript:show_add_custom_word_modal('{{ Group.id }}', {{ Group.type }}, {{ Group.seasons }})"
-                class="btn-action ms-1" title="增加识别词">
+              <a href="#" class="btn-action ms-1" title="增加识别词"
+                 data-nastool-action="add-custom-word" data-group-id="{{ Group.id }}"
+                 data-group-type="{{ Group.type }}" data-group-seasons="{{ Group.seasons }}">
                 {{ SVG.plus() }}
               </a>
               {% if Group.id != "-1" %}
-              <a href="javascript:delete_custom_word_group('{{ Group.id }}')" class="btn-action ms-1" title="删除识别词组">
+              <a href="#" class="btn-action ms-1" title="删除识别词组"
+                 data-nastool-action="delete-custom-word-group" data-group-id="{{ Group.id }}">
                 {{ SVG.x() }}
               </a>
               {% endif %}
@@ -86,7 +98,8 @@
                   {% if Group.words %}
                   <th class="w-1">
                     <input class="form-check-input m-0 align-middle" type="checkbox" aria-label="全选"
-                           onclick="select_SelectALL($(this).prop('checked'), 'custom_words_{{ Group.id }}')">
+                           data-nastool-action="select-custom-words"
+                           data-checkbox-name="custom_words_{{ Group.id }}">
                  </th>
                   {% endif %}
                   <th class="w-1"></th>
@@ -139,11 +152,14 @@
                   </td>
                   <td>
                     <div class="d-flex">
-                      <a href="javascript:show_edit_custom_word_modal('{{ Word.id }}', '{{ Group.id }}', {{ Group.type }}, {{ Group.seasons }})"
-                        title="编辑替换词" class='ms-1'>
+                      <a href="#" title="编辑替换词" class="ms-1"
+                         data-nastool-action="edit-custom-word" data-word-id="{{ Word.id }}"
+                         data-group-id="{{ Group.id }}" data-group-type="{{ Group.type }}"
+                         data-group-seasons="{{ Group.seasons }}">
                         {{ SVG.edit() }}
                       </a>
-                      <a href="javascript:delete_custom_word('{{ Word.id }}')" title="删除替换词" class="ms-2">
+                      <a href="#" title="删除替换词" class="ms-2"
+                         data-nastool-action="delete-custom-word" data-word-id="{{ Word.id }}">
                         {{ SVG.x() }}
                       </a>
                     </div>
@@ -323,7 +339,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:add_or_edit_custom_word()" class="btn btn-primary">确定</a>
+        <button type="button" class="btn btn-primary"
+                data-nastool-action="save-custom-word">确定</button>
       </div>
       </div>
     </div>
@@ -357,7 +374,8 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-          <a href="javascript:add_custom_word_group()" class="btn btn-primary">确定</a>
+          <button type="button" class="btn btn-primary"
+                  data-nastool-action="save-custom-word-group">确定</button>
         </div>
       </div>
     </div>
@@ -384,7 +402,8 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-          <a href="javascript:export_custom_words()" class="btn btn-primary">生成分享代码</a>
+          <button type="button" class="btn btn-primary"
+                  data-nastool-action="export-custom-words">生成分享代码</button>
         </div>
       </div>
     </div>
@@ -435,7 +454,8 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-          <a id="customword_analyse_btn" href="javascript:analyse_import_custom_words_code()" class="btn btn-primary">解析分享代码</a>
+          <button type="button" id="customword_analyse_btn" class="btn btn-primary"
+                  data-nastool-action="analyse-custom-words">解析分享代码</button>
         </div>
       </div>
     </div>
@@ -462,7 +482,8 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-          <a id="customword_import_btn" href="javascript:import_custom_words()" class="btn btn-primary">导入</a>
+          <button type="button" id="customword_import_btn" class="btn btn-primary"
+                  data-nastool-action="import-custom-words">导入</button>
         </div>
       </div>
     </div>
@@ -501,7 +522,7 @@
     // 显示导出自定义识别词框
     function show_export_custom_words_modal() {
       $("#export_note").text('');
-      $("#modal-export-custom-words-note").modal('show');
+      NastoolUI.showModal("#modal-export-custom-words-note");
     }
 
     // 导出自定义识别词
@@ -514,11 +535,11 @@
       } else {
         $("#export_note").removeClass("is-invalid");
       }
-      $("#modal-export-custom-words-note").modal('hide');
+      NastoolUI.hideModal("#modal-export-custom-words-note");
       ajax_post("export_custom_words", { note: export_note, ids_info: export_ids_info }, function (ret) {
         if (ret.code == 0) {
           $("#export_code").text(ret.string);
-          $("#modal-export-custom-words-code").modal('show');
+          NastoolUI.showModal("#modal-export-custom-words-code");
         }
       });
     }
@@ -526,14 +547,14 @@
     // 显示导入自定义识别词框
     function show_import_custom_words_modal() {
       $("#import_note").text('');
-      $("#modal-import-custom-words-code").modal('show');
+      NastoolUI.showModal("#modal-import-custom-words-code");
     }
 
     // 解析导入的识别词分享代码并显示
     function analyse_import_custom_words_code() {
       const import_code = $("#import_code").val();
       $("#import_groups_div").empty();
-      $("#modal-import-custom-words-code").modal('hide');
+      NastoolUI.hideModal("#modal-import-custom-words-code");
       ajax_post("analyse_import_custom_words_code", { import_code: import_code }, function (ret) {
         if (ret.code == 0) {
           $("#import_note").text(ret.note_string);
@@ -543,7 +564,8 @@
                           <tr>
                             <th class="w-1">
                               <input class="form-check-input m-0 align-middle" type="checkbox" aria-label="全选"
-                                     onclick="select_SelectALL($(this).prop('checked'), 'import_custom_words_${Group.id}')">
+                                     data-nastool-action="select-custom-words"
+                                     data-checkbox-name="import_custom_words_${Group.id}">
                             </th>
                             <th>被替换词</th>
                             <th>替换词</th>
@@ -596,10 +618,10 @@
             }
             $("#import_groups_div").append(`${head}${table}`);
           }
-          $("#modal-import-custom-words-table").modal('show');
+          NastoolUI.showModal("#modal-import-custom-words-table");
         } else {
           show_fail_modal(`解析失败：${ret.msg}`, function () {
-            $("#modal-import-custom-words-code").modal('show');
+            NastoolUI.showModal("#modal-import-custom-words-code");
           });
         }
       });
@@ -609,14 +631,14 @@
     function import_custom_words() {
       const import_code = $("#import_code").val();
       let ids_info = select_GetSelectedVAL("^import_custom_words");
-      $("#modal-import-custom-words-table").modal('hide');
+      NastoolUI.hideModal("#modal-import-custom-words-table");
       ajax_post("import_custom_words", { ids_info: ids_info, import_code: import_code }, function (ret) {
         if (ret.code == 0) {
           $("#import_groups_div").empty();
           window_history_refresh();
         } else {
           show_fail_modal(`导入失败！请确认分享代码有效：${ret.msg}`, function() {
-            $("#modal-import-custom-words-table").modal('show');
+            NastoolUI.showModal("#modal-import-custom-words-table");
           });
         }
       });
@@ -625,7 +647,7 @@
     // 显示新增识别词组框
     function show_add_custom_word_group_modal(gid, group_type) {
       $("#tmdb_id").val('');
-      $("#modal-add-custom-word-group").modal('show');
+      NastoolUI.showModal("#modal-add-custom-word-group");
     }
 
     // 新增识别词组
@@ -638,13 +660,13 @@
         $("#tmdb_id").removeClass("is-invalid");
       }
       let tmdb_type = $("#tmdb_type").val();
-      $("#modal-add-custom-word-group").modal('hide');
+      NastoolUI.hideModal("#modal-add-custom-word-group");
       ajax_post("add_custom_word_group", { tmdb_id: tmdb_id, tmdb_type: tmdb_type }, function (ret) {
         if (ret.code == 0) {
           window_history_refresh();
         } else {
           show_fail_modal(ret.msg, function() {
-            $("#modal-add-custom-word-group").modal('show');
+            NastoolUI.showModal("#modal-add-custom-word-group");
           });
         }
       });
@@ -682,7 +704,7 @@
       $("#custom_word_regex").val("1");
       show_custom_word_group_type(group_type, seasons);
       show_custom_word_type("1");
-      $("#modal-set-custom-word").modal('show');
+      NastoolUI.showModal("#modal-set-custom-word");
     }
 
     // 显示编辑识别词框
@@ -710,7 +732,7 @@
           $("#custom_word_enabled_1").val(word.enabled);
           $("#custom_word_enabled_2").val(word.enabled);
           show_custom_word_type(word.type);
-          $("#modal-set-custom-word").modal('show');
+          NastoolUI.showModal("#modal-set-custom-word");
         } else {
           show_fail_modal(ret.msg);
         }
@@ -827,22 +849,92 @@
         enabled: enabled,
         regex: regex
       };
-      $("#modal-set-custom-word").modal('hide');
+      NastoolUI.hideModal("#modal-set-custom-word");
       ajax_post("add_or_edit_custom_word", custom_word, function (ret) {
         if (ret.code == 0) {
           window_history_refresh();
         } else {
           show_fail_modal(ret.msg, function() {
-            $("#modal-set-custom-word").modal('show');
+            NastoolUI.showModal("#modal-set-custom-word");
           });
         }
       });
     }
 
-    // 单选框事件
-    $('input[type=radio][name=custom_word_type]').on("change", function () {
-      show_custom_word_type(this.value);
-    });
+    NastoolUI.delegateAction(
+      '[data-nastool-action="add-custom-word-group"]',
+      () => show_add_custom_word_group_modal()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="batch-custom-words"]',
+      (event, element) => batch_check_action(element.dataset.batchAction)
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="show-import-custom-words"]',
+      () => show_import_custom_words_modal()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="toggle-custom-word-group"]',
+      (event, element) => $(`#div_group${element.dataset.groupId}`).slideToggle()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="add-custom-word"]',
+      (event, element) => show_add_custom_word_modal(
+        element.dataset.groupId,
+        Number(element.dataset.groupType),
+        Number(element.dataset.groupSeasons)
+      )
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="delete-custom-word-group"]',
+      (event, element) => delete_custom_word_group(element.dataset.groupId)
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="select-custom-words"]',
+      (event, element) => select_SelectALL(
+        element.checked,
+        element.dataset.checkboxName
+      ),
+      { eventName: "change", preventDefault: false }
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="edit-custom-word"]',
+      (event, element) => show_edit_custom_word_modal(
+        element.dataset.wordId,
+        element.dataset.groupId,
+        Number(element.dataset.groupType),
+        Number(element.dataset.groupSeasons)
+      )
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="delete-custom-word"]',
+      (event, element) => delete_custom_word(element.dataset.wordId)
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="save-custom-word"]',
+      () => add_or_edit_custom_word()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="save-custom-word-group"]',
+      () => add_custom_word_group()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="export-custom-words"]',
+      () => export_custom_words()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="analyse-custom-words"]',
+      () => analyse_import_custom_words_code()
+    );
+    NastoolUI.delegateAction(
+      '[data-nastool-action="import-custom-words"]',
+      () => import_custom_words()
+    );
+    NastoolUI.delegateAction(
+      'input[type=radio][name=custom_word_type]',
+      (event, element) => show_custom_word_type(element.value),
+      { eventName: "change", preventDefault: false }
+    );
 
     // 识别词组类型 1:电影, 2:电视剧
     function show_custom_word_group_type(group_type, seasons) {

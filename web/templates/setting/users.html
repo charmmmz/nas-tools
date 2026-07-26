@@ -10,11 +10,13 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_user_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="add-user">
             {{ SVG.plus() }}
             新增用户
           </a>
-          <a href="javascript:show_user_modal()" class="btn btn-primary d-sm-none btn-icon">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" aria-label="新增用户"
+             data-nastool-action="add-user">
             {{ SVG.plus() }}
           </a>
         </div>
@@ -57,7 +59,8 @@
                       </div>
                     </td>
                     <td>
-                      <a href="javascript:delete_user('{{ User.name }}')" title="删除用户">
+                      <a href="#" title="删除用户" data-nastool-action="delete-user"
+                         data-user-name="{{ User.name }}">
                         {{ SVG.x() }}
                       </a>
                     </td>
@@ -145,7 +148,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:add_user()" id="add_user_btn" class="btn btn-primary">确定</a>
+        <button type="button" id="add_user_btn" class="btn btn-primary"
+                data-nastool-action="save-user">确定</button>
       </div>
     </div>
   </div>
@@ -153,7 +157,7 @@
 <script type="text/javascript">
   // 打开新增窗口
   function show_user_modal() {
-    $("#modal-user").modal('show');
+    NastoolUI.showModal("#modal-user");
   }
 
   // 新增用户
@@ -176,7 +180,7 @@
     if (pris.length === 0) {
       return;
     }
-    $("#modal-user").modal('hide');
+    NastoolUI.hideModal("#modal-user");
     const params = {"oper": "add", "name": name, "password": password, "pris": pris};
     ajax_post("user_manager", params, function (ret) {
       window_history_refresh();
@@ -190,4 +194,17 @@
       window_history_refresh();
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-user"]',
+    () => show_user_modal()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-user"]',
+    (event, element) => delete_user(element.dataset.userName)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-user"]',
+    () => add_user()
+  );
 </script>

@@ -10,11 +10,13 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_add_sync_path_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="add-sync-path">
             {{ SVG.plus() }}
             新增同步目录
           </a>
-          <a href="javascript:show_add_sync_path_modal()" class="btn btn-primary d-sm-none btn-icon">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" aria-label="新增同步目录"
+             data-nastool-action="add-sync-path">
             {{ SVG.plus() }}
           </a>
         </div>
@@ -66,21 +68,25 @@
                     <td>
                       <label class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" {% if SyncPath.rename==1 %} checked {% endif %}
-                               onclick="check_sync_path('rename', '{{ SyncPath.id }}', this.checked)">
+                               aria-label="切换识别重命名" data-nastool-action="toggle-sync-path"
+                               data-sync-flag="rename" data-sync-id="{{ SyncPath.id }}">
                       </label>
                     </td>
                     <td>
                       <label class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" {% if SyncPath.enabled==1 %} checked {% endif %}
-                               onclick="check_sync_path('enable', '{{ SyncPath.id }}', this.checked)">
+                               aria-label="切换同步状态" data-nastool-action="toggle-sync-path"
+                               data-sync-flag="enable" data-sync-id="{{ SyncPath.id }}">
                       </label>
                     </td>
                     <td>
                       <div class="d-flex">
-                        <a href="javascript:show_edit_sync_path_modal('{{ SyncPath.id }}')" title="编辑目录">
+                        <a href="#" title="编辑目录" data-nastool-action="edit-sync-path"
+                           data-sync-id="{{ SyncPath.id }}">
                           {{ SVG.edit() }}
                         </a>
-                        <a href="javascript:delete_sync_path('{{ SyncPath.id }}')" title="删除目录" class="ms-2">
+                        <a href="#" title="删除目录" class="ms-2"
+                           data-nastool-action="delete-sync-path" data-sync-id="{{ SyncPath.id }}">
                           {{ SVG.x() }}
                         </a>
                       </div>
@@ -163,7 +169,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:add_or_edit_sync_path()" id="directory_save_btn" class="btn btn-primary">确定</a>
+        <button type="button" id="directory_save_btn" class="btn btn-primary"
+                data-nastool-action="save-sync-path">确定</button>
       </div>
     </div>
   </div>
@@ -176,7 +183,7 @@
     $("#from_path").val('');
     $("#to_path").val('');
     $("#unknown_path").val('');
-    $("#modal-directory").modal('show');
+    NastoolUI.showModal("#modal-directory");
   }
 
   // 打开编辑窗口
@@ -200,7 +207,7 @@
         } else {
           $("#enable_flag").prop("checked", false);
         }
-        $("#modal-directory").modal('show');
+        NastoolUI.showModal("#modal-directory");
       } else {
         show_fail_modal(ret.msg);
       }
@@ -239,13 +246,13 @@
       "rename": rename,
       "enabled": enabled
     };
-    $("#modal-directory").modal('hide');
+    NastoolUI.hideModal("#modal-directory");
     ajax_post("add_or_edit_sync_path", params, function (ret) {
       if (ret.code == 0) {
         window_history_refresh();
       } else {
         show_fail_modal(ret.msg, function () {
-          $("#modal-directory").modal('show');
+          NastoolUI.showModal("#modal-directory");
         });
       }
     });
@@ -268,5 +275,31 @@
       }
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-sync-path"]',
+    () => show_add_sync_path_modal()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="toggle-sync-path"]',
+    (event, element) => check_sync_path(
+      element.dataset.syncFlag,
+      element.dataset.syncId,
+      element.checked
+    ),
+    { eventName: "change", preventDefault: false }
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="edit-sync-path"]',
+    (event, element) => show_edit_sync_path_modal(element.dataset.syncId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-sync-path"]',
+    (event, element) => delete_sync_path(element.dataset.syncId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-sync-path"]',
+    () => add_or_edit_sync_path()
+  );
 
 </script>

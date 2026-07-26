@@ -86,8 +86,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:save_subtitle_config('opensubtitles')" id="opensubtitles_save_btn"
-           class="btn btn-primary">确定</a>
+        <button type="button" id="opensubtitles_save_btn" class="btn btn-primary"
+                data-nastool-action="save-subtitle" data-subtitle-type="opensubtitles">确定</button>
       </div>
     </div>
   </div>
@@ -119,8 +119,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:save_subtitle_config('assrt')" id="assrt_save_btn"
-           class="btn btn-primary">确定</a>
+        <button type="button" id="assrt_save_btn" class="btn btn-primary"
+                data-nastool-action="save-subtitle" data-subtitle-type="assrt">确定</button>
       </div>
     </div>
   </div>
@@ -183,8 +183,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:save_subtitle_config('chinesesubfinder')" id="chinesesubfinder_save_btn"
-           class="btn btn-primary">确定</a>
+        <button type="button" id="chinesesubfinder_save_btn" class="btn btn-primary"
+                data-nastool-action="save-subtitle" data-subtitle-type="chinesesubfinder">确定</button>
       </div>
     </div>
   </div>
@@ -204,10 +204,15 @@
 
   //保存配置、关闭和刷新页面
   function save_subtitle_config(type) {
-    $("#modal-" + type).modal('hide');
+    NastoolUI.hideModal("#modal-" + type);
     save_config(type, function (ret) {
       window_history_refresh();
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-subtitle"]',
+    (event, element) => save_subtitle_config(element.dataset.subtitleType)
+  );
 
 </script>

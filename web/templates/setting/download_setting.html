@@ -10,18 +10,22 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_add_download_setting_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="add-download-setting">
             {{ SVG.plus() }}
             新增下载设置
           </a>
-          <a href="javascript:show_add_download_setting_modal()" class="btn btn-primary d-sm-none btn-icon">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" aria-label="新增下载设置"
+             data-nastool-action="add-download-setting">
             {{ SVG.plus() }}
           </a>
-          <a href="javascript:navmenu('downloader')" class="btn d-none d-sm-inline-block" title="返回">
+          <a href="#" class="btn d-none d-sm-inline-block" title="返回"
+             data-nastool-action="back-to-downloader">
             {{ SVG.arrow_back_up() }}
             返回
           </a>
-          <a href="javascript:navmenu('downloader')" class="btn d-sm-none btn-icon" title="返回">
+          <a href="#" class="btn d-sm-none btn-icon" title="返回" aria-label="返回下载器设置"
+             data-nastool-action="back-to-downloader">
             {{ SVG.arrow_back_up() }}
           </a>
         </div>
@@ -36,21 +40,22 @@
       {% for Id, Attr in DownloadSetting.items() %}
       <div class="card">
         <div class="card-header">
-          <a href="javascript:$('#detail_{{ Attr.id }}').slideToggle()" title="展开/折叠"
-             style="text-decoration-line: none; color: unset" data-bs-toggle="tooltip">
+          <a href="#" title="展开/折叠" style="text-decoration-line: none; color: unset"
+             data-bs-toggle="tooltip" data-nastool-action="toggle-download-setting"
+             data-setting-id="{{ Attr.id }}">
             <h3 class="card-title">{{ Attr.name }}</h3>
           </a>
           {% if DefaultDownloadSetting == Id %}
           <div class="ms-2">
-            <a href="javascript:$('#detail_{{ Attr.id }}').slideToggle()" class="btn-action"
-               title="展开/折叠" data-bs-toggle="tooltip">
+            <a href="#" class="btn-action" title="展开/折叠" data-bs-toggle="tooltip"
+               data-nastool-action="toggle-download-setting" data-setting-id="{{ Attr.id }}">
               <span class="text-purple">{{ SVG.star('icon-filled') }}</span>
             </a>
           </div>
           {% else %}
           <div class="ms-2 d-none d-sm-block">
-            <a href="javascript:set_default_download_setting('{{ Attr.id }}')" class="btn-action"
-               title="设为默认" data-bs-toggle="tooltip">
+            <a href="#" class="btn-action" title="设为默认" data-bs-toggle="tooltip"
+               data-nastool-action="default-download-setting" data-setting-id="{{ Attr.id }}">
               {{ SVG.star() }}
             </a>
           </div>
@@ -59,28 +64,33 @@
                   {{ SVG.dots() }}
                 </a>
           <div class="dropdown-menu dropdown-menu-end">
-            <button class="dropdown-item text-info" onclick="set_default_download_setting('{{ Attr.id }}')">
+            <button type="button" class="dropdown-item text-info"
+                    data-nastool-action="default-download-setting" data-setting-id="{{ Attr.id }}">
               设为默认
             </button>
-            <button class="dropdown-item" onclick="show_edit_download_setting_modal('{{ Attr.id }}')">
+            <button type="button" class="dropdown-item"
+                    data-nastool-action="edit-download-setting" data-setting-id="{{ Attr.id }}">
               编辑
             </button>
-            <button class="dropdown-item text-danger" onclick="delete_download_setting('{{ Attr.id }}', '{{ Attr.name }}')">
+            <button type="button" class="dropdown-item text-danger"
+                    data-nastool-action="delete-download-setting" data-setting-id="{{ Attr.id }}"
+                    data-setting-name="{{ Attr.name }}">
               删除
             </button>
           </div>
           <div class="card-actions btn-actions d-none d-sm-block">
-            <a href="javascript:$('#detail_{{ Attr.id }}').slideToggle()" class="btn-action ms-1"
-               title="展开/折叠" data-bs-toggle="tooltip">
+            <a href="#" class="btn-action ms-1" title="展开/折叠" data-bs-toggle="tooltip"
+               data-nastool-action="toggle-download-setting" data-setting-id="{{ Attr.id }}">
               {{ SVG.menu_2() }}
             </a>
             {% if Attr.id > 0 %}
-            <a href="javascript:show_edit_download_setting_modal('{{ Attr.id }}')" class="btn-action ms-1"
-               title="编辑设置" data-bs-toggle="tooltip">
+            <a href="#" class="btn-action ms-1" title="编辑设置" data-bs-toggle="tooltip"
+               data-nastool-action="edit-download-setting" data-setting-id="{{ Attr.id }}">
               {{ SVG.edit() }}
             </a>
-            <a href="javascript:delete_download_setting('{{ Attr.id }}', '{{ Attr.name }}')" class="btn-action ms-1"
-               title="删除设置" data-bs-toggle="tooltip">
+            <a href="#" class="btn-action ms-1" title="删除设置" data-bs-toggle="tooltip"
+               data-nastool-action="delete-download-setting" data-setting-id="{{ Attr.id }}"
+               data-setting-name="{{ Attr.name }}">
               {{ SVG.x() }}
             </a>
             {% endif %}
@@ -274,8 +284,8 @@
         <button id="download_setting_close_btn" class="btn btn-link" data-bs-dismiss="modal">
           取消
         </button>
-        <button id="add_or_edit_download_setting_btn" class="btn btn-primary ms-auto"
-          onclick="add_or_edit_download_setting()">
+        <button type="button" id="add_or_edit_download_setting_btn" class="btn btn-primary ms-auto"
+                data-nastool-action="save-download-setting">
           保存
         </button>
       </div>
@@ -286,7 +296,7 @@
   // 显示新增下载设置
   function show_add_download_setting_modal(){
     $("#download_setting_id").val('');
-    $("#modal-download-setting-title").val('新增下载设置');
+    $("#modal-download-setting-title").text('新增下载设置');
     $("#name").val('');
     $("#category").val('');
     $("#tags").val('');
@@ -297,7 +307,7 @@
     $("#ratio_limit").val('');
     $("#seeding_time_limit").val('');
     $("#downloader").val('');
-    $("#modal-download-setting").modal('show');
+    NastoolUI.showModal("#modal-download-setting");
   }
 
   // 显示编辑下载设置
@@ -305,7 +315,7 @@
     $("#download_setting_id").val(sid);
     ajax_post("get_download_setting", { sid: sid }, function (ret) {
       if (ret.code == 0) {
-        $("#modal-download-setting-title").val('编辑下载设置');
+        $("#modal-download-setting-title").text('编辑下载设置');
         $("#name").val(ret.data.name);
         $("#category").val(ret.data.category);
         $("#tags").val(ret.data.tags);
@@ -316,7 +326,7 @@
         $("#ratio_limit").val(ret.data.ratio_limit);
         $("#seeding_time_limit").val(ret.data.seeding_time_limit);
         $("#downloader").val(ret.data.downloader);
-        $("#modal-download-setting").modal('show');
+        NastoolUI.showModal("#modal-download-setting");
       }
     });
   }
@@ -379,7 +389,7 @@
     };
     $("#add_or_edit_download_setting_btn").text("保存中").attr("disabled", true);
     ajax_post("update_download_setting", params, function (ret) {
-      $("#modal-download-setting").modal('hide');
+      NastoolUI.hideModal("#modal-download-setting");
       $("#add_or_edit_download_setting_btn").text("保存").attr("disabled", false);
       window_history_refresh();
     });
@@ -405,5 +415,37 @@
       window_history_refresh();
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-download-setting"]',
+    () => show_add_download_setting_modal()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="back-to-downloader"]',
+    () => navmenu("downloader")
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="toggle-download-setting"]',
+    (event, element) => $(`#detail_${element.dataset.settingId}`).slideToggle()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="default-download-setting"]',
+    (event, element) => set_default_download_setting(element.dataset.settingId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="edit-download-setting"]',
+    (event, element) => show_edit_download_setting_modal(element.dataset.settingId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-download-setting"]',
+    (event, element) => delete_download_setting(
+      element.dataset.settingId,
+      element.dataset.settingName
+    )
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-download-setting"]',
+    () => add_or_edit_download_setting()
+  );
 
 </script>

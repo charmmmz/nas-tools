@@ -11,25 +11,29 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_downloaddir_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="show-downloaddir">
             {{ SVG.folders() }}
             下载目录
           </a>
-          <a href="javascript:show_downloaddir_modal()" class="btn btn-primary d-sm-none btn-icon" title="下载目录">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" title="下载目录"
+             data-nastool-action="show-downloaddir">
             {{ SVG.folders() }}
           </a>
-          <a href="javascript:$('#modal-speedlimit').modal('show')" class="btn d-none d-sm-inline-block">
+          <a href="#modal-speedlimit" class="btn d-none d-sm-inline-block" data-bs-toggle="modal">
             {{ SVG.forbid() }}
             播放限速
           </a>
-          <a href="javascript:$('#modal-speedlimit').modal('show')" class="btn d-sm-none btn-icon" title="播放限速">
+          <a href="#modal-speedlimit" class="btn d-sm-none btn-icon" data-bs-toggle="modal" title="播放限速">
             {{ SVG.forbid() }}
           </a>
-          <a href="javascript:navmenu('download_setting')" class="btn d-none d-sm-inline-block">
+          <a href="#" class="btn d-none d-sm-inline-block"
+             data-nastool-action="show-download-settings">
             {{ SVG.settings() }}
             下载设置
           </a>
-          <a href="javascript:navmenu('download_setting')" class="btn d-sm-none btn-icon" title="下载设置">
+          <a href="#" class="btn d-sm-none btn-icon" title="下载设置"
+             data-nastool-action="show-download-settings">
             {{ SVG.settings() }}
           </a>
         </div>
@@ -72,11 +76,12 @@
       {{ FORM.gen_form_config_elements(Type, Config, Downloader.config) }}
       </div>
       <div class="modal-footer">
-        <button onclick="test_downloader_config('{{ Type }}')" id="{{ Type }}_test_btn" class="btn me-auto">
+        <button type="button" id="{{ Type }}_test_btn" class="btn me-auto"
+                data-nastool-action="test-downloader" data-downloader-type="{{ Type }}">
           测试
         </button>
-        <button onclick="save_downloader_config('{{ Type }}')" id="{{ Type }}_save_btn"
-           class="btn btn-primary">
+        <button type="button" id="{{ Type }}_save_btn" class="btn btn-primary"
+                data-nastool-action="save-downloader" data-downloader-type="{{ Type }}">
           确定
         </button>
       </div>
@@ -103,7 +108,7 @@
                 <div class="row" id="dirdiv_{{ loop.index0 }}">
                   <div class="col-12 col-lg-2 mb-1">
                     <select class="form-select" name="dir_type" id="dir_type_{{ loop.index0 }}"
-                            onchange="get_categories(this)">
+                            data-nastool-action="load-categories">
                       <option value="" {% if not attr.type %}selected{% endif %}>全部</option>
                       <option value="电影" {% if attr.type=='电影' %}selected{% endif %}>电影</option>
                       <option value="电视剧" {% if attr.type=='电视剧' %}selected{% endif %}>电视剧</option>
@@ -129,7 +134,8 @@
                            placeholder="分类标签" autocomplete="off">
                   </div>
                   <div class="col-12 col-lg-1 mb-1 mt-2">
-                    <a href="javascript:del_downloaddir('{{ loop.index0 }}')" class="btn-icon text-red" title="删除下载目录">
+                    <a href="#" class="btn-icon text-red" title="删除下载目录"
+                       data-nastool-action="delete-downloaddir" data-directory-level="{{ loop.index0 }}">
                       {{ SVG.circle_minus() }}
                     </a>
                   </div>
@@ -138,7 +144,8 @@
             {% else %}
               <div class="row" id="dirdiv_0">
                 <div class="col-12 col-lg-2 mb-1">
-                  <select class="form-select" name="dir_type" id="dir_type_0" onchange="get_categories(this)">
+                  <select class="form-select" name="dir_type" id="dir_type_0"
+                          data-nastool-action="load-categories">
                     <option value="" selected>全部</option>
                     <option value="电影">电影</option>
                     <option value="电视剧">电视剧</option>
@@ -164,7 +171,8 @@
                          autocomplete="off">
                 </div>
                 <div class="col-12 col-lg-1 mb-1 mt-2">
-                  <a href="javascript:del_downloaddir('0')" class="btn-icon text-red" title="删除目录">
+                  <a href="#" class="btn-icon text-red" title="删除目录"
+                     data-nastool-action="delete-downloaddir" data-directory-level="0">
                     {{ SVG.circle_minus() }}
                   </a>
                 </div>
@@ -172,7 +180,8 @@
             {% endif %}
             <div class="row" id="dirdiv_add">
               <div class="mt-2">
-                <a href="javascript:add_downloaddir()" class="btn-icon" title="增加目录">
+                <a href="#" class="btn-icon" title="增加目录"
+                   data-nastool-action="add-downloaddir">
                   {{ SVG.folder_plus() }}
                 </a>
               </div>
@@ -182,7 +191,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:save_downloaddir_config()" id="downloaddir_save_btn" class="btn btn-primary">确定</a>
+        <button type="button" id="downloaddir_save_btn" class="btn btn-primary"
+                data-nastool-action="save-downloaddir">确定</button>
       </div>
     </div>
   </div>
@@ -276,8 +286,8 @@
         </details>
       </div>
       <div class="modal-footer">
-        <button onclick="save_speedlimit_config()"
-           class="btn btn-primary">
+        <button type="button" class="btn btn-primary"
+                data-nastool-action="save-speedlimit">
           确定
         </button>
       </div>
@@ -299,7 +309,7 @@
 
   //保存配置、关闭和刷新页面
   function save_downloader_config(type) {
-    $("#modal-" + type).modal('hide');
+    NastoolUI.hideModal("#modal-" + type);
     save_config(type, function (ret) {
       window_history_refresh();
     });
@@ -327,7 +337,7 @@
 
   //显示下载目录配置
   function show_downloaddir_modal() {
-    $('#modal-downloaddir').modal('show');
+    NastoolUI.showModal("#modal-downloaddir");
   }
 
   //获取同一行其它输入框的值
@@ -342,7 +352,7 @@
 
   //保存下载目录配置
   function save_downloaddir_config() {
-    $("#modal-downloaddir").modal('hide');
+    NastoolUI.hideModal("#modal-downloaddir");
     let download_dir = [];
     $("[name='save_path']").each(function () {
       let save_path = $(this).val();
@@ -365,7 +375,7 @@
 
   //保存播放限速设置
   function save_speedlimit_config() {
-    $("#modal-speedlimit").modal('hide');
+    NastoolUI.hideModal("#modal-speedlimit");
     let params = {
       key: "SpeedLimit",
       value: input_select_GetVal("speedlimit_config", "speedlimit_"),
@@ -428,11 +438,50 @@
     });
   }
 
+  NastoolUI.delegateAction(
+    '[data-nastool-action="show-downloaddir"]',
+    show_downloaddir_modal
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="show-download-settings"]',
+    () => navmenu("download_setting")
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="test-downloader"]',
+    (event, element) => test_downloader_config(element.dataset.downloaderType)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-downloader"]',
+    (event, element) => save_downloader_config(element.dataset.downloaderType)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="load-categories"]',
+    (event, element) => get_categories(element),
+    {eventName: "change", preventDefault: false}
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-downloaddir"]',
+    (event, element) => del_downloaddir(element.dataset.directoryLevel)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-downloaddir"]',
+    add_downloaddir
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-downloaddir"]',
+    save_downloaddir_config
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-speedlimit"]',
+    save_speedlimit_config
+  );
+
 </script>
 <script id="dirdiv_template" type="text/html">
 <div class="row" id="dirdiv_{DIRDIV_LEVEL}">
   <div class="col-12 col-lg-2 mb-1">
-    <select class="form-select" name="dir_type" id="dir_type_{DIRDIV_LEVEL}" onchange="get_categories(this)">
+    <select class="form-select" name="dir_type" id="dir_type_{DIRDIV_LEVEL}"
+            data-nastool-action="load-categories">
       <option value="" selected>全部</option>
       <option value="电影">电影</option>
       <option value="电视剧">电视剧</option>
@@ -455,7 +504,8 @@
     <input type="text" value="" name="path_label" class="form-control" placeholder="分类标签" autocomplete="off">
   </div>
   <div class="col-12 col-lg-1 mb-1 mt-2">
-    <a href="javascript:del_downloaddir('{DIRDIV_LEVEL}')" class="btn-icon text-red" title="删除目录">
+    <a href="#" class="btn-icon text-red" title="删除目录"
+       data-nastool-action="delete-downloaddir" data-directory-level="{DIRDIV_LEVEL}">
       {{ SVG.circle_minus() }}
     </a>
   </div>

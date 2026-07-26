@@ -95,18 +95,21 @@
           <div class="card-footer">
             <div class="row align-items-center">
               <div class="col-auto">
-                <a href="javascript:void(0)" class="btn d-none d-sm-inline-block" data-bs-toggle="modal" data-bs-target="#modal-douban-history">
+                <a href="#modal-douban-history" class="btn d-none d-sm-inline-block"
+                   data-bs-toggle="modal">
                   历史记录
                 </a>
-                <a href="javascript:void(0)" class="btn d-sm-none btn-icon" data-bs-toggle="modal" data-bs-target="#modal-douban-history" title="同步历史">
+                <a href="#modal-douban-history" class="btn d-sm-none btn-icon"
+                   data-bs-toggle="modal" title="同步历史" aria-label="查看豆瓣同步历史">
                   {{ SVG.history() }}
                 </a>
               </div>
               <div class="col"></div>
               <div class="col-auto">
-                <a id="douban_save_btn" href="javascript:save_douban_config()" class="btn btn-primary">
+                <button type="button" id="douban_save_btn" class="btn btn-primary"
+                        data-nastool-action="save-douban-config">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -140,7 +143,7 @@
               <tr id="douban_history_{{ Item.ID }}">
                 <td class="w-5">
                   <img class="rounded w-5" src="{{ Item.IMAGE }}"
-                       onerror="this.src='../static/img/no-image.png'" alt=""
+                       data-nastool-fallback-image="../static/img/no-image.png" alt=""
                        style="min-width: 50px"/>
                 </td>
                 <td>
@@ -175,8 +178,8 @@
                       {{ SVG.dots_vertical() }}
                     </a>
                     <div class="dropdown-menu dropdown-menu-end">
-                      <a class="dropdown-item text-danger"
-                         href='javascript:delete_douban_history("{{ Item.ID }}")'>
+                      <a class="dropdown-item text-danger" href="#"
+                         data-nastool-action="delete-douban-history" data-history-id="{{ Item.ID }}">
                         删除
                       </a>
                     </div>
@@ -215,4 +218,22 @@
     });
 
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-douban-config"]',
+    () => save_douban_config()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-douban-history"]',
+    (event, element) => delete_douban_history(element.dataset.historyId)
+  );
+  NastoolUI.bindAction(
+    "[data-nastool-fallback-image]",
+    (event, element) => {
+      const fallbackImage = element.dataset.nastoolFallbackImage;
+      element.removeAttribute("data-nastool-fallback-image");
+      element.src = fallbackImage;
+    },
+    { eventName: "error", preventDefault: false }
+  );
 </script>

@@ -46,12 +46,14 @@
       {{ FORM.gen_form_config_elements(Type, Config, MediaServer.config) }}
       </div>
       <div class="modal-footer">
-        <a href="javascript:test_mediaserver_config('{{ Type }}')" id="{{ Type }}_test_btn" class="btn me-auto">
+        <button type="button" id="{{ Type }}_test_btn" class="btn me-auto"
+                data-nastool-action="test-media-server" data-server-type="{{ Type }}">
           测试
-        </a>
-        <a href="javascript:save_mediaserver_config('{{ Type }}')" id="{{ Type }}_save_btn" class="btn btn-primary">
+        </button>
+        <button type="button" id="{{ Type }}_save_btn" class="btn btn-primary"
+                data-nastool-action="save-media-server" data-server-type="{{ Type }}">
           确定
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -72,7 +74,7 @@
 
   //保存配置、关闭和刷新页面
   function save_mediaserver_config(type) {
-    $("#modal-" + type).modal('hide');
+    NastoolUI.hideModal("#modal-" + type);
     save_config(type, function (ret) {
       window_history_refresh();
     });
@@ -97,4 +99,13 @@
       });
     }, true);
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="test-media-server"]',
+    (event, element) => test_mediaserver_config(element.dataset.serverType)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-media-server"]',
+    (event, element) => save_mediaserver_config(element.dataset.serverType)
+  );
 </script>

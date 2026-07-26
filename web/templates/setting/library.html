@@ -19,7 +19,8 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title"><strong>电影</strong></h3>
-            <a href="javascript:show_directory_modal('movie')" class="btn btn-primary btn-icon ms-auto">
+            <a href="#" class="btn btn-primary btn-icon ms-auto" aria-label="新增电影目录"
+               data-nastool-action="add-library-path" data-library-type="movie">
               {{ SVG.plus() }}
             </a>
           </div>
@@ -40,7 +41,8 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('movie', '{{ path }}')" title="删除目录">
+                      <a href="#" title="删除目录" data-nastool-action="delete-library-path"
+                         data-library-type="movie" data-library-path="{{ path }}">
                         {{ SVG.x() }}
                       </a>
                     </td>
@@ -60,7 +62,8 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title"><strong>电视剧</strong></h3>
-            <a href="javascript:show_directory_modal('tv')" class="btn btn-primary btn-icon ms-auto">
+            <a href="#" class="btn btn-primary btn-icon ms-auto" aria-label="新增电视剧目录"
+               data-nastool-action="add-library-path" data-library-type="tv">
               {{ SVG.plus() }}
             </a>
           </div>
@@ -81,7 +84,8 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('tv', '{{ path }}')" title="删除目录">
+                      <a href="#" title="删除目录" data-nastool-action="delete-library-path"
+                         data-library-type="tv" data-library-path="{{ path }}">
                         {{ SVG.x() }}
                       </a>
                     </td>
@@ -101,7 +105,8 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title"><strong>动漫</strong></h3>
-            <a href="javascript:show_directory_modal('anime')" class="btn btn-primary btn-icon ms-auto">
+            <a href="#" class="btn btn-primary btn-icon ms-auto" aria-label="新增动漫目录"
+               data-nastool-action="add-library-path" data-library-type="anime">
               {{ SVG.plus() }}
             </a>
           </div>
@@ -122,7 +127,8 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('anime', '{{ path }}')" title="删除目录">
+                      <a href="#" title="删除目录" data-nastool-action="delete-library-path"
+                         data-library-type="anime" data-library-path="{{ path }}">
                         {{ SVG.x() }}
                       </a>
                     </td>
@@ -142,7 +148,8 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title"><strong>未识别</strong></h3>
-            <a href="javascript:show_directory_modal('unknown')" class="btn btn-primary btn-icon ms-auto">
+            <a href="#" class="btn btn-primary btn-icon ms-auto" aria-label="新增未识别目录"
+               data-nastool-action="add-library-path" data-library-type="unknown">
               {{ SVG.plus() }}
             </a>
           </div>
@@ -163,7 +170,8 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('unknown', '{{ path }}')" title="删除目录">
+                      <a href="#" title="删除目录" data-nastool-action="delete-library-path"
+                         data-library-type="unknown" data-library-path="{{ path }}">
                         {{ SVG.x() }}
                       </a>
                     </td>
@@ -205,7 +213,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a href="javascript:add_directory_config()" id="directory_save_btn" class="btn btn-primary">确定</a>
+        <button type="button" id="directory_save_btn" class="btn btn-primary"
+                data-nastool-action="save-library-path">确定</button>
       </div>
     </div>
   </div>
@@ -214,7 +223,7 @@
   // 打开新增窗口
   function show_directory_modal(type) {
     $("#path_type").val(type);
-    $("#modal-dirctory").modal('show');
+    NastoolUI.showModal("#modal-dirctory");
   }
 
   // 新增目录
@@ -222,7 +231,7 @@
     const type = $("#path_type").val();
     const value = $("#path_str").val();
     const params = {"oper": "add", "key": "media." + type + "_path", "value": value};
-    $("#modal-dirctory").modal('hide');
+    NastoolUI.hideModal("#modal-dirctory");
     ajax_post("update_directory", params, function (ret) {
       window_history_refresh();
     });
@@ -235,4 +244,20 @@
       window_history_refresh();
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-library-path"]',
+    (event, element) => show_directory_modal(element.dataset.libraryType)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-library-path"]',
+    (event, element) => sub_directory_config(
+      element.dataset.libraryType,
+      element.dataset.libraryPath
+    )
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-library-path"]',
+    () => add_directory_config()
+  );
 </script>

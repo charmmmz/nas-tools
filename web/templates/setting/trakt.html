@@ -82,21 +82,24 @@
           <div class="card-footer">
             <div class="row align-items-center">
               <div class="col-auto">
-                <a id="trakt_auth_btn" href="javascript:start_trakt_auth()" class="btn">
+                <button type="button" id="trakt_auth_btn" class="btn"
+                        data-nastool-action="start-trakt-auth">
                   开始授权
-                </a>
-                <a id="trakt_finish_btn" href="javascript:finish_trakt_auth()" class="btn ms-2 disabled">
+                </button>
+                <button type="button" id="trakt_finish_btn" class="btn ms-2" disabled
+                        data-nastool-action="finish-trakt-auth">
                   完成授权
-                </a>
-                <a href="javascript:clear_trakt_auth()" class="btn ms-2">
+                </button>
+                <button type="button" class="btn ms-2" data-nastool-action="clear-trakt-auth">
                   清除授权
-                </a>
+                </button>
               </div>
               <div class="col"></div>
               <div class="col-auto">
-                <a id="trakt_save_btn" href="javascript:save_trakt_config()" class="btn btn-primary">
+                <button type="button" id="trakt_save_btn" class="btn btn-primary"
+                        data-nastool-action="save-trakt-config">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -133,7 +136,7 @@
           .text(data.verification_url || "https://trakt.tv/activate");
         $("#trakt_user_code").text(data.user_code || "");
         $("#trakt_device_code_panel").removeClass("d-none");
-        $("#trakt_finish_btn").removeClass("disabled");
+        $("#trakt_finish_btn").prop("disabled", false);
       });
     });
   }
@@ -144,9 +147,9 @@
       show_fail_modal("请先开始Trakt授权！");
       return;
     }
-    $("#trakt_finish_btn").addClass("disabled").text("确认中...");
+    $("#trakt_finish_btn").prop("disabled", true).text("确认中...");
     ajax_post("trakt_device_token", {"device_code": device_code}, function (ret) {
-      $("#trakt_finish_btn").removeClass("disabled").text("完成授权");
+      $("#trakt_finish_btn").prop("disabled", false).text("完成授权");
       if (ret.code === 0) {
         show_success_modal(ret.retmsg || "Trakt授权成功！", function () {
           navmenu("trakt");
@@ -166,4 +169,21 @@
       });
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="start-trakt-auth"]',
+    () => start_trakt_auth()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="finish-trakt-auth"]',
+    () => finish_trakt_auth()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="clear-trakt-auth"]',
+    () => clear_trakt_auth()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-trakt-config"]',
+    () => save_trakt_config()
+  );
 </script>

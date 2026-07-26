@@ -2,6 +2,8 @@
   "use strict";
 
   let generatedDialogId = 0;
+  const actionBindings = new WeakMap();
+  const delegatedBindings = new WeakMap();
   const fallbackDialogLabels = {
     "modal-scraper": "刮削设置",
     "modal-user-script": "自定义 CSS 和 JavaScript",
@@ -37,6 +39,66 @@
       component[method]();
     }
     return component;
+  }
+
+  function bindAction(target, handler, options = {}) {
+    const {
+      eventName = "click",
+      preventDefault = true,
+      root = document
+    } = options;
+    const elements = typeof target === "string"
+      ? root.querySelectorAll(target)
+      : [resolveElement(target)].filter(Boolean);
+
+    elements.forEach((element) => {
+      const bindings = actionBindings.get(element) || {};
+      if (bindings[eventName]) {
+        element.removeEventListener(eventName, bindings[eventName]);
+      }
+
+      const listener = (event) => {
+        if (preventDefault) {
+          event.preventDefault();
+        }
+        handler(event, element);
+      };
+      element.addEventListener(eventName, listener);
+      bindings[eventName] = listener;
+      actionBindings.set(element, bindings);
+    });
+
+    return elements;
+  }
+
+  function delegateAction(selector, handler, options = {}) {
+    const {
+      eventName = "click",
+      preventDefault = true,
+      root = document
+    } = options;
+    const bindings = delegatedBindings.get(root) || {};
+    const bindingKey = `${eventName}:${selector}`;
+
+    if (bindings[bindingKey]) {
+      root.removeEventListener(eventName, bindings[bindingKey]);
+    }
+
+    const listener = (event) => {
+      const element = event.target.closest?.(selector);
+      if (!element || !root.contains(element)) {
+        return;
+      }
+      if (preventDefault) {
+        event.preventDefault();
+      }
+      handler(event, element);
+    };
+    root.addEventListener(eventName, listener);
+    bindings[bindingKey] = listener;
+    delegatedBindings.set(root, bindings);
+
+    return listener;
   }
 
   function enhanceDialog(modal) {
@@ -121,6 +183,8 @@
   }
 
   window.NastoolUI = Object.freeze({
+    bindAction,
+    delegateAction,
     enhancePage,
     getComponent,
     hideModal(target) {

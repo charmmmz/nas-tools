@@ -11,25 +11,31 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_add_filtergroup_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="add-filter-group">
             {{ SVG.plus() }}
             新增
           </a>
-          <a href="javascript:show_add_filtergroup_modal()" class="btn btn-primary d-sm-none btn-icon">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" aria-label="新增规则组"
+             data-nastool-action="add-filter-group">
             {{ SVG.plus() }}
           </a>
-          <a href="javascript:show_restore_filtergroup_modal()" class="btn btn-twitter d-none d-sm-inline-block">
+          <a href="#" class="btn btn-twitter d-none d-sm-inline-block"
+             data-nastool-action="restore-filter-group">
             {{ SVG.reload() }}
             恢复
           </a>
-          <a href="javascript:show_restore_filtergroup_modal()" class="btn btn-twitter d-sm-none btn-icon">
+          <a href="#" class="btn btn-twitter d-sm-none btn-icon" aria-label="恢复初始规则"
+             data-nastool-action="restore-filter-group">
             {{ SVG.reload() }}
           </a>
-          <a href="javascript:show_import_filtergroup_modal()" class="btn btn-success d-none d-sm-inline-block">
+          <a href="#" class="btn btn-success d-none d-sm-inline-block"
+             data-nastool-action="import-filter-group">
             {{ SVG.transfer_in() }}
             导入
           </a>
-          <a href="javascript:show_import_filtergroup_modal()" class="btn btn-success d-sm-none btn-icon">
+          <a href="#" class="btn btn-success d-sm-none btn-icon" aria-label="导入规则组"
+             data-nastool-action="import-filter-group">
             {{ SVG.transfer_in() }}
           </a>
         </div>
@@ -47,23 +53,26 @@
             <div class="card-header">
               <h3 class="card-title"><strong>{{ RuleGroup.name }}</strong></h3>
               <div class="card-actions btn-actions">
-                <a href="javascript:share_filtergroup('{{ RuleGroup.id }}')" class="btn-action" title="分享规则组">
+                <a href="#" class="btn-action" title="分享规则组"
+                   data-nastool-action="share-filter-group" data-group-id="{{ RuleGroup.id }}">
                   {{ SVG.share() }}
                 </a>
-                <a href="javascript:set_default_filtergroup('{{ RuleGroup.id }}')" class="btn-action"
-                   title="设置/取消默认">
+                <a href="#" class="btn-action" title="设置/取消默认"
+                   data-nastool-action="default-filter-group" data-group-id="{{ RuleGroup.id }}">
                   {% if RuleGroup.default == 'Y' %}
                     <span class="text-purple">{{ SVG.star('icon-filled') }}</span>
                   {% else %}
                     {{ SVG.star() }}
                   {% endif %}
                 </a>
-                <a href="javascript:show_add_filterrule_modal('{{ RuleGroup.id }}', '{{ RuleGroup.name }}')"
-                   class="btn-action" title="增加规则">
+                <a href="#" class="btn-action" title="增加规则"
+                   data-nastool-action="add-filter-rule" data-group-id="{{ RuleGroup.id }}"
+                   data-group-name="{{ RuleGroup.name }}">
                   {{ SVG.plus() }}
                 </a>
-                <a href="javascript:del_filtergroup_modal('{{ RuleGroup.id }}', '{{ RuleGroup.name }}')"
-                   class="btn-action" title="删除规则组">
+                <a href="#" class="btn-action" title="删除规则组"
+                   data-nastool-action="delete-filter-group" data-group-id="{{ RuleGroup.id }}"
+                   data-group-name="{{ RuleGroup.name }}">
                   {{ SVG.x() }}
                 </a>
               </div>
@@ -73,8 +82,9 @@
                 {% if RuleGroup.rules %}
                   {% for Rule in RuleGroup.rules %}
                     <div class="col-12">
-                      <a class="card card-link card-link-pop card-borderless"
-                         href="javascript:show_modify_filterrule_modal('{{ RuleGroup.id }}', '{{ Rule.id }}', '{{ RuleGroup.name }}')"
+                      <a class="card card-link card-link-pop card-borderless" href="#"
+                         data-nastool-action="edit-filter-rule" data-group-id="{{ RuleGroup.id }}"
+                         data-rule-id="{{ Rule.id }}" data-group-name="{{ RuleGroup.name }}"
                          title="编辑规则">
                         <div class="card-body p-2">
                           <h3 class="card-title">{{ Rule.name }}</h3>
@@ -215,7 +225,7 @@
                   {% for Rule in Init_RuleGroup.rules %}
                     <label class="form-selectgroup-item">
                       <input type="button" value="{{ Rule | safe }}" class="form-selectgroup-input"
-                             onclick="apply_templated(this)">
+                             data-nastool-action="apply-filter-template">
                       <span class="form-selectgroup-label">{{ Rule.name }}</span>
                     </label>
                   {% endfor %}
@@ -229,7 +239,8 @@
         <button id="filterrule_close_btn" class="btn btn-link">
           取消
         </button>
-        <button id="add_or_edit_filterrule_btn" class="btn btn-primary ms-auto" onclick="add_filterrule()">
+        <button type="button" id="add_or_edit_filterrule_btn" class="btn btn-primary ms-auto"
+                data-nastool-action="save-filter-rule">
           新增
         </button>
       </div>
@@ -260,7 +271,7 @@
             <div class="mb-3">
               <label class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" id="rulegroup_default"
-                       onclick="change_over_edition_check(this)">
+                       data-nastool-action="change-default-filter-group">
                 <span class="form-check-label">默认 <span class="form-help"
                                                           title="将该规则组设为默认规则，在远程搜索、订阅等未指定规则组的场景下默认使用"
                                                           data-bs-toggle="tooltip">?</span></span>
@@ -273,9 +284,10 @@
         <a class="btn btn-link" data-bs-dismiss="modal">
           取消
         </a>
-        <a id="add_rulegroup_btn" class="btn btn-primary ms-auto" href="javascript:add_filtergroup()">
+        <button type="button" id="add_rulegroup_btn" class="btn btn-primary ms-auto"
+                data-nastool-action="save-filter-group">
           新增
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -303,9 +315,10 @@
         <a class="btn btn-link" data-bs-dismiss="modal">
           取消
         </a>
-        <a id="restore_rulegroup_btn" class="btn btn-primary ms-auto" href="javascript:restore_filtergroup()">
+        <button type="button" id="restore_rulegroup_btn" class="btn btn-primary ms-auto"
+                data-nastool-action="confirm-restore-filter-group">
           恢复
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -347,9 +360,10 @@
           </textarea>
       </div>
       <div class="modal-footer">
-        <a class="btn btn-primary ms-auto" href="javascript:import_filtergroup()">
+        <button type="button" class="btn btn-primary ms-auto"
+                data-nastool-action="confirm-import-filter-group">
           导入
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -358,7 +372,7 @@
   // 打开新增规则表窗口
   function show_add_filtergroup_modal() {
     $("#rulegroup_name").val('');
-    $("#modal-add-filtergroup").modal('show');
+    NastoolUI.showModal("#modal-add-filtergroup");
   }
 
   // 打开新增规则窗口
@@ -373,15 +387,16 @@
     $("#rule_sizelimit").val('');
     $("#rule_free").val('');
     $("#add_or_edit_filterrule_btn").text("新增");
-    $("#filterrule_close_btn").text("取消").off('click').on('click', function () {
-      $("#modal-add-filterrule").modal('hide');
+    $("#filterrule_close_btn").text("取消");
+    NastoolUI.bindAction("#filterrule_close_btn", function () {
+      NastoolUI.hideModal("#modal-add-filterrule");
     });
-    $("#modal-add-filterrule").modal('show');
+    NastoolUI.showModal("#modal-add-filterrule");
   }
 
   // 打开恢复初始规则窗口
   function show_restore_filtergroup_modal() {
-    $("#modal-restore-filtergroup").modal('show');
+    NastoolUI.showModal("#modal-restore-filtergroup");
   }
 
   // 恢复初始规则
@@ -393,7 +408,7 @@
       "groupids": need_init_groupid,
       "init_rulegroups": init_rulegroups
     }, function (ret) {
-      $("#modal-restore-filtergroup").modal('hide');
+      NastoolUI.hideModal("#modal-restore-filtergroup");
       window_history_refresh();
     });
   }
@@ -420,10 +435,11 @@
         $("#rule_sizelimit").val(ret.info.size);
         $("#rule_free").val(ret.info.free);
         $("#add_or_edit_filterrule_btn").text("修改");
-        $("#filterrule_close_btn").text("删除").off('click').on('click', function () {
+        $("#filterrule_close_btn").text("删除");
+        NastoolUI.bindAction("#filterrule_close_btn", function () {
           delete_filterrule(ret.info.id);
         });
-        $("#modal-add-filterrule").modal('show');
+        NastoolUI.showModal("#modal-add-filterrule");
       }
     });
   }
@@ -446,7 +462,7 @@
     const params = {"name": name, "default": is_default};
     ajax_post("add_filtergroup", params, function (ret) {
       if (ret.code == 0) {
-        $("#modal-add-filtergroup").modal('hide');
+        NastoolUI.hideModal("#modal-add-filtergroup");
         window_history_refresh();
       }
     });
@@ -496,7 +512,7 @@
     };
     ajax_post("add_filterrule", params, function (ret) {
       if (ret.code == 0) {
-        $("#modal-add-filterrule").modal('hide');
+        NastoolUI.hideModal("#modal-add-filterrule");
         window_history_refresh();
       }
     });
@@ -506,7 +522,7 @@
   function delete_filterrule(id) {
     const params = {"id": id};
     ajax_post("del_filterrule", params, function (ret) {
-      $("#modal-add-filterrule").modal('hide');
+      NastoolUI.hideModal("#modal-add-filterrule");
       window_history_refresh();
     });
   }
@@ -526,7 +542,7 @@
     ajax_post("share_filtergroup", {"id": id}, function (ret) {
       if (ret.code == 0) {
         $("#share_filtergroup_code").text(ret.string);
-        $("#modal-share-filtergroup").modal('show');
+        NastoolUI.showModal("#modal-share-filtergroup");
       } else {
         show_fail_modal(`无法生成分享：${ret.msg}`);
       }
@@ -536,7 +552,7 @@
   //显示导入规则组框
   function show_import_filtergroup_modal() {
     $("#import_filtergroup_code").val("");
-    $("#modal-import-filtergroup").modal('show');
+    NastoolUI.showModal("#modal-import-filtergroup");
   }
 
   //导入编规则组
@@ -545,16 +561,84 @@
     if (!content) {
       return;
     }
-    $("#modal-import-filtergroup").modal('hide');
+    NastoolUI.hideModal("#modal-import-filtergroup");
     ajax_post("import_filtergroup", {"content": content}, function (ret) {
       if (ret.code == 0) {
         window_history_refresh();
       } else {
         show_fail_modal(`规则导入失败：${ret.msg}`, function () {
-          $("#modal-import-filtergroup").modal('show');
+          NastoolUI.showModal("#modal-import-filtergroup");
         });
       }
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-filter-group"]',
+    () => show_add_filtergroup_modal()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="restore-filter-group"]',
+    () => show_restore_filtergroup_modal()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="import-filter-group"]',
+    () => show_import_filtergroup_modal()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="share-filter-group"]',
+    (event, element) => share_filtergroup(element.dataset.groupId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="default-filter-group"]',
+    (event, element) => set_default_filtergroup(element.dataset.groupId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-filter-rule"]',
+    (event, element) => show_add_filterrule_modal(
+      element.dataset.groupId,
+      element.dataset.groupName
+    )
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-filter-group"]',
+    (event, element) => del_filtergroup_modal(
+      element.dataset.groupId,
+      element.dataset.groupName
+    )
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="edit-filter-rule"]',
+    (event, element) => show_modify_filterrule_modal(
+      element.dataset.groupId,
+      element.dataset.ruleId,
+      element.dataset.groupName
+    )
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="apply-filter-template"]',
+    (event, element) => apply_templated(element)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-filter-rule"]',
+    () => add_filterrule()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="change-default-filter-group"]',
+    (event, element) => change_over_edition_check(element),
+    { eventName: "change", preventDefault: false }
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-filter-group"]',
+    () => add_filtergroup()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="confirm-restore-filter-group"]',
+    () => restore_filtergroup()
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="confirm-import-filter-group"]',
+    () => import_filtergroup()
+  );
 
 </script>

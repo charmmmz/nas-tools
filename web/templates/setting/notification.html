@@ -11,18 +11,22 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="btn-list">
-          <a href="javascript:show_add_message_client_modal()" class="btn btn-primary d-none d-sm-inline-block">
+          <a href="#" class="btn btn-primary d-none d-sm-inline-block"
+             data-nastool-action="add-message-client">
             {{ SVG.plus() }}
             新增消息通知
           </a>
-          <a href="javascript:show_add_message_client_modal()" class="btn btn-primary d-sm-none btn-icon">
+          <a href="#" class="btn btn-primary d-sm-none btn-icon" aria-label="新增消息通知"
+             data-nastool-action="add-message-client">
             {{ SVG.plus() }}
           </a>
-          <a href="javascript:show_send_custom_message_modal()" class="btn btn-twitter d-none d-sm-inline-block">
+          <a href="#" class="btn btn-twitter d-none d-sm-inline-block"
+             data-nastool-action="send-custom-message">
             {{ SVG.send() }}
             发送自定义消息
           </a>
-          <a href="javascript:show_send_custom_message_modal()" class="btn btn-twitter d-sm-none btn-icon">
+          <a href="#" class="btn btn-twitter d-sm-none btn-icon" aria-label="发送自定义消息"
+             data-nastool-action="send-custom-message">
             {{ SVG.send() }}
           </a>
         </div>
@@ -88,24 +92,29 @@
                     {% if Channels[Attr.type].search_type %}
                       <label class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" {% if Attr.interactive == 1 %}
-                               checked {% endif %}
-                               onclick="check_message_client('interactive', '{{ Id }}', this.checked, '{{ Attr.type }}')">
+                               checked {% endif %} data-nastool-action="toggle-message-client"
+                               data-client-flag="interactive" data-client-id="{{ Id }}"
+                               data-client-type="{{ Attr.type }}">
                       </label>
                     {% endif %}
                   </td>
                   <td>
                     <label class="form-check form-switch">
                       <input class="form-check-input" type="checkbox" {% if Attr.enabled == 1 %} checked {% endif %}
-                             onclick="check_message_client('enable', '{{ Id }}', this.checked, '{{ Attr.type }}')">
+                             data-nastool-action="toggle-message-client"
+                             data-client-flag="enable" data-client-id="{{ Id }}"
+                             data-client-type="{{ Attr.type }}">
                     </label>
                   </td>
                   <td>
                     <div class="d-flex">
-                      <a href="javascript:show_edit_message_client_modal('{{ Id }}')" title="编辑消息服务">
+                      <a href="#" title="编辑消息服务" data-nastool-action="edit-message-client"
+                         data-client-id="{{ Id }}">
                         {{ SVG.edit() }}
                       </a>
-                      <a href="javascript:delete_message_client('{{ Id }}', '{{ Attr.name }}')" title="删除消息服务"
-                         class="ms-2">
+                      <a href="#" title="删除消息服务" class="ms-2"
+                         data-nastool-action="delete-message-client" data-client-id="{{ Id }}"
+                         data-client-name="{{ Attr.name }}">
                         {{ SVG.x() }}
                       </a>
                     </div>
@@ -191,7 +200,7 @@
         <details>
           <summary class="summary">
             推送设置
-            <a href="javascript:void(0)" class="ms-2" onclick="select_btn_SelectALL(this, 'message_switchs')">全选</a>
+            <a href="#" class="ms-2" data-nastool-action="select-all-message-switchs">全选</a>
           </summary>
           <div class="row mt-2">
             <div class="form-selectgroup">
@@ -206,12 +215,12 @@
         </details>
       </div>
       <div class="modal-footer">
-        <button onclick="add_or_edit_or_test_message_client('test')" id="test_message_client_btn"
-           class="btn me-auto">
+        <button type="button" id="test_message_client_btn" class="btn me-auto"
+                data-nastool-action="test-message-client">
           测试
         </button>
-        <button onclick="add_or_edit_or_test_message_client('save')" id="add_or_edit_message_client_btn"
-           class="btn btn-primary">
+        <button type="button" id="add_or_edit_message_client_btn" class="btn btn-primary"
+                data-nastool-action="save-message-client">
           确定
         </button>
       </div>
@@ -249,7 +258,8 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <button id="send_custom_message_btn" onclick="send_custom_message()" class="btn btn-primary">
+        <button type="button" id="send_custom_message_btn" class="btn btn-primary"
+                data-nastool-action="submit-custom-message">
           发送
         </button>
       </div>
@@ -287,7 +297,7 @@
     show_client_type("{{ Channels.keys()|first }}");
     $("#test_message_client_btn").text("测试").attr("disabled", false);
     select_SelectALL(true, "message_switchs")
-    $("#modal-message-client").modal("show");
+    NastoolUI.showModal("#modal-message-client");
   }
 
   // 显示编辑消息服务
@@ -324,7 +334,7 @@
         } else {
           select_SelectPart(ret.detail.switchs, "message_switchs");
         }
-        $("#modal-message-client").modal("show");
+        NastoolUI.showModal("#modal-message-client");
       }
     });
   }
@@ -380,7 +390,7 @@
     if (action === "save") {
       $("#add_or_edit_message_client_btn").text("保存中").attr("disabled", true);
       ajax_post("update_message_client", params, function (ret) {
-        $("#modal-message-client").modal('hide');
+        NastoolUI.hideModal("#modal-message-client");
         $("#add_or_edit_message_client_btn").attr("disabled", false);
         window_history_refresh();
       });
@@ -447,7 +457,7 @@
     $("#custom_message_title").val("");
     $("#custom_message_text").val("");
     $("#custom_message_image").val("");
-    $("#modal-send-custom-message").modal("show");
+    NastoolUI.showModal("#modal-send-custom-message");
   }
 
   // 发送自定义消息
@@ -467,10 +477,56 @@
     };
     ajax_post("send_custom_message", params, function (ret) {
       if (ret.code === 0) {
-        $("#modal-send-custom-message").modal("hide");
+        NastoolUI.hideModal("#modal-send-custom-message");
         show_success_modal("自定义消息已发送");
         $("#send_custom_message_btn").text("发送").attr("disabled", false);
       }
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="add-message-client"]',
+    show_add_message_client_modal
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="send-custom-message"]',
+    show_send_custom_message_modal
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="toggle-message-client"]',
+    (event, element) => check_message_client(
+      element.dataset.clientFlag,
+      element.dataset.clientId,
+      element.checked,
+      element.dataset.clientType
+    ),
+    {eventName: "change", preventDefault: false}
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="edit-message-client"]',
+    (event, element) => show_edit_message_client_modal(element.dataset.clientId)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="delete-message-client"]',
+    (event, element) => delete_message_client(
+      element.dataset.clientId,
+      element.dataset.clientName
+    )
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="select-all-message-switchs"]',
+    (event, element) => select_btn_SelectALL(element, "message_switchs")
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="test-message-client"]',
+    () => add_or_edit_or_test_message_client("test")
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-message-client"]',
+    () => add_or_edit_or_test_message_client("save")
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="submit-custom-message"]',
+    send_custom_message
+  );
 </script>

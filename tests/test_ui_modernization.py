@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import re
 from pathlib import Path
 from unittest import TestCase
 
@@ -41,6 +42,10 @@ class UiModernizationTest(TestCase):
         )
 
         self.assertIn("Component.getOrCreateInstance", runtime)
+        self.assertIn("bindAction(target, handler, options = {})", runtime)
+        self.assertIn("delegateAction(selector, handler, options = {})", runtime)
+        self.assertIn("element.removeEventListener", runtime)
+        self.assertIn("root.removeEventListener", runtime)
         self.assertIn("showModal(target, options)", runtime)
         self.assertIn("hideModal(target)", runtime)
         self.assertIn("toggleDropdown(target, options)", runtime)
@@ -50,6 +55,139 @@ class UiModernizationTest(TestCase):
         self.assertIn('"nastool:page-ready"', runtime)
         self.assertIn("NastoolUI.enhancePage", navigation)
         self.assertIn('NastoolUI.showModal("#system-fail-modal")', navigation)
+
+    def test_setting_modals_use_shared_tabler_runtime(self):
+        setting_templates = tuple((TEMPLATES_DIR / "setting").glob("*.html"))
+
+        self.assertTrue(setting_templates)
+        for template in setting_templates:
+            contents = template.read_text(encoding="utf-8")
+            self.assertNotIn(
+                ".modal(",
+                contents,
+                f"{template.name} bypasses the shared Tabler runtime"
+            )
+
+    def test_setting_templates_avoid_inline_script_actions(self):
+        setting_templates = tuple((TEMPLATES_DIR / "setting").glob("*.html"))
+
+        self.assertTrue(setting_templates)
+        for template in setting_templates:
+            contents = template.read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r'href=["\']javascript:', contents),
+                f"{template.name} still uses JavaScript URLs"
+            )
+            self.assertIsNone(
+                re.search(
+                    r"\s(?:onclick|onchange|oninput|onkeydown|onkeyup|"
+                    r"onsubmit|onerror)=",
+                    contents
+                ),
+                f"{template.name} still uses inline DOM events"
+            )
+
+    def test_modernized_settings_use_safe_actions_and_native_modal_triggers(self):
+        basic = (TEMPLATES_DIR / "setting/basic.html").read_text(
+            encoding="utf-8"
+        )
+        downloader = (TEMPLATES_DIR / "setting/downloader.html").read_text(
+            encoding="utf-8"
+        )
+
+        notification = (
+            TEMPLATES_DIR / "setting/notification.html"
+        ).read_text(encoding="utf-8")
+        customwords = (
+            TEMPLATES_DIR / "setting/customwords.html"
+        ).read_text(encoding="utf-8")
+        filterrule = (
+            TEMPLATES_DIR / "setting/filterrule.html"
+        ).read_text(encoding="utf-8")
+        directorysync = (
+            TEMPLATES_DIR / "setting/directorysync.html"
+        ).read_text(encoding="utf-8")
+        download_setting = (
+            TEMPLATES_DIR / "setting/download_setting.html"
+        ).read_text(encoding="utf-8")
+
+        for template_name, contents in (
+            ("basic.html", basic),
+            ("downloader.html", downloader),
+            ("notification.html", notification),
+            ("customwords.html", customwords),
+            ("filterrule.html", filterrule),
+            ("directorysync.html", directorysync),
+            ("download_setting.html", download_setting),
+        ):
+            self.assertIsNone(
+                re.search(r'href=["\']javascript:', contents),
+                f"{template_name} still uses JavaScript URLs"
+            )
+            self.assertIsNone(
+                re.search(
+                    r"\s(?:onclick|onchange|oninput|onkeydown|onkeyup|onsubmit)=",
+                    contents
+                ),
+                f"{template_name} still uses inline DOM events"
+            )
+        self.assertIn('href="#modal-user-script"', basic)
+        self.assertIn('href="#modal-scraper"', basic)
+        self.assertIn(
+            'NastoolUI.bindAction("#basic_system_btn"',
+            basic
+        )
+        self.assertIn(
+            'NastoolUI.hideModal("#modal-release-groups")',
+            basic
+        )
+        self.assertIn(
+            'href="#modal-speedlimit"',
+            downloader
+        )
+        self.assertIn(
+            'data-nastool-action="show-downloaddir"',
+            downloader
+        )
+        self.assertIn(
+            'data-nastool-action="add-message-client"',
+            notification
+        )
+        self.assertIn(
+            'data-nastool-action="add-custom-word-group"',
+            customwords
+        )
+        self.assertIn(
+            'data-nastool-action="add-filter-group"',
+            filterrule
+        )
+        self.assertIn(
+            'data-nastool-action="add-sync-path"',
+            directorysync
+        )
+        self.assertIn(
+            'data-nastool-action="add-download-setting"',
+            download_setting
+        )
+
+    def test_remaining_settings_pages_use_delegated_actions(self):
+        action_markers = {
+            "users.html": 'data-nastool-action="add-user"',
+            "library.html": 'data-nastool-action="add-library-path"',
+            "indexer.html": 'data-nastool-action="test-indexer"',
+            "mediaserver.html": 'data-nastool-action="test-media-server"',
+            "subtitle.html": 'data-nastool-action="save-subtitle"',
+            "douban.html": 'data-nastool-action="save-douban-config"',
+            "trakt.html": 'data-nastool-action="start-trakt-auth"',
+            "mdblist.html": 'data-nastool-action="save-mdblist-config"',
+        }
+
+        for template_name, marker in action_markers.items():
+            contents = (TEMPLATES_DIR / "setting" / template_name).read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(marker, contents)
+            self.assertIn("NastoolUI.", contents)
 
     def test_shell_components_use_safe_link_actions(self):
         navbar = NAVBAR_COMPONENT.read_text(encoding="utf-8")

@@ -160,18 +160,18 @@
           <div class="card-footer">
             <div class="row align-items-center">
               <div class="col-auto">
-                <a href="javascript:void(0)" class="btn d-none d-sm-inline-block" data-bs-toggle="modal" data-bs-target="#modal-user-script">
+                <a href="#modal-user-script" class="btn d-none d-sm-inline-block" data-bs-toggle="modal">
                   自定义 CSS/JavaScript
                 </a>
-                <a href="javascript:void(0)" class="btn d-sm-none btn-icon" data-bs-toggle="modal" data-bs-target="#modal-user-script" title="自定义CSS/JavaScript">
+                <a href="#modal-user-script" class="btn d-sm-none btn-icon" data-bs-toggle="modal" title="自定义CSS/JavaScript">
                   {{ SVG.code_dots() }}
                 </a>
               </div>
               <div class="col"></div>
               <div class="col-auto">
-                <a id="basic_system_btn" href="javascript:save_basic_config('basic_system')" class="btn btn-primary">
+                <button type="button" id="basic_system_btn" class="btn btn-primary">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -374,24 +374,24 @@
           <div class="card-footer">
             <div class="row align-items-center">
               <div class="col-auto">
-                <a href="javascript:void(0)" class="btn d-none d-sm-inline-block" data-bs-toggle="modal" data-bs-target="#modal-scraper">
+                <a href="#modal-scraper" class="btn d-none d-sm-inline-block" data-bs-toggle="modal">
                   刮削设置
                 </a>
-                <a href="javascript:void(0)" class="btn d-sm-none btn-icon" data-bs-toggle="modal" data-bs-target="#modal-scraper" title="刮削设置">
+                <a href="#modal-scraper" class="btn d-sm-none btn-icon" data-bs-toggle="modal" title="刮削设置">
                   {{ SVG.slideshow() }}
                 </a>
-                <a href="javascript:void(0)" class="btn d-none d-sm-inline-block" data-bs-toggle="modal" data-bs-target="#modal-release-groups">
+                <a href="#modal-release-groups" class="btn d-none d-sm-inline-block" data-bs-toggle="modal">
                   自定义制作组/字幕组
                 </a>
-                <a href="javascript:void(0)" class="btn d-sm-none btn-icon" data-bs-toggle="modal" data-bs-target="#modal-release-groups" title="自定义制作组/字幕组">
+                <a href="#modal-release-groups" class="btn d-sm-none btn-icon" data-bs-toggle="modal" title="自定义制作组/字幕组">
                   {{ SVG.tex() }}
                 </a>
               </div>
               <div class="col"></div>
               <div class="col-auto">
-                <a id="basic_media_btn" href="javascript:save_basic_config('basic_media')" class="btn btn-primary">
+                <button type="button" id="basic_media_btn" class="btn btn-primary">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -492,9 +492,9 @@
             <div class="row align-items-center">
               <div class="col"></div>
               <div class="col-auto">
-                <a id="basic_service_btn" href="javascript:save_basic_config('basic_service')" class="btn btn-primary">
+                <button type="button" id="basic_service_btn" class="btn btn-primary">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -573,9 +573,9 @@
             <div class="row align-items-center">
               <div class="col"></div>
               <div class="col-auto">
-                <a id="security_btn" href="javascript:save_basic_config('security')" class="btn btn-primary">
+                <button type="button" id="security_btn" class="btn btn-primary">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -660,9 +660,9 @@
             <div class="row align-items-center">
               <div class="col"></div>
               <div class="col-auto">
-                <a id="laboratory_btn" href="javascript:save_basic_config('laboratory')" class="btn btn-primary">
+                <button type="button" id="laboratory_btn" class="btn btn-primary">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -1018,9 +1018,9 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link" data-bs-dismiss="modal">取消</button>
-        <a id="scraper_save_btn" href="javascript:save_scraper_config()" class="btn btn-primary ms-auto">
+        <button type="button" id="scraper_save_btn" class="btn btn-primary ms-auto">
           保存
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -1058,9 +1058,9 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link" data-bs-dismiss="modal">取消</button>
-        <a id="user_script_save_btn" href="javascript:save_user_script()" class="btn btn-primary ms-auto">
+        <button type="button" id="user_script_save_btn" class="btn btn-primary ms-auto">
           保存
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -1083,9 +1083,9 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">取消</button>
-        <a id="release_groups_save_btn" href="javascript:save_release_groups_config()" class="btn btn-primary">
+        <button type="button" id="release_groups_save_btn" class="btn btn-primary">
           保存
-        </a>
+        </button>
       </div>
     </div>
   </div>
@@ -1125,7 +1125,7 @@
   // 保存搜刮配置
   function save_scraper_config() {
     save_basic_config('modal-scraper', false);
-    $("#modal-scraper").modal("hide");
+    NastoolUI.hideModal("#modal-scraper");
   }
 
   // 保存自定义制作组/字幕组配置
@@ -1135,7 +1135,7 @@
     ajax_post("update_config", params, function (ret) {
       $("#release_groups_save_btn").text("保存").attr("disabled", false);
     });
-    $("#modal-customized-words").modal("hide");
+    NastoolUI.hideModal("#modal-release-groups");
   }
 
   // 保存自定义CSS/JavsScript配置
@@ -1146,7 +1146,16 @@
     ajax_post("save_user_script", {css: css_text, javascript: javascript_text}, function (ret) {
       $("#user_script_save_btn").text("保存").attr("disabled", false);
     });
-    $("#modal-user-script").modal("hide");
+    NastoolUI.hideModal("#modal-user-script");
   }
+
+  NastoolUI.bindAction("#basic_system_btn", () => save_basic_config("basic_system"));
+  NastoolUI.bindAction("#basic_media_btn", () => save_basic_config("basic_media"));
+  NastoolUI.bindAction("#basic_service_btn", () => save_basic_config("basic_service"));
+  NastoolUI.bindAction("#security_btn", () => save_basic_config("security"));
+  NastoolUI.bindAction("#laboratory_btn", () => save_basic_config("laboratory"));
+  NastoolUI.bindAction("#scraper_save_btn", save_scraper_config);
+  NastoolUI.bindAction("#user_script_save_btn", save_user_script);
+  NastoolUI.bindAction("#release_groups_save_btn", save_release_groups_config);
 
 </script>

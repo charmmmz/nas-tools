@@ -59,10 +59,12 @@
       {{ FORM.gen_form_config_elements(Type, Config, Indexer.config) }}
       </div>
       <div class="modal-footer">
-        <button onclick="test_indexer_config('{{ Type }}')" id="{{ Type }}_test_btn" class="btn me-auto">
+        <button type="button" id="{{ Type }}_test_btn" class="btn me-auto"
+                data-nastool-action="test-indexer" data-indexer-type="{{ Type }}">
           测试
         </button>
-        <button onclick="save_indexer_config('{{ Type }}')" id="{{ Type }}_save_btn" class="btn btn-primary">
+        <button type="button" id="{{ Type }}_save_btn" class="btn btn-primary"
+                data-nastool-action="save-indexer" data-indexer-type="{{ Type }}">
           确定
         </button>
       </div>
@@ -86,7 +88,8 @@
                 <label class="form-label required">私有站点 <span class="form-help"
                                                                   title="当前可以使用的私有站点清单，内建索引器支持私有站点的先决条件：1、在站点维护中正确配置站点地址和Cookie；2、站点己被支持"
                                                                   data-bs-toggle="tooltip">?</span></label>
-                <a href="javascript:void(0)" class="ms-auto" onclick="select_btn_SelectALL(this, 'indexer_sites_private')">全选</a>
+                <a href="#" class="ms-auto" data-nastool-action="select-indexer-sites"
+                   data-checkbox-name="indexer_sites_private">全选</a>
               </div>
               <div class="form-selectgroup">
                 {% if PrivateCount > 0 %}
@@ -112,7 +115,8 @@
                 <label class="form-label">公开站点 <span class="form-help"
                                                          title="当前可用的公开站点，公开站点只要被内建索引器支持了就会在这里显示；部分站点需要有浏览器内核环境才能使用；同时大部分公开站点都需要网络代理才能访问"
                                                          data-bs-toggle="tooltip">?</span></label>
-                <a href="javascript:void(0)" class="ms-auto" onclick="select_btn_SelectALL(this, 'indexer_sites_public')">全选</a>
+                <a href="#" class="ms-auto" data-nastool-action="select-indexer-sites"
+                   data-checkbox-name="indexer_sites_public">全选</a>
               </div>
               <div class="form-selectgroup">
                 {% if PublicCount > 0 %}
@@ -137,7 +141,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button onclick="save_indexer_config('builtin')" id="builtin_save_btn" class="btn btn-primary">确定</button>
+        <button type="button" id="builtin_save_btn" class="btn btn-primary"
+                data-nastool-action="save-indexer" data-indexer-type="builtin">确定</button>
       </div>
     </div>
   </div>
@@ -167,7 +172,7 @@
 
   //保存配置、关闭和刷新页面
   function save_indexer_config(type) {
-    $(`#modal-${type}`).modal('hide');
+    NastoolUI.hideModal(`#modal-${type}`);
     save_config(type, function (ret) {
       window_history_refresh();
     });
@@ -192,5 +197,21 @@
       });
     }, true);
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="test-indexer"]',
+    (event, element) => test_indexer_config(element.dataset.indexerType)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-indexer"]',
+    (event, element) => save_indexer_config(element.dataset.indexerType)
+  );
+  NastoolUI.delegateAction(
+    '[data-nastool-action="select-indexer-sites"]',
+    (event, element) => select_btn_SelectALL(
+      element,
+      element.dataset.checkboxName
+    )
+  );
 
 </script>

@@ -35,9 +35,10 @@
             <div class="row align-items-center">
               <div class="col"></div>
               <div class="col-auto">
-                <a id="mdblist_save_btn" href="javascript:save_mdblist_config()" class="btn btn-primary">
+                <button type="button" id="mdblist_save_btn" class="btn btn-primary"
+                        data-nastool-action="save-mdblist-config">
                   保存
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -55,4 +56,9 @@
       show_success_modal("MDBList配置已保存！");
     });
   }
+
+  NastoolUI.delegateAction(
+    '[data-nastool-action="save-mdblist-config"]',
+    () => save_mdblist_config()
+  );
 </script>
