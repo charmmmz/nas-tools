@@ -16,6 +16,11 @@
 ## Releases
 
 - Treat `version.py` as the source of truth for the application version.
+- Ordinary `main` builds may publish only `edge` and Git SHA image tags. Stable
+  version tags and `latest` require an explicit `v*` Git tag matching
+  `version.py`.
+- Ordinary `dev` builds may publish only the moving `beta` channel and an
+  immutable Git SHA beta tag.
 - Keep fixed image tags in documentation synchronized with the released version.
 - Verify GitHub and Forgejo tags resolve to the same release commit.
 - GitHub publishes the complete multi-platform image; Forgejo provides the

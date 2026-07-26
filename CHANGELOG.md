@@ -7,17 +7,28 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-07-26
+
 ### Changed
 
 - Web 管理界面底座从 Tabler 1.0.0-beta16 升级至 1.4.0，并兼容保留现有的
   明暗主题偏好，改善现代浏览器、移动端和 Bootstrap 组件兼容性。
 - 前端运行时升级至 jQuery 4.0.0，移除未使用的 Font Awesome 4.7 字体资源和
   旧式事件绑定；重构为深色品牌侧栏、命令式搜索顶栏和双栏登录页，统一卡片、
-  表单、表格及弹窗的明暗主题视觉，并增强动态页面组件和对话框可访问性。
+  表单、表格及弹窗的明暗主题视觉，增强动态页面组件和对话框可访问性，并将
+  设置模块弹窗统一迁移到 Tabler 组件运行时，逐步移除设置页旧式 JavaScript
+  链接和内联事件。
 - 清理 README 中已失效的原项目徽章、Telegram 频道、Wiki、安装及 Release 链接，
   改为当前项目的 Release、镜像构建、GHCR 和源码入口，并标明 Windows 可执行文件
   尚未作为受支持发布物提供。
 - 项目更新记录改用 Keep a Changelog 结构，并为后续 Agent 迭代建立统一维护规则。
+- 镜像发布区分持续集成与正式版本：普通分支更新只生成 `edge`、`beta` 或 Git SHA
+  标签，只有与 `version.py` 一致的 `v*` Git tag 才发布稳定版本标签和 `latest`，
+  避免同一版本号在不同提交间被重复覆盖。
+
+### Fixed
+
+- 修复下载设置新增和编辑弹窗标题未随操作更新的问题。
 
 ## [3.0.1] - 2026-07-26
 
@@ -87,7 +98,8 @@ Apple Developer 签名通过 Xcode 构建；Live Activity 和远程推送还需�
 
 首次从旧版本升级前，建议备份 `/config` 和数据库。
 
-[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/charmmmz/nas-tools/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/charmmmz/nas-tools/compare/v2.9.1...v3.0.1
 [Keep a Changelog 1.1.0]: https://keepachangelog.com/en/1.1.0/
 [Semantic Versioning 2.0.0]: https://semver.org/spec/v2.0.0.html

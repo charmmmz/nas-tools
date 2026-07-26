@@ -71,6 +71,8 @@
 5. 更新文件底部的版本比较链接。
 6. 使用该版本段生成 GitHub Release Notes，不直接使用提交列表。
 7. 确认 GitHub 与 Forgejo tag 指向同一个发布提交。
+8. 推送与 `version.py` 一致的 `v*` Git tag，由正式构建更新版本镜像和 `latest`；
+   普通 `main` 构建只允许更新 `edge` 与 Git SHA 标签。
 
 ## Agent 工作约定
 

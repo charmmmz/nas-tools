@@ -50,7 +50,10 @@ docker pull ghcr.io/charmmmz/nas-tools:latest
 ```
 教程见 [这里](docker/readme.md) 。
 
-项目镜像会在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`，后续更新通过重新构建镜像发布。稳定版镜像使用 `latest`，明确版本可使用 `3.0.1`。
+项目镜像会在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`。
+稳定版镜像只在发布匹配 `version.py` 的 `v*` Git tag 时更新：滚动稳定版使用
+`latest`，固定版本可使用 `3.1.0`。日常 `main` 构建使用 `edge` 和 Git SHA 标签，
+不会覆盖正式版本。
 
 ### 2、本地运行
 python3.10版本，需要预安装cython，如发现缺少依赖包需额外安装
