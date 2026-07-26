@@ -77,18 +77,112 @@ export class LayoutSearchbar extends CustomElement {
       <style>
 
         .lit-searchbar {
-          background-color: rgba(0,0,0,0)!important;
-          border-right: none!important;
-          box-shadow: none!important;
-          transition:background-color 160ms ease, box-shadow 160ms ease;
+          min-height:4.35rem;
+          border:0!important;
+          background:linear-gradient(180deg, var(--nastool-shell-bg) 54%, transparent)!important;
+          box-shadow:none!important;
+          transition:background-color 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
         }
 
         .lit-searchbar-blur {
-          border-bottom:1px solid var(--nastool-border);
-          background-color:var(--nastool-surface)!important;
-          box-shadow:var(--nastool-shadow-sm)!important;
-          backdrop-filter:blur(18px) saturate(125%);
-          -webkit-backdrop-filter:blur(18px) saturate(125%);
+          border-bottom:1px solid var(--nastool-border)!important;
+          background:var(--nastool-topbar-bg)!important;
+          box-shadow:0 0.5rem 1.6rem rgba(15,23,42,0.06)!important;
+          backdrop-filter:blur(22px) saturate(135%);
+          -webkit-backdrop-filter:blur(22px) saturate(135%);
+        }
+
+        .nav-search-bar {
+          padding-inline:0.8rem 1rem;
+        }
+
+        .nastool-command-search {
+          min-height:2.85rem;
+          max-width:58rem;
+          border:1px solid var(--nastool-border);
+          border-radius:0.9rem;
+          background:var(--nastool-surface);
+          box-shadow:0 0.35rem 1.2rem rgba(15,23,42,0.065);
+          transition:border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+        }
+
+        .nastool-command-search:focus-within {
+          border-color:rgba(var(--tblr-primary-rgb),0.46);
+          box-shadow:0 0 0 0.22rem var(--nastool-focus-ring), 0 0.55rem 1.4rem rgba(15,23,42,0.09);
+          transform:translateY(-1px);
+        }
+
+        .nastool-command-search .input-group-text,
+        .nastool-command-search .form-control {
+          min-height:auto;
+          border:0;
+          background:transparent;
+          box-shadow:none;
+        }
+
+        .nastool-command-search .form-control {
+          font-size:0.93rem;
+        }
+
+        .nastool-user-trigger {
+          display:flex!important;
+          align-items:center;
+          gap:0.6rem;
+          min-height:2.85rem;
+          border:1px solid var(--nastool-border);
+          border-radius:0.9rem;
+          padding:0.35rem 0.65rem!important;
+          background:var(--nastool-surface);
+          box-shadow:0 0.3rem 1rem rgba(15,23,42,0.055);
+        }
+
+        .nastool-user-avatar {
+          display:inline-flex;
+          align-items:center;
+          justify-content:center;
+          width:2rem;
+          height:2rem;
+          border-radius:0.68rem;
+          background:linear-gradient(135deg, rgba(59,130,246,0.16), rgba(79,70,229,0.14));
+          color:var(--tblr-primary);
+        }
+
+        .nastool-user-meta {
+          display:flex;
+          min-width:5rem;
+          flex-direction:column;
+          line-height:1.05;
+        }
+
+        .nastool-user-meta strong {
+          max-width:8rem;
+          overflow:hidden;
+          font-size:0.78rem;
+          text-overflow:ellipsis;
+          white-space:nowrap;
+        }
+
+        .nastool-user-meta small {
+          margin-top:0.28rem;
+          color:var(--tblr-muted);
+          font-size:0.64rem;
+          letter-spacing:0.04em;
+          text-transform:uppercase;
+        }
+
+        @media (max-width: 767.98px) {
+          .nav-search-bar {
+            padding-inline:0.15rem 0.55rem;
+          }
+
+          .nastool-user-meta {
+            display:none;
+          }
+
+          .nastool-user-trigger {
+            min-height:2.65rem;
+            padding:0.25rem!important;
+          }
         }
 
       </style>
@@ -97,10 +191,11 @@ export class LayoutSearchbar extends CustomElement {
           <!-- 导航展开按钮 -->
           <layout-navbar-button></layout-navbar-button>
           <!-- 搜索栏 -->
-          <div class="input-group input-group-flat mx-2">
+          <div class="input-group input-group-flat mx-2 nastool-command-search">
             <span class="input-group-text form-control-rounded">
-              <a href="#" class="link-secondary"
-                @click=${ () => {
+              <a href="#" class="link-secondary" aria-label="切换搜索来源"
+                @click=${ (event) => {
+                  event.preventDefault();
                   this._search_source = this._search_source === "tmdb" ? "douban" : "tmdb";
                   localStorage.setItem("SearchSource", this._search_source);
                 }}>
@@ -108,14 +203,18 @@ export class LayoutSearchbar extends CustomElement {
               </a>
             </span>
             <input type="text" class="home_search_bar form-control form-control-rounded" placeholder="搜索电影、电视剧" autocomplete="new-password"
-              @keypress=${ (e) => {
-                if(e.which === 13 && this.input.value){
+              @keydown=${ (e) => {
+                if(e.key === "Enter" && this.input.value){
                   navmenu("recommend?type=SEARCH&title=搜索结果&subtitle=" + this.input.value + "&keyword=" + this.input.value + "&source=" + this._search_source);
                   this.input.value = "";
                 }
               }}>
             <span class="input-group-text form-control-rounded">
-              <a href="javascript:show_search_advanced_modal()" class="link-secondary">
+              <a href="#" class="link-secondary" aria-label="高级搜索"
+                @click=${ (event) => {
+                  event.preventDefault();
+                  show_search_advanced_modal();
+                }}>
                 <!-- http://tabler-icons.io/i/adjustments -->
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2"
                     stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -135,7 +234,9 @@ export class LayoutSearchbar extends CustomElement {
           </div>
           <!-- 头像 -->
           <div class="nav-item dropdown me-2">
-              <a href="#" class="nav-link d-flex lh-1 text-reset ms-1 p-0" data-bs-toggle="dropdown">
+              <a href="#" class="nav-link text-reset ms-1 nastool-user-trigger" data-bs-toggle="dropdown"
+                 aria-label="打开用户菜单">
+                <span class="nastool-user-avatar">
                 <!-- http://tabler-icons.io/i/user -->
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-user"
                     width="24" height="24" viewBox="0 0 24 24"
@@ -144,6 +245,11 @@ export class LayoutSearchbar extends CustomElement {
                   <circle cx="12" cy="7" r="4"></circle>
                   <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"></path>
                 </svg>
+                </span>
+                <span class="nastool-user-meta">
+                  <strong>${this.layout_username}</strong>
+                  <small>${this.layout_systemflag}</small>
+                </span>
               </a>
               <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
                 <a class="dropdown-item hide-theme-dark" href="?theme=dark" role="button">暗黑风格</a>
@@ -153,16 +259,32 @@ export class LayoutSearchbar extends CustomElement {
                 ? html`
                     <a class="dropdown-item" data-bs-toggle="offcanvas" href="#offcanvasEnd" role="button"
                       aria-controls="offcanvasEnd">消息中心</a>
-                    <a class="dropdown-item" href="javascript:show_logging_modal()" role="button">实时日志</a>
+                    <a class="dropdown-item" href="#" role="button"
+                       @click=${(event) => {
+                         event.preventDefault();
+                         show_logging_modal();
+                       }}>实时日志</a>
                     <div class="dropdown-divider"></div>
                     ${["Docker", "Synology"].includes(this.layout_systemflag)
                     ? html`
-                      <a href="javascript:restart()" class="dropdown-item">重启</a>
-                      <a href="javascript:update()" class="dropdown-item">更新</a>`
+                      <a href="#" class="dropdown-item"
+                         @click=${(event) => {
+                           event.preventDefault();
+                           restart();
+                         }}>重启</a>
+                      <a href="#" class="dropdown-item"
+                         @click=${(event) => {
+                           event.preventDefault();
+                           update();
+                         }}>更新</a>`
                     : nothing }
                   `
                 : nothing }
-                <a href="javascript:logout()" class="dropdown-item">
+                <a href="#" class="dropdown-item"
+                   @click=${(event) => {
+                     event.preventDefault();
+                     logout();
+                   }}>
                   注销 <span class="text-muted mx-3">${this.layout_username}</span>
                 </a>
               </div>

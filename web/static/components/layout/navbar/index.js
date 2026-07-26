@@ -723,11 +723,9 @@ export class LayoutNavbar extends CustomElement {
           width:calc(var(--tblr-offcanvas-width) - 120px)!important;
           height:100vh;
           max-height:100vh;
-          border-right:1px solid var(--nastool-border);
+          border:0;
           background:var(--nastool-sidebar-bg);
-          box-shadow:0.7rem 0 2.2rem rgba(32,52,76,0.08)!important;
-          backdrop-filter:blur(18px) saturate(125%);
-          -webkit-backdrop-filter:blur(18px) saturate(125%);
+          box-shadow:1rem 0 3rem rgba(15,23,42,0.16)!important;
         }
 
         .lit-navar-close {
@@ -760,12 +758,47 @@ export class LayoutNavbar extends CustomElement {
         }
         
         .lit-navbar-logo {
-          height:3rem;
+          height:2.2rem;
           width:auto;
+          filter:grayscale(1) brightness(0) invert(1);
         }
 
-        .theme-dark .lit-navbar-logo {
-          filter: invert(1) grayscale(100%) brightness(200%);
+        .nastool-sidebar-brand {
+          display:flex;
+          flex-direction:column;
+          align-items:flex-start;
+          gap:0.55rem;
+          margin:1.15rem 1rem 0.75rem;
+          padding:0.7rem 0.6rem 1rem;
+          border-bottom:1px solid rgba(255,255,255,0.1);
+        }
+
+        .nastool-sidebar-brand small {
+          color:rgba(226,232,240,0.58);
+          font-size:0.64rem;
+          font-weight:800;
+          letter-spacing:0.16em;
+        }
+
+        .nastool-sidebar-footer {
+          display:flex;
+          flex:1 1 auto;
+          align-items:center;
+          justify-content:center;
+          gap:0.45rem;
+          margin:0.65rem 1rem 1rem;
+          padding:0.65rem 0.8rem;
+          border:1px solid rgba(255,255,255,0.1);
+          border-radius:0.8rem;
+          background:rgba(255,255,255,0.055);
+          color:rgba(226,232,240,0.68);
+          font-size:0.76rem;
+          backdrop-filter:blur(12px);
+        }
+
+        .nastool-sidebar-footer a {
+          color:inherit!important;
+          text-decoration:none;
         }
 
         /* 屏蔽lg以下顶栏 */
@@ -780,22 +813,59 @@ export class LayoutNavbar extends CustomElement {
         }
 
         .lit-navbar-accordion-button {
+          color:rgba(241,245,249,0.78)!important;
+          font-size:0.93rem!important;
           font-weight:650;
+          letter-spacing:0.005em;
         }
 
         .lit-navbar-accordion-item, .lit-navbar-accordion-item-active {
-          border-radius:0.75rem;
-          transition:background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+          min-height:2.65rem;
+          border-radius:0.72rem;
+          color:rgba(226,232,240,0.72)!important;
+          font-size:0.9rem!important;
+          transition:background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+        }
+
+        .lit-navbar-accordion-item .nav-link-icon,
+        .lit-navbar-accordion-item-active .nav-link-icon {
+          color:currentColor!important;
+          opacity:0.86;
         }
 
         .lit-navbar-accordion-item:hover {
-          background-color:var(--nastool-surface-muted)!important;
+          background-color:rgba(255,255,255,0.075)!important;
+          color:#fff!important;
+          transform:translateX(2px);
         }
 
         .lit-navbar-accordion-item-active {
-          background-color:rgba(var(--tblr-primary-rgb),0.14)!important;
-          color:var(--tblr-primary)!important;
-          box-shadow:inset 0 0 0 1px rgba(var(--tblr-primary-rgb),0.16);
+          background:linear-gradient(135deg, rgba(59,130,246,0.94), rgba(79,70,229,0.88))!important;
+          color:#fff!important;
+          box-shadow:0 0.55rem 1.25rem rgba(37,99,235,0.23);
+        }
+
+        .lit-navbar-accordion-button.accordion-button {
+          border-radius:0.72rem!important;
+          background:transparent!important;
+          box-shadow:none!important;
+        }
+
+        .lit-navbar-accordion-button.accordion-button:hover,
+        .lit-navbar-accordion-button.accordion-button:not(.collapsed) {
+          background:rgba(255,255,255,0.055)!important;
+          color:#fff!important;
+        }
+
+        .lit-navbar-accordion-button.accordion-button::after {
+          filter:grayscale(1) brightness(0) invert(1);
+          opacity:0.48;
+        }
+
+        @media (max-width: 991.98px) {
+          .lit-navbar-canvas {
+            width:min(19rem, calc(100vw - 3rem))!important;
+          }
         }
 
       </style>
@@ -803,16 +873,17 @@ export class LayoutNavbar extends CustomElement {
         <div class="offcanvas offcanvas-start d-flex lit-navbar-canvas shadow" tabindex="-1" id="litLayoutNavbar">
           <div class="d-flex flex-row flex-grow-1 lit-navbar-hide-scrollbar">
             <div class="d-flex flex-column flex-grow-1">
-              <h1 class="mt-3" style="text-align:center;">
+              <div class="nastool-sidebar-brand">
                 <img src="../static/img/logo-blue.png" alt="NAStool" class="lit-navbar-logo">
-              </h1>
+                <small>MEDIA AUTOMATION</small>
+              </div>
               <div class="accordion px-2 py-2 flex-grow-1">
                 ${navbar_list.map((item, index) => ( html`
                   ${this.layout_userpris.includes(item.name)
                   ? html`
                     ${item.list?.length > 0
                     ? html`
-                      <button class="accordion-button lit-navbar-accordion-button collapsed ps-2 pe-1 py-2" style="font-size:1.1rem;" data-bs-toggle="collapse" data-bs-target="#lit-navbar-collapse-${index}" aria-expanded="false">
+                      <button class="accordion-button lit-navbar-accordion-button collapsed px-2 py-2" data-bs-toggle="collapse" data-bs-target="#lit-navbar-collapse-${index}" aria-expanded="false">
                         ${item.also??item.name}
                       </button>
                       <div class="accordion-collapse collapse" id="lit-navbar-collapse-${index}">
@@ -824,7 +895,7 @@ export class LayoutNavbar extends CustomElement {
                 `))}
               </div>
               <div class="d-flex align-items-end">
-                <span class="d-flex flex-grow-1 justify-content-center border rounded-3 m-3 p-2 ${this._is_update ? "bg-yellow" : ""}">
+                <span class="nastool-sidebar-footer ${this._is_update ? "bg-yellow" : ""}">
                   <a href=${this._update_url} class="${this._is_update ? "text-yellow-fg" : "text-muted"}" target="_blank" rel="noreferrer">
                     <strong>
                       <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-brand-github" width="24" height="24"
@@ -862,12 +933,14 @@ export class LayoutNavbar extends CustomElement {
 
   _render_page_item(item, child) {
     return html`
-    <a class="nav-link lit-navbar-accordion-item${this._active_name === item.page ? "-active" : ""} my-1 p-2 ${child ? "ps-3" : "lit-navbar-accordion-button"}" 
-      href="javascript:void(0)" data-bs-dismiss="offcanvas" aria-label="Close"
-      style="${child ? "font-size:1rem" : "font-size:1.1rem;"}"
+    <a class="nav-link lit-navbar-accordion-item${this._active_name === item.page ? "-active" : ""} my-1 p-2 ${child ? "ps-3" : "lit-navbar-accordion-button"}"
+      href="#" data-bs-dismiss="offcanvas"
       data-lit-page=${item.page}
-      @click=${ () => { navmenu(item.page) }}>
-      <span class="nav-link-icon" ?hidden=${!child} style="color:var(--tblr-body-color);">
+      @click=${ (event) => {
+        event.preventDefault();
+        navmenu(item.page);
+      }}>
+      <span class="nav-link-icon" ?hidden=${!child}>
         ${item.icon ?? nothing}
       </span>
       <span class="nav-link-title">

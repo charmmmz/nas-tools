@@ -85,13 +85,17 @@ class TablerUpgradeUiTest(TestCase):
         self.assertIn('"tabler-theme"', theme_script)
         self.assertIn('"tablerTheme"', theme_script)
 
-    def test_dynamic_tooltips_use_tabler_namespace_without_duplicate_instances(self):
+    def test_dynamic_tooltips_use_shared_tabler_runtime_without_duplicate_instances(self):
         navigation = NAVIGATION_TEMPLATE.read_text(encoding="utf-8")
+        ui_runtime = (
+            ROOT_DIR / "web/static/js/ui.js"
+        ).read_text(encoding="utf-8")
 
         self.assertIn(
-            "tabler.Tooltip.getOrCreateInstance(tooltipTriggerEl)",
+            'NastoolUI.getComponent("Tooltip", tooltipTriggerEl)',
             navigation
         )
+        self.assertIn("Component.getOrCreateInstance", ui_runtime)
         self.assertNotIn("bootstrap.Tooltip", navigation)
 
     def test_jquery_loads_before_tabler_for_legacy_component_plugins(self):

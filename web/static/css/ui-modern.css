@@ -1,28 +1,38 @@
 :root {
-    --nastool-radius-sm: 0.65rem;
-    --nastool-radius-md: 0.9rem;
-    --nastool-radius-lg: 1.15rem;
-    --nastool-control-height: 2.5rem;
-    --nastool-shell-bg: #eef3f8;
-    --nastool-surface: rgba(255, 255, 255, 0.9);
+    --nastool-radius-sm: 0.72rem;
+    --nastool-radius-md: 1rem;
+    --nastool-radius-lg: 1.35rem;
+    --nastool-control-height: 2.65rem;
+    --nastool-shell-bg: #edf2f8;
+    --nastool-surface: rgba(255, 255, 255, 0.92);
     --nastool-surface-solid: #ffffff;
-    --nastool-surface-muted: rgba(241, 245, 249, 0.82);
-    --nastool-sidebar-bg: rgba(240, 246, 252, 0.86);
-    --nastool-border: rgba(71, 91, 118, 0.14);
-    --nastool-shadow-sm: 0 0.25rem 0.9rem rgba(32, 52, 76, 0.07);
-    --nastool-shadow-md: 0 0.8rem 2.2rem rgba(32, 52, 76, 0.11);
-    --nastool-focus-ring: rgba(var(--tblr-primary-rgb), 0.18);
+    --nastool-surface-muted: rgba(241, 245, 249, 0.9);
+    --nastool-sidebar-bg:
+        linear-gradient(165deg, #111b2f 0%, #17243d 52%, #111827 100%);
+    --nastool-topbar-bg: rgba(237, 242, 248, 0.86);
+    --nastool-border: rgba(71, 91, 118, 0.13);
+    --nastool-border-strong: rgba(71, 91, 118, 0.2);
+    --nastool-shadow-sm: 0 0.35rem 1.15rem rgba(32, 52, 76, 0.075);
+    --nastool-shadow-md: 0 1rem 2.8rem rgba(32, 52, 76, 0.13);
+    --nastool-shadow-card: 0 0.7rem 2rem rgba(32, 52, 76, 0.08);
+    --nastool-focus-ring: rgba(var(--tblr-primary-rgb), 0.16);
+    --nastool-accent-gradient:
+        linear-gradient(135deg, rgb(37, 99, 235), rgb(79, 70, 229));
 }
 
 [data-bs-theme="dark"] {
-    --nastool-shell-bg: #121927;
-    --nastool-surface: rgba(27, 37, 55, 0.9);
-    --nastool-surface-solid: #1b2537;
-    --nastool-surface-muted: rgba(38, 50, 72, 0.8);
-    --nastool-sidebar-bg: rgba(19, 28, 43, 0.9);
+    --nastool-shell-bg: #0f1725;
+    --nastool-surface: rgba(24, 35, 53, 0.92);
+    --nastool-surface-solid: #182335;
+    --nastool-surface-muted: rgba(35, 48, 70, 0.88);
+    --nastool-sidebar-bg:
+        linear-gradient(165deg, #080f1d 0%, #111d32 55%, #090f1c 100%);
+    --nastool-topbar-bg: rgba(15, 23, 37, 0.86);
     --nastool-border: rgba(181, 198, 221, 0.13);
+    --nastool-border-strong: rgba(181, 198, 221, 0.2);
     --nastool-shadow-sm: 0 0.3rem 1rem rgba(0, 0, 0, 0.18);
     --nastool-shadow-md: 0 0.9rem 2.5rem rgba(0, 0, 0, 0.28);
+    --nastool-shadow-card: 0 0.8rem 2.2rem rgba(0, 0, 0, 0.2);
 }
 
 html {
@@ -40,20 +50,26 @@ body {
         Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
         "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
 }
 
 .page {
     background-color: var(--nastool-shell-bg);
     background-image:
         radial-gradient(
-            circle at 82% -8rem,
-            rgba(var(--tblr-primary-rgb), 0.16),
-            transparent 34rem
+            circle at 80% -12rem,
+            rgba(var(--tblr-primary-rgb), 0.18),
+            transparent 38rem
+        ),
+        radial-gradient(
+            circle at 22% 24rem,
+            rgba(99, 102, 241, 0.075),
+            transparent 28rem
         ),
         linear-gradient(
             180deg,
-            rgba(var(--tblr-primary-rgb), 0.045),
-            transparent 24rem
+            rgba(var(--tblr-primary-rgb), 0.04),
+            transparent 28rem
         ) !important;
 }
 
@@ -67,7 +83,12 @@ body {
 
 .card {
     border-radius: var(--nastool-radius-md);
-    overflow: clip;
+    border: 1px solid var(--nastool-border);
+    box-shadow: var(--nastool-shadow-card);
+    transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease,
+        transform 160ms ease;
 }
 
 .card-header,
@@ -76,27 +97,73 @@ body {
     background: transparent;
 }
 
+.card-header {
+    min-height: 3.55rem;
+    padding-inline: 1.25rem;
+}
+
+.card-header .card-title {
+    font-size: 0.95rem;
+    font-weight: 750;
+    letter-spacing: -0.01em;
+}
+
+.card-footer {
+    background: rgba(148, 163, 184, 0.045);
+}
+
+.card-link-pop:hover,
+a.card:hover {
+    border-color: rgba(var(--tblr-primary-rgb), 0.22);
+    box-shadow: 0 1rem 2.4rem rgba(32, 52, 76, 0.12);
+    transform: translateY(-2px);
+}
+
 .modal-content {
     border-radius: var(--nastool-radius-lg);
     box-shadow: var(--nastool-shadow-md);
+    overflow: hidden;
 }
 
 .dropdown-menu {
     border-radius: var(--nastool-radius-md);
-    padding: 0.4rem;
+    padding: 0.45rem;
     backdrop-filter: blur(18px) saturate(125%);
     -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
 
 .dropdown-item {
     border-radius: var(--nastool-radius-sm);
-    padding: 0.55rem 0.7rem;
+    padding: 0.62rem 0.75rem;
 }
 
 .btn {
     min-height: var(--nastool-control-height);
     border-radius: var(--nastool-radius-sm);
-    font-weight: 600;
+    font-weight: 650;
+    letter-spacing: 0.005em;
+    transition:
+        transform 140ms ease,
+        box-shadow 140ms ease,
+        border-color 140ms ease,
+        background-color 140ms ease;
+}
+
+.btn:hover {
+    transform: translateY(-1px);
+}
+
+.btn-primary {
+    border-color: transparent;
+    background: var(--nastool-accent-gradient);
+    box-shadow: 0 0.45rem 1rem rgba(37, 99, 235, 0.2);
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+    border-color: transparent;
+    background: linear-gradient(135deg, rgb(29, 78, 216), rgb(67, 56, 202));
+    box-shadow: 0 0.65rem 1.3rem rgba(37, 99, 235, 0.25);
 }
 
 .btn-sm {
@@ -113,11 +180,23 @@ body {
     min-height: var(--nastool-control-height);
     border-color: var(--nastool-border);
     background-color: var(--nastool-surface-solid);
+    transition:
+        border-color 150ms ease,
+        box-shadow 150ms ease,
+        background-color 150ms ease;
 }
 
 .form-control,
 .form-select {
     border-radius: var(--nastool-radius-sm);
+}
+
+.form-label {
+    margin-bottom: 0.42rem;
+    color: var(--tblr-body-color);
+    font-size: 0.79rem;
+    font-weight: 700;
+    letter-spacing: 0.005em;
 }
 
 .form-control:focus,
@@ -140,10 +219,30 @@ body {
 
 .table {
     --tblr-table-border-color: var(--nastool-border);
+    margin-bottom: 0;
 }
 
 .table > :not(caption) > * > * {
-    padding-block: 0.72rem;
+    padding: 0.78rem 0.9rem;
+    vertical-align: middle;
+}
+
+.table thead th {
+    border-bottom-color: var(--nastool-border-strong);
+    background: rgba(148, 163, 184, 0.055);
+    color: var(--tblr-muted);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+}
+
+.table tbody tr {
+    transition: background-color 120ms ease;
+}
+
+.table tbody tr:hover {
+    background: rgba(var(--tblr-primary-rgb), 0.035);
 }
 
 .list-group-item,
@@ -155,6 +254,7 @@ body {
 .offcanvas {
     border-color: var(--nastool-border);
     background-color: var(--nastool-surface-solid);
+    box-shadow: var(--nastool-shadow-md);
 }
 
 .toast {
@@ -164,8 +264,138 @@ body {
     box-shadow: var(--nastool-shadow-md);
 }
 
+#page_content {
+    padding-bottom: 2.5rem;
+}
+
+.page-header,
+.nastool-page-header {
+    margin: 0;
+    padding-block: 0.75rem 1rem;
+}
+
+.page-title,
+.nastool-page-title {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: clamp(1.28rem, 1.8vw, 1.55rem);
+    font-weight: 780;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+}
+
+.page-title::before,
+.nastool-page-title::before {
+    width: 0.28rem;
+    height: 1.35rem;
+    border-radius: 999px;
+    background: var(--nastool-accent-gradient);
+    box-shadow: 0 0.35rem 0.8rem rgba(37, 99, 235, 0.24);
+    content: "";
+}
+
+.page-body,
+.nastool-page-body {
+    margin-top: 0.35rem;
+}
+
+.page-body .row-cards,
+.nastool-page-body .row-cards {
+    --tblr-gutter-y: 1.15rem;
+}
+
+.page-body .card-body,
+.nastool-page-body .card-body {
+    padding: 1.2rem 1.25rem;
+}
+
+.subheader {
+    color: var(--tblr-muted);
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+}
+
+.card .h1,
+.card .h2 {
+    letter-spacing: -0.035em;
+}
+
+.form-help {
+    border: 0;
+    background: rgba(var(--tblr-primary-rgb), 0.08);
+    color: var(--tblr-primary);
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
+.form-check-input {
+    border-color: var(--nastool-border-strong);
+}
+
+.badge {
+    border-radius: 0.55rem;
+    padding: 0.38rem 0.55rem;
+    font-weight: 700;
+}
+
+.alert {
+    border-color: var(--nastool-border);
+    border-radius: var(--nastool-radius-md);
+    box-shadow: var(--nastool-shadow-sm);
+}
+
+.progress {
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+}
+
+.modal-header {
+    min-height: 4rem;
+    border-color: var(--nastool-border);
+    padding-inline: 1.25rem;
+}
+
+.modal-header .modal-title {
+    font-size: 1rem;
+    font-weight: 760;
+}
+
+.modal-body {
+    padding: 1.25rem;
+}
+
+.modal-footer {
+    border-color: var(--nastool-border);
+    padding: 1rem 1.25rem;
+    background: rgba(148, 163, 184, 0.045);
+}
+
+.modal-status {
+    height: 0.24rem;
+}
+
+.empty {
+    border: 1px solid var(--nastool-border);
+    border-radius: var(--nastool-radius-lg);
+    padding: clamp(2rem, 7vw, 4.5rem) 1.5rem;
+    background: var(--nastool-surface);
+    box-shadow: var(--nastool-shadow-card);
+}
+
+.empty-header {
+    background: var(--nastool-accent-gradient);
+    background-clip: text;
+    color: transparent;
+    font-weight: 300;
+    -webkit-background-clip: text;
+}
+
 .nastool-login-page .page {
     isolation: isolate;
+    padding: 1.25rem;
 }
 
 .nastool-login-page .page::before {
@@ -174,33 +404,211 @@ body {
     inset: 0;
     content: "";
     background:
-        linear-gradient(135deg, rgba(15, 23, 42, 0.12), transparent 54%),
+        linear-gradient(135deg, rgba(15, 23, 42, 0.48), rgba(15, 23, 42, 0.08) 58%),
         radial-gradient(
             circle at 78% 12%,
-            rgba(var(--tblr-primary-rgb), 0.24),
+            rgba(var(--tblr-primary-rgb), 0.28),
             transparent 30rem
         );
     pointer-events: none;
 }
 
+.nastool-login-shell {
+    display: grid;
+    width: min(100%, 68rem);
+    min-height: 37rem;
+    grid-template-columns: minmax(0, 1.2fr) minmax(25rem, 0.8fr);
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 1.7rem;
+    padding: 0 !important;
+    background:
+        linear-gradient(145deg, rgba(15, 23, 42, 0.94), rgba(24, 38, 64, 0.88));
+    box-shadow: 0 2rem 5rem rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(22px) saturate(125%);
+    -webkit-backdrop-filter: blur(22px) saturate(125%);
+}
+
+.nastool-login-intro {
+    position: relative;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    padding: clamp(2.75rem, 5vw, 4.5rem);
+    color: #f8fafc;
+}
+
+.nastool-login-intro::before,
+.nastool-login-intro::after {
+    position: absolute;
+    border-radius: 50%;
+    content: "";
+    pointer-events: none;
+}
+
+.nastool-login-intro::before {
+    top: -9rem;
+    right: -7rem;
+    width: 25rem;
+    height: 25rem;
+    background: radial-gradient(circle, rgba(59, 130, 246, 0.32), transparent 66%);
+}
+
+.nastool-login-intro::after {
+    bottom: -11rem;
+    left: 22%;
+    width: 24rem;
+    height: 24rem;
+    background: radial-gradient(circle, rgba(99, 102, 241, 0.2), transparent 68%);
+}
+
+.nastool-login-kicker,
+.nastool-login-form-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #93c5fd;
+    font-size: 0.67rem;
+    font-weight: 850;
+    letter-spacing: 0.17em;
+}
+
+.nastool-login-kicker::before,
+.nastool-login-form-kicker::before {
+    width: 1.5rem;
+    height: 0.14rem;
+    border-radius: 999px;
+    background: currentColor;
+    content: "";
+}
+
+.nastool-login-intro h1 {
+    position: relative;
+    z-index: 1;
+    max-width: 31rem;
+    margin: 1.2rem 0 1rem;
+    color: #fff;
+    font-size: clamp(2.5rem, 4vw, 3.65rem);
+    font-weight: 770;
+    letter-spacing: -0.055em;
+    line-height: 1.08;
+}
+
+.nastool-login-intro p {
+    position: relative;
+    z-index: 1;
+    max-width: 28rem;
+    margin: 0;
+    color: rgba(226, 232, 240, 0.7);
+    font-size: 1rem;
+    line-height: 1.75;
+}
+
+.nastool-login-feature-list {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    gap: 0.85rem;
+}
+
+.nastool-login-feature {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    color: rgba(241, 245, 249, 0.78);
+    font-size: 0.82rem;
+}
+
+.nastool-login-feature-dot {
+    width: 0.52rem;
+    height: 0.52rem;
+    flex: 0 0 auto;
+    border: 2px solid rgba(147, 197, 253, 0.82);
+    border-radius: 50%;
+    box-shadow: 0 0 0 0.25rem rgba(59, 130, 246, 0.11);
+}
+
 .nastool-login-card {
-    border: 1px solid var(--nastool-border);
-    background-color: var(--nastool-surface);
-    box-shadow: var(--nastool-shadow-md);
+    width: 100%;
+    min-width: 0;
+    align-self: stretch;
+    justify-content: center;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background-color: rgba(255, 255, 255, 0.96);
+    box-shadow: none;
 }
 
 .nastool-login-card--wallpaper {
-    background-color: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(18px) saturate(130%);
-    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    background-color: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(26px) saturate(130%);
+    -webkit-backdrop-filter: blur(26px) saturate(130%);
 }
 
 [data-bs-theme="dark"] .nastool-login-card--wallpaper {
-    background-color: rgba(20, 29, 44, 0.76);
+    background-color: rgba(20, 29, 44, 0.94);
 }
 
-[data-bs-theme="dark"] .nastool-login-card .navbar-brand img {
+.nastool-login-brand img {
+    width: auto;
+    height: 2.25rem;
+}
+
+[data-bs-theme="dark"] .nastool-login-brand img {
     filter: grayscale(1) brightness(0) invert(1);
+}
+
+.nastool-login-form-kicker {
+    color: var(--tblr-primary);
+}
+
+.nastool-login-title {
+    margin: 0.75rem 0 0.45rem;
+    font-size: 1.75rem;
+    font-weight: 780;
+    letter-spacing: -0.035em;
+}
+
+.nastool-login-card .form-control {
+    min-height: 3rem;
+}
+
+.nastool-login-card .input-icon-addon {
+    color: var(--tblr-muted);
+}
+
+.nastool-login-card .btn-lg {
+    min-height: 3.15rem;
+}
+
+.nastool-error-page .page {
+    isolation: isolate;
+}
+
+.nastool-error-page .page::before {
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    background:
+        radial-gradient(circle at 50% 10%, rgba(var(--tblr-primary-rgb), 0.16), transparent 30rem);
+    content: "";
+}
+
+@media (max-width: 991.98px) {
+    .nastool-login-shell {
+        display: block;
+        width: min(100%, 29rem);
+        min-height: 0;
+        border-radius: 1.35rem;
+        background: transparent;
+        box-shadow: 0 1.5rem 4rem rgba(15, 23, 42, 0.24);
+    }
+
+    .nastool-login-card,
+    .nastool-login-card--wallpaper {
+        border-radius: 1.35rem;
+    }
 }
 
 @media (max-width: 767.98px) {
@@ -213,8 +621,26 @@ body {
         box-shadow: 0 0.2rem 0.75rem rgba(32, 52, 76, 0.07);
     }
 
-    .nastool-login-page .container-tight {
-        width: min(100% - 1.5rem, 28rem);
+    .page-header,
+    .nastool-page-header {
+        padding-block: 0.45rem 0.8rem;
+    }
+
+    .page-body .card-body,
+    .nastool-page-body .card-body {
+        padding: 1rem;
+    }
+
+    .nastool-login-page .page {
+        padding: 0.75rem;
+    }
+
+    .nastool-login-shell {
+        width: min(100%, 27rem);
+    }
+
+    .nastool-login-card .card-body {
+        padding: 1.5rem !important;
     }
 }
 
