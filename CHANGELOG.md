@@ -7,6 +7,22 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-07-27
+
+### Added
+
+- 字幕下载页新增按媒体服务器入库时间倒序排列电影并显示入库日期的选项；
+  升级旧媒体库数据时会自动安排一次同步以回填排序时间。
+- 顶部影视搜索栏新增输入时实时结果预览，支持 TMDB 与豆瓣来源切换、键盘操作，
+  并优先按标题相关性、热度和评分可信度排列候选条目。
+- “我的媒体库”首页新增馆内电影推荐抬头，展示简介和多来源评分，支持每日轮换、
+  手动换片，并可显式选择 Emby/Jellyfin 用户以排除已看和进行中的电影。
+
+### Fixed
+
+- 修复登录页在浅色卡片中出现 Logo 与文字对比度不足的问题，并恢复每日海报背景；
+  当 TMDB 壁纸暂时不可用时自动回退到 Bing，每次定时刷新会更新缓存而非继续复用旧图。
+
 ## [3.1.0] - 2026-07-26
 
 ### Changed
@@ -98,7 +114,8 @@ Apple Developer 签名通过 Xcode 构建；Live Activity 和远程推送还需�
 
 首次从旧版本升级前，建议备份 `/config` 和数据库。
 
-[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.1.1...HEAD
+[3.1.1]: https://github.com/charmmmz/nas-tools/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/charmmmz/nas-tools/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/charmmmz/nas-tools/compare/v2.9.1...v3.0.1
 [Keep a Changelog 1.1.0]: https://keepachangelog.com/en/1.1.0/
