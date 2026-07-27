@@ -79,6 +79,32 @@ class MediaServer:
             return 0
         return self.server.get_user_count()
 
+    def get_users(self, server_type=None):
+        """
+        获取媒体服务器用户，供显式选择个性化推荐账户。
+        """
+        client = self.server
+        if server_type:
+            media_type = ModuleConf.MEDIASERVER_DICT.get(str(server_type).lower())
+            if not media_type:
+                return []
+            client = self.__get_server(
+                ctype=media_type,
+                conf=Config().get_config(str(server_type).lower())
+            )
+        if not client or not hasattr(client, "get_users"):
+            return []
+        return client.get_users()
+
+    def get_library_recommendation_data(self, user_id=None):
+        """
+        获取当前媒体服务器的馆内电影推荐数据。
+        """
+        if not self.server or not hasattr(
+                self.server, "get_library_recommendation_data"):
+            return {"candidates": [], "history": []}
+        return self.server.get_library_recommendation_data(user_id=user_id)
+
     def get_medias_count(self):
         """
         获取媒体服务器各类型的媒体库

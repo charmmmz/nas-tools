@@ -84,6 +84,31 @@ class Jellyfin(_IMediaClient):
             log.error(f"【{self.server_type}】连接Users出错：" + str(e))
             return 0
 
+    def get_users(self):
+        """
+        获取可用于个性化推荐的Jellyfin用户。
+        """
+        if not self._host or not self._apikey:
+            return []
+        req_url = "%sUsers" % self._host
+        try:
+            res = RequestUtils().get_res(req_url, params={"api_key": self._apikey})
+            if not res or res.status_code != 200:
+                return []
+            return [
+                {
+                    "id": str(user.get("Id")),
+                    "name": user.get("Name") or "未命名用户",
+                    "is_admin": bool((user.get("Policy") or {}).get("IsAdministrator"))
+                }
+                for user in res.json() or []
+                if user and user.get("Id")
+            ]
+        except Exception as e:
+            ExceptionUtils.exception_traceback(e)
+            log.error(f"【{self.server_type}】查询推荐用户出错：" + str(e))
+            return []
+
     def get_admin_user(self):
         """
         获得管理员用户
@@ -417,6 +442,82 @@ class Jellyfin(_IMediaClient):
             ExceptionUtils.exception_traceback(e)
             log.error(f"【{self.server_type}】连接Users/Items出错：" + str(e))
         yield {}
+
+    def get_library_recommendation_data(self, user_id=None, history_limit=50):
+        """
+        获取馆内电影推荐候选和指定用户的最近观看题材。
+        """
+        if not self._host or not self._apikey:
+            raise RuntimeError("未配置Jellyfin服务器地址或API Key")
+        user_id = str(user_id or "").strip()
+        if user_id and not re.fullmatch(r"[A-Za-z0-9-]+", user_id):
+            raise ValueError("Jellyfin推荐用户ID无效")
+        base_path = "Users/%s/Items" % user_id if user_id else "Items"
+        params = {
+            "api_key": self._apikey,
+            "Recursive": True,
+            "IncludeItemTypes": "Movie",
+            "Fields": "Overview,CommunityRating,CriticRating,DateCreated,Genres,"
+                      "ProviderIds,ProductionYear,OriginalTitle,RunTimeTicks",
+            "EnableImages": False,
+            "EnableUserData": bool(user_id),
+            "EnableTotalRecordCount": False
+        }
+        candidates = self.__get_recommendation_items(base_path, params)
+        history = []
+        if user_id:
+            history_params = {
+                "api_key": self._apikey,
+                "Recursive": True,
+                "IncludeItemTypes": "Movie",
+                "Filters": "IsPlayed",
+                "SortBy": "DatePlayed",
+                "SortOrder": "Descending",
+                "Fields": "Genres,ProviderIds,ProductionYear",
+                "EnableImages": False,
+                "EnableUserData": True,
+                "EnableTotalRecordCount": False,
+                "Limit": max(1, min(int(history_limit or 50), 100))
+            }
+            history = self.__get_recommendation_items(base_path, history_params)
+        return {
+            "candidates": candidates,
+            "history": history
+        }
+
+    def __get_recommendation_items(self, path, params):
+        req_url = "%s%s" % (self._host, path)
+        res = RequestUtils().get_res(req_url, params=params)
+        if res is None or res.status_code != 200:
+            status_code = res.status_code if res is not None else "无响应"
+            raise RuntimeError("Jellyfin推荐数据查询失败，HTTP状态：%s" % status_code)
+        return [
+            self.__normalize_recommendation_item(item)
+            for item in res.json().get("Items") or []
+            if item and item.get("Id")
+        ]
+
+    @staticmethod
+    def __normalize_recommendation_item(item):
+        user_data = item.get("UserData") or {}
+        provider_ids = item.get("ProviderIds") or {}
+        return {
+            "id": str(item.get("Id")),
+            "title": item.get("Name") or "",
+            "original_title": item.get("OriginalTitle") or "",
+            "year": item.get("ProductionYear") or "",
+            "overview": item.get("Overview") or "",
+            "genres": item.get("Genres") or [],
+            "community_rating": item.get("CommunityRating"),
+            "critic_rating": item.get("CriticRating"),
+            "date_created": item.get("DateCreated") or "",
+            "tmdbid": provider_ids.get("Tmdb"),
+            "imdbid": provider_ids.get("Imdb"),
+            "runtime_ticks": item.get("RunTimeTicks") or 0,
+            "is_favorite": bool(user_data.get("IsFavorite")),
+            "played": bool(user_data.get("Played")),
+            "playback_position_ticks": user_data.get("PlaybackPositionTicks") or 0
+        }
 
     def get_playing_sessions(self):
         """

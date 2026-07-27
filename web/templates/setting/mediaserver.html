@@ -44,6 +44,31 @@
       </div>
       <div class="modal-body">
       {{ FORM.gen_form_config_elements(Type, Config, MediaServer.config) }}
+      {% if Type in ['emby', 'jellyfin'] %}
+        {% set RecommendationUserId = Config.get(Type).get('recommendation_user_id') if Config.get(Type) else '' %}
+        <div class="row">
+          <div class="col-lg">
+            <div class="mb-3">
+              <label class="form-label">电影推荐用户
+                <span class="form-help"
+                      title="只读取所选媒体服务器用户的已看、播放进度和收藏信息；留空时使用不含观看历史的馆内精选。"
+                      data-bs-toggle="tooltip">?</span>
+              </label>
+              <select class="form-select"
+                      id="{{ Type }}.recommendation_user_id"
+                      data-recommendation-user-select="{{ Type }}"
+                      data-saved-value="{{ RecommendationUserId or '' }}">
+                <option value="{{ RecommendationUserId or '' }}" selected>
+                  {% if RecommendationUserId %}正在加载已选择用户…{% else %}不使用观看历史（馆内精选）{% endif %}
+                </option>
+              </select>
+              <div class="form-hint" data-recommendation-user-hint="{{ Type }}">
+                不会合并多个用户的观看记录。
+              </div>
+            </div>
+          </div>
+        </div>
+      {% endif %}
       </div>
       <div class="modal-footer">
         <button type="button" id="{{ Type }}_test_btn" class="btn me-auto"
@@ -99,6 +124,57 @@
       });
     }, true);
   }
+
+  function load_recommendation_users(type) {
+    const select = document.querySelector(
+      `[data-recommendation-user-select="${type}"]`
+    );
+    if (!select || select.dataset.loaded === "true") {
+      return;
+    }
+    const hint = document.querySelector(
+      `[data-recommendation-user-hint="${type}"]`
+    );
+    const savedValue = select.dataset.savedValue || "";
+    select.disabled = true;
+    ajax_post("get_mediaserver_users", {type: type}, function (ret) {
+      select.replaceChildren();
+      select.appendChild(new Option("不使用观看历史（馆内精选）", ""));
+      const users = Array.isArray(ret.users) ? ret.users : [];
+      users.forEach(function (user) {
+        const suffix = user.is_admin ? "（管理员）" : "";
+        select.appendChild(new Option(`${user.name}${suffix}`, user.id));
+      });
+      const savedExists = !savedValue || users.some(
+        (user) => String(user.id) === savedValue
+      );
+      if (!savedExists) {
+        select.appendChild(new Option("原选择已不可用", savedValue));
+      }
+      select.value = savedValue;
+      select.disabled = false;
+      select.dataset.loaded = "true";
+      if (hint) {
+        hint.textContent = users.length
+          ? "只读取所选用户的观看状态；不会合并多个用户的记录。"
+          : "暂时无法读取用户列表；留空时仍可使用馆内精选。";
+      }
+    }, true, false);
+  }
+
+  document.querySelectorAll("[data-recommendation-user-select]").forEach(
+    function (select) {
+      const type = select.dataset.recommendationUserSelect;
+      const modal = document.getElementById(`modal-${type}`);
+      if (modal) {
+        modal.addEventListener(
+          "shown.bs.modal",
+          () => load_recommendation_users(type),
+          {once: true}
+        );
+      }
+    }
+  );
 
   NastoolUI.delegateAction(
     '[data-nastool-action="test-media-server"]',

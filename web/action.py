@@ -28,6 +28,7 @@ from app.indexer import Indexer
 from app.media import Category, Media, Bangumi, DouBan, Trakt
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.detail_cache import MobileMediaDetailCache
+from app.media.library_recommendation import LibraryRecommendationService
 from app.media.recommendation import RecommendationService
 from app.media.tmdb_release_cache import TMDBReleaseDatesCache
 from app.media.upnext import UpNextService
@@ -194,6 +195,8 @@ class WebAction:
             "get_library_spacesize": self.get_library_spacesize,
             "get_library_mediacount": self.get_library_mediacount,
             "get_library_playhistory": self.get_library_playhistory,
+            "get_mediaserver_users": self.get_mediaserver_users,
+            "get_library_featured_movie": self.get_library_featured_movie,
             "get_search_history": self.get_search_history,
             "delete_search_history": self.delete_search_history,
             "get_search_result": self.get_search_result,
@@ -3780,6 +3783,33 @@ class WebAction:
         查询媒体库播放记录
         """
         return {"code": 0, "result": MediaServer().get_activity_log(30)}
+
+    @staticmethod
+    def get_mediaserver_users(data=None):
+        """
+        查询可用于个性化馆内推荐的媒体服务器用户。
+        """
+        server_type = str((data or {}).get("type") or "").lower()
+        if server_type not in ("emby", "jellyfin"):
+            return {"code": 0, "users": []}
+        return {
+            "code": 0,
+            "users": MediaServer().get_users(server_type=server_type)
+        }
+
+    @staticmethod
+    def get_library_featured_movie(data=None):
+        """
+        获取“我的媒体库”首页电影推荐抬头。
+        """
+        data = data or {}
+        media_config = Config().get_config("media") or {}
+        server_type = str(media_config.get("media_server") or "emby").lower()
+        server_config = Config().get_config(server_type) or {}
+        return LibraryRecommendationService().get_featured_movie(
+            user_id=server_config.get("recommendation_user_id"),
+            offset=data.get("offset")
+        )
 
     def get_search_result(self, data=None):
         """

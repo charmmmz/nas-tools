@@ -1,5 +1,6 @@
 {% import 'macro/svg.html' as SVG %}
 {% import 'macro/oops.html' as OOPS %}
+<link rel="stylesheet" href="../static/css/library-featured.css">
 <div class="container-xl">
   <!-- Page title -->
   <div class="page-header d-print-none">
@@ -26,6 +27,33 @@
 {% if ServerSucess %}
   <div class="page-body">
     <div class="container-xl">
+      <section id="library-featured-shell" class="mb-4" hidden aria-live="polite">
+        <article id="library-featured"
+                 class="library-featured"
+                 aria-labelledby="library-featured-title"
+                 aria-busy="true">
+          <div class="library-featured-content">
+            <div class="library-featured-eyebrow" id="library-featured-eyebrow">馆内精选</div>
+            <h3 class="library-featured-title" id="library-featured-title"></h3>
+            <div class="library-featured-meta">
+              <span class="library-featured-reason" id="library-featured-reason"></span>
+              <span id="library-featured-facts"></span>
+            </div>
+            <p class="library-featured-overview" id="library-featured-overview"></p>
+            <div class="library-featured-ratings"
+                 id="library-featured-ratings"
+                 aria-label="电影评分"></div>
+            <div class="library-featured-actions">
+              <button type="button" class="btn btn-light" id="library-featured-detail">
+                查看详情
+              </button>
+              <button type="button" class="btn btn-outline-light" id="library-featured-next">
+                换一部
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
       <div class="row row-deck row-cards">
         <div class="col-12 col-md-6 col-lg-3">
           <div class="card">
@@ -282,6 +310,87 @@
       chart_tv.resize();
       chart_movie.resize();
     };
+  }
+</script>
+<script type="text/javascript">
+  var library_featured_offset = 0;
+
+  function render_library_featured_movie(ret) {
+    const data = ret.data || {};
+    const shell = document.getElementById("library-featured-shell");
+    const featured = document.getElementById("library-featured");
+    if (!shell || !featured || !data.title || !data.backdrop_proxy) {
+      if (shell) {
+        shell.hidden = true;
+      }
+      return;
+    }
+
+    shell.hidden = false;
+    featured.classList.remove("is-loading");
+    featured.setAttribute("aria-busy", "false");
+    featured.style.backgroundImage = `url("${String(data.backdrop_proxy).replace(/"/g, "%22")}")`;
+    $("#library-featured-eyebrow").text(ret.personalized ? "为你推荐" : "馆内精选");
+    $("#library-featured-title").text(data.title);
+    $("#library-featured-reason").text(data.reason || "馆内精选");
+    $("#library-featured-overview").text(data.overview || "");
+
+    const facts = [];
+    if (data.year) {
+      facts.push(String(data.year));
+    }
+    if (Array.isArray(data.genres) && data.genres.length) {
+      facts.push(data.genres.slice(0, 3).join(" / "));
+    }
+    if (data.runtime_minutes) {
+      facts.push(`${data.runtime_minutes} 分钟`);
+    }
+    $("#library-featured-facts").text(facts.join(" · "));
+
+    const ratings = document.getElementById("library-featured-ratings");
+    ratings.replaceChildren();
+    (Array.isArray(data.ratings) ? data.ratings.slice(0, 3) : []).forEach(function (rating) {
+      const badge = document.createElement("span");
+      badge.className = "library-featured-rating";
+      badge.textContent = `${rating.label || "评分"} ${rating.display || rating.value}`;
+      ratings.appendChild(badge);
+    });
+
+    library_featured_offset = Number(ret.index || 0);
+    $("#library-featured-detail").off("click").on("click", function () {
+      navmenu(data.detail_route);
+    });
+    $("#library-featured-next")
+      .prop("disabled", Number(ret.total || 0) <= 1)
+      .off("click")
+      .on("click", function () {
+        load_library_featured_movie(library_featured_offset + 1);
+      });
+  }
+
+  function load_library_featured_movie(offset) {
+    const shell = document.getElementById("library-featured-shell");
+    const featured = document.getElementById("library-featured");
+    if (!shell || !featured) {
+      return;
+    }
+    if (!shell.hidden) {
+      featured.classList.add("is-loading");
+    }
+    featured.setAttribute("aria-busy", "true");
+    ajax_post("get_library_featured_movie", {offset: offset || 0}, function (ret) {
+      if (ret.code === 0) {
+        render_library_featured_movie(ret);
+      } else {
+        shell.hidden = true;
+        featured.classList.remove("is-loading");
+        featured.setAttribute("aria-busy", "false");
+      }
+    }, true, false);
+  }
+
+  if ('{{ ServerSucess }}' !== 'False') {
+    load_library_featured_movie(0);
   }
 </script>
 <script type="text/javascript">
