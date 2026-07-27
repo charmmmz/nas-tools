@@ -967,6 +967,8 @@ class Media:
                 'orgid': tmdbid,
                 'tmdbid': tmdbid,
                 'title': title,
+                'original_title': info.get("original_title") if typestr == "MOV"
+                                  else info.get("original_name"),
                 'type': typestr,
                 'media_type': media_type,
                 'year': year,

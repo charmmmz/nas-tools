@@ -295,6 +295,22 @@ final class NastoolAPIClient: @unchecked Sendable {
         )
     }
 
+    func fetchLibraryFeaturedMovie(offset: Int) async throws -> LibraryFeaturedMovieResponse {
+        try await postForm(
+            path: "/api/v1/mobile/home/featured",
+            fields: ["offset": String(max(0, offset))]
+        )
+    }
+
+    func addLibraryFeaturedMovieToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/mobile/home/featured/continue",
+            fields: ["item_id": itemID]
+        )
+    }
+
     func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse {
         try await postForm(
             path: "/api/v1/media/detail",

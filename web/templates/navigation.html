@@ -30,6 +30,7 @@
 </head>
 <body class="layout-fluid">
 <div class="page">
+  <div id="nastool-ambient-backdrop" aria-hidden="true"></div>
   <script type="module" src="../static/components/lit-index.js"></script>
   <!-- 解决密码填充问题 -->
   <span hidden><input type="text"><input type="password"></span>
@@ -2464,6 +2465,95 @@
     });
   }
 
+  const NASTOOL_AMBIENT_STORAGE_KEY = "nastoolAmbientBackdrop";
+
+  function normalize_nastool_ambient_url(value) {
+    const raw = String(value || "").trim();
+    if (!raw) {
+      return "";
+    }
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      if (parsed.origin !== window.location.origin || parsed.pathname !== "/tmdb/image") {
+        return "";
+      }
+      return `${parsed.pathname}${parsed.search}`;
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function update_nastool_ambient_context(page) {
+    const layer = document.getElementById("nastool-ambient-backdrop");
+    if (!layer) {
+      return;
+    }
+    const route = String(page || "").replace(/^\/+/, "").split(/[?#]/, 1)[0];
+    layer.classList.toggle(
+      "is-library-home",
+      !route || route === "index" || route === "for_you"
+    );
+  }
+
+  function set_nastool_ambient_backdrop(value, persist=true) {
+    const layer = document.getElementById("nastool-ambient-backdrop");
+    const url = normalize_nastool_ambient_url(value);
+    if (!layer || !url) {
+      return;
+    }
+
+    const requestToken = `${Date.now()}-${Math.random()}`;
+    layer.dataset.pendingToken = requestToken;
+    const preload = new Image();
+    preload.onload = function () {
+      if (layer.dataset.pendingToken !== requestToken) {
+        return;
+      }
+      const applyImage = function () {
+        if (layer.dataset.pendingToken !== requestToken) {
+          return;
+        }
+        layer.style.setProperty(
+          "--nastool-ambient-image",
+          `url("${url.replace(/"/g, "%22")}")`
+        );
+        document.querySelector(".page")?.classList.add("nastool-has-ambient");
+        layer.classList.add("is-visible");
+        requestAnimationFrame(function () {
+          layer.classList.remove("is-changing");
+        });
+      };
+      if (layer.classList.contains("is-visible")) {
+        layer.classList.add("is-changing");
+        window.setTimeout(applyImage, 180);
+      } else {
+        applyImage();
+      }
+    };
+    preload.src = url;
+
+    if (persist) {
+      try {
+        sessionStorage.setItem(NASTOOL_AMBIENT_STORAGE_KEY, url);
+      } catch (error) {
+        // 无可用会话存储时仍保留当前页面的氛围背景。
+      }
+    }
+  }
+
+  function restore_nastool_ambient_backdrop() {
+    try {
+      const saved = sessionStorage.getItem(NASTOOL_AMBIENT_STORAGE_KEY);
+      if (saved) {
+        set_nastool_ambient_backdrop(saved, false);
+      }
+    } catch (error) {
+      // 浏览器禁用会话存储时使用默认页面背景。
+    }
+  }
+
+  restore_nastool_ambient_backdrop();
+
   //导航点击
   function navmenu(page, newflag=false) {
     if (!newflag) {
@@ -2474,6 +2564,7 @@
     sessionStorage.removeItem("CurrentPage");
 
     document.querySelector("#navbar-menu").update_active(page);
+    update_nastool_ambient_context(page);
     $(window).off('scroll');
     page = page.replaceAll(" ", "%20");
     NProgress.start();
@@ -2512,6 +2603,7 @@
             sessionStorage.CurrentPage = e.state.CurrentPage;
           }
           CURRENT_PAGE_URI = e.state.page;
+          update_nastool_ambient_context(e.state.page);
           document.querySelector("#navbar-menu").update_active();
           $(window).off('scroll');
           document.title = e.state.title;

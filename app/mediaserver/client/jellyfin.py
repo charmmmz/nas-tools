@@ -516,7 +516,9 @@ class Jellyfin(_IMediaClient):
             "runtime_ticks": item.get("RunTimeTicks") or 0,
             "is_favorite": bool(user_data.get("IsFavorite")),
             "played": bool(user_data.get("Played")),
-            "playback_position_ticks": user_data.get("PlaybackPositionTicks") or 0
+            "playback_position_ticks": user_data.get("PlaybackPositionTicks") or 0,
+            "last_played_date": user_data.get("LastPlayedDate") or "",
+            "play_count": user_data.get("PlayCount") or 0
         }
 
     def get_playing_sessions(self):

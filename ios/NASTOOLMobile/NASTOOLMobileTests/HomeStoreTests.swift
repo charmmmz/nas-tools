@@ -5,6 +5,118 @@ import XCTest
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
+    func testFeaturedHeroKeepsFixedLoadingHeight() {
+        XCTAssertEqual(HomeFeaturedHeroLayout.height, 330)
+    }
+
+    func testFeaturedStoreRestoresOffsetAndPersistsNextMovie() async {
+        let api = HomeFeaturedAPISpy()
+        api.responses = [
+            makeFeaturedResponse(index: 2, total: 4, title: "大红灯笼高高挂"),
+            makeFeaturedResponse(index: 3, total: 4, title: "霸王别姬")
+        ]
+        let storage = InMemoryHomeFeaturedPositionStorage(offset: 2)
+        let store = HomeFeaturedStore(api: api, positionStorage: storage)
+
+        XCTAssertTrue(store.isLoading)
+
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.offsets, [2])
+        XCTAssertEqual(store.movie?.title, "大红灯笼高高挂")
+        XCTAssertEqual(store.index, 2)
+        XCTAssertEqual(storage.offset, 2)
+        XCTAssertTrue(store.canLoadNext)
+
+        await store.loadNext()
+
+        XCTAssertEqual(api.offsets, [2, 3])
+        XCTAssertEqual(store.movie?.title, "霸王别姬")
+        XCTAssertEqual(store.index, 3)
+        XCTAssertEqual(storage.offset, 3)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertFalse(store.isSwitching)
+    }
+
+    func testFeaturedStoreLoadsInitialMovieOnlyOnce() async {
+        let api = HomeFeaturedAPISpy()
+        api.responses = [
+            makeFeaturedResponse(index: 0, total: 2, title: "The Straight Story")
+        ]
+        let store = HomeFeaturedStore(
+            api: api,
+            positionStorage: InMemoryHomeFeaturedPositionStorage(offset: 0)
+        )
+
+        await store.loadIfNeeded()
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.offsets, [0])
+    }
+
+    func testFeaturedStoreAddsCurrentMovieToContinueWatching() async {
+        let api = HomeFeaturedAPISpy()
+        api.responses = [
+            makeFeaturedResponse(
+                index: 0,
+                total: 2,
+                title: "The Straight Story"
+            )
+        ]
+        let store = HomeFeaturedStore(
+            api: api,
+            positionStorage: InMemoryHomeFeaturedPositionStorage(offset: 0)
+        )
+
+        await store.loadIfNeeded()
+        XCTAssertFalse(store.isCurrentInContinueWatching)
+
+        await store.addCurrentToContinueWatching()
+
+        XCTAssertEqual(api.continueItemIDs, ["featured-0"])
+        XCTAssertTrue(store.isCurrentInContinueWatching)
+        XCTAssertFalse(store.isAddingToContinue)
+    }
+
+    func testFeaturedMovieMapsToExistingMediaDetailSurface() {
+        let movie = LibraryFeaturedMovie(
+            id: "movie-1",
+            tmdbID: "10404",
+            title: "大红灯笼高高挂",
+            year: "1991",
+            overview: "中文简介",
+            genres: ["剧情"],
+            runtimeMinutes: 125,
+            posterPath: "/poster",
+            backdropPath: "/backdrop",
+            ratings: [
+                HomeMediaRating(
+                    source: "tmdb",
+                    label: "TMDB",
+                    value: 7.9,
+                    maxValue: 10,
+                    displayText: "7.9"
+                )
+            ],
+            mediaServerURL: URL(
+                string: "https://emby.example.com/web/index.html#!/item?id=movie-1"
+            )
+        )
+
+        let item = movie.mediaDetailItem
+
+        XCTAssertEqual(item.tmdbID, "10404")
+        XCTAssertEqual(item.mediaType, "MOV")
+        XCTAssertEqual(item.title, "大红灯笼高高挂")
+        XCTAssertEqual(item.voteText, "7.9")
+        XCTAssertEqual(item.backdropPath, "/backdrop")
+        XCTAssertTrue(item.isFavorite)
+        XCTAssertEqual(
+            movie.mediaServerURL?.host,
+            "emby.example.com"
+        )
+    }
+
     func testCompactDetailActionsUseVerticalLayout() {
         XCTAssertEqual(HomeDetailActionLayout.preferred(for: .compact), .vertical)
     }
@@ -608,6 +720,54 @@ private final class HomeAPISpy: HomeAPI, @unchecked Sendable {
     }
 }
 
+private final class HomeFeaturedAPISpy: HomeFeaturedAPI, @unchecked Sendable {
+    var offsets: [Int] = []
+    var continueItemIDs: [String] = []
+    var responses: [LibraryFeaturedMovieResponse] = []
+    var error: Error?
+
+    func fetchLibraryFeaturedMovie(offset: Int) async throws -> LibraryFeaturedMovieResponse {
+        offsets.append(offset)
+        if let error {
+            throw error
+        }
+        return responses[min(offsets.count - 1, responses.count - 1)]
+    }
+
+    func addLibraryFeaturedMovieToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        continueItemIDs.append(itemID)
+        if let error {
+            throw error
+        }
+        return NastoolCommandResponse(
+            code: 0,
+            retcode: nil,
+            success: true,
+            message: nil,
+            msg: "已加入继续播放",
+            retmsg: nil
+        )
+    }
+}
+
+private final class InMemoryHomeFeaturedPositionStorage: HomeFeaturedPositionStorage {
+    var offset: Int
+
+    init(offset: Int) {
+        self.offset = offset
+    }
+
+    func loadOffset() -> Int {
+        offset
+    }
+
+    func saveOffset(_ offset: Int) {
+        self.offset = offset
+    }
+}
+
 private final class InMemoryHomeRegionStorage: HomeRegionStorage {
     var storedRegionCode: String?
 
@@ -618,6 +778,44 @@ private final class InMemoryHomeRegionStorage: HomeRegionStorage {
     func saveRegionCode(_ regionCode: String?) {
         storedRegionCode = regionCode
     }
+}
+
+private func makeFeaturedResponse(
+    index: Int,
+    total: Int,
+    title: String
+) -> LibraryFeaturedMovieResponse {
+    LibraryFeaturedMovieResponse(
+        code: 0,
+        success: true,
+        message: nil,
+        data: LibraryFeaturedMoviePayload(
+            personalized: true,
+            index: index,
+            total: total,
+            item: LibraryFeaturedMovie(
+                id: "featured-\(index)",
+                tmdbID: "\(10404 + index)",
+                title: title,
+                year: "1991",
+                overview: "Overview",
+                genres: ["Drama"],
+                runtimeMinutes: 125,
+                posterPath: "/poster-\(index)",
+                backdropPath: "/backdrop-\(index)",
+                ratings: [
+                    HomeMediaRating(
+                        source: "tmdb",
+                        label: "TMDB",
+                        value: 7.9,
+                        maxValue: 10,
+                        displayText: "7.9"
+                    )
+                ],
+                reason: "Library pick"
+            )
+        )
+    )
 }
 
 private func makeItem(

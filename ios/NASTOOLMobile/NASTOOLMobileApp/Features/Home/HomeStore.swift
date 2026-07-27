@@ -13,6 +13,15 @@ protocol HomeAPI: Sendable {
 
 extension NastoolAPIClient: HomeAPI {}
 
+protocol HomeFeaturedAPI: Sendable {
+    func fetchLibraryFeaturedMovie(offset: Int) async throws -> LibraryFeaturedMovieResponse
+    func addLibraryFeaturedMovieToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse
+}
+
+extension NastoolAPIClient: HomeFeaturedAPI {}
+
 protocol HomeDetailAPI: Sendable {
     func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse
     func searchKeyword(
@@ -79,6 +88,26 @@ extension HomePosterItem {
     }
 }
 
+extension LibraryFeaturedMovie {
+    var mediaDetailItem: MediaDetailItem {
+        MediaDetailItem(
+            tmdbID: tmdbID,
+            mediaType: "MOV",
+            title: title,
+            year: year,
+            posterPath: posterPath,
+            backdropPath: backdropPath,
+            overview: overview,
+            voteText: ratings.first {
+                $0.source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "tmdb"
+            }?.displayText,
+            ratings: ratings,
+            isFavorite: true,
+            rssID: nil
+        )
+    }
+}
+
 struct HomeMediaDetailCacheKey: Hashable {
     let tmdbID: String
     let mediaType: String
@@ -133,6 +162,154 @@ private extension HomeMediaDetail {
             return false
         }
         return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+protocol HomeFeaturedPositionStorage {
+    func loadOffset() -> Int
+    func saveOffset(_ offset: Int)
+}
+
+struct UserDefaultsHomeFeaturedPositionStorage: HomeFeaturedPositionStorage {
+    private let defaults: UserDefaults
+    private let key: String
+
+    init(defaults: UserDefaults = .standard, key: String = "home.library-featured.offset") {
+        self.defaults = defaults
+        self.key = key
+    }
+
+    func loadOffset() -> Int {
+        max(0, defaults.integer(forKey: key))
+    }
+
+    func saveOffset(_ offset: Int) {
+        defaults.set(max(0, offset), forKey: key)
+    }
+}
+
+@MainActor
+@Observable
+final class HomeFeaturedStore {
+    private let api: HomeFeaturedAPI
+    private let positionStorage: HomeFeaturedPositionStorage
+    private var didAttemptInitialLoad = false
+    private var continueWatchingItemIDs = Set<String>()
+
+    private(set) var movie: LibraryFeaturedMovie?
+    private(set) var index = 0
+    private(set) var total = 0
+    private(set) var personalized = false
+    private(set) var isLoading = true
+    private(set) var isSwitching = false
+    private(set) var isAddingToContinue = false
+    private(set) var errorMessage: String?
+
+    init(
+        api: HomeFeaturedAPI,
+        positionStorage: HomeFeaturedPositionStorage = UserDefaultsHomeFeaturedPositionStorage()
+    ) {
+        self.api = api
+        self.positionStorage = positionStorage
+    }
+
+    var canLoadNext: Bool {
+        total > 1 && !isLoading
+    }
+
+    var isCurrentInContinueWatching: Bool {
+        guard let movie else {
+            return false
+        }
+        return movie.playbackPositionTicks > 0
+            || continueWatchingItemIDs.contains(movie.id)
+    }
+
+    func loadIfNeeded() async {
+        guard !didAttemptInitialLoad else {
+            return
+        }
+        didAttemptInitialLoad = true
+        await load(offset: positionStorage.loadOffset())
+    }
+
+    func reloadCurrent() async {
+        didAttemptInitialLoad = true
+        await load(offset: index)
+    }
+
+    func loadNext() async {
+        guard canLoadNext else {
+            return
+        }
+        await load(offset: index + 1)
+    }
+
+    func addCurrentToContinueWatching() async {
+        guard let movie,
+              !isAddingToContinue,
+              !isCurrentInContinueWatching else {
+            return
+        }
+        isAddingToContinue = true
+        defer {
+            isAddingToContinue = false
+        }
+        do {
+            let response = try await api.addLibraryFeaturedMovieToContinue(
+                itemID: movie.id
+            )
+            guard response.isSuccess else {
+                errorMessage = response.message
+                    ?? response.msg
+                    ?? response.retmsg
+                    ?? "Failed to add to Continue Watching."
+                return
+            }
+            continueWatchingItemIDs.insert(movie.id)
+            errorMessage = nil
+        } catch {
+            if error is CancellationError {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func load(offset: Int) async {
+        guard !isLoading || movie == nil else {
+            return
+        }
+
+        isLoading = true
+        isSwitching = movie != nil
+        defer {
+            isLoading = false
+            isSwitching = false
+        }
+
+        do {
+            let response = try await api.fetchLibraryFeaturedMovie(offset: max(0, offset))
+            guard response.code == 0 else {
+                errorMessage = response.message ?? "Library recommendation failed."
+                return
+            }
+
+            personalized = response.data.personalized
+            index = max(0, response.data.index)
+            total = max(0, response.data.total)
+            movie = response.data.item
+            positionStorage.saveOffset(index)
+            errorMessage = nil
+        } catch {
+            if error is CancellationError {
+                return
+            }
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

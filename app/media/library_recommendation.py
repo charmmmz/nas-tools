@@ -4,7 +4,9 @@ import datetime
 import hashlib
 import json
 import math
+import threading
 import time
+from collections import OrderedDict
 from urllib.parse import quote
 
 import log
@@ -19,9 +21,60 @@ LIBRARY_RECOMMENDATION_CACHE_TYPE = "LibraryRecommendationCache"
 LIBRARY_RECOMMENDATION_POOL_SIZE = 20
 LIBRARY_RECOMMENDATION_HISTORY_DAYS = 14
 LIBRARY_RECOMMENDATION_DETAIL_TTL = 7 * 24 * 60 * 60
+LIBRARY_RECOMMENDATION_DETAIL_CACHE_SIZE = 256
+LIBRARY_RECOMMENDATION_DETAIL_VERSION = 3
+LIBRARY_RECOMMENDATION_ALGORITHM_VERSION = 3
+
+GENERIC_TASTE_GENRES = {
+    "drama",
+    "剧情",
+    "剧情片"
+}
+
+GENRE_REASON_LABELS = {
+    "action": "动作片",
+    "adventure": "冒险片",
+    "animation": "动画片",
+    "comedy": "喜剧片",
+    "crime": "犯罪片",
+    "documentary": "纪录片",
+    "family": "家庭片",
+    "fantasy": "奇幻片",
+    "history": "历史片",
+    "horror": "恐怖片",
+    "music": "音乐片",
+    "mystery": "悬疑片",
+    "romance": "爱情片",
+    "science fiction": "科幻片",
+    "sci-fi": "科幻片",
+    "thriller": "惊悚片",
+    "war": "战争片",
+    "western": "西部片",
+    "动作": "动作片",
+    "冒险": "冒险片",
+    "动画": "动画片",
+    "喜剧": "喜剧片",
+    "犯罪": "犯罪片",
+    "纪录": "纪录片",
+    "纪录片": "纪录片",
+    "家庭": "家庭片",
+    "奇幻": "奇幻片",
+    "历史": "历史片",
+    "恐怖": "恐怖片",
+    "音乐": "音乐片",
+    "悬疑": "悬疑片",
+    "爱情": "爱情片",
+    "科幻": "科幻片",
+    "惊悚": "惊悚片",
+    "战争": "战争片",
+    "西部": "西部片"
+}
 
 
 class LibraryRecommendationCache:
+    _detail_memory = OrderedDict()
+    _detail_lock = threading.RLock()
+
     def __init__(self, dict_helper=None, now=None):
         self._dict_helper = dict_helper or DictHelper()
         self._now = now or time.time
@@ -56,22 +109,49 @@ class LibraryRecommendationCache:
         )
 
     def get_detail(self, server_type, item_id):
-        payload = self.__get("detail:%s:%s" % (server_type, item_id))
-        if not isinstance(payload, dict):
-            return None
-        expires_at = payload.get("expires_at")
-        if expires_at and float(expires_at) <= self._now():
-            return None
-        detail = payload.get("detail")
-        return detail if isinstance(detail, dict) else None
+        cache_key = (
+            LIBRARY_RECOMMENDATION_DETAIL_VERSION,
+            str(server_type or ""),
+            str(item_id or "")
+        )
+        with self._detail_lock:
+            payload = self._detail_memory.get(cache_key)
+            if not isinstance(payload, dict):
+                return None
+            expires_at = payload.get("expires_at")
+            if expires_at and float(expires_at) <= self._now():
+                self._detail_memory.pop(cache_key, None)
+                return None
+            detail = payload.get("detail")
+            if not isinstance(detail, dict):
+                self._detail_memory.pop(cache_key, None)
+                return None
+            self._detail_memory.move_to_end(cache_key)
+            return detail
 
     def set_detail(self, server_type, item_id, detail):
         if not isinstance(detail, dict) or not detail:
             return False
-        return self.__set("detail:%s:%s" % (server_type, item_id), {
-            "expires_at": int(self._now()) + LIBRARY_RECOMMENDATION_DETAIL_TTL,
-            "detail": detail
-        })
+        cache_key = (
+            LIBRARY_RECOMMENDATION_DETAIL_VERSION,
+            str(server_type or ""),
+            str(item_id or "")
+        )
+        with self._detail_lock:
+            self._detail_memory[cache_key] = {
+                "expires_at": int(self._now()) + LIBRARY_RECOMMENDATION_DETAIL_TTL,
+                "detail": detail
+            }
+            self._detail_memory.move_to_end(cache_key)
+            while len(self._detail_memory) \
+                    > LIBRARY_RECOMMENDATION_DETAIL_CACHE_SIZE:
+                self._detail_memory.popitem(last=False)
+        return True
+
+    @classmethod
+    def clear_detail_memory(cls):
+        with cls._detail_lock:
+            cls._detail_memory.clear()
 
     def __get(self, key):
         value = self._dict_helper.get(LIBRARY_RECOMMENDATION_CACHE_TYPE, key)
@@ -122,6 +202,8 @@ class LibraryRecommendationService:
 
         if not isinstance(daily, dict) \
                 or not daily.get("items") \
+                or daily.get("algorithm_version") \
+                != LIBRARY_RECOMMENDATION_ALGORITHM_VERSION \
                 or daily.get("library_version") != library_version:
             try:
                 source = self._media_server.get_library_recommendation_data(
@@ -145,11 +227,15 @@ class LibraryRecommendationService:
                 item for item in ranked
                 if str(item.get("id")) not in recent_ids
             ]
-            pool = (unseen or ranked)[:self._pool_size]
+            pool = self.__balanced_pool(
+                unseen or ranked,
+                self._pool_size
+            )
             if not pool:
                 return {"code": 1, "msg": "媒体库中暂时没有符合条件的未看电影"}
             daily = {
                 "personalized": personalized,
+                "algorithm_version": LIBRARY_RECOMMENDATION_ALGORITHM_VERSION,
                 "library_version": library_version,
                 "items": pool
             }
@@ -169,6 +255,11 @@ class LibraryRecommendationService:
             item = items[index]
             detail = self.__enrich_item(server_type=server_type, item=item)
             if detail and detail.get("backdrop"):
+                detail = dict(detail)
+                detail["media_server"] = server_type.lower()
+                detail["media_server_url"] = self.__media_server_item_url(
+                    item.get("id")
+                )
                 return {
                     "code": 0,
                     "personalized": bool(daily.get("personalized")),
@@ -195,13 +286,15 @@ class LibraryRecommendationService:
             taste_score, taste_genre = self.__taste_score(genres, taste)
             recent = self.__recent_score(item.get("date_created"), now)
             favorite = 1.0 if item.get("is_favorite") else 0.0
+            in_progress = self.__is_in_progress(item)
             exploration = self.__stable_random(seed, item.get("id"))
             score = (
-                quality * 0.35
-                + taste_score * 0.25
-                + recent * 0.20
+                quality * 0.33
+                + taste_score * 0.24
+                + recent * 0.19
                 + favorite * 0.10
-                + exploration * 0.10
+                + in_progress * 0.06
+                + exploration * 0.08
             )
             result = dict(item)
             result.update({
@@ -211,7 +304,8 @@ class LibraryRecommendationService:
                     taste_score=taste_score,
                     taste_genre=taste_genre,
                     recent=recent,
-                    favorite=bool(favorite)
+                    favorite=bool(favorite),
+                    in_progress=bool(in_progress)
                 )
             })
             ranked.append(result)
@@ -220,16 +314,53 @@ class LibraryRecommendationService:
             key=lambda item: (-item.get("score", 0), str(item.get("id") or ""))
         )
 
+    @classmethod
+    def __balanced_pool(cls, items, limit):
+        """
+        每四个推荐最多安排一个未完成影片，避免续播条目淹没正常未看推荐。
+        """
+        limit = max(1, int(limit or 1))
+        fresh = [
+            item for item in items or []
+            if not cls.__is_in_progress(item)
+        ]
+        in_progress = [
+            item for item in items or []
+            if cls.__is_in_progress(item)
+        ]
+        if not fresh or not in_progress:
+            return (fresh or in_progress)[:limit]
+
+        pool = []
+        fresh_index = 0
+        progress_index = 0
+        while len(pool) < limit \
+                and (fresh_index < len(fresh)
+                     or progress_index < len(in_progress)):
+            for _ in range(3):
+                if fresh_index >= len(fresh) or len(pool) >= limit:
+                    break
+                pool.append(fresh[fresh_index])
+                fresh_index += 1
+            if progress_index < len(in_progress) and len(pool) < limit:
+                pool.append(in_progress[progress_index])
+                progress_index += 1
+            if fresh_index >= len(fresh):
+                while progress_index < len(in_progress) \
+                        and len(pool) < limit:
+                    pool.append(in_progress[progress_index])
+                    progress_index += 1
+            if progress_index >= len(in_progress):
+                while fresh_index < len(fresh) and len(pool) < limit:
+                    pool.append(fresh[fresh_index])
+                    fresh_index += 1
+        return pool
+
     @staticmethod
     def __is_candidate(item):
         if not isinstance(item, dict):
             return False
         if item.get("played"):
-            return False
-        try:
-            if int(item.get("playback_position_ticks") or 0) > 0:
-                return False
-        except (TypeError, ValueError):
             return False
         return bool(
             item.get("id")
@@ -237,6 +368,15 @@ class LibraryRecommendationService:
             and item.get("overview")
             and item.get("tmdbid")
         )
+
+    @staticmethod
+    def __is_in_progress(item):
+        try:
+            return 1.0 if int(
+                item.get("playback_position_ticks") or 0
+            ) > 0 else 0.0
+        except (AttributeError, TypeError, ValueError):
+            return 0.0
 
     @staticmethod
     def __quality_score(item):
@@ -277,11 +417,15 @@ class LibraryRecommendationService:
 
     @staticmethod
     def __taste_score(genres, taste):
-        matches = [
-            (taste.get(genre, 0.0), genre)
-            for genre in genres or []
-            if taste.get(genre, 0.0) > 0
-        ]
+        matches = []
+        for genre in genres or []:
+            value = taste.get(genre, 0.0)
+            if value <= 0:
+                continue
+            normalized = str(genre).strip().lower()
+            if normalized in GENERIC_TASTE_GENRES:
+                value *= 0.35
+            matches.append((value, genre))
         if not matches:
             return 0.0, ""
         matches.sort(reverse=True)
@@ -315,19 +459,23 @@ class LibraryRecommendationService:
         return int.from_bytes(digest[:8], "big") / float(2 ** 64 - 1)
 
     @staticmethod
-    def __reason(quality, taste_score, taste_genre, recent, favorite):
-        reasons = []
+    def __reason(quality, taste_score, taste_genre, recent, favorite,
+                 in_progress):
+        if in_progress:
+            return "继续看完"
         if favorite:
-            reasons.append("收藏未看")
+            return "收藏未看"
         if taste_score >= 0.55 and taste_genre:
-            reasons.append("因为你常看%s" % taste_genre)
+            label = GENRE_REASON_LABELS.get(
+                str(taste_genre).strip().lower(),
+                str(taste_genre).strip()
+            )
+            return "因为你常看%s" % label
         if recent >= 0.75:
-            reasons.append("最近入库")
+            return "最近入库"
         if quality >= 0.72:
-            reasons.append("高分未看")
-        if not reasons:
-            reasons.append("馆内精选")
-        return " · ".join(reasons[:2])
+            return "高分未看"
+        return "馆内精选"
 
     def __enrich_item(self, server_type, item):
         cached = self._cache.get_detail(server_type, item.get("id"))
@@ -335,6 +483,8 @@ class LibraryRecommendationService:
             detail = dict(cached)
             detail["reason"] = item.get("reason") or detail.get("reason")
             detail["score"] = item.get("score")
+            detail["played"] = bool(item.get("played"))
+            detail["playback_position_ticks"] = self.__position_ticks(item)
             return detail
 
         tmdbid = item.get("tmdbid")
@@ -347,12 +497,28 @@ class LibraryRecommendationService:
             log.warn("【LibraryRecommend】补充TMDB详情失败，ID=%s：%s" % (tmdbid, err))
             tmdb_info = {}
 
+        original_info = {}
+        original_language = str(tmdb_info.get("original_language") or "").strip()
+        if original_language:
+            try:
+                original_info = self._media.get_tmdb_info(
+                    mtype=MediaType.MOVIE,
+                    tmdbid=tmdbid,
+                    language=original_language,
+                    chinese=False
+                ) or {}
+            except Exception as err:
+                log.warn(
+                    "【LibraryRecommend】补充原语言TMDB详情失败，ID=%s，语言=%s：%s"
+                    % (tmdbid, original_language, err)
+                )
+
         poster = self.__tmdb_image(
-            tmdb_info.get("poster_path"),
+            tmdb_info.get("poster_path") or original_info.get("poster_path"),
             TMDB_IMAGE_W500_URL
         )
         backdrop = self.__tmdb_image(
-            tmdb_info.get("backdrop_path"),
+            tmdb_info.get("backdrop_path") or original_info.get("backdrop_path"),
             TMDB_IMAGE_ORIGINAL_URL
         )
         imdbid = item.get("imdbid") \
@@ -392,11 +558,21 @@ class LibraryRecommendationService:
             "id": str(item.get("id")),
             "tmdbid": tmdbid,
             "imdbid": imdbid,
-            "title": item.get("title"),
-            "original_title": item.get("original_title") or "",
+            "title": tmdb_info.get("original_title")
+                     or original_info.get("title")
+                     or item.get("original_title")
+                     or item.get("title"),
+            "original_title": tmdb_info.get("original_title")
+                              or item.get("original_title")
+                              or "",
             "year": item.get("year") or "",
-            "overview": item.get("overview") or tmdb_info.get("overview") or "",
-            "genres": item.get("genres") or [],
+            "overview": original_info.get("overview")
+                        or tmdb_info.get("overview")
+                        or item.get("overview")
+                        or "",
+            "genres": self.__genre_names(original_info.get("genres"))
+                      or self.__genre_names(tmdb_info.get("genres"))
+                      or self.__genre_names(item.get("genres")),
             "runtime_minutes": runtime_minutes,
             "poster": poster,
             "backdrop": backdrop,
@@ -405,6 +581,8 @@ class LibraryRecommendationService:
             "ratings": ratings,
             "reason": item.get("reason"),
             "score": item.get("score"),
+            "played": bool(item.get("played")),
+            "playback_position_ticks": self.__position_ticks(item),
             "detail_route": "media_detail?type=MOV&id=%s" % tmdbid,
             "tmdb_url": tmdb_url
         }
@@ -424,6 +602,22 @@ class LibraryRecommendationService:
         except Exception:
             return ""
 
+    def __media_server_item_url(self, item_id):
+        if not hasattr(self._media_server, "get_web_item_url"):
+            return ""
+        try:
+            return self._media_server.get_web_item_url(item_id) or ""
+        except Exception as err:
+            log.warn("【LibraryRecommend】生成媒体服务器详情地址失败：%s" % err)
+            return ""
+
+    @staticmethod
+    def __position_ticks(item):
+        try:
+            return max(0, int(item.get("playback_position_ticks") or 0))
+        except (AttributeError, TypeError, ValueError):
+            return 0
+
     @staticmethod
     def __tmdb_image(path, template):
         if not path:
@@ -437,3 +631,14 @@ class LibraryRecommendationService:
         if not url:
             return ""
         return "/tmdb/image?url=%s" % quote(url, safe="")
+
+    @staticmethod
+    def __genre_names(genres):
+        names = []
+        for genre in genres or []:
+            if isinstance(genre, dict) or hasattr(genre, "get"):
+                genre = genre.get("name")
+            name = str(genre or "").strip()
+            if name:
+                names.append(name)
+        return names

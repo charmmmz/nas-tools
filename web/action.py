@@ -29,6 +29,7 @@ from app.media import Category, Media, Bangumi, DouBan, Trakt
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.detail_cache import MobileMediaDetailCache
 from app.media.library_recommendation import LibraryRecommendationService
+from app.media.for_you import ForYouService
 from app.media.recommendation import RecommendationService
 from app.media.tmdb_release_cache import TMDBReleaseDatesCache
 from app.media.upnext import UpNextService
@@ -197,6 +198,12 @@ class WebAction:
             "get_library_playhistory": self.get_library_playhistory,
             "get_mediaserver_users": self.get_mediaserver_users,
             "get_library_featured_movie": self.get_library_featured_movie,
+            "get_for_you": self.get_for_you,
+            "hide_for_you_item": self.hide_for_you_item,
+            "undo_for_you_feedback": self.undo_for_you_feedback,
+            "add_library_featured_to_continue":
+                self.add_library_featured_to_continue,
+            "get_mobile_library_featured": self.get_mobile_library_featured,
             "get_search_history": self.get_search_history,
             "delete_search_history": self.delete_search_history,
             "get_search_result": self.get_search_result,
@@ -3811,6 +3818,87 @@ class WebAction:
             offset=data.get("offset")
         )
 
+    @staticmethod
+    def get_for_you(data=None):
+        """
+        获取“为你推荐”页的分区内容。
+        """
+        data = data or {}
+        user_id = WebAction.__recommendation_user_id()
+        return ForYouService().get_page(
+            user_id=user_id,
+            limit=data.get("limit")
+        )
+
+    @staticmethod
+    def hide_for_you_item(data=None):
+        """
+        记录不感兴趣反馈，并返回短时可撤销令牌。
+        """
+        data = data or {}
+        return ForYouService().hide(
+            user_id=WebAction.__recommendation_user_id(),
+            item_key=data.get("item_key"),
+            section=data.get("section")
+        )
+
+    @staticmethod
+    def undo_for_you_feedback(data=None):
+        """
+        撤销最近一次不感兴趣反馈。
+        """
+        data = data or {}
+        return ForYouService().undo(
+            user_id=WebAction.__recommendation_user_id(),
+            token=data.get("undo_token")
+        )
+
+    @staticmethod
+    def __recommendation_user_id():
+        media_config = Config().get_config("media") or {}
+        server_type = str(
+            media_config.get("media_server") or "emby"
+        ).lower()
+        server_config = Config().get_config(server_type) or {}
+        return server_config.get("recommendation_user_id")
+
+    @staticmethod
+    def add_library_featured_to_continue(data=None):
+        """
+        将首页推荐电影加入所选Emby用户的继续播放。
+        """
+        data = data or {}
+        media_config = Config().get_config("media") or {}
+        server_type = str(
+            media_config.get("media_server") or "emby"
+        ).lower()
+        if server_type != "emby":
+            return {"code": 1, "msg": "只有Emby支持加入继续播放"}
+        server_config = Config().get_config("emby") or {}
+        user_id = server_config.get("recommendation_user_id")
+        if not user_id:
+            return {"code": 1, "msg": "请先在Emby设置中选择电影推荐用户"}
+        return MediaServer().add_to_continue_watching(
+            user_id=user_id,
+            item_id=data.get("item_id")
+        )
+
+    @staticmethod
+    def get_mobile_library_featured(data=None):
+        """
+        获取移动端首页馆内电影推荐。
+        """
+        result = WebAction.get_library_featured_movie(data)
+        if result.get("code") != 0:
+            return result
+        return {
+            "code": 0,
+            "personalized": bool(result.get("personalized")),
+            "index": result.get("index") or 0,
+            "total": result.get("total") or 0,
+            "item": result.get("data") or {}
+        }
+
     def get_search_result(self, data=None):
         """
         查询所有搜索结果
@@ -4088,15 +4176,30 @@ class WebAction:
         medias = WebUtils.search_media_infos(keyword=keyword,
                                              source=source,
                                              page=1)
-        return {
-            "code": 0,
-            "result": WebUtils.build_media_search_suggestions(
-                medias=medias,
-                keyword=keyword,
-                source=source,
-                limit=limit
-            )
-        }
+        suggestions = WebUtils.build_media_search_suggestions(
+            medias=medias,
+            keyword=keyword,
+            source=source,
+            limit=limit
+        )
+        if suggestions:
+            try:
+                mediaserver = MediaServer()
+                for suggestion in suggestions:
+                    media_id = suggestion.get("tmdbid")
+                    tmdbid = media_id if str(media_id or "").isdigit() else None
+                    suggestion["in_library"] = bool(
+                        mediaserver.check_item_exists(
+                            title=suggestion.get("title"),
+                            year=suggestion.get("year"),
+                            tmdbid=tmdbid
+                        )
+                    )
+            except Exception as err:
+                log.warning("【SearchSuggestion】查询媒体库状态失败：%s" % err)
+                for suggestion in suggestions:
+                    suggestion["in_library"] = False
+        return {"code": 0, "result": suggestions}
 
     @staticmethod
     def get_movie_rss_list(data=None):

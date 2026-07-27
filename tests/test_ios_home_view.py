@@ -8,6 +8,37 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 class IOSHomeViewSourceTest(TestCase):
+    def test_featured_hero_opens_emby_item_url(self):
+        home_view = (
+            ROOT_DIR
+            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("movie.mediaServerURL", home_view)
+        self.assertIn('"Emby",', home_view)
+        self.assertIn('systemImage: "play.rectangle.fill"', home_view)
+        self.assertIn("onOpenMediaServer", home_view)
+
+    def test_featured_hero_adds_movie_to_continue_watching(self):
+        home_view = (
+            ROOT_DIR
+            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+        ).read_text(encoding="utf-8")
+        api_client = (
+            ROOT_DIR
+            / "ios/NASTOOLMobile/NASTOOLMobileApp/API/NastoolAPIClient.swift"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("onAddToContinue", home_view)
+        self.assertIn('"plus"', home_view)
+        self.assertIn('"checkmark"', home_view)
+        self.assertIn("HStack(spacing: 0)", home_view)
+        self.assertIn(".frame(width: 1, height: 20)", home_view)
+        self.assertIn(
+            'path: "/api/v1/mobile/home/featured/continue"',
+            api_client
+        )
+
     def test_detail_rating_badges_open_urls_explicitly(self):
         home_view = (
             ROOT_DIR

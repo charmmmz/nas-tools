@@ -681,6 +681,139 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.data.filter, .trakt)
     }
 
+    func testFetchLibraryFeaturedMoviePostsOffsetAndDecodesOriginalLanguageItem() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home/featured")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "offset=2"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "personalized": true,
+                "index": 2,
+                "total": 20,
+                "item": {
+                  "id": "movie-1",
+                  "tmdbid": 10404,
+                  "imdbid": "tt0101640",
+                  "title": "大红灯笼高高挂",
+                  "original_title": "大红灯笼高高挂",
+                  "year": 1991,
+                  "overview": "改编自苏童小说《妻妾成群》。",
+                  "genres": ["剧情"],
+                  "runtime_minutes": 125,
+                  "poster_proxy": "/tmdb/image?url=poster",
+                  "backdrop_proxy": "/tmdb/image?url=backdrop",
+                  "reason": "因为你常看剧情 · 高分未看",
+                  "playback_position_ticks": 123456,
+                  "ratings": [
+                    {
+                      "source": "tmdb",
+                      "label": "TMDB",
+                      "value": 7.9,
+                      "max": 10,
+                      "display": "7.9",
+                      "url": "https://www.themoviedb.org/movie/10404"
+                    }
+                  ],
+                  "tmdb_url": "https://www.themoviedb.org/movie/10404",
+                  "media_server_url": "https://emby.example.com/web/index.html#!/item?id=movie-1&serverId=server-1"
+                }
+              }
+            }
+            """.utf8)
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchLibraryFeaturedMovie(offset: 2)
+
+        XCTAssertTrue(response.data.personalized)
+        XCTAssertEqual(response.data.index, 2)
+        XCTAssertEqual(response.data.total, 20)
+        XCTAssertEqual(response.data.item.tmdbID, "10404")
+        XCTAssertEqual(response.data.item.title, "大红灯笼高高挂")
+        XCTAssertEqual(response.data.item.year, "1991")
+        XCTAssertEqual(response.data.item.genres, ["剧情"])
+        XCTAssertEqual(response.data.item.ratings.first?.url?.absoluteString,
+                       "https://www.themoviedb.org/movie/10404")
+        XCTAssertEqual(
+            response.data.item.mediaServerURL?.absoluteString,
+            "https://emby.example.com/web/index.html#!/item?id=movie-1&serverId=server-1"
+        )
+        XCTAssertEqual(response.data.item.playbackPositionTicks, 123456)
+    }
+
+    func testAddLibraryFeaturedMovieToContinuePostsItemID() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(
+                request.url?.path,
+                "/api/v1/mobile/home/featured/continue"
+            )
+            XCTAssertEqual(
+                String(
+                    data: try requestBodyData(from: request),
+                    encoding: .utf8
+                ),
+                "item_id=movie-1"
+            )
+            let data = Data(
+                """
+                {"code":0,"added":true,"msg":"已加入继续播放"}
+                """.utf8
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.addLibraryFeaturedMovieToContinue(
+            itemID: "movie-1"
+        )
+
+        XCTAssertTrue(response.isSuccess)
+    }
+
     func testFetchHomeMediaDetailPostsMediaDetailEndpoint() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]

@@ -1,10 +1,11 @@
 import SwiftUI
 import UIKit
 
-typealias HomeViewAPI = HomeAPI & HomeDetailAPI & PlaybackAPI
+typealias HomeViewAPI = HomeAPI & HomeFeaturedAPI & HomeDetailAPI & PlaybackAPI
 
 struct HomeView: View {
     @State private var store: HomeStore
+    @State private var featuredStore: HomeFeaturedStore
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
     @State private var selectedItem: MediaDetailItem?
@@ -21,6 +22,7 @@ struct HomeView: View {
         onAmbientPosterPathsChange: @escaping ([String]) -> Void = { _ in }
     ) {
         _store = State(initialValue: HomeStore(api: api))
+        _featuredStore = State(initialValue: HomeFeaturedStore(api: api))
         _playbackStore = State(initialValue: PlaybackStore(api: api))
         self.detailAPI = api
         self.imageBaseURL = imageBaseURL
@@ -30,6 +32,47 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if !playbackStore.sessions.isEmpty {
+                    CurrentPlaybackSection(
+                        sessions: playbackStore.sessions,
+                        imageBaseURL: imageBaseURL
+                    )
+                    .padding(.horizontal)
+                }
+
+                if featuredStore.movie != nil || featuredStore.isLoading {
+                    HomeFeaturedSection(
+                        movie: featuredStore.movie,
+                        personalized: featuredStore.personalized,
+                        isLoading: featuredStore.isLoading,
+                        isSwitching: featuredStore.isSwitching,
+                        canLoadNext: featuredStore.canLoadNext,
+                        isAddingToContinue: featuredStore.isAddingToContinue,
+                        isInContinueWatching:
+                            featuredStore.isCurrentInContinueWatching,
+                        imageBaseURL: imageBaseURL,
+                        onShowDetails: { movie in
+                            selectedDetailDetent = .medium
+                            selectedItem = movie.mediaDetailItem
+                        },
+                        onOpenMediaServer: { url in
+                            UIApplication.shared.open(url, options: [:])
+                        },
+                        onAddToContinue: {
+                            Task {
+                                await featuredStore
+                                    .addCurrentToContinueWatching()
+                            }
+                        },
+                        onLoadNext: {
+                            Task {
+                                await featuredStore.loadNext()
+                            }
+                        }
+                    )
+                    .padding(.horizontal)
+                }
+
                 HomeHeader(
                     groupSelection: groupSelection,
                     filterSelection: filterSelection,
@@ -40,14 +83,6 @@ struct HomeView: View {
                         isShowingRegionSheet = true
                     }
                 )
-
-                if !playbackStore.sessions.isEmpty {
-                    CurrentPlaybackSection(
-                        sessions: playbackStore.sessions,
-                        imageBaseURL: imageBaseURL
-                    )
-                    .padding(.horizontal)
-                }
 
                 if let errorMessage = store.errorMessage {
                     Text(errorMessage)
@@ -116,13 +151,21 @@ struct HomeView: View {
         .refreshable {
             await store.loadInitial()
             await playbackStore.load()
+            await featuredStore.reloadCurrent()
         }
         .task {
             await store.loadIfNeeded()
             reportAmbientPosterPaths()
             await playbackStore.load()
         }
+        .task {
+            await featuredStore.loadIfNeeded()
+            reportAmbientPosterPaths()
+        }
         .onChange(of: store.items) { _, _ in
+            reportAmbientPosterPaths()
+        }
+        .onChange(of: featuredStore.movie) { _, _ in
             reportAmbientPosterPaths()
         }
         .sheet(isPresented: $isShowingRegionSheet) {
@@ -196,7 +239,15 @@ struct HomeView: View {
     }
 
     private func reportAmbientPosterPaths() {
-        onAmbientPosterPathsChange(HomeAmbientPosterPaths.paths(from: store.items))
+        var paths: [String] = []
+        if let backdropPath = featuredStore.movie?.backdropPath {
+            paths.append(backdropPath)
+        }
+        if let posterPath = featuredStore.movie?.posterPath {
+            paths.append(posterPath)
+        }
+        paths.append(contentsOf: HomeAmbientPosterPaths.paths(from: store.items))
+        onAmbientPosterPathsChange(paths)
     }
 }
 
@@ -367,6 +418,299 @@ enum PlaybackDisplay {
             return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
         }
         return String(format: "%d:%02d", minutes, remainingSeconds)
+    }
+}
+
+enum HomeFeaturedHeroLayout {
+    static let height: CGFloat = 330
+}
+
+private struct HomeFeaturedSection: View {
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+
+    let movie: LibraryFeaturedMovie?
+    let personalized: Bool
+    let isLoading: Bool
+    let isSwitching: Bool
+    let canLoadNext: Bool
+    let isAddingToContinue: Bool
+    let isInContinueWatching: Bool
+    let imageBaseURL: URL?
+    let onShowDetails: (LibraryFeaturedMovie) -> Void
+    let onOpenMediaServer: (URL) -> Void
+    let onAddToContinue: () -> Void
+    let onLoadNext: () -> Void
+
+    var body: some View {
+        ZStack {
+            if let movie {
+                HomeFeaturedHero(
+                    movie: movie,
+                    personalized: personalized,
+                    canLoadNext: canLoadNext,
+                    isAddingToContinue: isAddingToContinue,
+                    isInContinueWatching: isInContinueWatching,
+                    imageBaseURL: imageBaseURL,
+                    onShowDetails: {
+                        onShowDetails(movie)
+                    },
+                    onOpenMediaServer: {
+                        if let url = movie.mediaServerURL {
+                            onOpenMediaServer(url)
+                        }
+                    },
+                    onAddToContinue: onAddToContinue,
+                    onLoadNext: onLoadNext
+                )
+                .id(movie.id)
+                .transition(.opacity.combined(with: .scale(scale: 0.995)))
+                .opacity(isSwitching ? 0.46 : 1)
+                .scaleEffect(isSwitching ? 0.995 : 1)
+                .allowsHitTesting(!isSwitching)
+            } else {
+                HomeFeaturedSkeleton()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: HomeFeaturedHeroLayout.height)
+        .animation(
+            accessibilityReduceMotion ? nil : .easeInOut(duration: 0.28),
+            value: movie?.id
+        )
+        .animation(
+            accessibilityReduceMotion ? nil : .easeInOut(duration: 0.2),
+            value: isSwitching
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(movie == nil && isLoading ? "Loading library recommendation" : "Library recommendation")
+    }
+}
+
+private struct HomeFeaturedHero: View {
+    let movie: LibraryFeaturedMovie
+    let personalized: Bool
+    let canLoadNext: Bool
+    let isAddingToContinue: Bool
+    let isInContinueWatching: Bool
+    let imageBaseURL: URL?
+    let onShowDetails: () -> Void
+    let onOpenMediaServer: () -> Void
+    let onAddToContinue: () -> Void
+    let onLoadNext: () -> Void
+
+    private var ratingBadges: [HomeDetailRatingBadge] {
+        HomeDetailRating.badges(for: movie.mediaDetailItem, limit: 3)
+    }
+
+    private var facts: String {
+        var values: [String] = []
+        if let year = movie.year?.nilIfEmpty {
+            values.append(year)
+        }
+        values.append(contentsOf: movie.genres.prefix(2))
+        if movie.runtimeMinutes > 0 {
+            values.append("\(movie.runtimeMinutes) min")
+        }
+        return values.joined(separator: " · ")
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            HomeRemoteImage(
+                path: movie.backdropPath ?? movie.posterPath,
+                baseURL: imageBaseURL,
+                contentMode: .fill
+            )
+
+            LinearGradient(
+                colors: [
+                    .black.opacity(0.22),
+                    .black.opacity(0.58),
+                    .black.opacity(0.94)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            LinearGradient(
+                colors: [
+                    .black.opacity(0.88),
+                    .black.opacity(0.34),
+                    .clear
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text(personalized ? "FOR YOU" : "LIBRARY PICK")
+                    .font(.caption2.weight(.bold))
+                    .tracking(1.4)
+                    .foregroundStyle(.white.opacity(0.76))
+
+                Text(movie.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                if let reason = movie.reason?.nilIfEmpty {
+                    Text(reason)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(.blue.opacity(0.72), in: Capsule())
+                        .lineLimit(1)
+                }
+
+                if !facts.isEmpty {
+                    Text(facts)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.76))
+                        .lineLimit(1)
+                }
+
+                if let overview = movie.overview?.nilIfEmpty {
+                    Text(overview)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.84))
+                        .lineLimit(2)
+                }
+
+                if !ratingBadges.isEmpty {
+                    HomeRatingFlowLayout(spacing: 7) {
+                        ForEach(ratingBadges) { badge in
+                            HomeDetailRatingBadgeView(badge: badge)
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button("Details", action: onShowDetails)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.white)
+                        .foregroundStyle(.black)
+
+                    if movie.mediaServerURL != nil {
+                        HStack(spacing: 0) {
+                            Button(action: onOpenMediaServer) {
+                                Label(
+                                    "Emby",
+                                    systemImage: "play.rectangle.fill"
+                                )
+                                .padding(.horizontal, 12)
+                                .frame(height: 34)
+                            }
+                            .buttonStyle(.plain)
+
+                            Rectangle()
+                                .fill(.white.opacity(0.34))
+                                .frame(width: 1, height: 20)
+
+                            Button(action: onAddToContinue) {
+                                Group {
+                                    if isAddingToContinue {
+                                        ProgressView()
+                                            .tint(.white)
+                                    } else {
+                                        Image(
+                                            systemName: isInContinueWatching
+                                                ? "checkmark"
+                                                : "plus"
+                                        )
+                                    }
+                                }
+                                .frame(width: 38, height: 34)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(
+                                isAddingToContinue || isInContinueWatching
+                            )
+                            .accessibilityLabel(
+                                isInContinueWatching
+                                    ? "Already in Continue Watching"
+                                    : "Add to Continue Watching"
+                            )
+                        }
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.08))
+                        .clipShape(
+                            RoundedRectangle(
+                                cornerRadius: 8,
+                                style: .continuous
+                            )
+                        )
+                        .overlay {
+                            RoundedRectangle(
+                                cornerRadius: 8,
+                                style: .continuous
+                            )
+                            .stroke(.white.opacity(0.86), lineWidth: 1)
+                        }
+                    }
+
+                    Button(action: onLoadNext) {
+                        Label("Next", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .disabled(!canLoadNext)
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+            .padding(18)
+            .frame(maxWidth: 560, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: HomeFeaturedHeroLayout.height)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.24), radius: 18, y: 10)
+    }
+}
+
+private struct HomeFeaturedSkeleton: View {
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(.white.opacity(0.08))
+
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.68)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 10) {
+                RoundedRectangle(cornerRadius: 4)
+                    .frame(width: 72, height: 10)
+                RoundedRectangle(cornerRadius: 8)
+                    .frame(width: 230, height: 32)
+                RoundedRectangle(cornerRadius: 5)
+                    .frame(width: 174, height: 20)
+                RoundedRectangle(cornerRadius: 4)
+                    .frame(maxWidth: 310)
+                    .frame(height: 12)
+                RoundedRectangle(cornerRadius: 8)
+                    .frame(width: 206, height: 32)
+            }
+            .foregroundStyle(.white.opacity(0.16))
+            .padding(18)
+            .redacted(reason: .placeholder)
+
+            ProgressView()
+                .tint(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: HomeFeaturedHeroLayout.height)
+        .accessibilityHidden(true)
     }
 }
 
@@ -2094,6 +2438,54 @@ private extension Double {
 }
 
 private struct PreviewHomeAPI: HomeViewAPI {
+    func fetchLibraryFeaturedMovie(offset: Int) async throws -> LibraryFeaturedMovieResponse {
+        LibraryFeaturedMovieResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            data: LibraryFeaturedMoviePayload(
+                personalized: true,
+                index: offset,
+                total: 8,
+                item: LibraryFeaturedMovie(
+                    id: "featured-1",
+                    tmdbID: "10404",
+                    title: "大红灯笼高高挂",
+                    year: "1991",
+                    overview: "A young woman enters a powerful household where attention and privilege are fiercely contested.",
+                    genres: ["剧情"],
+                    runtimeMinutes: 125,
+                    posterPath: nil,
+                    backdropPath: nil,
+                    ratings: [
+                        HomeMediaRating(
+                            source: "tmdb",
+                            label: "TMDB",
+                            value: 7.9,
+                            maxValue: 10,
+                            displayText: "7.9",
+                            url: URL(string: "https://www.themoviedb.org/movie/10404")
+                        )
+                    ],
+                    reason: "因为你常看剧情 · 高分未看"
+                )
+            )
+        )
+    }
+
+    func addLibraryFeaturedMovieToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        NastoolCommandResponse(
+            code: 0,
+            retcode: nil,
+            success: true,
+            message: "Added to Continue Watching",
+            msg: nil,
+            retmsg: nil
+        )
+    }
+
     func fetchHomeFeed(
         group: HomeFeedGroup,
         filter: HomeFeedFilter,

@@ -1174,6 +1174,123 @@ struct HomeFeedPayload: Decodable, Equatable {
     }
 }
 
+struct LibraryFeaturedMovieResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let message: String?
+    let data: LibraryFeaturedMoviePayload
+}
+
+struct LibraryFeaturedMoviePayload: Decodable, Equatable {
+    let personalized: Bool
+    let index: Int
+    let total: Int
+    let item: LibraryFeaturedMovie
+}
+
+struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
+    let id: String
+    let tmdbID: String
+    let imdbID: String?
+    let title: String
+    let originalTitle: String?
+    let year: String?
+    let overview: String?
+    let genres: [String]
+    let runtimeMinutes: Int
+    let posterPath: String?
+    let backdropPath: String?
+    let ratings: [HomeMediaRating]
+    let reason: String?
+    let score: Double?
+    let tmdbURL: URL?
+    let mediaServerURL: URL?
+    let playbackPositionTicks: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case tmdbID = "tmdbid"
+        case imdbID = "imdbid"
+        case title
+        case originalTitle = "original_title"
+        case year
+        case overview
+        case genres
+        case runtimeMinutes = "runtime_minutes"
+        case posterPath = "poster_proxy"
+        case backdropPath = "backdrop_proxy"
+        case ratings
+        case reason
+        case score
+        case tmdbURL = "tmdb_url"
+        case mediaServerURL = "media_server_url"
+        case playbackPositionTicks = "playback_position_ticks"
+    }
+
+    init(
+        id: String,
+        tmdbID: String,
+        imdbID: String? = nil,
+        title: String,
+        originalTitle: String? = nil,
+        year: String? = nil,
+        overview: String? = nil,
+        genres: [String] = [],
+        runtimeMinutes: Int = 0,
+        posterPath: String? = nil,
+        backdropPath: String? = nil,
+        ratings: [HomeMediaRating] = [],
+        reason: String? = nil,
+        score: Double? = nil,
+        tmdbURL: URL? = nil,
+        mediaServerURL: URL? = nil,
+        playbackPositionTicks: Int64 = 0
+    ) {
+        self.id = id
+        self.tmdbID = tmdbID
+        self.imdbID = imdbID
+        self.title = title
+        self.originalTitle = originalTitle
+        self.year = year
+        self.overview = overview
+        self.genres = genres
+        self.runtimeMinutes = runtimeMinutes
+        self.posterPath = posterPath
+        self.backdropPath = backdropPath
+        self.ratings = ratings
+        self.reason = reason
+        self.score = score
+        self.tmdbURL = tmdbURL
+        self.mediaServerURL = mediaServerURL
+        self.playbackPositionTicks = playbackPositionTicks
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleString(forKey: .id)
+        tmdbID = try container.decodeFlexibleString(forKey: .tmdbID)
+        imdbID = try container.decodeFlexibleStringIfPresent(forKey: .imdbID)
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? id
+        originalTitle = try container.decodeIfPresent(String.self, forKey: .originalTitle)
+        year = try container.decodeFlexibleStringIfPresent(forKey: .year)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        genres = try container.decodeIfPresent([String].self, forKey: .genres) ?? []
+        runtimeMinutes = try container.decodeFlexibleIntIfPresent(forKey: .runtimeMinutes) ?? 0
+        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
+        ratings = try container.decodeIfPresent([HomeMediaRating].self, forKey: .ratings) ?? []
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        score = try container.decodeFlexibleDoubleIfPresent(forKey: .score)
+        tmdbURL = try container.decodeIfPresent(URL.self, forKey: .tmdbURL)
+        mediaServerURL = try container.decodeIfPresent(URL.self, forKey: .mediaServerURL)
+        playbackPositionTicks = Int64(
+            try container.decodeFlexibleIntIfPresent(
+                forKey: .playbackPositionTicks
+            ) ?? 0
+        )
+    }
+}
+
 struct HomeMediaRating: Decodable, Equatable, Hashable {
     let source: String
     let label: String

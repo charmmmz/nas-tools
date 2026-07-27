@@ -1282,6 +1282,44 @@ class MobileHome(ClientResource):
         return WebAction().api_action(cmd='get_mobile_home', data=self.parser.parse_args())
 
 
+@mobile.route('/home/featured')
+class MobileHomeFeatured(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('offset', type=int, help='推荐池偏移量', location='form')
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        移动端首页馆内电影推荐
+        """
+        return WebAction().api_action(
+            cmd='get_mobile_library_featured',
+            data=self.parser.parse_args()
+        )
+
+
+@mobile.route('/home/featured/continue')
+class MobileHomeFeaturedContinue(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument(
+        'item_id',
+        type=str,
+        help='Emby影片ID',
+        location='form',
+        required=True
+    )
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        将首页推荐电影加入Emby继续播放
+        """
+        return WebAction().api_action(
+            cmd='add_library_featured_to_continue',
+            data=self.parser.parse_args()
+        )
+
+
 @mobile.route('/settings')
 class MobileSettings(ClientResource):
     @staticmethod

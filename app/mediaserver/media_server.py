@@ -96,14 +96,37 @@ class MediaServer:
             return []
         return client.get_users()
 
-    def get_library_recommendation_data(self, user_id=None):
+    def get_library_recommendation_data(self, user_id=None, history_limit=50):
         """
         获取当前媒体服务器的馆内电影推荐数据。
         """
         if not self.server or not hasattr(
                 self.server, "get_library_recommendation_data"):
             return {"candidates": [], "history": []}
-        return self.server.get_library_recommendation_data(user_id=user_id)
+        return self.server.get_library_recommendation_data(
+            user_id=user_id,
+            history_limit=history_limit
+        )
+
+    def get_web_item_url(self, item_id):
+        """
+        获取当前媒体服务器中指定条目的用户可访问Web地址。
+        """
+        if not self.server or not hasattr(self.server, "get_web_item_url"):
+            return ""
+        return self.server.get_web_item_url(item_id)
+
+    def add_to_continue_watching(self, user_id, item_id):
+        """
+        将指定影片加入当前媒体服务器用户的继续播放。
+        """
+        if not self.server or not hasattr(
+                self.server, "add_to_continue_watching"):
+            return {"code": 1, "msg": "当前媒体服务器暂不支持加入继续播放"}
+        return self.server.add_to_continue_watching(
+            user_id=user_id,
+            item_id=item_id
+        )
 
     def get_medias_count(self):
         """

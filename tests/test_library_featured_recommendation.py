@@ -3,11 +3,16 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-from app.media.library_recommendation import LibraryRecommendationService
+from app.media.library_recommendation import (
+    LIBRARY_RECOMMENDATION_DETAIL_TTL,
+    LibraryRecommendationCache,
+    LibraryRecommendationService,
+)
 from app.media.ratings import build_rating
 from app.mediaserver.client.emby import Emby
 from app.mediaserver.client.jellyfin import Jellyfin
 from app.utils.types import MediaServerType
+from web.action import WebAction
 
 
 FIXED_NOW = datetime.datetime(2026, 7, 27, 12, 0, 0).timestamp()
@@ -44,6 +49,20 @@ class FakeCache:
         return True
 
 
+class RecordingDictHelper:
+    def __init__(self):
+        self.get_calls = []
+        self.set_calls = []
+
+    def get(self, dtype, key):
+        self.get_calls.append((dtype, key))
+        return ""
+
+    def set(self, dtype, key, value, note=""):
+        self.set_calls.append((dtype, key, value, note))
+        return True
+
+
 class FakeMediaServer:
     def __init__(self, candidates, history=None):
         self.candidates = candidates
@@ -65,10 +84,17 @@ class FakeMediaServer:
     def get_mediasync_status(self):
         return {"time": self.library_version}
 
+    @staticmethod
+    def get_web_item_url(item_id):
+        return (
+            "https://emby.example.com/web/index.html"
+            "#!/item?id=%s&serverId=server-1" % item_id
+        )
+
 
 class FakeMedia:
     @staticmethod
-    def get_tmdb_info(mtype, tmdbid):
+    def get_tmdb_info(mtype, tmdbid, language=None, chinese=True):
         return {
             "poster_path": "/poster-%s.jpg" % tmdbid,
             "backdrop_path": "/backdrop-%s.jpg" % tmdbid,
@@ -100,6 +126,9 @@ def movie(item_id, **overrides):
 
 
 class LibraryRecommendationServiceTest(TestCase):
+    def setUp(self):
+        LibraryRecommendationCache.clear_detail_memory()
+
     def service(self, candidates, history=None, cache=None):
         return LibraryRecommendationService(
             media_server=FakeMediaServer(candidates, history),
@@ -112,7 +141,7 @@ class LibraryRecommendationServiceTest(TestCase):
             pool_size=20
         )
 
-    def test_rank_excludes_watched_and_in_progress_movies(self):
+    def test_rank_excludes_watched_but_includes_in_progress_movies(self):
         candidates = [
             movie("watched", played=True, community_rating=10),
             movie("progress", playback_position_ticks=100, community_rating=10),
@@ -132,12 +161,34 @@ class LibraryRecommendationServiceTest(TestCase):
             seed="test"
         )
 
-        self.assertEqual(ranked[0]["id"], "science")
+        self.assertEqual(ranked[0]["id"], "progress")
         self.assertEqual(
             {item["id"] for item in ranked},
-            {"science", "drama"}
+            {"progress", "science", "drama"}
         )
-        self.assertIn("因为你常看科幻", ranked[0]["reason"])
+        self.assertEqual(ranked[0]["reason"], "继续看完")
+        self.assertEqual(
+            next(item for item in ranked if item["id"] == "science")["reason"],
+            "因为你常看科幻片"
+        )
+
+    def test_reason_prefers_specific_genre_over_generic_drama(self):
+        candidates = [
+            movie("crime", genres=["Drama", "Crime"])
+        ]
+        history = [
+            movie("history-%s" % index, genres=["Drama", "Crime"])
+            for index in range(10)
+        ]
+
+        ranked = self.service(candidates, history).rank_candidates(
+            candidates,
+            history,
+            seed="test"
+        )
+
+        self.assertEqual(ranked[0]["reason"], "因为你常看犯罪片")
+        self.assertNotIn("Drama", ranked[0]["reason"])
 
     def test_daily_pool_is_reused_and_offset_changes_movie(self):
         cache = FakeCache()
@@ -165,10 +216,41 @@ class LibraryRecommendationServiceTest(TestCase):
         self.assertEqual(media_server.calls, ["user-1"])
         self.assertTrue(first["personalized"])
         self.assertTrue(first["data"]["backdrop_proxy"].startswith("/tmdb/image?url="))
+        self.assertEqual(first["data"]["media_server"], "emby")
+        self.assertEqual(
+            first["data"]["media_server_url"],
+            "https://emby.example.com/web/index.html"
+            "#!/item?id=%s&serverId=server-1" % first["data"]["id"]
+        )
         self.assertEqual(
             [rating["source"] for rating in first["data"]["ratings"]],
             ["tmdb", "imdb"]
         )
+
+    def test_daily_pool_limits_in_progress_movies_to_one_in_four(self):
+        candidates = [
+            movie("progress-%s" % index,
+                  playback_position_ticks=100,
+                  community_rating=10)
+            for index in range(8)
+        ] + [
+            movie("fresh-%s" % index, community_rating=7)
+            for index in range(8)
+        ]
+        service = self.service(candidates)
+
+        results = [
+            service.get_featured_movie(user_id="user-1", offset=index)
+            for index in range(4)
+        ]
+        ids = [result["data"]["id"] for result in results]
+
+        self.assertTrue(all(
+            item_id.startswith("fresh-")
+            for item_id in ids[:3]
+        ))
+        self.assertTrue(ids[3].startswith("progress-"))
+        self.assertEqual(results[3]["data"]["reason"], "继续看完")
 
     def test_recent_daily_pick_is_suppressed_for_new_day(self):
         cache = FakeCache()
@@ -221,6 +303,132 @@ class LibraryRecommendationServiceTest(TestCase):
         self.assertEqual(second["code"], 0)
         self.assertEqual(media_server.calls, ["user-1", "user-1"])
 
+    def test_featured_movie_uses_tmdb_original_language_metadata(self):
+        class TmdbGenre:
+            def __init__(self, name):
+                self.name = name
+
+            def get(self, key):
+                return self.name if key == "name" else None
+
+            def __str__(self):
+                return "{'id': 18, 'name': '%s'}" % self.name
+
+        class OriginalLanguageMedia:
+            def __init__(self):
+                self.calls = []
+
+            def get_tmdb_info(self, mtype, tmdbid, language=None, chinese=True):
+                self.calls.append((language, chinese))
+                if language == "zh":
+                    return {
+                        "title": "大红灯笼高高挂",
+                        "overview": "民国年间，颂莲嫁入陈府。",
+                        "genres": [TmdbGenre("剧情")]
+                    }
+                return {
+                    "original_language": "zh",
+                    "original_title": "大红灯笼高高挂",
+                    "title": "Raise the Red Lantern",
+                    "overview": "English overview",
+                    "genres": [{"id": 18, "name": "Drama"}],
+                    "poster_path": "/poster.jpg",
+                    "backdrop_path": "/backdrop.jpg",
+                    "vote_average": 8.1,
+                    "external_ids": {"imdb_id": "tt0101640"}
+                }
+
+        media = OriginalLanguageMedia()
+        service = LibraryRecommendationService(
+            media_server=FakeMediaServer([
+                movie(
+                    "1",
+                    tmdbid="10404",
+                    title="Raise the Red Lantern",
+                    overview="English library overview",
+                    genres=["Drama"]
+                )
+            ]),
+            media=media,
+            ratings_provider=lambda *_: [],
+            cache=FakeCache(),
+            now=lambda: FIXED_NOW
+        )
+
+        result = service.get_featured_movie()
+
+        self.assertEqual(result["data"]["title"], "大红灯笼高高挂")
+        self.assertEqual(result["data"]["overview"], "民国年间，颂莲嫁入陈府。")
+        self.assertEqual(result["data"]["genres"], ["剧情"])
+        self.assertEqual(media.calls, [(None, True), ("zh", False)])
+
+    def test_detail_cache_is_shared_in_memory_without_database_writes(self):
+        now = [FIXED_NOW]
+        dict_helper = RecordingDictHelper()
+        first_cache = LibraryRecommendationCache(
+            dict_helper=dict_helper,
+            now=lambda: now[0]
+        )
+        second_cache = LibraryRecommendationCache(
+            dict_helper=dict_helper,
+            now=lambda: now[0]
+        )
+
+        self.assertTrue(first_cache.set_detail(
+            "Emby",
+            "movie-1",
+            {"title": "内存缓存"}
+        ))
+        self.assertEqual(
+            second_cache.get_detail("Emby", "movie-1"),
+            {"title": "内存缓存"}
+        )
+        self.assertEqual(dict_helper.get_calls, [])
+        self.assertEqual(dict_helper.set_calls, [])
+
+        now[0] += LIBRARY_RECOMMENDATION_DETAIL_TTL + 1
+        self.assertIsNone(second_cache.get_detail("Emby", "movie-1"))
+
+    def test_mobile_featured_contract_flattens_item_for_api_envelope(self):
+        featured = {
+            "code": 0,
+            "personalized": True,
+            "index": 2,
+            "total": 20,
+            "data": {
+                "id": "movie-1",
+                "tmdbid": "10404",
+                "title": "大红灯笼高高挂"
+            }
+        }
+
+        with patch.object(
+            WebAction,
+            "get_library_featured_movie",
+            return_value=featured
+        ):
+            result = WebAction.get_mobile_library_featured({"offset": 2})
+
+        self.assertEqual(result, {
+            "code": 0,
+            "personalized": True,
+            "index": 2,
+            "total": 20,
+            "item": featured["data"]
+        })
+
+    def test_mobile_featured_preserves_service_error(self):
+        expected = {"code": 1, "msg": "当前媒体服务器暂不支持馆内电影推荐"}
+
+        with patch.object(
+            WebAction,
+            "get_library_featured_movie",
+            return_value=expected
+        ):
+            result = WebAction.get_mobile_library_featured({"offset": 0})
+
+        self.assertEqual(result, expected)
+
 
 class FakeResponse:
     def __init__(self, payload, status_code=200):
@@ -238,9 +446,14 @@ class FakeRequest:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = []
+        self.post_calls = []
 
     def get_res(self, url, params=None):
         self.calls.append((url, params or {}))
+        return self.responses.pop(0)
+
+    def post_res(self, url, params=None, json=None, **kwargs):
+        self.post_calls.append((url, params or {}, json or {}))
         return self.responses.pop(0)
 
 
@@ -311,16 +524,224 @@ class JellyfinFamilyRecommendationAdapterTest(TestCase):
         with self.assertRaises(ValueError):
             client.get_library_recommendation_data("../admin")
 
+    def test_emby_builds_external_web_item_url_without_api_key(self):
+        request = FakeRequest([
+            FakeResponse({"Id": "server-1"})
+        ])
+        client = Emby.__new__(Emby)
+        client._host = "http://emby:8096/"
+        client._apikey = "secret-key"
+        client._server_id = None
+        client._client_config = {
+            "host": "http://emby:8096",
+            "web_host": "https://emby.example.com/web/index.html#!/home",
+            "api_key": "secret-key"
+        }
+
+        with patch("app.mediaserver.client.emby.RequestUtils",
+                   return_value=request):
+            url = client.get_web_item_url("movie-1")
+
+        self.assertEqual(
+            url,
+            "https://emby.example.com/web/index.html"
+            "#!/item?id=movie-1&serverId=server-1"
+        )
+        self.assertNotIn("secret-key", url)
+        self.assertEqual(
+            request.calls[0][0],
+            "http://emby:8096/emby/System/Info/Public"
+        )
+
+    def test_emby_web_item_url_rejects_embedded_credentials(self):
+        client = Emby.__new__(Emby)
+        client._host = "http://emby:8096/"
+        client._server_id = None
+        client._client_config = {
+            "web_host": "https://user:password@emby.example.com"
+        }
+
+        self.assertEqual(client.get_web_item_url("movie-1"), "")
+
+    def test_emby_adds_unwatched_movie_to_continue_without_losing_favorite(self):
+        request = FakeRequest([
+            FakeResponse({
+                "Id": "movie-1",
+                "Type": "Movie",
+                "RunTimeTicks": 72000000000,
+                "UserData": {
+                    "Played": False,
+                    "PlaybackPositionTicks": 0,
+                    "PlayCount": 0,
+                    "IsFavorite": True
+                }
+            }),
+            FakeResponse([
+                {
+                    "LibraryOptions": {
+                        "MinResumePct": 3,
+                        "MaxResumePct": 90
+                    }
+                }
+            ]),
+            FakeResponse({}, status_code=204)
+        ])
+        client = Emby.__new__(Emby)
+        client._host = "http://emby/"
+        client._apikey = "key"
+
+        with patch("app.mediaserver.client.emby.RequestUtils",
+                   return_value=request):
+            result = client.add_to_continue_watching(
+                user_id="user-1",
+                item_id="movie-1"
+            )
+
+        self.assertEqual(result["code"], 0)
+        self.assertTrue(result["added"])
+        self.assertEqual(result["played_percentage"], 3.5)
+        self.assertEqual(len(request.post_calls), 1)
+        self.assertEqual(
+            request.post_calls[0][0],
+            "http://emby/emby/Users/user-1/Items/movie-1/UserData"
+            "?api_key=key"
+        )
+        self.assertEqual(request.post_calls[0][1], {})
+        payload = request.post_calls[0][2]
+        self.assertTrue(payload["IsFavorite"])
+        self.assertFalse(payload["Played"])
+        self.assertEqual(payload["PlaybackPositionTicks"], 2520000000)
+
+    def test_emby_keeps_existing_continue_position(self):
+        request = FakeRequest([
+            FakeResponse({
+                "Id": "movie-1",
+                "Type": "Movie",
+                "RunTimeTicks": 72000000000,
+                "UserData": {
+                    "Played": False,
+                    "PlaybackPositionTicks": 123456
+                }
+            })
+        ])
+        client = Emby.__new__(Emby)
+        client._host = "http://emby/"
+        client._apikey = "key"
+
+        with patch("app.mediaserver.client.emby.RequestUtils",
+                   return_value=request):
+            result = client.add_to_continue_watching(
+                user_id="user-1",
+                item_id="movie-1"
+            )
+
+        self.assertEqual(result["code"], 0)
+        self.assertTrue(result["already"])
+        self.assertEqual(result["position_ticks"], 123456)
+        self.assertEqual(request.post_calls, [])
+
 
 class LibraryFeaturedUiContractTest(TestCase):
     root = Path(__file__).resolve().parents[1]
 
     def test_index_loads_featured_movie_without_blocking_page_render(self):
         source = (self.root / "web/templates/index.html").read_text()
+        styles = (
+            self.root / "web/static/css/library-featured.css"
+        ).read_text()
 
         self.assertIn('id="library-featured-shell"', source)
+        self.assertNotIn('id="library-featured-shell" class="mb-4" hidden', source)
+        self.assertIn('class="library-featured is-loading"', source)
+        self.assertIn('class="library-featured-skeleton"', source)
+        self.assertIn(".library-featured-skeleton", styles)
+        self.assertIn("height: 390px", styles)
+        self.assertIn("height: 410px", styles)
         self.assertIn('ajax_post("get_library_featured_movie"', source)
         self.assertIn("load_library_featured_movie(library_featured_offset + 1)", source)
+        self.assertIn("restore_library_featured_offset()", source)
+        self.assertIn("remember_library_featured_offset(library_featured_offset)", source)
+        self.assertIn('document.createElement(ratingUrl ? "a" : "span")', source)
+        self.assertIn('badge.target = "_blank"', source)
+        self.assertIn('featured.classList.add("is-switching")', source)
+        self.assertIn("request_library_featured_movie(offset", source)
+        self.assertIn("prefetch_next_library_featured_movie(ret)", source)
+        self.assertIn("preload.src = ret.data.backdrop_proxy", source)
+        self.assertIn("(function init_library_featured() {", source)
+        self.assertIn("is_active_library_featured_instance()", source)
+        self.assertLess(
+            source.index("(function init_library_featured() {"),
+            source.index("const NASTOOL_LIBRARY_FEATURED_OFFSET_KEY")
+        )
+        self.assertLess(
+            source.index("const NASTOOL_LIBRARY_FEATURED_OFFSET_KEY"),
+            source.index(
+                "})();",
+                source.index("const NASTOOL_LIBRARY_FEATURED_OFFSET_KEY")
+            )
+        )
+        self.assertIn(
+            'document.getElementById("library-featured") === library_featured_root',
+            source
+        )
+        self.assertIn("library-featured-transition-layer", source)
+        self.assertIn("transition_library_featured_background", source)
+        self.assertIn(".library-featured-transition-layer.is-active.is-fading", styles)
+        self.assertIn("@keyframes library-featured-content-in", styles)
+        self.assertIn('id="library-featured-media-server"', source)
+        self.assertIn("data.media_server_url", source)
+        self.assertIn("在 Emby 中打开", source)
+        self.assertIn(
+            'id="library-featured-media-server-control"',
+            source
+        )
+        self.assertIn(
+            "btn-group library-featured-emby-control",
+            source
+        )
+        self.assertIn('id="library-featured-add-continue"', source)
+        self.assertIn('"add_library_featured_to_continue"', source)
+        self.assertIn("set_library_featured_continue_state", source)
+        self.assertIn(".library-featured-emby-control", styles)
+        self.assertIn(".library-featured.is-switching", styles)
+        self.assertIn(".library-featured-rating-link:hover", styles)
+        self.assertIn(".library-featured-media-server-logo", styles)
+
+    def test_featured_movie_uses_rating_logos_and_global_ambient_backdrop(self):
+        index = (self.root / "web/templates/index.html").read_text()
+        navigation = (
+            self.root / "web/templates/navigation.html"
+        ).read_text()
+        styles = (self.root / "web/static/css/ui-modern.css").read_text()
+        navbar = (
+            self.root / "web/static/components/layout/navbar/index.js"
+        ).read_text()
+        searchbar = (
+            self.root / "web/static/components/layout/searchbar/index.js"
+        ).read_text()
+
+        self.assertIn("rating_logo_url(rating.source)", index)
+        self.assertIn("set_nastool_ambient_backdrop(data.backdrop_proxy)", index)
+        self.assertIn('id="nastool-ambient-backdrop"', navigation)
+        self.assertIn("NASTOOL_AMBIENT_STORAGE_KEY", navigation)
+        self.assertIn("update_nastool_ambient_context(page)", navigation)
+        self.assertIn("#nastool-ambient-backdrop.is-visible", styles)
+        self.assertIn("--nastool-sidebar-bg:", styles)
+        self.assertIn("--nastool-topbar-bg: rgba(9, 9, 11, 0.52)", styles)
+        self.assertIn("backdrop-filter:blur(28px)", navbar)
+        self.assertIn("var(--nastool-topbar-bg)", searchbar)
+        self.assertIn("nastool-user-menu", searchbar)
+        self.assertIn("margin-left:auto!important", searchbar)
+
+    def test_mobile_api_exposes_featured_library_movie(self):
+        api = (self.root / "web/apiv1.py").read_text()
+        action = (self.root / "web/action.py").read_text()
+
+        self.assertIn("@mobile.route('/home/featured')", api)
+        self.assertIn("@mobile.route('/home/featured/continue')", api)
+        self.assertIn("cmd='get_mobile_library_featured'", api)
+        self.assertIn("cmd='add_library_featured_to_continue'", api)
+        self.assertIn('"get_mobile_library_featured": self.get_mobile_library_featured', action)
 
     def test_media_server_settings_explicitly_select_recommendation_user(self):
         source = (
@@ -330,3 +751,12 @@ class LibraryFeaturedUiContractTest(TestCase):
         self.assertIn("电影推荐用户", source)
         self.assertIn('ajax_post("get_mediaserver_users"', source)
         self.assertIn("不会合并多个用户", source)
+
+    def test_emby_settings_expose_browser_reachable_web_host(self):
+        from app.conf import ModuleConf
+
+        config = ModuleConf.MEDIASERVER_CONF["emby"]["config"]
+
+        self.assertIn("web_host", config)
+        self.assertFalse(config["web_host"]["required"])
+        self.assertIn("浏览器", config["web_host"]["tooltip"])

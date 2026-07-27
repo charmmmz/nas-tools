@@ -717,6 +717,14 @@ class ModuleConf(object):
                     "type": "text",
                     "placeholder": "http://127.0.0.1:8096"
                 },
+                "web_host": {
+                    "id": "emby.web_host",
+                    "required": False,
+                    "title": "Web外部地址",
+                    "tooltip": "供浏览器和移动端打开Emby影片详情；留空时使用服务器地址，不要填写API Key",
+                    "type": "text",
+                    "placeholder": "https://emby.example.com"
+                },
                 "api_key": {
                     "id": "emby.api_key",
                     "required": True,

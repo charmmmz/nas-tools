@@ -1,5 +1,7 @@
+import datetime
 import os
 import re
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import log
 from config import Config
@@ -17,6 +19,7 @@ class Emby(_IMediaClient):
     _host = None
     _user = None
     _libraries = []
+    _server_id = None
 
     def __init__(self, config=None):
         if config:
@@ -47,6 +50,211 @@ class Emby(_IMediaClient):
         测试连通性
         """
         return True if self.get_medias_count() else False
+
+    def get_web_item_url(self, item_id):
+        """
+        生成不包含API Key的Emby Web影片详情地址。
+        """
+        item_id = str(item_id or "").strip()
+        if not item_id:
+            return ""
+        web_host = (self._client_config or {}).get("web_host") or self._host
+        web_base = self.__normalize_web_host(web_host)
+        if not web_base:
+            return ""
+        query = {"id": item_id}
+        server_id = self.__get_server_id()
+        if server_id:
+            query["serverId"] = server_id
+        return "%s/web/index.html#!/item?%s" % (
+            web_base,
+            urlencode(query)
+        )
+
+    def add_to_continue_watching(self, user_id, item_id):
+        """
+        为指定用户写入一段满足媒体库续播阈值的未完成进度。
+        已存在的真实进度不会被覆盖。
+        """
+        if not self._host or not self._apikey:
+            return {"code": 1, "msg": "未配置Emby服务器地址或API Key"}
+        user_id = str(user_id or "").strip()
+        item_id = str(item_id or "").strip()
+        if not self.__valid_emby_id(user_id):
+            return {"code": 1, "msg": "未配置有效的Emby推荐用户"}
+        if not self.__valid_emby_id(item_id):
+            return {"code": 1, "msg": "影片ID无效"}
+
+        item_url = "%semby/Users/%s/Items/%s" % (
+            self._host,
+            user_id,
+            item_id
+        )
+        request = RequestUtils()
+        response = request.get_res(
+            item_url,
+            params={"api_key": self._apikey}
+        )
+        if response is None or response.status_code != 200:
+            status = response.status_code if response is not None else "无响应"
+            return {"code": 1, "msg": "读取Emby影片状态失败（%s）" % status}
+
+        item = response.json() or {}
+        if item.get("Type") != "Movie":
+            return {"code": 1, "msg": "当前条目不是电影"}
+        user_data = item.get("UserData") or {}
+        if user_data.get("Played"):
+            return {"code": 1, "msg": "这部影片已经播放完成"}
+        current_position = self.__positive_int(
+            user_data.get("PlaybackPositionTicks")
+        )
+        if current_position:
+            return {
+                "code": 0,
+                "added": False,
+                "already": True,
+                "position_ticks": current_position,
+                "msg": "已在继续播放中"
+            }
+
+        runtime_ticks = self.__positive_int(item.get("RunTimeTicks"))
+        if not runtime_ticks:
+            return {"code": 1, "msg": "影片缺少有效时长，无法加入继续播放"}
+        resume_percent = self.__continue_watching_seed_percent()
+        position_ticks = max(
+            1,
+            int(round(runtime_ticks * resume_percent / 100.0))
+        )
+        payload = {
+            "PlaybackPositionTicks": position_ticks,
+            "PlayedPercentage": resume_percent,
+            "PlayCount": self.__positive_int(user_data.get("PlayCount")),
+            "IsFavorite": bool(user_data.get("IsFavorite")),
+            "LastPlayedDate": datetime.datetime.now(
+                datetime.timezone.utc
+            ).isoformat().replace("+00:00", "Z"),
+            "Played": False,
+            "ItemId": item_id
+        }
+        if user_data.get("Rating") is not None:
+            payload["Rating"] = user_data.get("Rating")
+
+        update_url = "%semby/Users/%s/Items/%s/UserData?%s" % (
+            self._host,
+            user_id,
+            item_id,
+            urlencode({"api_key": self._apikey})
+        )
+        update_response = RequestUtils(
+            content_type="application/json"
+        ).post_res(
+            update_url,
+            json=payload
+        )
+        if update_response is None \
+                or update_response.status_code not in (200, 204):
+            status = update_response.status_code \
+                if update_response is not None else "无响应"
+            return {"code": 1, "msg": "写入Emby继续播放失败（%s）" % status}
+        return {
+            "code": 0,
+            "added": True,
+            "already": False,
+            "position_ticks": position_ticks,
+            "played_percentage": resume_percent,
+            "msg": "已加入继续播放"
+        }
+
+    def __continue_watching_seed_percent(self):
+        """
+        使用已配置媒体库中最高的最小续播百分比，并略高于该阈值。
+        """
+        minimum_percent = 3.0
+        maximum_percent = 90.0
+        try:
+            response = RequestUtils().get_res(
+                "%semby/Library/VirtualFolders" % self._host,
+                params={"api_key": self._apikey}
+            )
+            if response and response.status_code == 200:
+                minimums = []
+                maximums = []
+                for folder in response.json() or []:
+                    options = folder.get("LibraryOptions") or {}
+                    try:
+                        minimums.append(float(options.get("MinResumePct")))
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        maximums.append(float(options.get("MaxResumePct")))
+                    except (TypeError, ValueError):
+                        pass
+                if minimums:
+                    minimum_percent = max(minimums)
+                if maximums:
+                    maximum_percent = min(maximums)
+        except Exception as err:
+            log.warn("【Emby】读取媒体库续播阈值失败：%s" % err)
+        seed_percent = max(0.5, minimum_percent + 0.5)
+        if maximum_percent > minimum_percent:
+            seed_percent = min(seed_percent, maximum_percent - 0.5)
+        return round(seed_percent, 2)
+
+    @staticmethod
+    def __valid_emby_id(value):
+        return bool(
+            value and re.fullmatch(r"[A-Za-z0-9-]+", str(value))
+        )
+
+    @staticmethod
+    def __positive_int(value):
+        try:
+            return max(0, int(value or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def __get_server_id(self):
+        if self._server_id:
+            return self._server_id
+        if not self._host:
+            return ""
+        try:
+            response = RequestUtils().get_res(
+                "%semby/System/Info/Public" % self._host
+            )
+            if response and response.status_code == 200:
+                self._server_id = str(
+                    (response.json() or {}).get("Id") or ""
+                ).strip()
+        except Exception as err:
+            log.warn("【Emby】读取服务器ID失败：%s" % err)
+        return self._server_id or ""
+
+    @staticmethod
+    def __normalize_web_host(value):
+        value = str(value or "").strip()
+        if not value:
+            return ""
+        if not value.startswith(("http://", "https://")):
+            value = "http://" + value
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") \
+                or not parsed.netloc \
+                or parsed.username \
+                or parsed.password:
+            return ""
+        path = parsed.path.rstrip("/")
+        for suffix in ("/web/index.html", "/web"):
+            if path.endswith(suffix):
+                path = path[:-len(suffix)]
+                break
+        return urlunsplit((
+            parsed.scheme,
+            parsed.netloc,
+            path.rstrip("/"),
+            "",
+            ""
+        )).rstrip("/")
 
     def __get_emby_librarys(self):
         """
@@ -576,7 +784,9 @@ class Emby(_IMediaClient):
             "runtime_ticks": item.get("RunTimeTicks") or 0,
             "is_favorite": bool(user_data.get("IsFavorite")),
             "played": bool(user_data.get("Played")),
-            "playback_position_ticks": user_data.get("PlaybackPositionTicks") or 0
+            "playback_position_ticks": user_data.get("PlaybackPositionTicks") or 0,
+            "last_played_date": user_data.get("LastPlayedDate") or "",
+            "play_count": user_data.get("PlayCount") or 0
         }
 
     def get_playing_sessions(self):

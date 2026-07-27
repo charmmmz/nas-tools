@@ -117,6 +117,53 @@ def tmdb_image():
     return response
 
 
+@App.route('/mediaserver/image', methods=['GET'])
+@login_required
+def mediaserver_image():
+    item_id = str(request.args.get("item_id") or "").strip()
+    image_type = str(request.args.get("image_type") or "Primary").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+", item_id) \
+            or image_type not in ("Primary", "Backdrop"):
+        return make_response("", 400)
+
+    media_config = Config().get_config("media") or {}
+    server_type = str(
+        media_config.get("media_server") or ""
+    ).lower()
+    if server_type not in ("emby", "jellyfin"):
+        return make_response("", 404)
+    server_config = Config().get_config(server_type) or {}
+    host = str(server_config.get("host") or "").strip()
+    api_key = str(server_config.get("api_key") or "").strip()
+    if not host or not api_key:
+        return make_response("", 404)
+    if not host.startswith(("http://", "https://")):
+        host = "http://" + host
+    host = host.rstrip("/") + "/"
+    path = "emby/Items" if server_type == "emby" else "Items"
+    target = "%s%s/%s/Images/%s" % (
+        host,
+        path,
+        item_id,
+        image_type
+    )
+    res = RequestUtils(timeout=10).get_res(
+        url=target,
+        params={
+            "api_key": api_key,
+            "maxWidth": 780 if image_type == "Primary" else 1600,
+            "quality": 88
+        }
+    )
+    if not res or res.status_code != 200 or not res.content:
+        return make_response("", 404)
+    response = make_response(res.content)
+    response.headers["Content-Type"] = \
+        res.headers.get("content-type") or "image/jpeg"
+    response.headers["Cache-Control"] = "private, max-age=604800"
+    return response
+
+
 def __is_douban_image_url(url):
     parsed = parse.urlparse(url or "")
     hostname = parsed.hostname or ""
@@ -292,6 +339,12 @@ def index():
                            AnimeNums=TransferStatistics.get("AnimeNums"),
                            MediaServerType=MSType
                            )
+
+
+@App.route('/for_you', methods=['POST', 'GET'])
+@login_required
+def for_you():
+    return render_template("discovery/for_you.html")
 
 
 # 资源搜索页面
