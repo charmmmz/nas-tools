@@ -41,7 +41,7 @@ docker run -d \
 ```
 
 如需固定到当前项目版本，可将镜像标签改为
-`ghcr.io/charmmmz/nas-tools:3.1.1`。稳定版本标签只在发布对应 `v*` Git tag 时生成，
+`ghcr.io/charmmmz/nas-tools:3.1.2`。稳定版本标签只在发布对应 `v*` Git tag 时生成，
 之后不会被普通分支构建覆盖；开发构建使用 `edge`、`beta` 或 Git SHA 标签。
 
 **docker-compose**
