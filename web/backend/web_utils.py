@@ -1,3 +1,6 @@
+import re
+import unicodedata
+
 import cn2an
 
 from app.media import Media, Bangumi, DouBan
@@ -12,6 +15,93 @@ FORGEJO_API_REPO_URL = "https://forgejo.charmmmz.xyz/api/v1/repos/Charm/nas-tool
 
 
 class WebUtils:
+
+    @staticmethod
+    def __normalize_search_text(value):
+        text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+        return re.sub(r"[\W_]+", "", text, flags=re.UNICODE)
+
+    @staticmethod
+    def __search_match_rank(keyword, media):
+        query = WebUtils.__normalize_search_text(keyword)
+        if not query:
+            return 3
+        titles = [
+            WebUtils.__normalize_search_text(getattr(media, "title", "")),
+            WebUtils.__normalize_search_text(getattr(media, "original_title", ""))
+        ]
+        titles = [title for title in titles if title]
+        if query in titles:
+            return 0
+        if any(title.startswith(query) for title in titles):
+            return 1
+        if any(query in title for title in titles):
+            return 2
+        return 3
+
+    @staticmethod
+    def build_media_search_suggestions(medias, keyword, source=None, limit=8):
+        """
+        将媒体搜索结果整理为顶部搜索栏使用的轻量建议。
+
+        标题相关性优先；同一相关性层级内，TMDB 结果按热度、评分人数和评分排序。
+        豆瓣结果缺少可比的热度字段，因此会自然保留提供方顺序作为最终兜底。
+        """
+        suggestions = []
+        for provider_rank, media in enumerate(medias or []):
+            if not media:
+                continue
+            media_dict = media.to_dict() or {}
+            tmdb_info = getattr(media, "tmdb_info", {}) or {}
+            media_type = getattr(media, "type", None)
+            type_key = "MOV" if media_type == MediaType.MOVIE else "TV" if media_type else ""
+            try:
+                popularity = float(tmdb_info.get("popularity") or 0)
+            except (TypeError, ValueError):
+                popularity = 0
+            try:
+                vote_count = int(tmdb_info.get("vote_count") or 0)
+            except (TypeError, ValueError):
+                vote_count = 0
+            try:
+                vote = float(media_dict.get("vote") or 0)
+            except (TypeError, ValueError):
+                vote = 0
+
+            suggestion = {
+                "id": media_dict.get("id"),
+                "tmdbid": media_dict.get("tmdb_id") or media_dict.get("id"),
+                "title": media_dict.get("title") or "",
+                "original_title": getattr(media, "original_title", "") or "",
+                "year": str(media_dict.get("year") or ""),
+                "type": type_key,
+                "media_type": media_dict.get("media_type") or "",
+                "vote": vote,
+                "popularity": popularity,
+                "vote_count": vote_count,
+                "image": media_dict.get("image") or "",
+                "overview": media_dict.get("overview") or "",
+                "source": str(source or "").lower(),
+                "_match_rank": WebUtils.__search_match_rank(keyword, media),
+                "_provider_rank": provider_rank
+            }
+            suggestions.append(suggestion)
+
+        suggestions.sort(key=lambda item: (
+            item["_match_rank"],
+            -item["popularity"],
+            -item["vote_count"],
+            -item["vote"],
+            item["_provider_rank"]
+        ))
+        for suggestion in suggestions:
+            suggestion.pop("_match_rank", None)
+            suggestion.pop("_provider_rank", None)
+        try:
+            result_limit = max(1, min(int(limit or 8), 10))
+        except (TypeError, ValueError):
+            result_limit = 8
+        return suggestions[:result_limit]
 
     @staticmethod
     def get_location(ip):

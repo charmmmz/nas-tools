@@ -198,6 +198,7 @@ class WebAction:
             "delete_search_history": self.delete_search_history,
             "get_search_result": self.get_search_result,
             "search_media_infos": self.search_media_infos,
+            "search_media_suggestions": self.search_media_suggestions,
             "get_movie_rss_list": self.get_movie_rss_list,
             "get_tv_rss_list": self.get_tv_rss_list,
             "get_rss_history": self.get_rss_history,
@@ -4039,6 +4040,33 @@ class WebAction:
                                              source=SearchSourceType)
 
         return {"code": 0, "result": [media.to_dict() for media in medias]}
+
+    @staticmethod
+    def search_media_suggestions(data):
+        """
+        查询顶部搜索栏使用的媒体条目建议。
+        """
+        data = data or {}
+        keyword = str(data.get("keyword") or "").strip()
+        if len(keyword) < 2:
+            return {"code": 0, "result": []}
+        source = data.get("searchtype")
+        try:
+            limit = max(1, min(int(data.get("limit") or 8), 10))
+        except (TypeError, ValueError):
+            limit = 8
+        medias = WebUtils.search_media_infos(keyword=keyword,
+                                             source=source,
+                                             page=1)
+        return {
+            "code": 0,
+            "result": WebUtils.build_media_search_suggestions(
+                medias=medias,
+                keyword=keyword,
+                source=source,
+                limit=limit
+            )
+        }
 
     @staticmethod
     def get_movie_rss_list(data=None):

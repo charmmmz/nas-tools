@@ -1,5 +1,5 @@
 import { html, nothing } from "../../utility/lit-core.min.js";
-import { CustomElement } from "../../utility/utility.js";
+import { CustomElement, Golbal } from "../../utility/utility.js";
 
 const search_source_icon = {
   tmdb: html`
@@ -31,6 +31,10 @@ export class LayoutSearchbar extends CustomElement {
     layout_search_source: { attribute: "layout-search-source" },
     layout_userpris: { attribute: "layout-userpris", type: Array },
     _search_source: { state: true },
+    _query: { state: true },
+    _suggestions: { state: true },
+    _suggestion_state: { state: true },
+    _active_suggestion_index: { state: true },
   };
 
   constructor() {
@@ -40,6 +44,15 @@ export class LayoutSearchbar extends CustomElement {
     this.layout_userpris = ["系统设置"];
     this.layout_search_source = "tmdb";
     this._search_source = "tmdb";
+    this._query = "";
+    this._suggestions = [];
+    this._suggestion_state = "closed";
+    this._active_suggestion_index = -1;
+    this._suggestion_timer = null;
+    this._search_request_seq = 0;
+    this._suggestion_cache = new Map();
+    this._document_pointer_handler = null;
+    this._scroll_handler = null;
     this.classList.add("navbar", "fixed-top", "lit-searchbar");
   }
 
@@ -47,7 +60,7 @@ export class LayoutSearchbar extends CustomElement {
     this._search_source = localStorage.getItem("SearchSource") ?? this.layout_search_source;
     // 当前状态：是否模糊
     let blur = false;
-    window.addEventListener("scroll", () => {
+    this._scroll_handler = () => {
       const scroll_length = document.body.scrollTop || window.pageYOffset;
       // 滚动发生时改变模糊状态
       if (!blur && scroll_length >= 5) {
@@ -59,17 +72,246 @@ export class LayoutSearchbar extends CustomElement {
        blur = false
        this.classList.remove("lit-searchbar-blur");
       }
-    });
-
+    };
+    window.addEventListener("scroll", this._scroll_handler);
+    this._document_pointer_handler = (event) => {
+      if (!this.contains(event.target)) {
+        this._close_suggestions();
+      }
+    };
+    document.addEventListener("pointerdown", this._document_pointer_handler);
   }
 
   // 卸载事件
   disconnectedCallback() {
+    window.removeEventListener("scroll", this._scroll_handler);
+    document.removeEventListener("pointerdown", this._document_pointer_handler);
+    clearTimeout(this._suggestion_timer);
+    this._search_request_seq++;
     super.disconnectedCallback();
   }
 
   get input() {
     return this.querySelector(".home_search_bar") ?? null;
+  }
+
+  _normalize_query(value) {
+    return `${value || ""}`.trim();
+  }
+
+  _toggle_search_source(event) {
+    event.preventDefault();
+    this._search_source = this._search_source === "tmdb" ? "douban" : "tmdb";
+    localStorage.setItem("SearchSource", this._search_source);
+    if (this._normalize_query(this._query).length >= 2) {
+      this._schedule_suggestions(this._query);
+    }
+  }
+
+  _handle_input(event) {
+    this._query = event.target.value;
+    this._schedule_suggestions(this._query);
+  }
+
+  _handle_focus() {
+    if (this._normalize_query(this._query).length >= 2 && this._suggestion_state === "closed") {
+      this._schedule_suggestions(this._query);
+    }
+  }
+
+  _handle_focusout(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      this._close_suggestions();
+    }
+  }
+
+  _schedule_suggestions(value) {
+    const query = this._normalize_query(value);
+    clearTimeout(this._suggestion_timer);
+    this._search_request_seq++;
+    this._active_suggestion_index = -1;
+    if (query.length < 2) {
+      this._suggestions = [];
+      this._suggestion_state = "closed";
+      return;
+    }
+
+    const cacheKey = `${this._search_source}:${query.toLocaleLowerCase()}`;
+    if (this._suggestion_cache.has(cacheKey)) {
+      this._apply_suggestions(this._suggestion_cache.get(cacheKey));
+      return;
+    }
+
+    this._suggestion_state = "loading";
+    this._suggestions = [];
+    this._suggestion_timer = setTimeout(() => {
+      const requestSeq = ++this._search_request_seq;
+      const requestSource = this._search_source;
+      ajax_post("search_media_suggestions", {
+        keyword: query,
+        searchtype: requestSource,
+        limit: 8
+      }, (ret) => {
+        if (requestSeq !== this._search_request_seq
+          || query !== this._normalize_query(this._query)
+          || requestSource !== this._search_source) {
+          return;
+        }
+        if (!ret || ret.code !== 0) {
+          this._suggestions = [];
+          this._suggestion_state = "error";
+          return;
+        }
+        const suggestions = Array.isArray(ret.result) ? ret.result : [];
+        this._suggestion_cache.set(cacheKey, suggestions);
+        if (this._suggestion_cache.size > 24) {
+          this._suggestion_cache.delete(this._suggestion_cache.keys().next().value);
+        }
+        this._apply_suggestions(suggestions);
+      }, true, false);
+    }, 320);
+  }
+
+  _apply_suggestions(suggestions) {
+    this._suggestions = suggestions;
+    this._active_suggestion_index = -1;
+    this._suggestion_state = suggestions.length ? "ready" : "empty";
+  }
+
+  _close_suggestions() {
+    clearTimeout(this._suggestion_timer);
+    this._search_request_seq++;
+    this._suggestions = [];
+    this._active_suggestion_index = -1;
+    this._suggestion_state = "closed";
+  }
+
+  _submit_full_search() {
+    const query = this._normalize_query(this._query);
+    if (!query) {
+      return;
+    }
+    this._close_suggestions();
+    navmenu(
+      "recommend?type=SEARCH&title=搜索结果"
+      + "&subtitle=" + encodeURIComponent(query)
+      + "&keyword=" + encodeURIComponent(query)
+      + "&source=" + encodeURIComponent(this._search_source)
+    );
+    this._query = "";
+  }
+
+  _open_suggestion(item) {
+    const detailId = item?.tmdbid || item?.id;
+    const mediaType = item?.type
+      || (item?.media_type === "电影" ? "MOV" : item?.media_type === "电视剧" ? "TV" : "");
+    if (!detailId || !mediaType) {
+      return;
+    }
+    this._close_suggestions();
+    this._query = "";
+    navmenu(`media_detail?type=${encodeURIComponent(mediaType)}&id=${encodeURIComponent(detailId)}`);
+  }
+
+  _handle_keydown(event) {
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (event.key === "Escape") {
+      this._close_suggestions();
+      return;
+    }
+    if (event.key === "ArrowDown" && this._suggestions.length) {
+      event.preventDefault();
+      this._active_suggestion_index = Math.min(
+        this._active_suggestion_index + 1,
+        this._suggestions.length - 1
+      );
+      return;
+    }
+    if (event.key === "ArrowUp" && this._suggestions.length) {
+      event.preventDefault();
+      this._active_suggestion_index = Math.max(this._active_suggestion_index - 1, -1);
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (this._active_suggestion_index >= 0) {
+        this._open_suggestion(this._suggestions[this._active_suggestion_index]);
+      } else {
+        this._submit_full_search();
+      }
+    }
+  }
+
+  _suggestions_visible() {
+    return this._normalize_query(this._query).length >= 2
+      && this._suggestion_state !== "closed";
+  }
+
+  _suggestion_source_label() {
+    return this._search_source === "douban" ? "豆瓣" : "TMDB";
+  }
+
+  _render_suggestions() {
+    if (!this._suggestions_visible()) {
+      return nothing;
+    }
+    return html`
+      <div class="nastool-search-suggestions" id="nastool-search-suggestions"
+           role="listbox" aria-label="影视搜索建议">
+        ${this._suggestion_state === "loading" ? html`
+          <div class="nastool-search-message">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>正在搜索影视条目…</span>
+          </div>
+        ` : nothing}
+        ${this._suggestion_state === "error" ? html`
+          <div class="nastool-search-message text-danger">搜索暂时不可用，请稍后重试</div>
+        ` : nothing}
+        ${this._suggestion_state === "empty" ? html`
+          <div class="nastool-search-message">没有找到相关影视条目</div>
+        ` : nothing}
+        ${this._suggestion_state === "ready" ? html`
+          <div class="nastool-search-suggestion-list">
+            ${this._suggestions.map((item, index) => html`
+              <button type="button"
+                      id=${`nastool-search-option-${index}`}
+                      class="nastool-search-suggestion ${index === this._active_suggestion_index ? "is-active" : ""}"
+                      role="option"
+                      aria-selected=${index === this._active_suggestion_index ? "true" : "false"}
+                      @mouseenter=${() => { this._active_suggestion_index = index; }}
+                      @click=${() => this._open_suggestion(item)}>
+                <img src=${item.image || Golbal.noImage} alt=""
+                     @error=${(event) => { event.target.src = Golbal.noImage; }}>
+                <span class="nastool-search-suggestion-copy">
+                  <strong>${item.title}</strong>
+                  <span>
+                    ${[item.year, item.media_type].filter(Boolean).join(" · ")}
+                    ${item.vote ? html` · ${this._suggestion_source_label()} ${Number(item.vote).toFixed(1)}` : nothing}
+                  </span>
+                  ${item.original_title && item.original_title !== item.title
+                    ? html`<small>${item.original_title}</small>`
+                    : nothing}
+                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="18" height="18"
+                     viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <line x1="13" y1="18" x2="19" y2="12"></line>
+                  <line x1="13" y1="6" x2="19" y2="12"></line>
+                </svg>
+              </button>
+            `)}
+          </div>
+          <button type="button" class="nastool-search-all" @click=${this._submit_full_search}>
+            <span>查看“${this._normalize_query(this._query)}”的全部结果</span>
+            <small>按相关性与热度排序</small>
+          </button>
+        ` : nothing}
+      </div>
+    `;
   }
 
   render() {
@@ -97,6 +339,7 @@ export class LayoutSearchbar extends CustomElement {
         }
 
         .nastool-command-search {
+          position:relative;
           min-height:2.85rem;
           max-width:58rem;
           border:1px solid var(--nastool-border);
@@ -110,6 +353,113 @@ export class LayoutSearchbar extends CustomElement {
           border-color:rgba(var(--tblr-primary-rgb),0.46);
           box-shadow:0 0 0 0.22rem var(--nastool-focus-ring), 0 0.55rem 1.4rem rgba(15,23,42,0.09);
           transform:translateY(-1px);
+        }
+
+        .nastool-search-suggestions {
+          position:absolute;
+          top:calc(100% + 0.45rem);
+          right:0;
+          left:0;
+          z-index:1055;
+          overflow:hidden;
+          border:1px solid var(--nastool-border);
+          border-radius:0.9rem;
+          background:var(--nastool-surface);
+          box-shadow:0 1rem 2.5rem rgba(15,23,42,0.18);
+        }
+
+        .nastool-search-suggestion-list {
+          max-height:min(31rem, calc(100vh - 8rem));
+          overflow:auto;
+          padding:0.35rem;
+        }
+
+        .nastool-search-suggestion {
+          display:flex;
+          width:100%;
+          align-items:center;
+          gap:0.75rem;
+          border:0;
+          border-radius:0.7rem;
+          padding:0.5rem;
+          background:transparent;
+          color:var(--tblr-body-color);
+          text-align:left;
+        }
+
+        .nastool-search-suggestion:hover,
+        .nastool-search-suggestion.is-active {
+          background:var(--nastool-surface-muted);
+        }
+
+        .nastool-search-suggestion img {
+          width:2.5rem;
+          height:3.55rem;
+          flex:0 0 auto;
+          border-radius:0.42rem;
+          background:var(--nastool-surface-muted);
+          object-fit:cover;
+        }
+
+        .nastool-search-suggestion-copy {
+          display:flex;
+          min-width:0;
+          flex:1;
+          flex-direction:column;
+        }
+
+        .nastool-search-suggestion-copy strong,
+        .nastool-search-suggestion-copy small {
+          overflow:hidden;
+          text-overflow:ellipsis;
+          white-space:nowrap;
+        }
+
+        .nastool-search-suggestion-copy strong {
+          font-size:0.9rem;
+        }
+
+        .nastool-search-suggestion-copy span,
+        .nastool-search-suggestion-copy small {
+          margin-top:0.18rem;
+          color:var(--tblr-muted);
+          font-size:0.73rem;
+        }
+
+        .nastool-search-suggestion > .icon {
+          flex:0 0 auto;
+          color:var(--tblr-muted);
+        }
+
+        .nastool-search-message {
+          display:flex;
+          min-height:5rem;
+          align-items:center;
+          justify-content:center;
+          gap:0.6rem;
+          padding:1rem;
+          color:var(--tblr-muted);
+          font-size:0.84rem;
+        }
+
+        .nastool-search-all {
+          display:flex;
+          width:100%;
+          align-items:center;
+          justify-content:space-between;
+          gap:1rem;
+          border:0;
+          border-top:1px solid var(--nastool-border);
+          padding:0.68rem 0.85rem;
+          background:var(--nastool-surface-muted);
+          color:var(--tblr-primary);
+          font-size:0.78rem;
+          text-align:left;
+        }
+
+        .nastool-search-all small {
+          color:var(--tblr-muted);
+          white-space:nowrap;
         }
 
         .nastool-command-search .input-group-text,
@@ -183,6 +533,17 @@ export class LayoutSearchbar extends CustomElement {
             min-height:2.65rem;
             padding:0.25rem!important;
           }
+
+          .nastool-search-suggestions {
+            right:-3.5rem;
+            left:-0.5rem;
+          }
+
+          .nastool-search-all {
+            align-items:flex-start;
+            flex-direction:column;
+            gap:0.15rem;
+          }
         }
 
       </style>
@@ -191,24 +552,26 @@ export class LayoutSearchbar extends CustomElement {
           <!-- 导航展开按钮 -->
           <layout-navbar-button></layout-navbar-button>
           <!-- 搜索栏 -->
-          <div class="input-group input-group-flat mx-2 nastool-command-search">
+          <div class="input-group input-group-flat mx-2 nastool-command-search"
+               @focusout=${this._handle_focusout}>
             <span class="input-group-text form-control-rounded">
               <a href="#" class="link-secondary" aria-label="切换搜索来源"
-                @click=${ (event) => {
-                  event.preventDefault();
-                  this._search_source = this._search_source === "tmdb" ? "douban" : "tmdb";
-                  localStorage.setItem("SearchSource", this._search_source);
-                }}>
+                @click=${this._toggle_search_source}>
                 ${search_source_icon[this._search_source]}
               </a>
             </span>
-            <input type="text" class="home_search_bar form-control form-control-rounded" placeholder="搜索电影、电视剧" autocomplete="new-password"
-              @keydown=${ (e) => {
-                if(e.key === "Enter" && this.input.value){
-                  navmenu("recommend?type=SEARCH&title=搜索结果&subtitle=" + this.input.value + "&keyword=" + this.input.value + "&source=" + this._search_source);
-                  this.input.value = "";
-                }
-              }}>
+            <input type="text" class="home_search_bar form-control form-control-rounded"
+              placeholder="搜索电影、电视剧" autocomplete="off"
+              role="combobox" aria-autocomplete="list"
+              aria-controls="nastool-search-suggestions"
+              aria-expanded=${this._suggestions_visible() ? "true" : "false"}
+              aria-activedescendant=${this._active_suggestion_index >= 0
+                ? `nastool-search-option-${this._active_suggestion_index}`
+                : ""}
+              .value=${this._query}
+              @input=${this._handle_input}
+              @focus=${this._handle_focus}
+              @keydown=${this._handle_keydown}>
             <span class="input-group-text form-control-rounded">
               <a href="#" class="link-secondary" aria-label="高级搜索"
                 @click=${ (event) => {
@@ -231,6 +594,7 @@ export class LayoutSearchbar extends CustomElement {
                 </svg>
               </a>
             </span>
+            ${this._render_suggestions()}
           </div>
           <!-- 头像 -->
           <div class="nav-item dropdown me-2">
