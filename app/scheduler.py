@@ -22,7 +22,7 @@ from app.utils.commons import singleton
 from config import PT_TRANSFER_INTERVAL, METAINFO_SAVE_INTERVAL, \
     SYNC_TRANSFER_INTERVAL, RSS_CHECK_INTERVAL, REFRESH_PT_DATA_INTERVAL, \
     RSS_REFRESH_TMDB_INTERVAL, META_DELETE_UNKNOWN_INTERVAL, REFRESH_WALLPAPER_INTERVAL, Config
-from web.backend.wallpaper import get_login_wallpaper
+from web.backend.wallpaper import refresh_login_wallpaper
 
 
 @singleton
@@ -198,7 +198,7 @@ class Scheduler:
         self.SCHEDULER.add_job(MetaHelper().delete_unknown_meta, 'interval', hours=META_DELETE_UNKNOWN_INTERVAL)
 
         # 定时刷新壁纸
-        self.SCHEDULER.add_job(get_login_wallpaper,
+        self.SCHEDULER.add_job(refresh_login_wallpaper,
                                'interval',
                                hours=REFRESH_WALLPAPER_INTERVAL,
                                next_run_time=datetime.datetime.now())

@@ -396,6 +396,21 @@ a.card:hover {
 .nastool-login-page .page {
     isolation: isolate;
     padding: 1.25rem;
+    background-color: #0b1424;
+    background-image:
+        linear-gradient(
+            135deg,
+            rgba(7, 14, 28, 0.62),
+            rgba(7, 14, 28, 0.28) 58%,
+            rgba(7, 14, 28, 0.52)
+        ),
+        var(
+            --nastool-login-wallpaper,
+            linear-gradient(145deg, #0b1424, #17345b)
+        ) !important;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: cover;
 }
 
 .nastool-login-page .page::before {
@@ -529,6 +544,9 @@ a.card:hover {
 }
 
 .nastool-login-card {
+    --tblr-body-color: #1f2937;
+    --tblr-muted: #667085;
+    --tblr-secondary-color: #667085;
     width: 100%;
     min-width: 0;
     align-self: stretch;
@@ -537,6 +555,8 @@ a.card:hover {
     border: 0;
     border-radius: 0;
     background-color: rgba(255, 255, 255, 0.96);
+    color: #1f2937;
+    color-scheme: light;
     box-shadow: none;
 }
 
@@ -546,17 +566,10 @@ a.card:hover {
     -webkit-backdrop-filter: blur(26px) saturate(130%);
 }
 
-[data-bs-theme="dark"] .nastool-login-card--wallpaper {
-    background-color: rgba(20, 29, 44, 0.94);
-}
-
 .nastool-login-brand img {
     width: auto;
     height: 2.25rem;
-}
-
-[data-bs-theme="dark"] .nastool-login-brand img {
-    filter: grayscale(1) brightness(0) invert(1);
+    filter: brightness(0);
 }
 
 .nastool-login-form-kicker {
@@ -565,17 +578,30 @@ a.card:hover {
 
 .nastool-login-title {
     margin: 0.75rem 0 0.45rem;
+    color: #111827;
     font-size: 1.75rem;
     font-weight: 780;
     letter-spacing: -0.035em;
 }
 
+.nastool-login-card .text-muted {
+    color: #667085 !important;
+}
+
+.nastool-login-card .form-label,
+.nastool-login-card .form-check-label {
+    color: #344054;
+}
+
 .nastool-login-card .form-control {
     min-height: 3rem;
+    border-color: #d0d5dd;
+    background-color: #fff;
+    color: #1f2937;
 }
 
 .nastool-login-card .input-icon-addon {
-    color: var(--tblr-muted);
+    color: #667085;
 }
 
 .nastool-login-card .btn-lg {

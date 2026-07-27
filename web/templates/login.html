@@ -11,8 +11,8 @@
   <link href="../static/css/style.css" rel="stylesheet"/>
   <link href="../static/css/ui-modern.css" rel="stylesheet"/>
 </head>
-<body class="d-flex flex-column nastool-login-page"
-      style="position:fixed; top:0; left:0; right:0; bottom:0; overflow:hidden; background-image:url(data:image/jpg;base64,{{ LoginWallpaper|safe }}); background-size:cover; background-position:center; background-repeat:repeat;">
+<body class="d-flex flex-column nastool-login-page {% if LoginWallpaper %}nastool-login-page--wallpaper{% endif %}"
+      style="position:fixed; top:0; left:0; right:0; bottom:0; overflow:hidden;{% if LoginWallpaper %} --nastool-login-wallpaper:url('data:image/jpeg;base64,{{ LoginWallpaper|safe }}');{% endif %}">
 <div class="page page-center">
   <div class="container py-4 nastool-login-shell">
     <section class="nastool-login-intro d-none d-lg-flex" aria-label="NAStool 产品介绍">
@@ -37,7 +37,7 @@
       </div>
     </section>
     <form class="card card-md nastool-login-card {% if LoginWallpaper %}nastool-login-card--wallpaper{% endif %}"
-          action="/" method="post" autocomplete="off">
+          action="/" method="post" autocomplete="off" data-bs-theme="light">
       <input type="hidden" name="next" value="{{ GoPage }}"/>
       <div class="card-body p-4 p-lg-5">
         <div class="nastool-login-brand mb-4">

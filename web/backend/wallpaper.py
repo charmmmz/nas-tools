@@ -7,21 +7,47 @@ from app.utils import RequestUtils, ExceptionUtils
 from config import Config
 
 
-@lru_cache(maxsize=1)
-def get_login_wallpaper(today=datetime.datetime.strftime(datetime.datetime.now(), '%Y%m%d')):
+def get_login_wallpaper(today=None):
     """
     获取Base64编码的壁纸图片
+    """
+    today = today or datetime.datetime.now().strftime('%Y%m%d')
+    return _get_login_wallpaper(today)
+
+
+def refresh_login_wallpaper():
+    """
+    清除缓存并刷新登录壁纸
+    """
+    _get_login_wallpaper.cache_clear()
+    return get_login_wallpaper()
+
+
+@lru_cache(maxsize=2)
+def _get_login_wallpaper(today):
+    """
+    按日期缓存登录壁纸，并在首选来源不可用时尝试备用来源
     """
     wallpaper = Config().get_config('app').get('wallpaper')
     tmdbkey = Config().get_config('app').get('rmt_tmdbkey')
     if (not wallpaper or wallpaper == "themoviedb") and tmdbkey:
-        img_url = __get_themoviedb_wallpaper(today)
+        wallpaper_sources = (
+            __get_themoviedb_wallpaper,
+            __get_bing_wallpaper,
+        )
     else:
-        img_url = __get_bing_wallpaper(today)
-    if img_url:
-        res = RequestUtils().get_res(img_url)
-        if res and res.status_code == 200:
-            return base64.b64encode(res.content).decode()
+        wallpaper_sources = (__get_bing_wallpaper,)
+
+    for wallpaper_source in wallpaper_sources:
+        try:
+            img_url = wallpaper_source(today)
+            if not img_url:
+                continue
+            res = RequestUtils(timeout=10).get_res(img_url)
+            if res and res.status_code == 200 and res.content:
+                return base64.b64encode(res.content).decode()
+        except Exception as err:
+            ExceptionUtils.exception_traceback(err)
     return ""
 
 
@@ -39,11 +65,12 @@ def __get_bing_wallpaper(today):
     url = "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&today=%s" % today
     try:
         resp = RequestUtils(timeout=5).get_res(url)
+        if resp and resp.status_code == 200:
+            payload = resp.json() or {}
+            for image in payload.get('images') or []:
+                image_url = image.get('url')
+                if image_url:
+                    return f"https://cn.bing.com{image_url}"
     except Exception as err:
         ExceptionUtils.exception_traceback(err)
-        return ""
-    if resp and resp.status_code == 200:
-        if resp.json():
-            for image in resp.json().get('images') or []:
-                return f"https://cn.bing.com{image.get('url')}"
     return ""
