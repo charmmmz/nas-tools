@@ -18,13 +18,15 @@ class FakeMediaDb:
         self.items = items
         self.calls = []
 
-    def list_synced_items(self, server_type=None, item_type=None, keyword=None, page=1, page_size=30):
+    def list_synced_items(self, server_type=None, item_type=None, keyword=None,
+                          page=1, page_size=30, sort_by="title"):
         self.calls.append({
             "server_type": server_type,
             "item_type": item_type,
             "keyword": keyword,
             "page": page,
             "page_size": page_size,
+            "sort_by": sort_by,
         })
         return self.items, len(self.items)
 
@@ -76,7 +78,8 @@ class LibrarySubtitleServiceTest(unittest.TestCase):
                 ),
             ]))
 
-            result = service.list_items(page=2, page_size=10, keyword="obsession")
+            result = service.list_items(page=2, page_size=10, keyword="obsession",
+                                        sort_by="date_created")
 
         self.assertEqual(result["code"], 0)
         self.assertEqual(result["page"], 2)
@@ -96,6 +99,14 @@ class LibrarySubtitleServiceTest(unittest.TestCase):
         self.assertEqual(result["items"][0]["subtitles"][2]["source"], "assrt")
         self.assertEqual(service.media_db.calls[0]["item_type"], ["Movie", "movie"])
         self.assertEqual(service.media_db.calls[0]["keyword"], "obsession")
+        self.assertEqual(service.media_db.calls[0]["sort_by"], "date_created")
+
+    def test_list_items_falls_back_to_title_sort_for_unknown_option(self):
+        service = LibrarySubtitleService(media_db=FakeMediaDb([]))
+
+        service.list_items(sort_by="unsupported")
+
+        self.assertEqual(service.media_db.calls[0]["sort_by"], "title")
 
     def test_list_items_keeps_missing_path_visible_without_subtitle_scan_failure(self):
         service = LibrarySubtitleService(media_db=FakeMediaDb([
@@ -197,11 +208,12 @@ class LibrarySubtitleServiceTest(unittest.TestCase):
 class FakeLibrarySubtitleService:
     calls = []
 
-    def list_items(self, page=1, page_size=30, keyword=None):
+    def list_items(self, page=1, page_size=30, keyword=None, sort_by="title"):
         self.__class__.calls.append({
             "page": page,
             "page_size": page_size,
             "keyword": keyword,
+            "sort_by": sort_by,
         })
         return {
             "code": 0,
@@ -223,6 +235,7 @@ class LibrarySubtitleWebActionTest(unittest.TestCase):
                 "page": "2",
                 "page_size": "12",
                 "keyword": "obsession",
+                "sort_by": "date_created",
             })
 
         self.assertEqual(result["code"], 0)
@@ -231,6 +244,7 @@ class LibrarySubtitleWebActionTest(unittest.TestCase):
             "page": "2",
             "page_size": "12",
             "keyword": "obsession",
+            "sort_by": "date_created",
         }])
 
 

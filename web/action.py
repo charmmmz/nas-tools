@@ -4524,7 +4524,8 @@ class WebAction:
         data = data or {}
         return LibrarySubtitleService().list_items(page=data.get("page"),
                                                    page_size=data.get("page_size"),
-                                                   keyword=data.get("keyword"))
+                                                   keyword=data.get("keyword"),
+                                                   sort_by=data.get("sort_by"))
 
     @staticmethod
     def __get_download_setting(data):

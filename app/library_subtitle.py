@@ -32,12 +32,14 @@ class LibrarySubtitleService:
             media_paths = self.__load_movie_paths()
         self.media_paths = self.__normalize_media_paths(media_paths)
 
-    def list_items(self, page=1, page_size=30, keyword=None):
+    def list_items(self, page=1, page_size=30, keyword=None, sort_by="title"):
         page, page_size = self.__normalize_page(page, page_size)
+        sort_by = "date_created" if sort_by == "date_created" else "title"
         rows, total = self.media_db.list_synced_items(item_type=["Movie", "movie"],
                                                       keyword=(keyword or "").strip() or None,
                                                       page=page,
-                                                      page_size=page_size)
+                                                      page_size=page_size,
+                                                      sort_by=sort_by)
         items = []
         for row in rows:
             if not self.__is_movie(row):
@@ -127,6 +129,7 @@ class LibrarySubtitleService:
             "imdbid": getattr(row, "IMDBID", None),
             "path": path,
             "server_path": server_path,
+            "date_created": getattr(row, "DATE_CREATED", None),
             "name": os.path.basename(path) if path else getattr(row, "TITLE", None),
             "exists": exists,
             "downloadable": exists and self.__is_supported_video(path),

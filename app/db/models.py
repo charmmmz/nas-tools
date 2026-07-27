@@ -655,6 +655,7 @@ class MEDIASYNCITEMS(BaseMedia):
     TMDBID = Column(Text, index=True)
     IMDBID = Column(Text)
     PATH = Column(Text)
+    DATE_CREATED = Column(Text, index=True)
     NOTE = Column(Text)
     JSON = Column(Text)
 

@@ -408,6 +408,7 @@ class Jellyfin(_IMediaClient):
                                "tmdbid": item_info.get("ProviderIds", {}).get("Tmdb"),
                                "imdbid": item_info.get("ProviderIds", {}).get("Imdb"),
                                "path": item_info.get("Path"),
+                               "dateCreated": item_info.get("DateCreated"),
                                "json": str(item_info)}
                     elif "Folder" in result.get("Type"):
                         for item in self.get_items(result.get("Id")):

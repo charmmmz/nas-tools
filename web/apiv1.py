@@ -891,6 +891,7 @@ class LibrarySubtitlesItems(ClientResource):
     parser.add_argument('page', type=str, help='页码', location='form')
     parser.add_argument('page_size', type=str, help='每页数量', location='form')
     parser.add_argument('keyword', type=str, help='搜索关键词', location='form')
+    parser.add_argument('sort_by', type=str, help='排序方式', location='form')
 
     @library.doc(parser=parser)
     def post(self):

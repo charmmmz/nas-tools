@@ -1,7 +1,7 @@
 import os
 import threading
 import time
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session
 from sqlalchemy.pool import QueuePool
@@ -25,6 +25,7 @@ _Session = scoped_session(sessionmaker(bind=_Engine,
 
 
 class MediaDb:
+    _date_created_backfill_required = False
 
     _SYNC_FIELDS = {
         "LIBRARY": "library",
@@ -34,7 +35,8 @@ class MediaDb:
         "YEAR": "year",
         "TMDBID": "tmdbid",
         "IMDBID": "imdbid",
-        "PATH": "path"
+        "PATH": "path",
+        "DATE_CREATED": "dateCreated"
     }
 
     @property
@@ -44,7 +46,30 @@ class MediaDb:
     @staticmethod
     def init_db():
         with lock:
+            MediaDb._date_created_backfill_required = False
             BaseMedia.metadata.create_all(_Engine)
+            with _Engine.begin() as connection:
+                columns = {
+                    row[1]
+                    for row in connection.execute(text("PRAGMA table_info('MEDIASYNC_ITEMS')"))
+                }
+                if "DATE_CREATED" not in columns:
+                    MediaDb._date_created_backfill_required = connection.execute(
+                        text('SELECT 1 FROM "MEDIASYNC_ITEMS" LIMIT 1')
+                    ).first() is not None
+                    connection.execute(
+                        text('ALTER TABLE "MEDIASYNC_ITEMS" ADD COLUMN "DATE_CREATED" TEXT')
+                    )
+                connection.execute(text(
+                    'CREATE INDEX IF NOT EXISTS "ix_MEDIASYNC_ITEMS_DATE_CREATED" '
+                    'ON "MEDIASYNC_ITEMS" ("DATE_CREATED")'
+                ))
+
+    @classmethod
+    def consume_date_created_backfill_required(cls):
+        required = cls._date_created_backfill_required
+        cls._date_created_backfill_required = False
+        return required
 
     def insert(self, server_type, iteminfo):
         if not server_type or not iteminfo:
@@ -63,7 +88,8 @@ class MediaDb:
                 YEAR=iteminfo.get("year"),
                 TMDBID=iteminfo.get("tmdbid"),
                 IMDBID=iteminfo.get("imdbid"),
-                PATH=iteminfo.get("path")
+                PATH=iteminfo.get("path"),
+                DATE_CREATED=iteminfo.get("dateCreated")
             ))
             self.session.commit()
             return True
@@ -222,7 +248,8 @@ class MediaDb:
         else:
             return False
 
-    def list_synced_items(self, server_type=None, item_type=None, keyword=None, page=1, page_size=30):
+    def list_synced_items(self, server_type=None, item_type=None, keyword=None,
+                          page=1, page_size=30, sort_by="title"):
         try:
             page = max(1, int(page or 1))
             page_size = max(1, min(100, int(page_size or 30)))
@@ -244,8 +271,19 @@ class MediaDb:
                                      MEDIASYNCITEMS.ORGIN_TITLE.ilike(keyword_like),
                                      MEDIASYNCITEMS.PATH.ilike(keyword_like)))
         total = query.count()
-        items = query.order_by(MEDIASYNCITEMS.TITLE.asc(),
-                               MEDIASYNCITEMS.YEAR.desc()).offset((page - 1) * page_size).limit(page_size).all()
+        if sort_by == "date_created":
+            order_by = (
+                MEDIASYNCITEMS.DATE_CREATED.desc(),
+                MEDIASYNCITEMS.ID.desc(),
+                MEDIASYNCITEMS.TITLE.asc(),
+            )
+        else:
+            order_by = (
+                MEDIASYNCITEMS.TITLE.asc(),
+                MEDIASYNCITEMS.YEAR.desc(),
+                MEDIASYNCITEMS.ID.asc(),
+            )
+        items = query.order_by(*order_by).offset((page - 1) * page_size).limit(page_size).all()
         return items, total
 
     def get_synced_item(self, item_id):

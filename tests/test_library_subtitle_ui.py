@@ -14,6 +14,18 @@ class LibrarySubtitleUiTest(TestCase):
         self.assertIn('id="modal-library-assrt-subtitles"', template)
         self.assertIn("download_library_assrt_subtitle", template)
 
+    def test_library_subtitle_page_can_sort_movies_by_date_created(self):
+        template = Path("web/templates/library/subtitles.html").read_text(encoding="utf-8")
+        api = Path("web/apiv1.py").read_text(encoding="utf-8")
+
+        self.assertIn('id="library_subtitle_sort"', template)
+        self.assertIn('<option value="title">按标题排序</option>', template)
+        self.assertIn('<option value="date_created">按入库时间（最新优先）</option>', template)
+        self.assertIn('sort_by: $("#library_subtitle_sort").val()', template)
+        self.assertIn("library_subtitle_date_created_text(item.date_created)", template)
+        self.assertIn("入库 ${library_subtitle_escape(dateCreated)}", template)
+        self.assertIn("parser.add_argument('sort_by'", api)
+
     def test_existing_subtitle_badges_render_compact_source_language_extension(self):
         template = Path("web/templates/library/subtitles.html").read_text(encoding="utf-8")
 

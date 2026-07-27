@@ -449,7 +449,7 @@ class Emby(_IMediaClient):
             "ParentId": parent,
             "Recursive": True,
             "IncludeItemTypes": "Movie,Series",
-            "Fields": "Path,ProviderIds,ParentId,ProductionYear,OriginalTitle",
+            "Fields": "Path,ProviderIds,ParentId,ProductionYear,OriginalTitle,DateCreated",
             "EnableImages": False,
             "EnableUserData": False,
             "EnableTotalRecordCount": False
@@ -471,6 +471,7 @@ class Emby(_IMediaClient):
                        "tmdbid": (result.get("ProviderIds") or {}).get("Tmdb"),
                        "imdbid": (result.get("ProviderIds") or {}).get("Imdb"),
                        "path": result.get("Path"),
+                       "dateCreated": result.get("DateCreated"),
                        "json": str(result)}
         except Exception as e:
             ExceptionUtils.exception_traceback(e)

@@ -7,6 +7,11 @@
       </div>
       <div class="col-auto ms-auto d-print-none">
         <div class="input-group">
+          <select class="form-select" id="library_subtitle_sort" aria-label="电影排序方式"
+                  onchange="sort_library_subtitles()">
+            <option value="title">按标题排序</option>
+            <option value="date_created">按入库时间（最新优先）</option>
+          </select>
           <input type="text" class="form-control" id="library_subtitle_keyword" placeholder="搜索标题、路径">
           <button class="btn btn-primary" type="button" onclick="search_library_subtitles()">搜索</button>
           <button class="btn" type="button" onclick="reset_library_subtitle_search()">重置</button>
@@ -86,7 +91,8 @@
     ajax_post("list_library_subtitles", {
       page: LibrarySubtitlePage,
       page_size: LibrarySubtitlePageSize,
-      keyword: $("#library_subtitle_keyword").val()
+      keyword: $("#library_subtitle_keyword").val(),
+      sort_by: $("#library_subtitle_sort").val()
     }, function (ret) {
       if (ret.code !== 0) {
         show_fail_modal(`${ret.msg || "媒体库字幕列表加载失败"}！`);
@@ -125,11 +131,13 @@
     const disabled = item.downloadable ? "" : "disabled";
     const buttonText = item.downloadable ? "搜索字幕" : "路径不可用";
     const pathTitle = library_subtitle_escape(item.path || "");
+    const dateCreated = library_subtitle_date_created_text(item.date_created);
     return `
       <tr>
         <td>
           <div class="fw-semibold">${library_subtitle_escape(item.title)} ${item.year ? `(${library_subtitle_escape(item.year)})` : ""}</div>
           <div class="text-muted small">${library_subtitle_escape(item.library || item.server || "")}</div>
+          ${dateCreated ? `<div class="text-muted small">入库 ${library_subtitle_escape(dateCreated)}</div>` : ""}
         </td>
         <td>
           <div class="text-truncate" style="max-width: 520px;" title="${pathTitle}">
@@ -147,6 +155,24 @@
         </td>
       </tr>
     `;
+  }
+
+  function library_subtitle_date_created_text(value) {
+    if (!value) {
+      return "";
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value.toString();
+    }
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(date);
   }
 
   function build_existing_subtitle_badges(subtitles) {
@@ -178,6 +204,11 @@
 
   function reset_library_subtitle_search() {
     $("#library_subtitle_keyword").val("");
+    LibrarySubtitlePage = 1;
+    load_library_subtitles();
+  }
+
+  function sort_library_subtitles() {
     LibrarySubtitlePage = 1;
     load_library_subtitles();
   }

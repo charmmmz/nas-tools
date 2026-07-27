@@ -7,6 +7,7 @@ from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.background import BackgroundScheduler
 
 import log
+from app.db import MediaDb
 from app.doubansync import DoubanSync
 from app.downloader import Downloader
 from app.helper import MetaHelper
@@ -161,6 +162,13 @@ class Scheduler:
 
         # 媒体库同步
         if self._media:
+            if MediaDb.consume_date_created_backfill_required():
+                self.SCHEDULER.add_job(
+                    MediaServer().sync_mediaserver,
+                    'date',
+                    run_date=datetime.datetime.now()
+                )
+                log.info("检测到媒体库入库时间待回填，已安排一次同步")
             mediasync_interval = self._media.get("mediasync_interval")
             if mediasync_interval:
                 if isinstance(mediasync_interval, str):
@@ -173,7 +181,11 @@ class Scheduler:
                             log.info("豆瓣同步服务启动失败：%s" % str(e))
                             mediasync_interval = 0
                 if mediasync_interval:
-                    self.SCHEDULER.add_job(MediaServer().sync_mediaserver, 'interval', hours=mediasync_interval)
+                    self.SCHEDULER.add_job(
+                        MediaServer().sync_mediaserver,
+                        'interval',
+                        hours=mediasync_interval
+                    )
                     log.info("媒体库同步服务启动")
 
         # 元数据定时保存

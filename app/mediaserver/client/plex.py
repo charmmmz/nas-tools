@@ -204,10 +204,21 @@ class Plex(_IMediaClient):
                            "type": item.type,
                            "title": item.title,
                            "year": item.year,
+                           "dateCreated": self.__format_date_created(
+                               getattr(item, "addedAt", None)
+                           ),
                            "json": str(item.__dict__)}
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
         yield {}
+
+    @staticmethod
+    def __format_date_created(value):
+        if value is None:
+            return None
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return str(value)
 
     def get_playing_sessions(self):
         """
