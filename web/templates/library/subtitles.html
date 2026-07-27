@@ -1,48 +1,475 @@
-<div class="container-xl">
-  <div class="page-header d-print-none">
-    <div class="row align-items-center">
-      <div class="col">
-        <h2 class="page-title">字幕下载</h2>
-        <div class="text-muted mt-1">从已同步的媒体库电影中搜索并下载字幕</div>
-      </div>
-      <div class="col-auto ms-auto d-print-none">
-        <div class="input-group">
-          <select class="form-select" id="library_subtitle_sort" aria-label="电影排序方式"
-                  onchange="sort_library_subtitles()">
-            <option value="title">按标题排序</option>
-            <option value="date_created">按入库时间（最新优先）</option>
-          </select>
-          <input type="text" class="form-control" id="library_subtitle_keyword" placeholder="搜索标题、路径">
-          <button class="btn btn-primary" type="button" onclick="search_library_subtitles()">搜索</button>
-          <button class="btn" type="button" onclick="reset_library_subtitle_search()">重置</button>
+<style>
+  #library-subtitle-page {
+    --library-subtitle-grid: minmax(13rem, .9fr) minmax(16rem, 1.35fr) minmax(11rem, .75fr) auto;
+  }
+
+  #library-subtitle-page .library-subtitle-hero {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  #library-subtitle-page .library-subtitle-hero-icon {
+    display: grid;
+    width: 3.25rem;
+    height: 3.25rem;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 1rem;
+    background: var(--nastool-accent-gradient);
+    color: var(--nastool-accent-contrast);
+    box-shadow: 0 .7rem 1.5rem var(--nastool-accent-shadow);
+  }
+
+  #library-subtitle-page .library-subtitle-hero-icon .icon {
+    width: 1.55rem;
+    height: 1.55rem;
+    stroke-width: 1.8;
+  }
+
+  #library-subtitle-page .library-subtitle-toolbar {
+    overflow: hidden;
+    border-color: var(--nastool-border);
+    background:
+      linear-gradient(120deg, rgba(var(--tblr-primary-rgb), .055), transparent 45%),
+      var(--nastool-surface);
+  }
+
+  #library-subtitle-page .library-subtitle-toolbar-body {
+    display: grid;
+    grid-template-columns: minmax(15rem, 1fr) auto;
+    gap: .75rem;
+    padding: .85rem;
+  }
+
+  #library-subtitle-page .library-subtitle-search .form-control {
+    min-height: 2.75rem;
+    border-radius: .75rem;
+    padding-left: 2.75rem;
+    background: var(--nastool-surface-solid);
+  }
+
+  #library-subtitle-page .library-subtitle-search .input-icon-addon {
+    left: .25rem;
+    color: var(--tblr-muted);
+  }
+
+  #library-subtitle-page .library-subtitle-toolbar-actions {
+    display: flex;
+    gap: .5rem;
+  }
+
+  #library-subtitle-page .library-subtitle-toolbar-actions .form-select {
+    width: auto;
+    min-width: 13.5rem;
+    border-radius: .75rem;
+    background-color: var(--nastool-surface-solid);
+  }
+
+  #library-subtitle-page .library-subtitle-toolbar-actions .btn {
+    min-height: 2.75rem;
+    border-radius: .75rem;
+  }
+
+  #library-subtitle-page .library-subtitle-results-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .25rem .15rem .75rem;
+  }
+
+  #library-subtitle-page .library-subtitle-results-card {
+    overflow: hidden;
+    border-color: var(--nastool-border);
+  }
+
+  #library-subtitle-page .library-subtitle-list-head,
+  #library-subtitle-page .library-subtitle-row {
+    display: grid;
+    grid-template-columns: var(--library-subtitle-grid);
+    gap: 1.25rem;
+  }
+
+  #library-subtitle-page .library-subtitle-list-head {
+    align-items: center;
+    padding: .7rem 1.1rem;
+    border-bottom: 1px solid var(--nastool-border);
+    background: rgba(var(--tblr-primary-rgb), .035);
+    color: var(--tblr-muted);
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .075em;
+    text-transform: uppercase;
+  }
+
+  #library-subtitle-page .library-subtitle-row {
+    position: relative;
+    align-items: center;
+    padding: 1rem 1.1rem;
+    border-bottom: 1px solid var(--nastool-border);
+    transition: background-color 160ms ease, transform 160ms ease;
+  }
+
+  #library-subtitle-page .library-subtitle-row:last-child {
+    border-bottom: 0;
+  }
+
+  #library-subtitle-page .library-subtitle-row:hover {
+    z-index: 1;
+    background: rgba(var(--tblr-primary-rgb), .04);
+  }
+
+  #library-subtitle-page .library-subtitle-media {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: .8rem;
+  }
+
+  #library-subtitle-page .library-subtitle-media-mark {
+    display: grid;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: .85rem;
+    background: var(--nastool-accent-soft);
+    color: var(--nastool-accent-text);
+    font-size: 1rem;
+    font-weight: 850;
+    box-shadow: inset 0 0 0 1px var(--nastool-border);
+  }
+
+  #library-subtitle-page .library-subtitle-eyebrow,
+  #library-subtitle-page .library-subtitle-mobile-label {
+    color: var(--tblr-muted);
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .065em;
+    text-transform: uppercase;
+  }
+
+  #library-subtitle-page .library-subtitle-title {
+    overflow: hidden;
+    margin-top: .15rem;
+    font-size: .92rem;
+    font-weight: 750;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #library-subtitle-page .library-subtitle-year {
+    margin-left: .25rem;
+    color: var(--tblr-muted);
+    font-size: .75rem;
+    font-weight: 650;
+  }
+
+  #library-subtitle-page .library-subtitle-file-name,
+  #library-subtitle-page .library-subtitle-file-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #library-subtitle-page .library-subtitle-file-name {
+    font-size: .84rem;
+    font-weight: 650;
+  }
+
+  #library-subtitle-page .library-subtitle-file-path {
+    margin-top: .2rem;
+    color: var(--tblr-muted);
+    font-family: var(--tblr-font-monospace);
+    font-size: .7rem;
+  }
+
+  #library-subtitle-page .library-subtitle-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+  }
+
+  #library-subtitle-page .library-subtitle-badges .badge {
+    margin: 0 !important;
+    border-radius: 999px;
+    padding: .34rem .52rem;
+    font-size: .66rem;
+    font-weight: 750;
+  }
+
+  #library-subtitle-page .library-subtitle-none {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    color: var(--tblr-muted);
+    font-size: .76rem;
+  }
+
+  #library-subtitle-page .library-subtitle-none::before {
+    width: .42rem;
+    height: .42rem;
+    border-radius: 50%;
+    background: var(--tblr-border-color);
+    content: "";
+  }
+
+  #library-subtitle-page .library-subtitle-action {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  #library-subtitle-page .library-subtitle-action .btn {
+    min-width: 6.8rem;
+    border-radius: .7rem;
+  }
+
+  #library-subtitle-page .library-subtitle-empty {
+    display: grid;
+    min-height: 19rem;
+    padding: 2.5rem 1rem;
+    place-items: center;
+    text-align: center;
+  }
+
+  #library-subtitle-page .library-subtitle-empty-icon {
+    display: grid;
+    width: 4rem;
+    height: 4rem;
+    margin: 0 auto 1rem;
+    place-items: center;
+    border-radius: 1.25rem;
+    background: var(--nastool-accent-soft);
+    color: var(--nastool-accent-text);
+  }
+
+  #library-subtitle-page .library-subtitle-loading-row {
+    pointer-events: none;
+  }
+
+  #library-subtitle-page .library-subtitle-loading-block {
+    height: .72rem;
+    border-radius: 999px;
+    background: rgba(var(--tblr-muted-rgb), .14);
+  }
+
+  #library-subtitle-page .library-subtitle-loading-block + .library-subtitle-loading-block {
+    width: 72%;
+    margin-top: .55rem;
+  }
+
+  #library-subtitle-page .library-subtitle-mobile-label {
+    display: none;
+    margin-bottom: .35rem;
+  }
+
+  #library-subtitle-page .library-subtitle-footer {
+    gap: 1rem;
+  }
+
+  #library-subtitle-page .library-subtitle-footer .btn {
+    border-radius: .65rem;
+  }
+
+  #modal-library-assrt-subtitles .library-subtitle-candidate-list {
+    display: grid;
+    gap: .65rem;
+    padding: 1rem;
+    background: rgba(var(--tblr-primary-rgb), .025);
+  }
+
+  #modal-library-assrt-subtitles .library-subtitle-candidate {
+    border: 1px solid var(--nastool-border);
+    border-radius: .8rem;
+    background: var(--nastool-surface-solid);
+  }
+
+  @media (max-width: 991.98px) {
+    #library-subtitle-page .library-subtitle-toolbar-body {
+      grid-template-columns: 1fr;
+    }
+
+    #library-subtitle-page .library-subtitle-toolbar-actions .form-select {
+      flex: 1 1 auto;
+      width: 100%;
+    }
+
+    #library-subtitle-page .library-subtitle-list-head {
+      display: none;
+    }
+
+    #library-subtitle-page .library-subtitle-row {
+      grid-template-columns: minmax(0, 1fr) minmax(11rem, .7fr) auto;
+      gap: 1rem;
+    }
+
+    #library-subtitle-page .library-subtitle-file {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      padding: .75rem;
+      border-radius: .65rem;
+      background: rgba(var(--tblr-primary-rgb), .035);
+    }
+
+    #library-subtitle-page .library-subtitle-mobile-label {
+      display: block;
+    }
+  }
+
+  @media (max-width: 575.98px) {
+    #library-subtitle-page .page-header {
+      padding-bottom: .85rem;
+    }
+
+    #library-subtitle-page .library-subtitle-hero {
+      align-items: flex-start;
+    }
+
+    #library-subtitle-page .library-subtitle-hero-icon {
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: .85rem;
+    }
+
+    #library-subtitle-page .library-subtitle-toolbar-actions {
+      display: grid;
+      grid-template-columns: 1fr auto;
+    }
+
+    #library-subtitle-page .library-subtitle-toolbar-actions .form-select {
+      grid-column: 1 / -1;
+    }
+
+    #library-subtitle-page .library-subtitle-toolbar-actions .btn-primary {
+      width: 100%;
+    }
+
+    #library-subtitle-page .library-subtitle-results-summary {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: .2rem;
+    }
+
+    #library-subtitle-page .library-subtitle-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 1rem;
+    }
+
+    #library-subtitle-page .library-subtitle-file {
+      grid-column: auto;
+      grid-row: auto;
+    }
+
+    #library-subtitle-page .library-subtitle-subtitles {
+      padding-top: .2rem;
+    }
+
+    #library-subtitle-page .library-subtitle-action,
+    #library-subtitle-page .library-subtitle-action .btn {
+      width: 100%;
+    }
+
+    #library-subtitle-page .library-subtitle-footer {
+      align-items: stretch !important;
+      flex-direction: column;
+    }
+
+    #library-subtitle-page .library-subtitle-footer .btn-list {
+      width: 100%;
+      margin-left: 0 !important;
+    }
+
+    #library-subtitle-page .library-subtitle-footer .btn {
+      flex: 1 1 0;
+    }
+  }
+</style>
+
+<div id="library-subtitle-page">
+  <div class="container-xl">
+    <div class="page-header d-print-none">
+      <div class="library-subtitle-hero">
+        <div class="library-subtitle-hero-icon" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24"
+               stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7h18v10H3z"/>
+            <path d="M7 11h3M14 11h3M7 14h2M12 14h5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="page-pretitle">媒体库工具</div>
+          <h2 class="page-title">字幕下载</h2>
+          <div class="text-muted mt-1">浏览已同步的电影资源，检查现有字幕并按需补齐</div>
         </div>
       </div>
     </div>
   </div>
-</div>
 
-<div class="page-body">
-  <div class="container-xl">
-    <div class="card">
-      <div class="table-responsive">
-        <table class="table table-vcenter card-table">
-          <thead>
-          <tr>
-            <th>媒体</th>
-            <th>文件</th>
-            <th>现有字幕</th>
-            <th class="w-1"></th>
-          </tr>
-          </thead>
-          <tbody id="library_subtitle_items">
-          </tbody>
-        </table>
+  <div class="page-body">
+    <div class="container-xl">
+      <div class="card library-subtitle-toolbar mb-3">
+        <div class="library-subtitle-toolbar-body">
+          <div class="input-icon library-subtitle-search">
+            <span class="input-icon-addon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24"
+                   stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+              </svg>
+            </span>
+            <input type="search" class="form-control" id="library_subtitle_keyword"
+                   placeholder="搜索电影标题、文件名或路径" aria-label="搜索电影标题、文件名或路径">
+          </div>
+          <div class="library-subtitle-toolbar-actions">
+            <select class="form-select" id="library_subtitle_sort" aria-label="电影排序方式"
+                    onchange="sort_library_subtitles()">
+              <option value="title">按标题排序</option>
+              <option value="date_created" selected>按入库时间（最新优先）</option>
+            </select>
+            <button class="btn btn-primary" type="button" onclick="search_library_subtitles()">
+              <svg xmlns="http://www.w3.org/2000/svg" class="icon me-1" width="24" height="24" viewBox="0 0 24 24"
+                   stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+              </svg>
+              搜索
+            </button>
+            <button class="btn btn-icon" type="button" onclick="reset_library_subtitle_search()"
+                    title="清除筛选" aria-label="清除筛选">
+              <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24"
+                   stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true">
+                <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5"/>
+                <path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
-      <div class="card-footer d-flex align-items-center">
-        <div class="text-muted" id="library_subtitle_status"></div>
-        <div class="ms-auto btn-list">
-          <button class="btn btn-sm" type="button" onclick="prev_library_subtitle_page()">上一页</button>
-          <button class="btn btn-sm" type="button" onclick="next_library_subtitle_page()">下一页</button>
+
+      <div class="library-subtitle-results-summary" aria-live="polite">
+        <div class="fw-semibold" id="library_subtitle_result_meta">正在读取媒体库…</div>
+        <div class="text-muted small">现有字幕会按来源、语言和格式归类显示</div>
+      </div>
+
+      <div class="card library-subtitle-results-card">
+        <div class="library-subtitle-list-head" aria-hidden="true">
+          <div>媒体</div>
+          <div>媒体文件</div>
+          <div>现有字幕</div>
+          <div>操作</div>
+        </div>
+        <div id="library_subtitle_items" aria-live="polite" aria-busy="true"></div>
+        <div class="card-footer d-flex align-items-center library-subtitle-footer">
+          <div class="text-muted small" id="library_subtitle_status"></div>
+          <div class="ms-auto btn-list">
+            <button class="btn btn-sm" id="library_subtitle_prev" type="button"
+                    onclick="prev_library_subtitle_page()">上一页</button>
+            <button class="btn btn-sm" id="library_subtitle_next" type="button"
+                    onclick="next_library_subtitle_page()">下一页</button>
+          </div>
         </div>
       </div>
     </div>
@@ -62,7 +489,7 @@
       <div class="modal-body p-0">
         <input type="hidden" id="library_assrt_subtitle_path">
         <input type="hidden" id="library_assrt_subtitle_name">
-        <div class="list-group list-group-flush" id="library_assrt_subtitle_candidates"></div>
+        <div class="library-subtitle-candidate-list" id="library_assrt_subtitle_candidates"></div>
       </div>
     </div>
   </div>
@@ -83,11 +510,10 @@
   }
 
   function load_library_subtitles() {
-    $("#library_subtitle_items").html(`
-      <tr>
-        <td colspan="4" class="text-muted py-4 text-center">加载中...</td>
-      </tr>
-    `);
+    $("#library_subtitle_items")
+      .attr("aria-busy", "true")
+      .html(build_library_subtitle_loading());
+    $("#library_subtitle_result_meta").text("正在读取媒体库…");
     ajax_post("list_library_subtitles", {
       page: LibrarySubtitlePage,
       page_size: LibrarySubtitlePageSize,
@@ -96,6 +522,7 @@
     }, function (ret) {
       if (ret.code !== 0) {
         show_fail_modal(`${ret.msg || "媒体库字幕列表加载失败"}！`);
+        LibrarySubtitleTotal = 0;
         render_library_subtitle_items([]);
         return;
       }
@@ -107,14 +534,26 @@
   function render_library_subtitle_items(items) {
     const body = $("#library_subtitle_items");
     LibrarySubtitleItems = {};
-    body.empty();
+    body.empty().attr("aria-busy", "false");
     if (!items.length) {
       body.html(`
-        <tr>
-          <td colspan="4" class="text-muted py-4 text-center">没有可下载字幕的电影资源</td>
-        </tr>
+        <div class="library-subtitle-empty">
+          <div>
+            <div class="library-subtitle-empty-icon" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="28" height="28" viewBox="0 0 24 24"
+                   stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7h18v10H3z"/>
+                <path d="M8 11h8M9 14h6"/>
+              </svg>
+            </div>
+            <div class="h3 mb-1">没有找到电影资源</div>
+            <div class="text-muted">换个关键词试试，或等待媒体库同步完成</div>
+          </div>
+        </div>
       `);
-      $("#library_subtitle_status").text("共 0 项");
+      $("#library_subtitle_result_meta").text("暂无匹配结果");
+      $("#library_subtitle_status").text("共 0 部影片");
+      update_library_subtitle_pagination();
       return;
     }
 
@@ -124,7 +563,27 @@
     }
     const start = (LibrarySubtitlePage - 1) * LibrarySubtitlePageSize + 1;
     const end = Math.min(LibrarySubtitleTotal, start + items.length - 1);
-    $("#library_subtitle_status").text(`第 ${LibrarySubtitlePage} 页，${start}-${end} / ${LibrarySubtitleTotal}`);
+    const withSubtitles = items.filter(function (item) {
+      return (item.subtitles || []).length > 0;
+    }).length;
+    const totalPages = Math.max(1, Math.ceil(LibrarySubtitleTotal / LibrarySubtitlePageSize));
+    $("#library_subtitle_result_meta").text(`显示 ${start}–${end}，共 ${LibrarySubtitleTotal} 部影片`);
+    $("#library_subtitle_status").text(
+      `第 ${LibrarySubtitlePage} / ${totalPages} 页 · 本页 ${withSubtitles} 部已有字幕`
+    );
+    update_library_subtitle_pagination();
+  }
+
+  function build_library_subtitle_loading() {
+    const row = `
+      <div class="library-subtitle-row library-subtitle-loading-row" aria-hidden="true">
+        <div><div class="library-subtitle-loading-block"></div><div class="library-subtitle-loading-block"></div></div>
+        <div><div class="library-subtitle-loading-block"></div><div class="library-subtitle-loading-block"></div></div>
+        <div><div class="library-subtitle-loading-block"></div><div class="library-subtitle-loading-block"></div></div>
+        <div class="library-subtitle-loading-block"></div>
+      </div>
+    `;
+    return row.repeat(5);
   }
 
   function build_library_subtitle_row(item) {
@@ -132,28 +591,47 @@
     const buttonText = item.downloadable ? "搜索字幕" : "路径不可用";
     const pathTitle = library_subtitle_escape(item.path || "");
     const dateCreated = library_subtitle_date_created_text(item.date_created);
+    const subtitles = item.subtitles || [];
+    const initial = library_subtitle_escape((item.title || "影").toString().trim().charAt(0).toUpperCase() || "影");
+    const libraryName = library_subtitle_escape(item.library || item.server || "媒体库");
     return `
-      <tr>
-        <td>
-          <div class="fw-semibold">${library_subtitle_escape(item.title)} ${item.year ? `(${library_subtitle_escape(item.year)})` : ""}</div>
-          <div class="text-muted small">${library_subtitle_escape(item.library || item.server || "")}</div>
-          ${dateCreated ? `<div class="text-muted small">入库 ${library_subtitle_escape(dateCreated)}</div>` : ""}
-        </td>
-        <td>
-          <div class="text-truncate" style="max-width: 520px;" title="${pathTitle}">
+      <article class="library-subtitle-row">
+        <div class="library-subtitle-media">
+          <div class="library-subtitle-media-mark" aria-hidden="true">${initial}</div>
+          <div class="min-w-0">
+            <div class="library-subtitle-eyebrow">${libraryName}</div>
+            <div class="library-subtitle-title" title="${library_subtitle_escape(item.title)}">
+              ${library_subtitle_escape(item.title)}
+              ${item.year ? `<span class="library-subtitle-year">${library_subtitle_escape(item.year)}</span>` : ""}
+            </div>
+            ${dateCreated ? `<div class="text-muted small mt-1">入库 ${library_subtitle_escape(dateCreated)}</div>` : ""}
+          </div>
+        </div>
+        <div class="library-subtitle-file">
+          <div class="library-subtitle-mobile-label">媒体文件</div>
+          <div class="library-subtitle-file-name" title="${pathTitle}">
             ${library_subtitle_escape(item.name || item.path)}
           </div>
-          <div class="text-muted small text-truncate" style="max-width: 520px;" title="${pathTitle}">
-            ${pathTitle}
-          </div>
-        </td>
-        <td>${build_existing_subtitle_badges(item.subtitles || [])}</td>
-        <td>
-          <button class="btn btn-sm btn-primary" ${disabled} onclick="search_library_item_subtitles('${library_subtitle_escape(item.id)}')">
+          <div class="library-subtitle-file-path" title="${pathTitle}">${pathTitle}</div>
+        </div>
+        <div class="library-subtitle-subtitles">
+          <div class="library-subtitle-mobile-label">现有字幕</div>
+          ${build_existing_subtitle_badges(subtitles)}
+        </div>
+        <div class="library-subtitle-action">
+          <button class="btn btn-sm ${item.downloadable ? "btn-primary" : ""}" ${disabled}
+                  onclick="search_library_item_subtitles('${library_subtitle_escape(item.id)}', this)">
+            ${item.downloadable ? `
+              <svg xmlns="http://www.w3.org/2000/svg" class="icon me-1" width="20" height="20" viewBox="0 0 24 24"
+                   stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+              </svg>
+            ` : ""}
             ${buttonText}
           </button>
-        </td>
-      </tr>
+        </div>
+      </article>
     `;
   }
 
@@ -177,12 +655,12 @@
 
   function build_existing_subtitle_badges(subtitles) {
     if (!subtitles.length) {
-      return '<span class="text-muted small">无</span>';
+      return '<span class="library-subtitle-none">尚无字幕</span>';
     }
-    return subtitles.map(function (subtitle) {
+    return `<div class="library-subtitle-badges">${subtitles.map(function (subtitle) {
       const label = library_subtitle_badge_label(subtitle);
-      return `<span class="badge bg-blue-lt me-1 mb-1" title="${library_subtitle_escape(subtitle.filename)}">${library_subtitle_escape(label)}</span>`;
-    }).join("");
+      return `<span class="badge bg-blue-lt" title="${library_subtitle_escape(subtitle.filename)}">${library_subtitle_escape(label)}</span>`;
+    }).join("")}</div>`;
   }
 
   function library_subtitle_badge_label(subtitle) {
@@ -229,13 +707,26 @@
     load_library_subtitles();
   }
 
-  function search_library_item_subtitles(item_id) {
+  function update_library_subtitle_pagination() {
+    $("#library_subtitle_prev").prop("disabled", LibrarySubtitlePage <= 1);
+    $("#library_subtitle_next").prop(
+      "disabled",
+      LibrarySubtitleTotal === 0 || LibrarySubtitlePage * LibrarySubtitlePageSize >= LibrarySubtitleTotal
+    );
+  }
+
+  function search_library_item_subtitles(item_id, trigger) {
     const item = LibrarySubtitleItems[item_id];
     if (!item || !item.downloadable) {
       show_fail_modal("媒体文件路径不可用！");
       return;
     }
+    const button = $(trigger);
+    const originalButton = button.html();
+    button.prop("disabled", true)
+      .html('<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>搜索中');
     ajax_post("download_subtitle", {path: item.path, name: item.name}, function (ret) {
+      button.prop("disabled", false).html(originalButton);
       if (ret.code === 0) {
         if (ret.data && ret.data.server === "assrt") {
           show_library_assrt_subtitle_modal(item.path, item.name, ret.data.subtitles, ret.msg);
@@ -259,11 +750,11 @@
     for (let subtitle of subtitles || []) {
       list.append(build_library_assrt_subtitle_candidate(subtitle));
     }
-    $("#modal-library-assrt-subtitles").modal("show");
+    NastoolUI.showModal("#modal-library-assrt-subtitles");
   }
 
   function build_library_assrt_subtitle_candidate(subtitle) {
-    const item = $("<div>").addClass("list-group-item");
+    const item = $("<div>").addClass("list-group-item library-subtitle-candidate");
     const row = $("<div>").addClass("row align-items-center g-3");
     const main = $("<div>").addClass("col");
     const files = (subtitle.files || []).filter(Boolean);
@@ -287,7 +778,7 @@
     $("<button>").addClass("btn btn-primary btn-sm")
       .text("下载")
       .on("click", function () {
-        download_library_assrt_subtitle(subtitle.id);
+        download_library_assrt_subtitle(subtitle.id, this);
       })
       .appendTo(action);
     row.append(main).append(action);
@@ -312,16 +803,22 @@
     return parts.join(" · ");
   }
 
-  function download_library_assrt_subtitle(subtitle_id) {
+  function download_library_assrt_subtitle(subtitle_id, trigger) {
     const path = $("#library_assrt_subtitle_path").val();
     const name = $("#library_assrt_subtitle_name").val();
+    const button = $(trigger);
+    if (button.prop("disabled")) {
+      return;
+    }
+    button.prop("disabled", true)
+      .html('<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>下载中');
     ajax_post("download_subtitle", {
       path: path,
       name: name,
       mode: "download",
       subtitle_id: subtitle_id
     }, function (ret) {
-      $("#modal-library-assrt-subtitles").modal("hide");
+      NastoolUI.hideModal("#modal-library-assrt-subtitles");
       if (ret.code === 0) {
         show_success_modal(ret.msg, function () {
           load_library_subtitles();

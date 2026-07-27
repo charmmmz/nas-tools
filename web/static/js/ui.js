@@ -41,6 +41,25 @@
     return component;
   }
 
+  function portalModalToBody(target) {
+    const modal = resolveElement(target);
+    if (!modal || modal.parentElement === document.body) {
+      return modal;
+    }
+
+    const placeholder = document.createComment("nastool-modal-home");
+    modal.parentNode.insertBefore(placeholder, modal);
+    document.body.appendChild(modal);
+    modal.addEventListener("hidden.bs.modal", () => {
+      if (placeholder.isConnected) {
+        placeholder.replaceWith(modal);
+      } else {
+        modal.remove();
+      }
+    }, { once: true });
+    return modal;
+  }
+
   function bindAction(target, handler, options = {}) {
     const {
       eventName = "click",
@@ -191,7 +210,12 @@
       return callComponent("Modal", "hide", target);
     },
     showModal(target, options) {
-      return callComponent("Modal", "show", target, options);
+      return callComponent(
+        "Modal",
+        "show",
+        portalModalToBody(target),
+        options
+      );
     },
     toggleDropdown(target, options) {
       return callComponent("Dropdown", "toggle", target, options);

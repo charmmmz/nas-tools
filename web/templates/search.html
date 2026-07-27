@@ -23,8 +23,102 @@
     width: 1.5rem;
     height: 1.5rem;
   }
+
+  .search-page-header,
+  .search-results-page,
+  .search-filter-modal {
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  .search-page-header .page-title {
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .search-page-header .btn,
+  .search-results-page .btn,
+  .search-filter-modal .btn {
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  .search-filter-modal .modal-title {
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .search-results-page .subheader,
+  .search-filter-modal .subheader {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .search-results-page .form-selectgroup-label,
+  .search-filter-modal .form-selectgroup-label {
+    font-weight: 400;
+  }
+
+  .search-result-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: 1.5rem;
+  }
+
+  .search-result-title strong {
+    font-weight: inherit;
+  }
+
+  .search-result-overview {
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.45;
+  }
+
+  .search-result-group-heading {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .search-result-group-button {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.25rem;
+  }
+
+  .search-result-torrent {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+
+  .search-result-torrent-title {
+    display: block;
+    color: var(--tblr-body-color);
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .search-result-torrent-title:hover {
+    color: var(--tblr-link-hover-color);
+  }
+
+  .search-result-torrent-description {
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+
+  .search-result-badges .badge {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
 </style>
-<div class="container-xl">
+<div class="container-xl search-page-header">
   <!-- Page title -->
   <div class="page-header d-print-none d-none d-md-block">
     <div class="row align-items-center">
@@ -92,7 +186,7 @@
   {{ OOPS.empty('没有搜索历史', '提交搜索后会显示在这里。') }}
   {% endif %}
 {% elif Count > 0 and Results|length > 0 %}
-  <div class="page-body">
+  <div class="page-body search-results-page">
     <div class="container-xl">
       {% for Title, Item in Results.items() %}
         {% if loop.first %}
@@ -196,7 +290,7 @@
                   <!-- 标题 -->
                   <div class="row">
                     <div class="col">
-                      <h2 class="mb-0">
+                      <h2 class="search-result-title mb-0">
                         <strong>{{ Title }}</strong>
                       </h2>
                     </div>
@@ -224,7 +318,7 @@
                   </div>
                   <!-- 简介 -->
                   {% if Item.overview %}
-                  <div class="text-muted mt-2 d-none d-md-block">
+                  <div class="search-result-overview text-muted mt-2 d-none d-md-block">
                     {{ Item.overview}}
                   </div>
                   {% endif %}
@@ -245,9 +339,9 @@
                     <div class="accordion mt-2" id="search_results_accordion_{{ Item.key }}">
                       {% for group_key, group in SE_dict.items() %}
                       <div class="accordion-item" id="search_results_accordion_item_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}">
-                        <h2 class="accordion-header">
+                        <h3 class="accordion-header search-result-group-heading">
                           <button
-                              class="accordion-button p-2 {% if loop.index0 != 0 %}collapsed{% endif %}"
+                              class="accordion-button search-result-group-button px-2 py-1 {% if loop.index0 != 0 %}collapsed{% endif %}"
                               type="button"
                               data-bs-toggle="collapse"
                               data-bs-target="#search_results_group_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}"
@@ -260,7 +354,7 @@
                                                        class="search_results_group_total"
                                                        data-total="{{ group.group_total }}">{{ group.group_total }}</span> 个种子 </span>
                           </button>
-                        </h2>
+                        </h3>
                         <div id="search_results_group_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}"
                              class="accordion-collapse collapse {% if loop.index0 == 0 %}show{% endif %}"
                              data-bs-parent="#search_results_accordion_{{ Item.key }}">
@@ -269,7 +363,7 @@
                               <!-- 种子列表 -->
                             {% for unique_key, unique in group.group_torrents.items() %}
                               {% for torrent in unique.torrent_list %}
-                                <div class="list-group-item p-1 search_results_torrent"
+                                <div class="list-group-item p-1 search_results_torrent search-result-torrent"
                                   data-site="{{ torrent.site }}"
                                   data-free="{{ torrent.uploadvalue|string + ' ' + torrent.downloadvalue|string }}"
                                   data-video="{{ torrent.video_encode }}"
@@ -290,11 +384,11 @@
                                       </a>
                                     </div>
                                     <div class="col">
-                                      <a href='javascript:show_download_modal("{{ torrent.id }}","【{{ torrent.site }}】{{ torrent.torrent_name }}","{{ torrent.site }}", undefined, undefined, "{{ torrent.search_id or '' }}")'>{{ torrent.torrent_name }}</a>
-                                      <div class="text-muted">
+                                      <a class="search-result-torrent-title" href='javascript:show_download_modal("{{ torrent.id }}","【{{ torrent.site }}】{{ torrent.torrent_name }}","{{ torrent.site }}", undefined, undefined, "{{ torrent.search_id or '' }}")'>{{ torrent.torrent_name }}</a>
+                                      <div class="search-result-torrent-description text-muted">
                                         {{ torrent.description or '' }}
                                       </div>
-                                      <div>
+                                      <div class="search-result-badges">
                                         <span class="badge bg-black text-dark-fg mb-1">{{ torrent.site }}</span>
                                         {% if torrent.video_encode %}
                                         <span class="badge text-white bg-orange mb-1">{{ torrent.video_encode }}</span>
@@ -370,7 +464,7 @@
 {% endif %}
 <!-- 搜索结果过滤弹窗 -->
 {% for Title, Item in Results.items() %}
-<div class="modal modal-blur fade" id="search-filter-modal-{{ Item.key }}" tabindex="-1" role="dialog" aria-hidden="true"
+<div class="modal modal-blur fade search-filter-modal" id="search-filter-modal-{{ Item.key }}" tabindex="-1" role="dialog" aria-hidden="true"
      data-bs-backdrop="static" data-bs-keyboard="false">
   <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
     <div class="modal-content">

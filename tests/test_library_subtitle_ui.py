@@ -13,6 +13,15 @@ class LibrarySubtitleUiTest(TestCase):
         self.assertIn('ajax_post("download_subtitle"', template)
         self.assertIn('id="modal-library-assrt-subtitles"', template)
         self.assertIn("download_library_assrt_subtitle", template)
+        self.assertIn(
+            'NastoolUI.showModal("#modal-library-assrt-subtitles")',
+            template
+        )
+        self.assertIn(
+            'NastoolUI.hideModal("#modal-library-assrt-subtitles")',
+            template
+        )
+        self.assertIn("spinner-border-sm", template)
 
     def test_library_subtitle_page_can_sort_movies_by_date_created(self):
         template = Path("web/templates/library/subtitles.html").read_text(encoding="utf-8")
@@ -20,7 +29,10 @@ class LibrarySubtitleUiTest(TestCase):
 
         self.assertIn('id="library_subtitle_sort"', template)
         self.assertIn('<option value="title">按标题排序</option>', template)
-        self.assertIn('<option value="date_created">按入库时间（最新优先）</option>', template)
+        self.assertIn(
+            '<option value="date_created" selected>按入库时间（最新优先）</option>',
+            template
+        )
         self.assertIn('sort_by: $("#library_subtitle_sort").val()', template)
         self.assertIn("library_subtitle_date_created_text(item.date_created)", template)
         self.assertIn("入库 ${library_subtitle_escape(dateCreated)}", template)
@@ -33,6 +45,18 @@ class LibrarySubtitleUiTest(TestCase):
         self.assertIn('assrt: "Assrt"', template)
         self.assertIn('join(".")', template)
         self.assertNotIn("来源:", template)
+
+    def test_library_subtitle_page_uses_responsive_resource_rows(self):
+        template = Path("web/templates/library/subtitles.html").read_text(encoding="utf-8")
+
+        self.assertIn('class="card library-subtitle-toolbar mb-3"', template)
+        self.assertIn('class="library-subtitle-list-head"', template)
+        self.assertIn('class="library-subtitle-row"', template)
+        self.assertIn("build_library_subtitle_loading", template)
+        self.assertIn('id="library_subtitle_prev"', template)
+        self.assertIn('id="library_subtitle_next"', template)
+        self.assertIn("update_library_subtitle_pagination", template)
+        self.assertNotIn('class="table table-vcenter card-table"', template)
 
     def test_library_subtitle_page_has_route_and_navigation_entry(self):
         main = Path("web/main.py").read_text(encoding="utf-8")

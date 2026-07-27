@@ -11,8 +11,12 @@ TEMPLATES_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
 UI_RUNTIME = STATIC_DIR / "js/ui.js"
 UI_STYLES = STATIC_DIR / "css/ui-modern.css"
+LEGACY_STYLES = STATIC_DIR / "css/style.css"
+FILETREE_STYLES = STATIC_DIR / "css/jquery.filetree.css"
+FEATURED_STYLES = STATIC_DIR / "css/library-featured.css"
 NAVBAR_COMPONENT = STATIC_DIR / "components/layout/navbar/index.js"
 SEARCHBAR_COMPONENT = STATIC_DIR / "components/layout/searchbar/index.js"
+NAVBAR_BUTTON_COMPONENT = STATIC_DIR / "components/layout/navbar/button.js"
 
 
 class UiModernizationTest(TestCase):
@@ -48,6 +52,9 @@ class UiModernizationTest(TestCase):
         self.assertIn("root.removeEventListener", runtime)
         self.assertIn("showModal(target, options)", runtime)
         self.assertIn("hideModal(target)", runtime)
+        self.assertIn("portalModalToBody(target)", runtime)
+        self.assertIn('document.createComment("nastool-modal-home")', runtime)
+        self.assertIn('modal.addEventListener("hidden.bs.modal"', runtime)
         self.assertIn("toggleDropdown(target, options)", runtime)
         self.assertIn('root.querySelectorAll(".modal")', runtime)
         self.assertIn("new MutationObserver", runtime)
@@ -216,10 +223,63 @@ class UiModernizationTest(TestCase):
         self.assertIn(".nastool-login-card .text-muted", styles)
         self.assertIn(".nastool-page-title", styles)
         searchbar = SEARCHBAR_COMPONENT.read_text(encoding="utf-8")
+        navbar_button = NAVBAR_BUTTON_COMPONENT.read_text(encoding="utf-8")
         self.assertIn(".nastool-command-search", searchbar)
+        self.assertIn("max-width:40rem", searchbar)
+        self.assertIn("transform:translateX(-50%)", searchbar)
+        self.assertIn("nastoolSidebarCollapsed", navbar_button)
+        self.assertIn("nastool-sidebar-toggle", navbar_button)
+        self.assertIn("nastool-sidebar-collapsed", styles)
         self.assertIn(".nastool-sidebar-brand", (
             NAVBAR_COMPONENT.read_text(encoding="utf-8")
         ))
+
+    def test_brand_palette_uses_black_white_and_neutral_grays(self):
+        styles = UI_STYLES.read_text(encoding="utf-8")
+        palette_sources = (
+            styles,
+            LEGACY_STYLES.read_text(encoding="utf-8"),
+            FILETREE_STYLES.read_text(encoding="utf-8"),
+            FEATURED_STYLES.read_text(encoding="utf-8"),
+            NAVBAR_COMPONENT.read_text(encoding="utf-8"),
+            SEARCHBAR_COMPONENT.read_text(encoding="utf-8"),
+            (TEMPLATES_DIR / "macro/head.html").read_text(encoding="utf-8"),
+            (TEMPLATES_DIR / "setting/indexer.html").read_text(
+                encoding="utf-8"
+            ),
+            (TEMPLATES_DIR / "site/statistics.html").read_text(
+                encoding="utf-8"
+            ),
+        )
+
+        self.assertIn("--tblr-primary: #18181b", styles)
+        self.assertIn("--nastool-shell-bg: #f4f4f5", styles)
+        self.assertIn("--nastool-shell-bg: #09090b", styles)
+        self.assertIn("--nastool-accent-gradient", styles)
+        self.assertIn(".bg-blue,", styles)
+        self.assertIn(".text-blue,", styles)
+        self.assertIn("--tblr-success:#2fb344", (
+            STATIC_DIR / "vendor/tabler/1.4.0/tabler.min.css"
+        ).read_text(encoding="utf-8"))
+
+        forbidden_blue_accents = (
+            "#066fd1",
+            "#206bc4",
+            "#2563eb",
+            "#2e72b9",
+            "#3b82f6",
+            "#4f46e5",
+            "#8ab4ff",
+            "#90b5e2",
+            "#93c5fd",
+            "rgb(37, 99, 235)",
+            "rgba(37, 99, 235",
+            "rgba(59, 130, 246",
+            "rgba(79, 70, 229",
+        )
+        combined_sources = "\n".join(palette_sources).lower()
+        for accent in forbidden_blue_accents:
+            self.assertNotIn(accent, combined_sources)
 
     def test_message_center_label_points_to_existing_title(self):
         navigation = (TEMPLATES_DIR / "navigation.html").read_text(
@@ -228,3 +288,11 @@ class UiModernizationTest(TestCase):
 
         self.assertIn('aria-labelledby="offcanvasEndLabel"', navigation)
         self.assertIn('id="offcanvasEndLabel"', navigation)
+
+    def test_library_home_charts_use_theme_css_colors(self):
+        index = (TEMPLATES_DIR / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn("function nastool_chart_color(name, fallback)", index)
+        self.assertIn('nastool_chart_color("primary", "#18181b")', index)
+        self.assertIn('nastool_chart_color("gray-600", "#52525b")', index)
+        self.assertNotIn("tabler.getColor", index)

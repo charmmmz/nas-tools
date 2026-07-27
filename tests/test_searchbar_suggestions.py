@@ -113,23 +113,44 @@ class SearchbarSuggestionTest(TestCase):
 
     def test_web_action_uses_lightweight_suggestion_builder(self):
         media = FakeMedia("三体", media_id=2, popularity=30)
-        expected = [{"id": 2, "title": "三体"}]
+        built = [{
+            "id": 2,
+            "tmdbid": 2,
+            "title": "三体",
+            "year": "2026",
+        }]
         with patch.object(WebUtils, "search_media_infos", return_value=[media]) as search, \
                 patch.object(WebUtils, "build_media_search_suggestions",
-                             return_value=expected) as build:
+                             return_value=built) as build, \
+                patch("web.action.MediaServer") as mediaserver:
+            mediaserver.return_value.check_item_exists.return_value = True
             result = WebAction.search_media_suggestions({
                 "keyword": " 三体 ",
                 "searchtype": "tmdb",
                 "limit": 50,
             })
 
-        self.assertEqual(result, {"code": 0, "result": expected})
+        self.assertEqual(result, {
+            "code": 0,
+            "result": [{
+                "id": 2,
+                "tmdbid": 2,
+                "title": "三体",
+                "year": "2026",
+                "in_library": True,
+            }]
+        })
         search.assert_called_once_with(keyword="三体", source="tmdb", page=1)
         build.assert_called_once_with(
             medias=[media],
             keyword="三体",
             source="tmdb",
             limit=10,
+        )
+        mediaserver.return_value.check_item_exists.assert_called_once_with(
+            title="三体",
+            year="2026",
+            tmdbid=2,
         )
 
     def test_web_action_skips_provider_for_short_query(self):
@@ -156,3 +177,21 @@ class SearchbarSuggestionTest(TestCase):
         self.assertIn('role="listbox"', searchbar)
         self.assertIn('event.key === "ArrowDown"', searchbar)
         self.assertIn('event.key === "Escape"', searchbar)
+
+    def test_suggestion_card_opens_detail_and_has_direct_search_action(self):
+        searchbar = SEARCHBAR_COMPONENT.read_text(encoding="utf-8")
+
+        self.assertIn("this._open_suggestion(item)", searchbar)
+        self.assertIn(
+            'aria-label=${`查看 ${item.title} 详情${item.in_library ? "，已入库" : ""}`}',
+            searchbar
+        )
+        self.assertIn("this._search_suggestion(item)", searchbar)
+        self.assertIn("media_search(`${detailId}`, title, mediaType)", searchbar)
+        self.assertIn('class="nastool-search-suggestion-action"', searchbar)
+        self.assertIn('aria-label=${`搜索 ${item.title}`}', searchbar)
+        self.assertIn("item.in_library", searchbar)
+        self.assertIn("nastool-search-suggestion-poster", searchbar)
+        self.assertIn("nastool-search-suggestion-library-state", searchbar)
+        self.assertIn(">已入库</span>", searchbar)
+        self.assertNotIn('<line x1="5" y1="12" x2="19" y2="12"></line>', searchbar)

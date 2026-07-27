@@ -256,6 +256,36 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("search-history-poster", search)
         self.assertNotIn("avatar avatar-lg", search)
 
+    def test_search_result_typography_has_scoped_visual_hierarchy(self):
+        search = (ROOT_DIR / "web/templates/search.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('class="page-body search-results-page"', search)
+        self.assertIn('class="search-result-title mb-0"', search)
+        self.assertIn(
+            'class="accordion-header search-result-group-heading"',
+            search
+        )
+        self.assertIn("search-result-group-button", search)
+        self.assertIn("search_results_torrent search-result-torrent", search)
+        self.assertIn('class="search-result-torrent-title"', search)
+        self.assertIn('class="search-result-badges"', search)
+        self.assertIn("-apple-system, BlinkMacSystemFont", search)
+        self.assertIn(".search-page-header .page-title", search)
+        self.assertIn("letter-spacing: 0;", search)
+        group_style = search.split(
+            ".search-result-group-button {", 1
+        )[1].split("}", 1)[0]
+        self.assertIn("font-size: 0.8125rem;", group_style)
+        self.assertIn("font-weight: 500;", group_style)
+        self.assertIn("line-height: 1.25rem;", group_style)
+        self.assertIn(
+            "accordion-button search-result-group-button px-2 py-1",
+            search
+        )
+        self.assertNotIn('<h2 class="accordion-header">', search)
+
     def test_search_history_navigation_copy_keeps_legacy_permission_name(self):
         navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
         users = (ROOT_DIR / "web/templates/setting/users.html").read_text(encoding="utf-8")

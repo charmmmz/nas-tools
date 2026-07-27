@@ -20,6 +20,18 @@ const navbar_list = [
     name: "探索",
     list: [
       {
+        name: "为你推荐",
+        page: "for_you",
+        icon: html`
+          <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-sparkles" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+            <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275l5.813 1.912l-5.813 1.912a2 2 0 0 0 -1.275 1.275l-1.912 5.813l-1.912 -5.813a2 2 0 0 0 -1.275 -1.275l-5.813 -1.912l5.813 -1.912a2 2 0 0 0 1.275 -1.275z"></path>
+            <path d="M5 3v4"></path>
+            <path d="M3 5h4"></path>
+          </svg>
+        `,
+      },
+      {
         name: "Up Next",
         page: "ranking?tab=upnext",
         icon: html`
@@ -635,7 +647,7 @@ export class LayoutNavbar extends CustomElement {
         }
       }
       // 默认展开探索
-      setTimeout(() => { this.show_collapse("ranking?tab=upnext") }, 200);
+      setTimeout(() => { this.show_collapse("for_you") }, 200);
     }
     // 删除logo动画 加点延迟切换体验好
     setTimeout(() => {
@@ -725,7 +737,9 @@ export class LayoutNavbar extends CustomElement {
           max-height:100vh;
           border:0;
           background:var(--nastool-sidebar-bg);
-          box-shadow:1rem 0 3rem rgba(15,23,42,0.16)!important;
+          box-shadow:1rem 0 3rem rgba(0,0,0,0.16)!important;
+          backdrop-filter:blur(28px) saturate(120%);
+          -webkit-backdrop-filter:blur(28px) saturate(120%);
         }
 
         .lit-navar-close {
@@ -774,7 +788,7 @@ export class LayoutNavbar extends CustomElement {
         }
 
         .nastool-sidebar-brand small {
-          color:rgba(226,232,240,0.58);
+          color:rgba(212,212,216,0.58);
           font-size:0.64rem;
           font-weight:800;
           letter-spacing:0.16em;
@@ -791,7 +805,7 @@ export class LayoutNavbar extends CustomElement {
           border:1px solid rgba(255,255,255,0.1);
           border-radius:0.8rem;
           background:rgba(255,255,255,0.055);
-          color:rgba(226,232,240,0.68);
+          color:rgba(212,212,216,0.68);
           font-size:0.76rem;
           backdrop-filter:blur(12px);
         }
@@ -813,7 +827,7 @@ export class LayoutNavbar extends CustomElement {
         }
 
         .lit-navbar-accordion-button {
-          color:rgba(241,245,249,0.78)!important;
+          color:rgba(244,244,245,0.78)!important;
           font-size:0.93rem!important;
           font-weight:650;
           letter-spacing:0.005em;
@@ -822,7 +836,7 @@ export class LayoutNavbar extends CustomElement {
         .lit-navbar-accordion-item, .lit-navbar-accordion-item-active {
           min-height:2.65rem;
           border-radius:0.72rem;
-          color:rgba(226,232,240,0.72)!important;
+          color:rgba(228,228,231,0.72)!important;
           font-size:0.9rem!important;
           transition:background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
         }
@@ -840,9 +854,9 @@ export class LayoutNavbar extends CustomElement {
         }
 
         .lit-navbar-accordion-item-active {
-          background:linear-gradient(135deg, rgba(59,130,246,0.94), rgba(79,70,229,0.88))!important;
-          color:#fff!important;
-          box-shadow:0 0.55rem 1.25rem rgba(37,99,235,0.23);
+          background:linear-gradient(135deg, rgba(250,250,250,0.98), rgba(212,212,216,0.94))!important;
+          color:#18181b!important;
+          box-shadow:0 0.55rem 1.25rem rgba(0,0,0,0.24);
         }
 
         .lit-navbar-accordion-button.accordion-button {

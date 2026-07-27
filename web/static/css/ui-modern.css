@@ -1,38 +1,175 @@
-:root {
+:root,
+[data-bs-theme="light"] {
+    --tblr-black: #000000;
+    --tblr-white: #ffffff;
+    --tblr-gray: #71717a;
+    --tblr-gray-dark: #27272a;
+    --tblr-gray-100: #f4f4f5;
+    --tblr-gray-200: #e4e4e7;
+    --tblr-gray-300: #d4d4d8;
+    --tblr-gray-400: #a1a1aa;
+    --tblr-gray-500: #71717a;
+    --tblr-gray-600: #52525b;
+    --tblr-gray-700: #3f3f46;
+    --tblr-gray-800: #27272a;
+    --tblr-gray-900: #18181b;
+    --tblr-brand: #18181b;
+    --tblr-primary: #18181b;
+    --tblr-primary-rgb: 24, 24, 27;
+    --tblr-primary-fg: #ffffff;
+    --tblr-primary-darken: #09090b;
+    --tblr-primary-lt: #e4e4e7;
+    --tblr-blue: #3f3f46;
+    --tblr-blue-rgb: 63, 63, 70;
+    --tblr-blue-lt: #e4e4e7;
+    --tblr-azure: #52525b;
+    --tblr-azure-rgb: 82, 82, 91;
+    --tblr-azure-lt: #e4e4e7;
+    --tblr-indigo: #71717a;
+    --tblr-indigo-rgb: 113, 113, 122;
+    --tblr-indigo-lt: #e4e4e7;
+    --tblr-cyan: #52525b;
+    --tblr-cyan-rgb: 82, 82, 91;
+    --tblr-cyan-lt: #e4e4e7;
+    --tblr-info: #52525b;
+    --tblr-info-rgb: 82, 82, 91;
+    --tblr-secondary: #71717a;
+    --tblr-secondary-rgb: 113, 113, 122;
+    --tblr-muted: #71717a;
+    --tblr-muted-rgb: 113, 113, 122;
+    --tblr-body-color: #27272a;
+    --tblr-body-color-rgb: 39, 39, 42;
+    --tblr-body-bg: #fafafa;
+    --tblr-body-bg-rgb: 250, 250, 250;
+    --tblr-emphasis-color: #18181b;
+    --tblr-emphasis-color-rgb: 24, 24, 27;
+    --tblr-secondary-color: rgba(39, 39, 42, 0.75);
+    --tblr-secondary-color-rgb: 39, 39, 42;
+    --tblr-secondary-bg: #e4e4e7;
+    --tblr-secondary-bg-rgb: 228, 228, 231;
+    --tblr-tertiary-color: rgba(39, 39, 42, 0.5);
+    --tblr-tertiary-color-rgb: 39, 39, 42;
+    --tblr-tertiary-bg: #f4f4f5;
+    --tblr-tertiary-bg-rgb: 244, 244, 245;
+    --tblr-bg-surface: #ffffff;
+    --tblr-bg-surface-secondary: #f4f4f5;
+    --tblr-bg-surface-tertiary: #e4e4e7;
+    --tblr-border-color: #e4e4e7;
+    --tblr-border-color-translucent: rgba(39, 39, 42, 0.1);
+    --tblr-active-bg: rgba(24, 24, 27, 0.05);
+    --tblr-link-color: #27272a;
+    --tblr-link-color-rgb: 39, 39, 42;
+    --tblr-link-hover-color: #000000;
+    --tblr-link-hover-color-rgb: 0, 0, 0;
     --nastool-radius-sm: 0.72rem;
     --nastool-radius-md: 1rem;
     --nastool-radius-lg: 1.35rem;
     --nastool-control-height: 2.65rem;
-    --nastool-shell-bg: #edf2f8;
+    --nastool-shell-bg: #f4f4f5;
     --nastool-surface: rgba(255, 255, 255, 0.92);
     --nastool-surface-solid: #ffffff;
-    --nastool-surface-muted: rgba(241, 245, 249, 0.9);
+    --nastool-surface-muted: rgba(244, 244, 245, 0.9);
     --nastool-sidebar-bg:
-        linear-gradient(165deg, #111b2f 0%, #17243d 52%, #111827 100%);
-    --nastool-topbar-bg: rgba(237, 242, 248, 0.86);
-    --nastool-border: rgba(71, 91, 118, 0.13);
-    --nastool-border-strong: rgba(71, 91, 118, 0.2);
-    --nastool-shadow-sm: 0 0.35rem 1.15rem rgba(32, 52, 76, 0.075);
-    --nastool-shadow-md: 0 1rem 2.8rem rgba(32, 52, 76, 0.13);
-    --nastool-shadow-card: 0 0.7rem 2rem rgba(32, 52, 76, 0.08);
+        linear-gradient(165deg, #09090b 0%, #18181b 52%, #0a0a0a 100%);
+    --nastool-topbar-bg: rgba(244, 244, 245, 0.86);
+    --nastool-border: rgba(63, 63, 70, 0.13);
+    --nastool-border-strong: rgba(63, 63, 70, 0.2);
+    --nastool-shadow-sm: 0 0.35rem 1.15rem rgba(0, 0, 0, 0.075);
+    --nastool-shadow-md: 0 1rem 2.8rem rgba(0, 0, 0, 0.13);
+    --nastool-shadow-card: 0 0.7rem 2rem rgba(0, 0, 0, 0.08);
     --nastool-focus-ring: rgba(var(--tblr-primary-rgb), 0.16);
+    --nastool-accent-solid: #18181b;
+    --nastool-accent-hover: #000000;
+    --nastool-accent-text: #18181b;
+    --nastool-accent-contrast: #ffffff;
+    --nastool-accent-soft: #e4e4e7;
+    --nastool-accent-shadow: rgba(9, 9, 11, 0.22);
+    --nastool-ambient-opacity: 0.18;
+    --nastool-ambient-home-opacity: 0.34;
     --nastool-accent-gradient:
-        linear-gradient(135deg, rgb(37, 99, 235), rgb(79, 70, 229));
+        linear-gradient(135deg, #27272a, #09090b);
 }
 
 [data-bs-theme="dark"] {
-    --nastool-shell-bg: #0f1725;
-    --nastool-surface: rgba(24, 35, 53, 0.92);
-    --nastool-surface-solid: #182335;
-    --nastool-surface-muted: rgba(35, 48, 70, 0.88);
+    --tblr-gray: #a1a1aa;
+    --tblr-gray-dark: #e4e4e7;
+    --tblr-gray-100: #27272a;
+    --tblr-gray-200: #3f3f46;
+    --tblr-gray-300: #52525b;
+    --tblr-gray-400: #71717a;
+    --tblr-gray-500: #a1a1aa;
+    --tblr-gray-600: #d4d4d8;
+    --tblr-gray-700: #e4e4e7;
+    --tblr-gray-800: #f4f4f5;
+    --tblr-gray-900: #fafafa;
+    --tblr-brand: #d4d4d8;
+    --tblr-primary: #3f3f46;
+    --tblr-primary-rgb: 63, 63, 70;
+    --tblr-primary-fg: #ffffff;
+    --tblr-primary-darken: #27272a;
+    --tblr-primary-lt: #27272a;
+    --tblr-blue: #71717a;
+    --tblr-blue-rgb: 113, 113, 122;
+    --tblr-blue-lt: #27272a;
+    --tblr-azure: #71717a;
+    --tblr-azure-rgb: 113, 113, 122;
+    --tblr-azure-lt: #27272a;
+    --tblr-indigo: #71717a;
+    --tblr-indigo-rgb: 113, 113, 122;
+    --tblr-indigo-lt: #27272a;
+    --tblr-cyan: #71717a;
+    --tblr-cyan-rgb: 113, 113, 122;
+    --tblr-cyan-lt: #27272a;
+    --tblr-info: #71717a;
+    --tblr-info-rgb: 113, 113, 122;
+    --tblr-secondary: #a1a1aa;
+    --tblr-secondary-rgb: 161, 161, 170;
+    --tblr-muted: #a1a1aa;
+    --tblr-muted-rgb: 161, 161, 170;
+    --tblr-body-color: #e4e4e7;
+    --tblr-body-color-rgb: 228, 228, 231;
+    --tblr-body-bg: #09090b;
+    --tblr-body-bg-rgb: 9, 9, 11;
+    --tblr-emphasis-color: #ffffff;
+    --tblr-emphasis-color-rgb: 255, 255, 255;
+    --tblr-secondary-color: rgba(228, 228, 231, 0.75);
+    --tblr-secondary-color-rgb: 228, 228, 231;
+    --tblr-secondary-bg: #27272a;
+    --tblr-secondary-bg-rgb: 39, 39, 42;
+    --tblr-tertiary-color: rgba(228, 228, 231, 0.5);
+    --tblr-tertiary-color-rgb: 228, 228, 231;
+    --tblr-tertiary-bg: #18181b;
+    --tblr-tertiary-bg-rgb: 24, 24, 27;
+    --tblr-bg-surface: #18181b;
+    --tblr-bg-surface-secondary: #09090b;
+    --tblr-bg-surface-tertiary: #27272a;
+    --tblr-border-color: #3f3f46;
+    --tblr-border-color-translucent: rgba(212, 212, 216, 0.14);
+    --tblr-active-bg: rgba(244, 244, 245, 0.07);
+    --tblr-link-color: #e4e4e7;
+    --tblr-link-color-rgb: 228, 228, 231;
+    --tblr-link-hover-color: #ffffff;
+    --tblr-link-hover-color-rgb: 255, 255, 255;
+    --nastool-shell-bg: #09090b;
+    --nastool-surface: rgba(24, 24, 27, 0.92);
+    --nastool-surface-solid: #18181b;
+    --nastool-surface-muted: rgba(39, 39, 42, 0.88);
     --nastool-sidebar-bg:
-        linear-gradient(165deg, #080f1d 0%, #111d32 55%, #090f1c 100%);
-    --nastool-topbar-bg: rgba(15, 23, 37, 0.86);
-    --nastool-border: rgba(181, 198, 221, 0.13);
-    --nastool-border-strong: rgba(181, 198, 221, 0.2);
+        linear-gradient(165deg, #000000 0%, #18181b 55%, #09090b 100%);
+    --nastool-topbar-bg: rgba(9, 9, 11, 0.86);
+    --nastool-border: rgba(212, 212, 216, 0.13);
+    --nastool-border-strong: rgba(212, 212, 216, 0.2);
     --nastool-shadow-sm: 0 0.3rem 1rem rgba(0, 0, 0, 0.18);
     --nastool-shadow-md: 0 0.9rem 2.5rem rgba(0, 0, 0, 0.28);
     --nastool-shadow-card: 0 0.8rem 2.2rem rgba(0, 0, 0, 0.2);
+    --nastool-accent-solid: #3f3f46;
+    --nastool-accent-hover: #52525b;
+    --nastool-accent-text: #f4f4f5;
+    --nastool-accent-contrast: #ffffff;
+    --nastool-accent-soft: #27272a;
+    --nastool-accent-shadow: rgba(0, 0, 0, 0.32);
+    --nastool-accent-gradient:
+        linear-gradient(135deg, #52525b, #27272a);
 }
 
 html {
@@ -54,6 +191,7 @@ body {
 }
 
 .page {
+    position: relative;
     background-color: var(--nastool-shell-bg);
     background-image:
         radial-gradient(
@@ -63,7 +201,7 @@ body {
         ),
         radial-gradient(
             circle at 22% 24rem,
-            rgba(99, 102, 241, 0.075),
+            rgba(113, 113, 122, 0.075),
             transparent 28rem
         ),
         linear-gradient(
@@ -71,6 +209,86 @@ body {
             rgba(var(--tblr-primary-rgb), 0.04),
             transparent 28rem
         ) !important;
+}
+
+.page.nastool-has-ambient {
+    --nastool-sidebar-bg:
+        linear-gradient(
+            165deg,
+            rgba(9, 9, 11, 0.76) 0%,
+            rgba(24, 24, 27, 0.7) 55%,
+            rgba(9, 9, 11, 0.78) 100%
+        );
+    --nastool-topbar-bg: rgba(9, 9, 11, 0.52);
+    background-image:
+        linear-gradient(
+            180deg,
+            rgba(9, 9, 11, 0.08),
+            transparent 34rem
+        ) !important;
+}
+
+[data-bs-theme="light"] .page.nastool-has-ambient {
+    --nastool-topbar-bg: rgba(244, 244, 245, 0.58);
+}
+
+#nastool-ambient-backdrop {
+    position: fixed;
+    z-index: 0;
+    inset: -5rem;
+    pointer-events: none;
+    opacity: 0;
+    background-image:
+        linear-gradient(
+            180deg,
+            rgba(9, 9, 11, 0.08) 0%,
+            rgba(9, 9, 11, 0.46) 58%,
+            var(--nastool-shell-bg) 100%
+        ),
+        var(--nastool-ambient-image);
+    background-position: center top;
+    background-repeat: no-repeat;
+    background-size: cover;
+    filter: blur(52px) saturate(0.92);
+    transform: scale(1.06);
+    transition: opacity 420ms ease;
+    will-change: opacity;
+}
+
+#nastool-ambient-backdrop.is-visible {
+    opacity: var(--nastool-ambient-opacity);
+}
+
+#nastool-ambient-backdrop.is-visible.is-library-home {
+    opacity: var(--nastool-ambient-home-opacity);
+}
+
+#nastool-ambient-backdrop.is-changing {
+    opacity: 0;
+}
+
+#page_content {
+    position: relative;
+    z-index: 1;
+}
+
+@media (min-width: 992px) {
+    #navbar-menu,
+    #navbar-menu ~ layout-searchbar,
+    #navbar-menu ~ #page_content {
+        transition:
+            margin-left 260ms cubic-bezier(0.22, 1, 0.36, 1),
+            transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html.nastool-sidebar-collapsed #navbar-menu {
+        transform: translateX(-15rem);
+    }
+
+    html.nastool-sidebar-collapsed #navbar-menu ~ layout-searchbar,
+    html.nastool-sidebar-collapsed #navbar-menu ~ #page_content {
+        margin-left: 0 !important;
+    }
 }
 
 .card,
@@ -109,13 +327,13 @@ body {
 }
 
 .card-footer {
-    background: rgba(148, 163, 184, 0.045);
+    background: rgba(161, 161, 170, 0.045);
 }
 
 .card-link-pop:hover,
 a.card:hover {
     border-color: rgba(var(--tblr-primary-rgb), 0.22);
-    box-shadow: 0 1rem 2.4rem rgba(32, 52, 76, 0.12);
+    box-shadow: 0 1rem 2.4rem rgba(0, 0, 0, 0.12);
     transform: translateY(-2px);
 }
 
@@ -156,14 +374,19 @@ a.card:hover {
 .btn-primary {
     border-color: transparent;
     background: var(--nastool-accent-gradient);
-    box-shadow: 0 0.45rem 1rem rgba(37, 99, 235, 0.2);
+    color: var(--nastool-accent-contrast);
+    box-shadow: 0 0.45rem 1rem var(--nastool-accent-shadow);
 }
 
 .btn-primary:hover,
-.btn-primary:focus {
+.btn-primary:focus,
+.btn-primary:active,
+.btn-primary.active,
+.show > .btn-primary.dropdown-toggle {
     border-color: transparent;
-    background: linear-gradient(135deg, rgb(29, 78, 216), rgb(67, 56, 202));
-    box-shadow: 0 0.65rem 1.3rem rgba(37, 99, 235, 0.25);
+    background: var(--nastool-accent-hover);
+    color: var(--nastool-accent-contrast);
+    box-shadow: 0 0.65rem 1.3rem var(--nastool-accent-shadow);
 }
 
 .btn-sm {
@@ -229,7 +452,7 @@ a.card:hover {
 
 .table thead th {
     border-bottom-color: var(--nastool-border-strong);
-    background: rgba(148, 163, 184, 0.055);
+    background: rgba(161, 161, 170, 0.055);
     color: var(--tblr-muted);
     font-size: 0.72rem;
     font-weight: 800;
@@ -291,7 +514,7 @@ a.card:hover {
     height: 1.35rem;
     border-radius: 999px;
     background: var(--nastool-accent-gradient);
-    box-shadow: 0 0.35rem 0.8rem rgba(37, 99, 235, 0.24);
+    box-shadow: 0 0.35rem 0.8rem var(--nastool-accent-shadow);
     content: "";
 }
 
@@ -325,7 +548,7 @@ a.card:hover {
 .form-help {
     border: 0;
     background: rgba(var(--tblr-primary-rgb), 0.08);
-    color: var(--tblr-primary);
+    color: var(--nastool-accent-text);
     font-size: 0.68rem;
     font-weight: 800;
 }
@@ -340,6 +563,34 @@ a.card:hover {
     font-weight: 700;
 }
 
+.text-primary,
+.text-blue,
+.text-azure,
+.text-indigo,
+.text-cyan {
+    color: var(--nastool-accent-text) !important;
+}
+
+.bg-primary,
+.bg-blue,
+.bg-azure,
+.bg-indigo,
+.bg-cyan {
+    border-color: var(--nastool-accent-solid) !important;
+    background-color: var(--nastool-accent-solid) !important;
+    color: var(--nastool-accent-contrast) !important;
+}
+
+.bg-primary-lt,
+.bg-blue-lt,
+.bg-azure-lt,
+.bg-indigo-lt,
+.bg-cyan-lt {
+    border-color: var(--nastool-accent-soft) !important;
+    background-color: var(--nastool-accent-soft) !important;
+    color: var(--nastool-accent-text) !important;
+}
+
 .alert {
     border-color: var(--nastool-border);
     border-radius: var(--nastool-radius-md);
@@ -349,7 +600,7 @@ a.card:hover {
 .progress {
     overflow: hidden;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.16);
+    background: rgba(161, 161, 170, 0.16);
 }
 
 .modal-header {
@@ -370,7 +621,7 @@ a.card:hover {
 .modal-footer {
     border-color: var(--nastool-border);
     padding: 1rem 1.25rem;
-    background: rgba(148, 163, 184, 0.045);
+    background: rgba(161, 161, 170, 0.045);
 }
 
 .modal-status {
@@ -396,17 +647,17 @@ a.card:hover {
 .nastool-login-page .page {
     isolation: isolate;
     padding: 1.25rem;
-    background-color: #0b1424;
+    background-color: #09090b;
     background-image:
         linear-gradient(
             135deg,
-            rgba(7, 14, 28, 0.62),
-            rgba(7, 14, 28, 0.28) 58%,
-            rgba(7, 14, 28, 0.52)
+            rgba(9, 9, 11, 0.62),
+            rgba(9, 9, 11, 0.28) 58%,
+            rgba(9, 9, 11, 0.52)
         ),
         var(
             --nastool-login-wallpaper,
-            linear-gradient(145deg, #0b1424, #17345b)
+            linear-gradient(145deg, #09090b, #27272a)
         ) !important;
     background-position: center;
     background-repeat: no-repeat;
@@ -419,7 +670,7 @@ a.card:hover {
     inset: 0;
     content: "";
     background:
-        linear-gradient(135deg, rgba(15, 23, 42, 0.48), rgba(15, 23, 42, 0.08) 58%),
+        linear-gradient(135deg, rgba(9, 9, 11, 0.48), rgba(9, 9, 11, 0.08) 58%),
         radial-gradient(
             circle at 78% 12%,
             rgba(var(--tblr-primary-rgb), 0.28),
@@ -438,8 +689,8 @@ a.card:hover {
     border-radius: 1.7rem;
     padding: 0 !important;
     background:
-        linear-gradient(145deg, rgba(15, 23, 42, 0.94), rgba(24, 38, 64, 0.88));
-    box-shadow: 0 2rem 5rem rgba(15, 23, 42, 0.28);
+        linear-gradient(145deg, rgba(9, 9, 11, 0.94), rgba(39, 39, 42, 0.88));
+    box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.28);
     backdrop-filter: blur(22px) saturate(125%);
     -webkit-backdrop-filter: blur(22px) saturate(125%);
 }
@@ -450,7 +701,7 @@ a.card:hover {
     justify-content: space-between;
     overflow: hidden;
     padding: clamp(2.75rem, 5vw, 4.5rem);
-    color: #f8fafc;
+    color: #fafafa;
 }
 
 .nastool-login-intro::before,
@@ -466,7 +717,7 @@ a.card:hover {
     right: -7rem;
     width: 25rem;
     height: 25rem;
-    background: radial-gradient(circle, rgba(59, 130, 246, 0.32), transparent 66%);
+    background: radial-gradient(circle, rgba(212, 212, 216, 0.26), transparent 66%);
 }
 
 .nastool-login-intro::after {
@@ -474,7 +725,7 @@ a.card:hover {
     left: 22%;
     width: 24rem;
     height: 24rem;
-    background: radial-gradient(circle, rgba(99, 102, 241, 0.2), transparent 68%);
+    background: radial-gradient(circle, rgba(113, 113, 122, 0.2), transparent 68%);
 }
 
 .nastool-login-kicker,
@@ -482,7 +733,7 @@ a.card:hover {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    color: #93c5fd;
+    color: #d4d4d8;
     font-size: 0.67rem;
     font-weight: 850;
     letter-spacing: 0.17em;
@@ -514,7 +765,7 @@ a.card:hover {
     z-index: 1;
     max-width: 28rem;
     margin: 0;
-    color: rgba(226, 232, 240, 0.7);
+    color: rgba(228, 228, 231, 0.72);
     font-size: 1rem;
     line-height: 1.75;
 }
@@ -530,7 +781,7 @@ a.card:hover {
     display: flex;
     align-items: center;
     gap: 0.8rem;
-    color: rgba(241, 245, 249, 0.78);
+    color: rgba(244, 244, 245, 0.78);
     font-size: 0.82rem;
 }
 
@@ -538,15 +789,15 @@ a.card:hover {
     width: 0.52rem;
     height: 0.52rem;
     flex: 0 0 auto;
-    border: 2px solid rgba(147, 197, 253, 0.82);
+    border: 2px solid rgba(212, 212, 216, 0.82);
     border-radius: 50%;
-    box-shadow: 0 0 0 0.25rem rgba(59, 130, 246, 0.11);
+    box-shadow: 0 0 0 0.25rem rgba(161, 161, 170, 0.12);
 }
 
 .nastool-login-card {
-    --tblr-body-color: #1f2937;
-    --tblr-muted: #667085;
-    --tblr-secondary-color: #667085;
+    --tblr-body-color: #27272a;
+    --tblr-muted: #71717a;
+    --tblr-secondary-color: #71717a;
     width: 100%;
     min-width: 0;
     align-self: stretch;
@@ -555,7 +806,7 @@ a.card:hover {
     border: 0;
     border-radius: 0;
     background-color: rgba(255, 255, 255, 0.96);
-    color: #1f2937;
+    color: #27272a;
     color-scheme: light;
     box-shadow: none;
 }
@@ -578,30 +829,30 @@ a.card:hover {
 
 .nastool-login-title {
     margin: 0.75rem 0 0.45rem;
-    color: #111827;
+    color: #18181b;
     font-size: 1.75rem;
     font-weight: 780;
     letter-spacing: -0.035em;
 }
 
 .nastool-login-card .text-muted {
-    color: #667085 !important;
+    color: #71717a !important;
 }
 
 .nastool-login-card .form-label,
 .nastool-login-card .form-check-label {
-    color: #344054;
+    color: #3f3f46;
 }
 
 .nastool-login-card .form-control {
     min-height: 3rem;
-    border-color: #d0d5dd;
+    border-color: #d4d4d8;
     background-color: #fff;
-    color: #1f2937;
+    color: #27272a;
 }
 
 .nastool-login-card .input-icon-addon {
-    color: #667085;
+    color: #71717a;
 }
 
 .nastool-login-card .btn-lg {
@@ -628,7 +879,7 @@ a.card:hover {
         min-height: 0;
         border-radius: 1.35rem;
         background: transparent;
-        box-shadow: 0 1.5rem 4rem rgba(15, 23, 42, 0.24);
+        box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.24);
     }
 
     .nastool-login-card,
@@ -638,13 +889,27 @@ a.card:hover {
 }
 
 @media (max-width: 767.98px) {
+    #nastool-ambient-backdrop {
+        inset: -3rem;
+        filter: blur(34px) saturate(0.86);
+        transform: scale(1.04);
+    }
+
+    #nastool-ambient-backdrop.is-visible {
+        opacity: 0.07;
+    }
+
+    #nastool-ambient-backdrop.is-visible.is-library-home {
+        opacity: 0.12;
+    }
+
     :root {
         --nastool-radius-md: 0.8rem;
         --nastool-radius-lg: 1rem;
     }
 
     .card {
-        box-shadow: 0 0.2rem 0.75rem rgba(32, 52, 76, 0.07);
+        box-shadow: 0 0.2rem 0.75rem rgba(0, 0, 0, 0.07);
     }
 
     .page-header,

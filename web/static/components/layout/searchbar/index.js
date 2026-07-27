@@ -213,6 +213,19 @@ export class LayoutSearchbar extends CustomElement {
     navmenu(`media_detail?type=${encodeURIComponent(mediaType)}&id=${encodeURIComponent(detailId)}`);
   }
 
+  _search_suggestion(item) {
+    const detailId = item?.tmdbid || item?.id;
+    const mediaType = item?.type
+      || (item?.media_type === "电影" ? "MOV" : item?.media_type === "电视剧" ? "TV" : "");
+    const title = this._normalize_query(item?.title);
+    if (!detailId || !mediaType || !title) {
+      return;
+    }
+    this._close_suggestions();
+    this._query = "";
+    media_search(`${detailId}`, title, mediaType);
+  }
+
   _handle_keydown(event) {
     if (event.isComposing || event.keyCode === 229) {
       return;
@@ -275,34 +288,48 @@ export class LayoutSearchbar extends CustomElement {
         ${this._suggestion_state === "ready" ? html`
           <div class="nastool-search-suggestion-list">
             ${this._suggestions.map((item, index) => html`
-              <button type="button"
-                      id=${`nastool-search-option-${index}`}
-                      class="nastool-search-suggestion ${index === this._active_suggestion_index ? "is-active" : ""}"
-                      role="option"
-                      aria-selected=${index === this._active_suggestion_index ? "true" : "false"}
-                      @mouseenter=${() => { this._active_suggestion_index = index; }}
-                      @click=${() => this._open_suggestion(item)}>
-                <img src=${item.image || Golbal.noImage} alt=""
-                     @error=${(event) => { event.target.src = Golbal.noImage; }}>
-                <span class="nastool-search-suggestion-copy">
-                  <strong>${item.title}</strong>
-                  <span>
-                    ${[item.year, item.media_type].filter(Boolean).join(" · ")}
-                    ${item.vote ? html` · ${this._suggestion_source_label()} ${Number(item.vote).toFixed(1)}` : nothing}
+              <div class="nastool-search-suggestion-row ${index === this._active_suggestion_index ? "is-active" : ""}"
+                   @mouseenter=${() => { this._active_suggestion_index = index; }}>
+                <button type="button"
+                        id=${`nastool-search-option-${index}`}
+                        class="nastool-search-suggestion"
+                        role="option"
+                        aria-label=${`查看 ${item.title} 详情${item.in_library ? "，已入库" : ""}`}
+                        aria-selected=${index === this._active_suggestion_index ? "true" : "false"}
+                        @click=${() => this._open_suggestion(item)}>
+                  <span class="nastool-search-suggestion-poster">
+                    <img src=${item.image || Golbal.noImage} alt=""
+                         @error=${(event) => { event.target.src = Golbal.noImage; }}>
+                    ${item.in_library
+                      ? html`<span class="nastool-search-suggestion-library-state">已入库</span>`
+                      : nothing}
                   </span>
-                  ${item.original_title && item.original_title !== item.title
-                    ? html`<small>${item.original_title}</small>`
-                    : nothing}
-                </span>
-                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="18" height="18"
-                     viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                  <line x1="13" y1="18" x2="19" y2="12"></line>
-                  <line x1="13" y1="6" x2="19" y2="12"></line>
-                </svg>
-              </button>
+                  <span class="nastool-search-suggestion-copy">
+                    <strong>${item.title}</strong>
+                    <span>
+                      ${[item.year, item.media_type].filter(Boolean).join(" · ")}
+                      ${item.vote ? html` · ${this._suggestion_source_label()} ${Number(item.vote).toFixed(1)}` : nothing}
+                    </span>
+                    ${item.original_title && item.original_title !== item.title
+                      ? html`<small>${item.original_title}</small>`
+                      : nothing}
+                  </span>
+                </button>
+                <button type="button"
+                        class="nastool-search-suggestion-action"
+                        title=${`直接搜索 ${item.title}`}
+                        aria-label=${`搜索 ${item.title}`}
+                        @click=${() => this._search_suggestion(item)}>
+                  <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="17" height="17"
+                       viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"
+                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+                    <circle cx="10" cy="10" r="7"></circle>
+                    <line x1="21" y1="21" x2="15" y2="15"></line>
+                  </svg>
+                  <span>搜索</span>
+                </button>
+              </div>
             `)}
           </div>
           <button type="button" class="nastool-search-all" @click=${this._submit_full_search}>
@@ -321,15 +348,17 @@ export class LayoutSearchbar extends CustomElement {
         .lit-searchbar {
           min-height:4.35rem;
           border:0!important;
-          background:linear-gradient(180deg, var(--nastool-shell-bg) 54%, transparent)!important;
+          background:linear-gradient(180deg, var(--nastool-topbar-bg) 54%, transparent)!important;
           box-shadow:none!important;
+          backdrop-filter:blur(22px) saturate(125%);
+          -webkit-backdrop-filter:blur(22px) saturate(125%);
           transition:background-color 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
         }
 
         .lit-searchbar-blur {
           border-bottom:1px solid var(--nastool-border)!important;
           background:var(--nastool-topbar-bg)!important;
-          box-shadow:0 0.5rem 1.6rem rgba(15,23,42,0.06)!important;
+          box-shadow:0 0.5rem 1.6rem rgba(0,0,0,0.06)!important;
           backdrop-filter:blur(22px) saturate(135%);
           -webkit-backdrop-filter:blur(22px) saturate(135%);
         }
@@ -338,20 +367,60 @@ export class LayoutSearchbar extends CustomElement {
           padding-inline:0.8rem 1rem;
         }
 
+        .nav-search-bar > .d-flex {
+          width:100%;
+        }
+
         .nastool-command-search {
           position:relative;
           min-height:2.85rem;
-          max-width:58rem;
+          max-width:40rem;
           border:1px solid var(--nastool-border);
           border-radius:0.9rem;
           background:var(--nastool-surface);
-          box-shadow:0 0.35rem 1.2rem rgba(15,23,42,0.065);
+          box-shadow:0 0.35rem 1.2rem rgba(0,0,0,0.065);
           transition:border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+        }
+
+        .nastool-user-menu {
+          flex:0 0 auto;
+          margin-left:auto!important;
+        }
+
+        .page.nastool-has-ambient .nastool-command-search,
+        .page.nastool-has-ambient .nastool-user-trigger {
+          background:rgba(9,9,11,0.54);
+          backdrop-filter:blur(22px) saturate(130%);
+          -webkit-backdrop-filter:blur(22px) saturate(130%);
+        }
+
+        [data-bs-theme="light"] .page.nastool-has-ambient .nastool-command-search,
+        [data-bs-theme="light"] .page.nastool-has-ambient .nastool-user-trigger {
+          background:rgba(244,244,245,0.62);
+        }
+
+        @media (min-width: 992px) {
+          .nav-search-bar > .d-flex {
+            position:relative;
+            min-height:3rem;
+          }
+
+          .nastool-command-search {
+            position:absolute;
+            left:50%;
+            width:min(40rem, calc(100% - 22rem));
+            margin-inline:0!important;
+            transform:translateX(-50%);
+          }
+
+          .nav-search-bar .nastool-command-search:focus-within {
+            transform:translateX(-50%) translateY(-1px);
+          }
         }
 
         .nastool-command-search:focus-within {
           border-color:rgba(var(--tblr-primary-rgb),0.46);
-          box-shadow:0 0 0 0.22rem var(--nastool-focus-ring), 0 0.55rem 1.4rem rgba(15,23,42,0.09);
+          box-shadow:0 0 0 0.22rem var(--nastool-focus-ring), 0 0.55rem 1.4rem rgba(0,0,0,0.09);
           transform:translateY(-1px);
         }
 
@@ -365,7 +434,7 @@ export class LayoutSearchbar extends CustomElement {
           border:1px solid var(--nastool-border);
           border-radius:0.9rem;
           background:var(--nastool-surface);
-          box-shadow:0 1rem 2.5rem rgba(15,23,42,0.18);
+          box-shadow:0 1rem 2.5rem rgba(0,0,0,0.18);
         }
 
         .nastool-search-suggestion-list {
@@ -374,31 +443,74 @@ export class LayoutSearchbar extends CustomElement {
           padding:0.35rem;
         }
 
+        .nastool-search-suggestion-row {
+          display:flex;
+          align-items:center;
+          gap:0.25rem;
+          border-radius:0.7rem;
+          padding:0.15rem;
+          transition:background-color 140ms ease;
+        }
+
+        .nastool-search-suggestion-row:hover,
+        .nastool-search-suggestion-row.is-active {
+          background:var(--nastool-surface-muted);
+        }
+
         .nastool-search-suggestion {
           display:flex;
-          width:100%;
+          min-width:0;
+          flex:1;
           align-items:center;
           gap:0.75rem;
           border:0;
-          border-radius:0.7rem;
-          padding:0.5rem;
+          border-radius:0.58rem;
+          padding:0.35rem;
           background:transparent;
           color:var(--tblr-body-color);
           text-align:left;
         }
 
-        .nastool-search-suggestion:hover,
-        .nastool-search-suggestion.is-active {
-          background:var(--nastool-surface-muted);
+        .nastool-search-suggestion:focus-visible,
+        .nastool-search-suggestion-action:focus-visible {
+          outline:2px solid rgba(var(--tblr-primary-rgb),0.48);
+          outline-offset:1px;
         }
 
-        .nastool-search-suggestion img {
+        .nastool-search-suggestion-poster {
+          position:relative;
           width:2.5rem;
           height:3.55rem;
           flex:0 0 auto;
+          overflow:hidden;
           border-radius:0.42rem;
           background:var(--nastool-surface-muted);
+        }
+
+        .nastool-search-suggestion-poster img {
+          display:block;
+          width:100%;
+          height:100%;
+          border-radius:inherit;
           object-fit:cover;
+        }
+
+        .nastool-search-suggestion-library-state {
+          position:absolute;
+          top:0.22rem;
+          left:0.18rem;
+          max-width:calc(100% - 0.36rem);
+          overflow:hidden;
+          border-radius:0.3rem;
+          padding:0.12rem 0.24rem;
+          background:rgba(var(--tblr-success-rgb),0.94);
+          box-shadow:0 0.18rem 0.45rem rgba(0,0,0,0.28);
+          color:#fff;
+          font-size:0.52rem;
+          font-weight:800;
+          line-height:1.15;
+          text-overflow:ellipsis;
+          white-space:nowrap;
         }
 
         .nastool-search-suggestion-copy {
@@ -426,9 +538,31 @@ export class LayoutSearchbar extends CustomElement {
           font-size:0.73rem;
         }
 
-        .nastool-search-suggestion > .icon {
+        .nastool-search-suggestion-action {
+          display:inline-flex;
+          min-height:2.2rem;
           flex:0 0 auto;
+          align-items:center;
+          justify-content:center;
+          gap:0.28rem;
+          border:1px solid var(--nastool-border);
+          border-radius:0.58rem;
+          padding:0.42rem 0.55rem;
+          background:var(--nastool-surface);
           color:var(--tblr-muted);
+          font-size:0.7rem;
+          font-weight:750;
+          transition:border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+        }
+
+        .nastool-search-suggestion-action:hover {
+          border-color:var(--nastool-border-strong);
+          background:var(--nastool-surface-solid);
+          color:var(--nastool-accent-text);
+        }
+
+        .nastool-search-suggestion-action .icon {
+          flex:0 0 auto;
         }
 
         .nastool-search-message {
@@ -483,7 +617,7 @@ export class LayoutSearchbar extends CustomElement {
           border-radius:0.9rem;
           padding:0.35rem 0.65rem!important;
           background:var(--nastool-surface);
-          box-shadow:0 0.3rem 1rem rgba(15,23,42,0.055);
+          box-shadow:0 0.3rem 1rem rgba(0,0,0,0.055);
         }
 
         .nastool-user-avatar {
@@ -493,7 +627,7 @@ export class LayoutSearchbar extends CustomElement {
           width:2rem;
           height:2rem;
           border-radius:0.68rem;
-          background:linear-gradient(135deg, rgba(59,130,246,0.16), rgba(79,70,229,0.14));
+          background:linear-gradient(135deg, rgba(var(--tblr-primary-rgb),0.16), rgba(113,113,122,0.14));
           color:var(--tblr-primary);
         }
 
@@ -537,6 +671,10 @@ export class LayoutSearchbar extends CustomElement {
           .nastool-search-suggestions {
             right:-3.5rem;
             left:-0.5rem;
+          }
+
+          .nastool-search-suggestion-action span {
+            display:none;
           }
 
           .nastool-search-all {
@@ -597,7 +735,7 @@ export class LayoutSearchbar extends CustomElement {
             ${this._render_suggestions()}
           </div>
           <!-- 头像 -->
-          <div class="nav-item dropdown me-2">
+          <div class="nav-item dropdown me-2 ms-auto nastool-user-menu">
               <a href="#" class="nav-link text-reset ms-1 nastool-user-trigger" data-bs-toggle="dropdown"
                  aria-label="打开用户菜单">
                 <span class="nastool-user-avatar">
