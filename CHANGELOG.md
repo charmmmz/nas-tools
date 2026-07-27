@@ -7,6 +7,12 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ## [Unreleased]
 
+### Changed
+
+- Forgejo 在 `Release v*` 发布提交推送到 `main` 时不再重复构建开发镜像，
+  只由随后推送的版本标签构建正式版本与 `latest`；普通 `main` 提交仍发布
+  `edge` 和 Git SHA 镜像。
+
 ## [3.1.1] - 2026-07-27
 
 ### Added
