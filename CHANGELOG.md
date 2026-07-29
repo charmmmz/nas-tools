@@ -7,6 +7,32 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-07-29
+
+### Added
+
+- 新增移动端“为你推荐”接口，iOS 可读取与 Web 一致的分区推荐，并提交不感兴趣、
+  撤销反馈和加入继续播放操作。
+
+### Changed
+
+- 顶部影视搜索建议中的已入库状态改用绿色对勾标识，减少海报上的文字遮挡。
+- 字幕下载列表不再显示媒体服务器内部的父级媒体库 ID。
+- iOS 客户端补齐首个 TestFlight 构建所需的版本同步、隐私清单、本地网络用途说明和
+  出口合规声明，并增加对应的发布、测试和隐私文档。
+- 远程 APNs 推送改为软下线：新部署默认关闭下载完成通知和 NAS 端 Live Activity
+  更新；服务端未明确启用对应通道时，iOS 不申请通知权限或上传推送 Token，
+  Live Activity 仍可在本机启动和更新。
+
+### Fixed
+
+- 修复搜索历史资源分组展开或收起时因滚动条占位变化产生的页面轻微横移，并避免多季
+  搜索结果的折叠分组错误联动。
+- 修复电影资源名中的连续分辨率与媒介标签被误判为动漫命名、导致 WEBRip 等媒介类型
+  显示为未知的问题；已明确媒体类型的搜索现在优先使用对应解析器。
+- 修复通过侧栏重复打开“为你推荐”时页面脚本因重复声明而中断的问题；离开页面后返回的
+  旧推荐请求也不会再覆盖当前页面内容。
+
 ## [3.1.2] - 2026-07-28
 
 ### Added
@@ -166,7 +192,8 @@ Apple Developer 签名通过 Xcode 构建；Live Activity 和远程推送还需�
 
 首次从旧版本升级前，建议备份 `/config` 和数据库。
 
-[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.1.2...HEAD
+[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/charmmmz/nas-tools/compare/v3.1.2...v3.2.0
 [3.1.2]: https://github.com/charmmmz/nas-tools/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/charmmmz/nas-tools/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/charmmmz/nas-tools/compare/v3.0.1...v3.1.0
