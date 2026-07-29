@@ -26,12 +26,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.charm.nastool.mobile
-        INFOPLIST_KEY_CFBundleDisplayName: NASTOOL
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: NASTOOLMobile.entitlements
     info:
       path: NASTOOLMobileApp/Info.plist
       properties:
+        CFBundleDisplayName: NASTOOL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: NASTOOL 需要访问本地网络，以连接你自行部署的 NASTOOL 服务。
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -39,6 +43,15 @@ targets:
           NSAllowsLocalNetworking: true
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
   NASTOOLMobileWidgets:
     type: app-extension
     platform: iOS
@@ -48,10 +61,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.charm.nastool.mobile.widgets
-        INFOPLIST_KEY_CFBundleDisplayName: NASTOOL Widgets
     info:
       path: NASTOOLMobileWidgets/Info.plist
       properties:
+        CFBundleDisplayName: NASTOOL Widgets
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSExtension:
