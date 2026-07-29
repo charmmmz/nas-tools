@@ -12,8 +12,8 @@ DEFAULT_MOBILE_PUSH_CONFIG = {
     "bundle_id": "com.charm.nastool.mobile",
     "environment": "development",
     "private_key": "",
-    "completion_notifications_enabled": True,
-    "live_activity_updates_enabled": True,
+    "completion_notifications_enabled": False,
+    "live_activity_updates_enabled": False,
     "poll_interval_seconds": 15
 }
 
@@ -154,8 +154,14 @@ def build_push_availability(config):
         "push_available": bool(push_available),
         "bundle_id": config.get("bundle_id") or DEFAULT_MOBILE_PUSH_CONFIG["bundle_id"],
         "environment": config.get("environment") or DEFAULT_MOBILE_PUSH_CONFIG["environment"],
-        "completion_notifications_enabled": config.get("completion_notifications_enabled", True),
-        "live_activity_updates_enabled": config.get("live_activity_updates_enabled", True),
+        "completion_notifications_enabled": config.get(
+            "completion_notifications_enabled",
+            DEFAULT_MOBILE_PUSH_CONFIG["completion_notifications_enabled"]
+        ),
+        "live_activity_updates_enabled": config.get(
+            "live_activity_updates_enabled",
+            DEFAULT_MOBILE_PUSH_CONFIG["live_activity_updates_enabled"]
+        ),
         "poll_interval_seconds": int(config.get("poll_interval_seconds") or 15)
     }
 

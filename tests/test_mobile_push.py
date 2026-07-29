@@ -141,6 +141,20 @@ class MobilePushTest(TestCase):
         self.assertNotIn("private_key", availability)
         self.assertEqual(availability["environment"], "development")
 
+    def test_mobile_push_channels_default_to_soft_disabled(self):
+        availability = build_push_availability({
+            "enabled": True,
+            "team_id": "TEAM",
+            "key_id": "KEY",
+            "bundle_id": "com.charm.nastool.mobile",
+            "environment": "production",
+            "private_key": "secret",
+        })
+
+        self.assertTrue(availability["push_available"])
+        self.assertFalse(availability["completion_notifications_enabled"])
+        self.assertFalse(availability["live_activity_updates_enabled"])
+
     def test_mobile_push_config_reads_private_key_file_from_environment(self):
         with TemporaryDirectory() as temp_dir:
             key_path = Path(temp_dir) / "AuthKey_TEST.p8"
@@ -434,7 +448,12 @@ class MobilePushTest(TestCase):
             store=store,
             downloader=downloader,
             sender=sender,
-            event_notifier=notifier
+            event_notifier=notifier,
+            config={
+                "enabled": True,
+                "live_activity_updates_enabled": True,
+                "completion_notifications_enabled": True
+            }
         ).run_once()
 
         self.assertEqual(sender.live_activity_events, ["end"])
@@ -460,7 +479,12 @@ class MobilePushTest(TestCase):
             store=store,
             downloader=downloader,
             sender=sender,
-            event_notifier=notifier
+            event_notifier=notifier,
+            config={
+                "enabled": True,
+                "live_activity_updates_enabled": True,
+                "completion_notifications_enabled": True
+            }
         ).run_once()
 
         self.assertEqual(sender.live_activity_events, ["end"])

@@ -15,7 +15,7 @@ class MobileDownloadCompletionMonitor:
     def run_once(self):
         if not self.config.get("enabled"):
             return
-        if not self.config.get("completion_notifications_enabled", True):
+        if not self.config.get("completion_notifications_enabled", False):
             return
 
         for task in self.downloader.get_downloading_progress() or []:

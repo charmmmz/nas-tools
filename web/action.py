@@ -204,6 +204,7 @@ class WebAction:
             "add_library_featured_to_continue":
                 self.add_library_featured_to_continue,
             "get_mobile_library_featured": self.get_mobile_library_featured,
+            "get_mobile_for_you": self.get_mobile_for_you,
             "get_search_history": self.get_search_history,
             "delete_search_history": self.delete_search_history,
             "get_search_result": self.get_search_result,
@@ -3897,6 +3898,20 @@ class WebAction:
             "index": result.get("index") or 0,
             "total": result.get("total") or 0,
             "item": result.get("data") or {}
+        }
+
+    @staticmethod
+    def get_mobile_for_you(data=None):
+        """
+        获取移动端“为你推荐”分区，不暴露内部媒体服务器用户范围。
+        """
+        result = WebAction.get_for_you(data)
+        if result.get("code") != 0:
+            return result
+        return {
+            "code": 0,
+            "personalized": bool(result.get("personalized")),
+            "sections": result.get("sections") or []
         }
 
     def get_search_result(self, data=None):

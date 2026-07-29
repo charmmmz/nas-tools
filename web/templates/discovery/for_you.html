@@ -103,6 +103,20 @@
 </div>
 
 <script type="text/javascript">
+(function init_for_you() {
+  const for_you_featured_shell = document.getElementById("for-you-featured-shell");
+  const for_you_featured_root = document.getElementById("for-you-featured");
+  const for_you_sections_root = document.getElementById("for-you-sections");
+  const for_you_snackbar_root = document.getElementById("for-you-snackbar");
+  if (
+    !for_you_featured_shell
+    || !for_you_featured_root
+    || !for_you_sections_root
+    || !for_you_snackbar_root
+  ) {
+    return;
+  }
+
   var for_you_featured_offset = 0;
   var for_you_featured_token = 0;
   var for_you_featured_prefetch = {
@@ -112,7 +126,15 @@
     callbacks: []
   };
   var for_you_undo_token = "";
+  var for_you_snackbar_timer = null;
   const FOR_YOU_FEATURED_OFFSET_KEY = "nastoolLibraryFeaturedOffset";
+
+  function is_active_for_you_instance() {
+    return (
+      document.getElementById("for-you-featured") === for_you_featured_root
+      && document.getElementById("for-you-sections") === for_you_sections_root
+    );
+  }
 
   function for_you_escape(value) {
     return String(value ?? "")
@@ -251,13 +273,14 @@
   }
 
   function for_you_render_featured(ret) {
+    if (!is_active_for_you_instance()) {
+      return;
+    }
     const data = ret.data || {};
-    const shell = document.getElementById("for-you-featured-shell");
-    const featured = document.getElementById("for-you-featured");
-    if (!shell || !featured || !data.title || !data.backdrop_proxy) {
-      if (shell) {
-        shell.hidden = true;
-      }
+    const shell = for_you_featured_shell;
+    const featured = for_you_featured_root;
+    if (!data.title || !data.backdrop_proxy) {
+      shell.hidden = true;
       return;
     }
     shell.hidden = false;
@@ -353,16 +376,19 @@
   }
 
   function for_you_load_featured(offset) {
-    const featured = document.getElementById("for-you-featured");
-    if (!featured) {
+    if (!is_active_for_you_instance()) {
       return;
     }
+    const featured = for_you_featured_root;
     const isSwitching = featured.classList.contains("is-ready");
     const token = ++for_you_featured_token;
     featured.classList.add("is-switching");
     $("#for-you-featured-next").prop("disabled", true);
     for_you_request_featured(offset, function (ret) {
-      if (token !== for_you_featured_token) {
+      if (
+        token !== for_you_featured_token
+        || !is_active_for_you_instance()
+      ) {
         return;
       }
       if (ret.code !== 0 || !ret.data?.backdrop_proxy) {
@@ -468,10 +494,10 @@
   }
 
   function for_you_render_sections(ret) {
-    const root = document.getElementById("for-you-sections");
-    if (!root) {
+    if (!is_active_for_you_instance()) {
       return;
     }
+    const root = for_you_sections_root;
     const sections = Array.isArray(ret.sections) ? ret.sections : [];
     if (!sections.length) {
       root.innerHTML = '<div class="for-you-empty mt-4">目前没有足够的推荐数据。完成媒体库同步或选择推荐用户后再试试。</div>';
@@ -496,11 +522,11 @@
 
   function for_you_load_sections() {
     ajax_post("get_for_you", {limit: 10}, function (ret) {
+      if (!is_active_for_you_instance()) {
+        return;
+      }
       if (ret.code !== 0) {
-        const root = document.getElementById("for-you-sections");
-        if (root) {
-          root.innerHTML = `<div class="for-you-empty mt-4">${for_you_escape(ret.msg || "推荐暂时不可用")}</div>`;
-        }
+        for_you_sections_root.innerHTML = `<div class="for-you-empty mt-4">${for_you_escape(ret.msg || "推荐暂时不可用")}</div>`;
         return;
       }
       for_you_render_sections(ret);
@@ -508,16 +534,19 @@
   }
 
   function for_you_show_undo(token) {
+    if (!is_active_for_you_instance()) {
+      return;
+    }
     for_you_undo_token = token || "";
-    $("#for-you-snackbar").removeClass("d-none");
-    window.clearTimeout(window.for_you_snackbar_timer);
-    window.for_you_snackbar_timer = window.setTimeout(function () {
-      $("#for-you-snackbar").addClass("d-none");
+    $(for_you_snackbar_root).removeClass("d-none");
+    window.clearTimeout(for_you_snackbar_timer);
+    for_you_snackbar_timer = window.setTimeout(function () {
+      $(for_you_snackbar_root).addClass("d-none");
       for_you_undo_token = "";
     }, 9000);
   }
 
-  $("#for-you-sections").off("click.forYou").on("click.forYou", "[data-for-you-action]", function (event) {
+  $(for_you_sections_root).on("click.forYou", "[data-for-you-action]", function (event) {
     if ($(event.target).closest(".for-you-card-rating").length) {
       return;
     }
@@ -539,6 +568,9 @@
       button.disabled = true;
       button.textContent = "…";
       ajax_post("add_library_featured_to_continue", {item_id: card.dataset.itemId}, function (ret) {
+        if (!is_active_for_you_instance()) {
+          return;
+        }
         if (ret.code === 0) {
           button.textContent = "✓";
           button.title = "已在继续播放中";
@@ -558,6 +590,9 @@
         item_key: card.dataset.itemKey,
         section: card.dataset.section
       }, function (ret) {
+        if (!is_active_for_you_instance()) {
+          return;
+        }
         if (ret.code !== 0) {
           button.disabled = false;
           show_fail_modal(ret.msg || "保存反馈失败");
@@ -572,7 +607,7 @@
     }
   });
 
-  $("#for-you-sections").off("keydown.forYou").on("keydown.forYou", ".for-you-card-poster", function (event) {
+  $(for_you_sections_root).on("keydown.forYou", ".for-you-card-poster", function (event) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       const card = this.closest(".for-you-card");
@@ -580,19 +615,22 @@
     }
   });
 
-  $("#for-you-snackbar-undo").off("click").on("click", function () {
+  $(for_you_snackbar_root).find("#for-you-snackbar-undo").on("click", function () {
     if (!for_you_undo_token) {
       return;
     }
     const token = for_you_undo_token;
     $(this).prop("disabled", true);
     ajax_post("undo_for_you_feedback", {undo_token: token}, function (ret) {
-      $("#for-you-snackbar-undo").prop("disabled", false);
+      if (!is_active_for_you_instance()) {
+        return;
+      }
+      $(for_you_snackbar_root).find("#for-you-snackbar-undo").prop("disabled", false);
       if (ret.code !== 0) {
         show_fail_modal(ret.msg || "撤销失败");
         return;
       }
-      $("#for-you-snackbar").addClass("d-none");
+      $(for_you_snackbar_root).addClass("d-none");
       for_you_undo_token = "";
       for_you_load_sections();
     }, true, false);
@@ -600,4 +638,5 @@
 
   for_you_load_featured(for_you_restore_offset());
   for_you_load_sections();
+})();
 </script>

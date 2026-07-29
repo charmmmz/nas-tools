@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from app.media.for_you import ForYouService, ForYouStore
 from app.utils.types import MediaServerType
@@ -243,10 +244,51 @@ class ForYouServiceTest(TestCase):
 
 
 class ForYouWebContractTest(TestCase):
+    def test_mobile_payload_excludes_internal_recommendation_scope(self):
+        from web.action import WebAction
+
+        service_result = {
+            "code": 0,
+            "personalized": True,
+            "scope": "emby:user-1",
+            "sections": [{
+                "id": "top_picks",
+                "title": "馆内精选",
+                "subtitle": "优先从你的媒体库中挑选",
+                "items": []
+            }]
+        }
+        with patch.object(
+            WebAction,
+            "get_for_you",
+            return_value=service_result
+        ):
+            result = WebAction.get_mobile_for_you({"limit": 6})
+
+        self.assertEqual(result, {
+            "code": 0,
+            "personalized": True,
+            "sections": service_result["sections"]
+        })
+
+    def test_mobile_payload_preserves_service_error(self):
+        from web.action import WebAction
+
+        service_error = {"code": 1, "msg": "媒体服务器不可用"}
+        with patch.object(
+            WebAction,
+            "get_for_you",
+            return_value=service_error
+        ):
+            result = WebAction.get_mobile_for_you()
+
+        self.assertEqual(result, service_error)
+
     def test_page_route_actions_navigation_and_loading_shell_exist(self):
         repo = Path(__file__).resolve().parents[1]
         main = (repo / "web/main.py").read_text(encoding="utf-8")
         action = (repo / "web/action.py").read_text(encoding="utf-8")
+        apiv1 = (repo / "web/apiv1.py").read_text(encoding="utf-8")
         navbar = (
             repo / "web/static/components/layout/navbar/index.js"
         ).read_text(encoding="utf-8")
@@ -257,14 +299,44 @@ class ForYouWebContractTest(TestCase):
         self.assertIn("@App.route('/for_you'", main)
         self.assertIn("@App.route('/mediaserver/image'", main)
         self.assertIn('"get_for_you": self.get_for_you', action)
+        self.assertIn('"get_mobile_for_you": self.get_mobile_for_you', action)
         self.assertIn('"hide_for_you_item": self.hide_for_you_item', action)
         self.assertIn('"undo_for_you_feedback": self.undo_for_you_feedback', action)
+        self.assertIn("@mobile.route('/for-you')", apiv1)
+        self.assertIn("@mobile.route('/for-you/hide')", apiv1)
+        self.assertIn("@mobile.route('/for-you/undo')", apiv1)
+        self.assertIn("@mobile.route('/for-you/continue')", apiv1)
+        self.assertIn("cmd='get_mobile_for_you'", apiv1)
+        self.assertIn("cmd='hide_for_you_item'", apiv1)
+        self.assertIn("cmd='undo_for_you_feedback'", apiv1)
+        self.assertIn("cmd='add_library_featured_to_continue'", apiv1)
         self.assertIn('name: "为你推荐"', navbar)
         self.assertIn('page: "for_you"', navbar)
         self.assertIn('id="for-you-featured"', template)
         self.assertIn("for-you-section-placeholder", template)
         self.assertIn("for_you_request_featured(offset", template)
         self.assertIn("for_you_prefetch_next_featured(ret)", template)
+        self.assertIn("(function init_for_you() {", template)
+        self.assertIn("is_active_for_you_instance()", template)
+        self.assertLess(
+            template.index("(function init_for_you() {"),
+            template.index("const FOR_YOU_FEATURED_OFFSET_KEY")
+        )
+        self.assertLess(
+            template.index("const FOR_YOU_FEATURED_OFFSET_KEY"),
+            template.index(
+                "})();",
+                template.index("const FOR_YOU_FEATURED_OFFSET_KEY")
+            )
+        )
+        self.assertIn(
+            'document.getElementById("for-you-featured") === for_you_featured_root',
+            template
+        )
+        self.assertIn(
+            'document.getElementById("for-you-sections") === for_you_sections_root',
+            template
+        )
         self.assertIn('ajax_post("get_for_you"', template)
         self.assertIn('data-for-you-action="hide"', template)
         self.assertIn('class="for-you-card-poster" data-for-you-action="detail"', template)

@@ -1291,6 +1291,110 @@ struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
     }
 }
 
+struct ForYouResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let message: String?
+    let data: ForYouPayload
+}
+
+struct ForYouPayload: Decodable, Equatable {
+    let personalized: Bool
+    let sections: [ForYouSection]
+}
+
+struct ForYouSection: Decodable, Equatable, Hashable, Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String?
+    let items: [ForYouItem]
+}
+
+struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
+    let key: String
+    let local: Bool
+    let itemID: String
+    let tmdbID: String
+    let title: String
+    let year: String?
+    let overview: String?
+    let imagePath: String?
+    let backdropPath: String?
+    let rating: HomeMediaRating?
+    let reason: String?
+    let mediaServer: String?
+    let mediaServerURL: URL?
+    let progressPercent: Double
+    let playbackPositionTicks: Int64
+
+    var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key
+        case local
+        case itemID = "item_id"
+        case tmdbID = "tmdbid"
+        case title
+        case year
+        case overview
+        case imagePath = "image"
+        case backdropPath = "backdrop"
+        case rating
+        case reason
+        case mediaServer = "media_server"
+        case mediaServerURL = "media_server_url"
+        case progressPercent = "progress_percent"
+        case playbackPositionTicks = "playback_position_ticks"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        key = try container.decodeFlexibleString(forKey: .key)
+        local = try container.decodeFlexibleBoolIfPresent(forKey: .local) ?? false
+        itemID = try container.decodeFlexibleStringIfPresent(forKey: .itemID) ?? ""
+        tmdbID = try container.decodeFlexibleStringIfPresent(forKey: .tmdbID) ?? ""
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? key
+        year = try container.decodeFlexibleStringIfPresent(forKey: .year)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
+        backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
+        rating = try container.decodeIfPresent(HomeMediaRating.self, forKey: .rating)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        mediaServer = try container.decodeIfPresent(String.self, forKey: .mediaServer)
+        let mediaServerURLString = try container.decodeIfPresent(
+            String.self,
+            forKey: .mediaServerURL
+        )
+        mediaServerURL = mediaServerURLString?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nilIfEmpty
+            .flatMap(URL.init(string:))
+        progressPercent = try container.decodeFlexibleDoubleIfPresent(
+            forKey: .progressPercent
+        ) ?? 0
+        playbackPositionTicks = Int64(
+            try container.decodeFlexibleIntIfPresent(
+                forKey: .playbackPositionTicks
+            ) ?? 0
+        )
+    }
+}
+
+struct ForYouFeedbackResponse: Decodable, Equatable {
+    let code: Int
+    let success: Bool?
+    let message: String?
+    let data: ForYouFeedbackPayload
+}
+
+struct ForYouFeedbackPayload: Decodable, Equatable {
+    let undoToken: String?
+
+    enum CodingKeys: String, CodingKey {
+        case undoToken = "undo_token"
+    }
+}
+
 struct HomeMediaRating: Decodable, Equatable, Hashable {
     let source: String
     let label: String

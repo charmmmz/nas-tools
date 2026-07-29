@@ -246,6 +246,7 @@ final class LiveActivityController {
         }
 
         do {
+            let remoteUpdatesAvailable = await remoteLiveActivityUpdatesAvailable()
             let activity = try Activity.request(
                 attributes: DownloadActivityAttributes(
                     downloadID: task.id,
@@ -253,9 +254,12 @@ final class LiveActivityController {
                     posterFallbackImageData: posterImages.attributeFallbackData
                 ),
                 content: content,
-                pushType: .token
+                pushType: remoteUpdatesAvailable ? .token : nil
             )
             activitiesByDownloadID[task.id] = activity
+            guard remoteUpdatesAvailable else {
+                return .localOnly
+            }
             observePushTokens(for: activity, task: task)
             guard mobilePushAPI != nil else {
                 return .registrationUnavailable
@@ -281,6 +285,16 @@ final class LiveActivityController {
                 return .startFailed(error.localizedDescription)
             }
         }
+    }
+
+    private func remoteLiveActivityUpdatesAvailable() async -> Bool {
+        guard let mobilePushAPI else {
+            return false
+        }
+        guard let settings = try? await mobilePushAPI.fetchMobileSettings().settings.mobilePush else {
+            return false
+        }
+        return settings.pushAvailable && settings.liveActivityUpdatesEnabled
     }
 
     private func existingActivity(for downloadID: String) -> Activity<DownloadActivityAttributes>? {

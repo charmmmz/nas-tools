@@ -302,7 +302,9 @@ struct SettingsView: View {
         case .downloads:
             downloadSettingsSection(settings.downloadSettings, store: store)
         case .notifications:
-            mobilePushSection(settings.mobilePush, store: store)
+            if settings.mobilePush.enabled {
+                mobilePushSection(settings.mobilePush, store: store)
+            }
             notificationsSection(settings.notificationClients, store: store)
         case .account:
             accountSection

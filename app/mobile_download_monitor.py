@@ -39,7 +39,7 @@ class MobileDownloadMonitor:
         if self._respect_config:
             if not self.config.get("enabled"):
                 return
-            if not self.config.get("live_activity_updates_enabled", True):
+            if not self.config.get("live_activity_updates_enabled", False):
                 return
         activities = self.store.list_active_activities()
         if not activities:
@@ -253,7 +253,7 @@ class MobileDownloadMonitor:
             self.store.mark_activity_ended(activity.get("device_id"), activity.get("activity_id"), "finished")
 
     def _notify_completion(self, download_id, title):
-        if not self.config.get("completion_notifications_enabled", True):
+        if not self.config.get("completion_notifications_enabled", False):
             return
         self.event_notifier.notify(
             event_type="download_completed",

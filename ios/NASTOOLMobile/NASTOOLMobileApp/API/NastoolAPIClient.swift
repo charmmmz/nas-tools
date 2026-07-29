@@ -311,6 +311,44 @@ final class NastoolAPIClient: @unchecked Sendable {
         )
     }
 
+    func fetchForYou(limit: Int = 10) async throws -> ForYouResponse {
+        try await postForm(
+            path: "/api/v1/mobile/for-you",
+            fields: ["limit": String(min(20, max(4, limit)))]
+        )
+    }
+
+    func hideForYouItem(
+        itemKey: String,
+        section: String
+    ) async throws -> ForYouFeedbackResponse {
+        try await postForm(
+            path: "/api/v1/mobile/for-you/hide",
+            fields: [
+                "item_key": itemKey,
+                "section": section
+            ]
+        )
+    }
+
+    func undoForYouFeedback(
+        token: String
+    ) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/mobile/for-you/undo",
+            fields: ["undo_token": token]
+        )
+    }
+
+    func addForYouItemToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        try await postForm(
+            path: "/api/v1/mobile/for-you/continue",
+            fields: ["item_id": itemID]
+        )
+    }
+
     func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse {
         try await postForm(
             path: "/api/v1/media/detail",

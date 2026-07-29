@@ -814,6 +814,153 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertTrue(response.isSuccess)
     }
 
+    func testFetchForYouPostsLimitAndDecodesSections() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/for-you")
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "Authorization"),
+                "jwt-token"
+            )
+            XCTAssertEqual(
+                String(
+                    data: try requestBodyData(from: request),
+                    encoding: .utf8
+                ),
+                "limit=6"
+            )
+
+            let data = Data(
+                """
+                {
+                  "code": 0,
+                  "success": true,
+                  "message": "",
+                  "data": {
+                    "personalized": true,
+                    "sections": [{
+                      "id": "top_picks",
+                      "title": "馆内精选",
+                      "subtitle": "优先从你的媒体库中挑选",
+                      "items": [{
+                        "key": "local:movie-1",
+                        "local": true,
+                        "item_id": "movie-1",
+                        "tmdbid": 10404,
+                        "title": "大红灯笼高高挂",
+                        "year": 1991,
+                        "overview": "改编自苏童小说《妻妾成群》。",
+                        "image": "/mediaserver/image?item_id=movie-1&image_type=Primary",
+                        "backdrop": "",
+                        "rating": {
+                          "source": "vote",
+                          "label": "媒体库",
+                          "value": 8.2,
+                          "max": 10,
+                          "display": "8.2"
+                        },
+                        "reason": "因为你常看剧情",
+                        "media_server": "emby",
+                        "media_server_url": "https://emby.example.com/web/index.html#!/item?id=movie-1",
+                        "progress_percent": 12.5,
+                        "playback_position_ticks": 123456
+                      }]
+                    }]
+                  }
+                }
+                """.utf8
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchForYou(limit: 6)
+
+        XCTAssertTrue(response.data.personalized)
+        XCTAssertEqual(response.data.sections.first?.id, "top_picks")
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.key,
+            "local:movie-1"
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.tmdbID,
+            "10404"
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.progressPercent,
+            12.5
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.rating?.displayText,
+            "8.2"
+        )
+    }
+
+    func testHideForYouItemPostsSectionAndDecodesUndoToken() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/for-you/hide")
+            XCTAssertEqual(
+                String(
+                    data: try requestBodyData(from: request),
+                    encoding: .utf8
+                ),
+                "item_key=local%3Amovie-1&section=top_picks"
+            )
+            let data = Data(
+                """
+                {
+                  "code": 0,
+                  "success": true,
+                  "message": "",
+                  "data": {"undo_token": "undo-1"}
+                }
+                """.utf8
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.hideForYouItem(
+            itemKey: "local:movie-1",
+            section: "top_picks"
+        )
+
+        XCTAssertEqual(response.data.undoToken, "undo-1")
+    }
+
     func testFetchHomeMediaDetailPostsMediaDetailEndpoint() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]

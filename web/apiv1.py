@@ -1320,6 +1320,100 @@ class MobileHomeFeaturedContinue(ClientResource):
         )
 
 
+@mobile.route('/for-you')
+class MobileForYou(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument(
+        'limit',
+        type=int,
+        help='每个推荐分区的最大影片数',
+        location='form'
+    )
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        获取与Web端同源的“为你推荐”分区
+        """
+        return WebAction().api_action(
+            cmd='get_mobile_for_you',
+            data=self.parser.parse_args()
+        )
+
+
+@mobile.route('/for-you/hide')
+class MobileForYouHide(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument(
+        'item_key',
+        type=str,
+        help='推荐影片键',
+        location='form',
+        required=True
+    )
+    parser.add_argument(
+        'section',
+        type=str,
+        help='推荐分区',
+        location='form',
+        required=True
+    )
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        记录“为你推荐”不感兴趣反馈
+        """
+        return WebAction().api_action(
+            cmd='hide_for_you_item',
+            data=self.parser.parse_args()
+        )
+
+
+@mobile.route('/for-you/undo')
+class MobileForYouUndo(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument(
+        'undo_token',
+        type=str,
+        help='不感兴趣反馈撤销令牌',
+        location='form',
+        required=True
+    )
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        撤销最近一次“为你推荐”不感兴趣反馈
+        """
+        return WebAction().api_action(
+            cmd='undo_for_you_feedback',
+            data=self.parser.parse_args()
+        )
+
+
+@mobile.route('/for-you/continue')
+class MobileForYouContinue(ClientResource):
+    parser = reqparse.RequestParser()
+    parser.add_argument(
+        'item_id',
+        type=str,
+        help='Emby影片ID',
+        location='form',
+        required=True
+    )
+
+    @mobile.doc(parser=parser)
+    def post(self):
+        """
+        将“为你推荐”馆内影片加入Emby继续播放
+        """
+        return WebAction().api_action(
+            cmd='add_library_featured_to_continue',
+            data=self.parser.parse_args()
+        )
+
+
 @mobile.route('/settings')
 class MobileSettings(ClientResource):
     @staticmethod
@@ -1387,6 +1481,12 @@ class MobileDeviceRegister(ClientResource):
         """
         args = self.parser.parse_args()
         config = _mobile_push_config()
+        availability = build_push_availability(config)
+        if not (
+            availability.get("push_available")
+            and availability.get("completion_notifications_enabled")
+        ):
+            return build_device_registration_response(registered=False, config=config)
         registered = MobilePushStore().register_device(
             device_id=args.get("device_id"),
             user_name=_mobile_username(),
@@ -1418,6 +1518,12 @@ class MobileLiveActivityRegister(ClientResource):
         """
         args = self.parser.parse_args()
         config = _mobile_push_config()
+        availability = build_push_availability(config)
+        if not (
+            availability.get("push_available")
+            and availability.get("live_activity_updates_enabled")
+        ):
+            return build_live_activity_registration_response(registered=False, config=config)
         registered = MobilePushStore().register_live_activity(
             device_id=args.get("device_id"),
             activity_id=args.get("activity_id"),

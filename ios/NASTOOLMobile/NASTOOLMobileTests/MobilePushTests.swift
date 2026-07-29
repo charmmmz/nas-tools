@@ -75,6 +75,29 @@ private final class MobilePushAPISpy: MobilePushAPI, @unchecked Sendable {
     var liveActivityRegistrations: [LiveActivityRegistration] = []
     var liveActivityRegistrationError: Error?
 
+    func fetchMobileSettings() async throws -> MobileSettingsResponse {
+        MobileSettingsResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            settings: MobileSettings(
+                serviceStatus: [],
+                downloadSettings: [],
+                notificationClients: [],
+                mobilePush: MobilePushSettings(
+                    enabled: true,
+                    pushAvailable: true,
+                    bundleID: "com.charm.nastool.mobile",
+                    environment: "development",
+                    completionNotificationsEnabled: true,
+                    liveActivityUpdatesEnabled: true,
+                    pollIntervalSeconds: 15
+                ),
+                externalServices: []
+            )
+        )
+    }
+
     func registerDevice(
         deviceID: String,
         deviceToken: String,

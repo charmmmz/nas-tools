@@ -3,6 +3,8 @@ import UserNotifications
 import UIKit
 
 protocol MobilePushAPI: Sendable {
+    func fetchMobileSettings() async throws -> MobileSettingsResponse
+
     func registerDevice(
         deviceID: String,
         deviceToken: String,
@@ -60,6 +62,13 @@ final class MobilePushRegistrar {
     }
 
     func requestAuthorizationAndRegisterForRemoteNotifications() async {
+        guard
+            let settings = try? await api.fetchMobileSettings().settings.mobilePush,
+            settings.pushAvailable,
+            settings.completionNotificationsEnabled
+        else {
+            return
+        }
         let granted = (try? await notificationCenter.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         guard granted else {
             return

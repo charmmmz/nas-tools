@@ -154,8 +154,8 @@ def _build_mobile_push(mobile_push):
         "push_available": availability.get("push_available", False),
         "bundle_id": availability.get("bundle_id") or "",
         "environment": availability.get("environment") or "",
-        "completion_notifications_enabled": availability.get("completion_notifications_enabled", True),
-        "live_activity_updates_enabled": availability.get("live_activity_updates_enabled", True),
+        "completion_notifications_enabled": availability.get("completion_notifications_enabled", False),
+        "live_activity_updates_enabled": availability.get("live_activity_updates_enabled", False),
         "poll_interval_seconds": availability.get("poll_interval_seconds", 15),
     }
 
