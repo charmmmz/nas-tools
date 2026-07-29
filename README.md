@@ -17,6 +17,27 @@ Docker：https://github.com/charmmmz/nas-tools/pkgs/container/nas-tools
 
 API: http://localhost:3000/api/v1/
 
+## 界面预览
+
+### Web 管理界面
+
+<p align="center">
+  <img src="docs/images/screenshots/web-library.webp" alt="NASTOOL Web 我的媒体库" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/web-for-you.webp" alt="NASTOOL Web 为你推荐" width="49%">
+  <img src="docs/images/screenshots/web-media-detail.webp" alt="NASTOOL Web 影片详情" width="49%">
+</p>
+
+### iOS 客户端
+
+<p align="center">
+  <img src="docs/images/screenshots/ios-home.webp" alt="NASTOOL iOS Home" width="30%">
+  <img src="docs/images/screenshots/ios-media-detail.webp" alt="NASTOOL iOS 影片详情" width="30%">
+  <img src="docs/images/screenshots/ios-query.webp" alt="NASTOOL iOS Query" width="30%">
+</p>
+
 
 ## 功能：
 
