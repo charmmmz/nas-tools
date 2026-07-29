@@ -1,8 +1,32 @@
 # -*- coding: utf-8 -*-
 
+import datetime
+from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import Mock, patch
 
 from app import indexer_search_config
+from app.indexer.client._base import _IIndexClient
+from app.utils.types import MediaType
+
+
+class _TestIndexClient(_IIndexClient):
+    index_type = "TEST"
+
+    def __init__(self):
+        self.progress = Mock()
+
+    def match(self, ctype):
+        return True
+
+    def get_status(self):
+        return True
+
+    def get_indexers(self):
+        return []
+
+    def search(self, order_seq, indexer, key_word, filter_args, match_media, in_from):
+        return []
 
 
 class IndexerSearchTest(TestCase):
@@ -65,4 +89,26 @@ class IndexerSearchTest(TestCase):
     def test_media_name_match_allows_different_scripts_for_tmdb_lookup(self):
         self.assertTrue(
             indexer_search_config.is_probable_same_media_name("Obsession", ["迷恋"])
+        )
+
+    @patch("app.indexer.client._base.MetaInfo")
+    def test_known_media_type_is_forwarded_to_torrent_parser(self, meta_info):
+        meta_info.return_value.get_name.return_value = None
+        client = _TestIndexClient()
+        indexer = SimpleNamespace(id="test", name="Test", public=True)
+        match_media = SimpleNamespace(type=MediaType.MOVIE)
+
+        client.filter_search_results(
+            result_array=[{"title": "Movie (2026) [1080p] [WEBRip]"}],
+            order_seq=100,
+            indexer=indexer,
+            filter_args={"type": MediaType.MOVIE},
+            match_media=match_media,
+            start_time=datetime.datetime.now()
+        )
+
+        meta_info.assert_called_once_with(
+            title="Movie (2026) [1080p] [WEBRip]",
+            subtitle=None,
+            mtype=MediaType.MOVIE
         )

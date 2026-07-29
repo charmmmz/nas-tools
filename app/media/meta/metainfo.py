@@ -33,7 +33,11 @@ def MetaInfo(title, subtitle=None, mtype=None):
     else:
         fileflag = False
 
-    if mtype == MediaType.ANIME or is_anime(title):
+    if mtype == MediaType.ANIME:
+        meta_info = MetaAnime(title, subtitle, fileflag)
+    elif mtype in (MediaType.MOVIE, MediaType.TV):
+        meta_info = MetaVideo(title, subtitle, fileflag)
+    elif is_anime(title):
         meta_info = MetaAnime(title, subtitle, fileflag)
     else:
         meta_info = MetaVideo(title, subtitle, fileflag)
@@ -53,13 +57,24 @@ def is_anime(name):
     """
     if not name:
         return False
-    if re.search(r'【[+0-9XVPI-]+】\s*【', name, re.IGNORECASE):
+    if has_anime_bracket_sequence(name):
         return True
     if re.search(r'\s+-\s+[\dv]{1,4}\s+', name, re.IGNORECASE):
         return True
     if re.search(r"S\d{2}\s*-\s*S\d{2}|S\d{2}|\s+S\d{1,2}|EP?\d{2,4}\s*-\s*EP?\d{2,4}|EP?\d{2,4}|\s+EP?\d{1,4}", name,
                  re.IGNORECASE):
         return False
-    if re.search(r'\[[+0-9XVPI-]+]\s*\[', name, re.IGNORECASE):
-        return True
+    return False
+
+
+def has_anime_bracket_sequence(name):
+    """
+    判断是否存在动漫发布中常见的连续集数方括号。
+    分辨率标签（如 [1080p][WEBRip]）本身不能作为动漫判断依据。
+    """
+    bracket_pattern = r'(?:【|\[)([+0-9XVPI-]+)(?:】|\])(?=\s*(?:【|\[))'
+    for bracket_match in re.finditer(bracket_pattern, name, re.IGNORECASE):
+        bracket_value = bracket_match.group(1)
+        if not re.fullmatch(r'\d{3,4}[PI]', bracket_value, re.IGNORECASE):
+            return True
     return False

@@ -153,7 +153,7 @@ meta_cases = [{
         "part": "",
         "season": "",
         "episode": "",
-        "restype": "",
+        "restype": "WEBRip",
         "pix": "1080p",
         "video_codec": "",
         "audio_codec": "5.1"

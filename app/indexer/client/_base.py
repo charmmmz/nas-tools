@@ -254,7 +254,10 @@ class _IIndexClient(metaclass=ABCMeta):
                 index_rule_fail += 1
                 continue
             # 识别种子名称
-            meta_info = MetaInfo(title=torrent_name, subtitle=description)
+            parse_media_type = getattr(match_media, "type", None) or filter_args.get("type")
+            meta_info = MetaInfo(title=torrent_name,
+                                 subtitle=description,
+                                 mtype=parse_media_type)
             if not meta_info.get_name():
                 log.info(f"【{self.index_type}】{torrent_name} 无法识别到名称")
                 index_match_fail += 1

@@ -106,6 +106,13 @@ class MetaVideo(MetaBase):
             # 取下一个，直到没有为卡
             token = tokens.get_next()
             self._continue_flag = True
+        # 裸声道标记（如 [5.1]）会被分词器拆开，无法进入带编码名称的音频识别分支
+        if not self.audio_encode:
+            channel_layout = re.search(r'(?<!\d)(2\.0|5\.1|7\.1)(?!\d)',
+                                       original_title,
+                                       re.IGNORECASE)
+            if channel_layout:
+                self.audio_encode = channel_layout.group(1)
         # 合成质量
         if self._effect:
             self._effect.reverse()
