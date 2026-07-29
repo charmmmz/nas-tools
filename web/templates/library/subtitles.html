@@ -141,7 +141,6 @@
     box-shadow: inset 0 0 0 1px var(--nastool-border);
   }
 
-  #library-subtitle-page .library-subtitle-eyebrow,
   #library-subtitle-page .library-subtitle-mobile-label {
     color: var(--tblr-muted);
     font-size: .68rem;
@@ -593,13 +592,11 @@
     const dateCreated = library_subtitle_date_created_text(item.date_created);
     const subtitles = item.subtitles || [];
     const initial = library_subtitle_escape((item.title || "影").toString().trim().charAt(0).toUpperCase() || "影");
-    const libraryName = library_subtitle_escape(item.library || item.server || "媒体库");
     return `
       <article class="library-subtitle-row">
         <div class="library-subtitle-media">
           <div class="library-subtitle-media-mark" aria-hidden="true">${initial}</div>
           <div class="min-w-0">
-            <div class="library-subtitle-eyebrow">${libraryName}</div>
             <div class="library-subtitle-title" title="${library_subtitle_escape(item.title)}">
               ${library_subtitle_escape(item.title)}
               ${item.year ? `<span class="library-subtitle-year">${library_subtitle_escape(item.year)}</span>` : ""}

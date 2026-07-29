@@ -286,6 +286,38 @@ class SearchResultTemplateTest(TestCase):
         )
         self.assertNotIn('<h2 class="accordion-header">', search)
 
+    def test_search_result_accordions_keep_the_viewport_stable_and_scope_each_season(self):
+        search = (ROOT_DIR / "web/templates/search.html").read_text(
+            encoding="utf-8"
+        )
+        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("scrollbar-gutter: stable;", stylesheet)
+        self.assertIn(
+            'id="search_results_accordion_{{ Item.key }}_'
+            "{{ SE_key.replace(' ', '') }}\"",
+            search,
+        )
+        self.assertIn(
+            'data-bs-parent="#search_results_accordion_{{ Item.key }}_'
+            "{{ SE_key.replace(' ', '') }}\"",
+            search,
+        )
+        self.assertNotIn(
+            'id="search_results_accordion_{{ Item.key }}"',
+            search,
+        )
+        self.assertNotIn(
+            'data-bs-parent="#search_results_accordion_{{ Item.key }}"',
+            search,
+        )
+        self.assertIn(
+            'aria-expanded="{{ \'true\' if loop.first else \'false\' }}"',
+            search,
+        )
+
     def test_search_history_navigation_copy_keeps_legacy_permission_name(self):
         navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
         users = (ROOT_DIR / "web/templates/setting/users.html").read_text(encoding="utf-8")

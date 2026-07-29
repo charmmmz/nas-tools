@@ -336,7 +336,7 @@
                     </a>
                   {% endif %}
                   <div {% if SE_key != 'MOV' %} id="search_se_accordion_{{ SE_key.replace(' ', '') }}_{{ Item.key }}" {% endif %}>
-                    <div class="accordion mt-2" id="search_results_accordion_{{ Item.key }}">
+                    <div class="accordion mt-2" id="search_results_accordion_{{ Item.key }}_{{ SE_key.replace(' ', '') }}">
                       {% for group_key, group in SE_dict.items() %}
                       <div class="accordion-item" id="search_results_accordion_item_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}">
                         <h3 class="accordion-header search-result-group-heading">
@@ -345,7 +345,7 @@
                               type="button"
                               data-bs-toggle="collapse"
                               data-bs-target="#search_results_group_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}"
-                              aria-expanded="true">
+                              aria-expanded="{{ 'true' if loop.first else 'false' }}">
                               <span class="text-red">{{ group.group_info.restype or "未知媒介" }}</span>
                                 &nbsp;/&nbsp;
                               <span class="text-orange">{{ group.group_info.respix or "未知分辨率" }}</span>
@@ -357,7 +357,7 @@
                         </h3>
                         <div id="search_results_group_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}"
                              class="accordion-collapse collapse {% if loop.index0 == 0 %}show{% endif %}"
-                             data-bs-parent="#search_results_accordion_{{ Item.key }}">
+                             data-bs-parent="#search_results_accordion_{{ Item.key }}_{{ SE_key.replace(' ', '') }}">
                           <div class="accordion-body p-1">
                             <div class="card-list-group mt-1">
                               <!-- 种子列表 -->

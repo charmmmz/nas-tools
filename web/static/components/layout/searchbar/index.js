@@ -301,7 +301,16 @@ export class LayoutSearchbar extends CustomElement {
                     <img src=${item.image || Golbal.noImage} alt=""
                          @error=${(event) => { event.target.src = Golbal.noImage; }}>
                     ${item.in_library
-                      ? html`<span class="nastool-search-suggestion-library-state">已入库</span>`
+                      ? html`
+                        <span class="nastool-search-suggestion-library-state"
+                              title="已入库" aria-hidden="true">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                               viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                               stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M5 12l4 4L19 6"></path>
+                          </svg>
+                        </span>
+                      `
                       : nothing}
                   </span>
                   <span class="nastool-search-suggestion-copy">
@@ -497,20 +506,21 @@ export class LayoutSearchbar extends CustomElement {
 
         .nastool-search-suggestion-library-state {
           position:absolute;
-          top:0.22rem;
-          left:0.18rem;
-          max-width:calc(100% - 0.36rem);
-          overflow:hidden;
-          border-radius:0.3rem;
-          padding:0.12rem 0.24rem;
-          background:rgba(var(--tblr-success-rgb),0.94);
+          top:0.24rem;
+          left:0.24rem;
+          display:inline-flex;
+          width:1.18rem;
+          height:1.18rem;
+          align-items:center;
+          justify-content:center;
+          border-radius:999px;
+          background:rgba(255,255,255,0.94);
           box-shadow:0 0.18rem 0.45rem rgba(0,0,0,0.28);
-          color:#fff;
-          font-size:0.52rem;
-          font-weight:800;
-          line-height:1.15;
-          text-overflow:ellipsis;
-          white-space:nowrap;
+          color:rgb(var(--tblr-success-rgb));
+        }
+
+        .nastool-search-suggestion-library-state svg {
+          display:block;
         }
 
         .nastool-search-suggestion-copy {

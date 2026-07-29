@@ -193,5 +193,7 @@ class SearchbarSuggestionTest(TestCase):
         self.assertIn("item.in_library", searchbar)
         self.assertIn("nastool-search-suggestion-poster", searchbar)
         self.assertIn("nastool-search-suggestion-library-state", searchbar)
-        self.assertIn(">已入库</span>", searchbar)
+        self.assertIn('title="已入库" aria-hidden="true"', searchbar)
+        self.assertIn('<path d="M5 12l4 4L19 6"></path>', searchbar)
+        self.assertNotIn(">已入库</span>", searchbar)
         self.assertNotIn('<line x1="5" y1="12" x2="19" y2="12"></line>', searchbar)

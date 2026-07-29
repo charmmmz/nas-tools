@@ -57,6 +57,8 @@ class LibrarySubtitleUiTest(TestCase):
         self.assertIn('id="library_subtitle_next"', template)
         self.assertIn("update_library_subtitle_pagination", template)
         self.assertNotIn('class="table table-vcenter card-table"', template)
+        self.assertNotIn("library-subtitle-eyebrow", template)
+        self.assertNotIn("item.library || item.server", template)
 
     def test_library_subtitle_page_has_route_and_navigation_entry(self):
         main = Path("web/main.py").read_text(encoding="utf-8")

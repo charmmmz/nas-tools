@@ -20,6 +20,6 @@ class IOSQueryTabSourceTest(TestCase):
 
         self.assertIn('case .search:\n            "Query"', app_root)
         self.assertIn(".navigationTitle(\"Query\")", search_view)
-        self.assertIn('Label("Query History", systemImage: "clock.arrow.circlepath")', search_view)
-        self.assertIn('Section("Query History")', search_view)
-        self.assertIn('return "No Query History"', search_view)
+        self.assertIn('Image(systemName: "clock.arrow.circlepath")', search_view)
+        self.assertIn('.accessibilityLabel("History")', search_view)
+        self.assertIn('return "No History"', search_view)
