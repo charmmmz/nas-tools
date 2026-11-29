@@ -67,7 +67,7 @@
             </div>
           </div>
           <div class="table-responsive" style="min-height: 300px">
-            <table class="table table-vcenter card-table table-hover table-striped">
+            <table class="table table-vcenter card-table table-hover table-striped history-table">
               <thead>
               <tr>
                 {% if TotalCount > 0 %}
@@ -99,7 +99,7 @@
                         {% endif %}
                       </span>
                         <div class="flex-fill">
-                          <div class="font-weight-medium text-nowrap">
+                          <div class="fw-medium text-nowrap">
                             {% if History.TMDBID %}
                               <a href="https://www.themoviedb.org/{% if History.TYPE == "电影" %}movie{% else %}tv{% endif %}/{{ History.TMDBID }}"
                                  target="_blank">
@@ -118,7 +118,7 @@
                             {% endif %}
                           </div>
                           {% if History.CATEGORY %}
-                            <div class="text-muted">类别：{{ History.CATEGORY }}</div>
+                            <div class="text-muted history-meta">类别：{{ History.CATEGORY }}</div>
                           {% endif %}
                         </div>
                       </div>
@@ -144,9 +144,9 @@
                     </td>
                     <td>
                       <div class="text-nowrap">
-                        <small>{{ History.DATE }}</small>
-                        <div class="text-muted"><small>来自：{{ History.SOURCE or '' }}</small></div>
-                        <div class="text-muted"><small>转移方式：{{ History.SYNC_MODE }}</small></div>
+                        <div class="history-date">{{ History.DATE }}</div>
+                        <div class="text-muted history-meta">来自：{{ History.SOURCE or '' }}</div>
+                        <div class="text-muted history-meta">转移方式：{{ History.SYNC_MODE }}</div>
                       </div>
                     </td>
                     <td>

@@ -234,6 +234,34 @@ class UiModernizationTest(TestCase):
             NAVBAR_COMPONENT.read_text(encoding="utf-8")
         ))
 
+    def test_dense_tables_use_readable_system_fonts_and_current_weights(self):
+        styles = UI_STYLES.read_text(encoding="utf-8")
+        history = (TEMPLATES_DIR / "rename/history.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC"',
+            styles
+        )
+        self.assertNotIn("-webkit-font-smoothing: antialiased", styles)
+        self.assertIn(".history-table tbody > tr > td", styles)
+        self.assertIn(".history-table .history-meta", styles)
+        self.assertIn(".history-table .history-date", styles)
+        self.assertIn("table-striped history-table", history)
+        self.assertIn('class="fw-medium text-nowrap"', history)
+        self.assertIn('class="history-date"', history)
+        self.assertIn('class="text-muted history-meta"', history)
+        self.assertNotIn("<small>{{ History.DATE }}</small>", history)
+
+        for template in TEMPLATES_DIR.rglob("*.html"):
+            contents = template.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "font-weight-medium",
+                contents,
+                f"{template.relative_to(ROOT_DIR)} uses a removed Tabler class"
+            )
+
     def test_brand_palette_uses_black_white_and_neutral_grays(self):
         styles = UI_STYLES.read_text(encoding="utf-8")
         palette_sources = (
