@@ -5,6 +5,7 @@ __pycache__
 test.py
 .superpowers/
 output/
+docker/gorse/.env
 
 ### IntelliJ IDEA ###
 .idea

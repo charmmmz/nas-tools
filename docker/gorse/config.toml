@@ -1,0 +1,68 @@
+[database]
+cache_store = "mysql://gorse:gorse_pass@tcp(mysql:3306)/gorse"
+data_store = "mysql://gorse:gorse_pass@tcp(mysql:3306)/gorse"
+table_prefix = ""
+
+[master]
+host = "0.0.0.0"
+port = 8086
+http_host = "0.0.0.0"
+http_port = 8088
+n_jobs = 1
+dashboard_user_name = ""
+dashboard_password = ""
+admin_api_key = ""
+
+[server]
+default_n = 50
+api_key = ""
+auto_insert_user = false
+auto_insert_item = false
+cache_expire = "10s"
+
+[recommend]
+cache_size = 200
+cache_expire = "24h"
+context_size = 200
+active_user_ttl = 0
+
+[recommend.search]
+columns = ["item.Comment"]
+
+[recommend.data_source]
+positive_feedback_types = ["favorite", "selected", "played", "like"]
+read_feedback_types = ["impression", "played"]
+negative_feedback_types = ["dislike"]
+positive_feedback_ttl = 0
+item_ttl = 0
+
+[[recommend.item-to-item]]
+name = "movie_tags"
+type = "tags"
+column = "item.Labels.tags"
+
+[recommend.collaborative]
+type = "none"
+fit_period = "60m"
+fit_epoch = 100
+optimize_period = "0"
+optimize_trials = 1
+
+[recommend.replacement]
+enable_replacement = false
+
+[recommend.ranker]
+type = "none"
+recommenders = ["item-to-item/movie_tags", "latest"]
+
+[recommend.fallback]
+recommenders = ["item-to-item/movie_tags", "latest"]
+
+[blob]
+uri = "/var/lib/gorse/blob"
+
+[tracing]
+enable_tracing = false
+
+[oidc]
+enable = false

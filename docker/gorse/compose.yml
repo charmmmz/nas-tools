@@ -1,0 +1,121 @@
+services:
+  mysql:
+    image: mysql:${MYSQL_IMAGE_TAG:-8.4.10}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MYSQL_ROOT_PASSWORD: ${GORSE_MYSQL_ROOT_PASSWORD:?set GORSE_MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: gorse
+      MYSQL_USER: gorse
+      MYSQL_PASSWORD: ${GORSE_MYSQL_PASSWORD:?set GORSE_MYSQL_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h 127.0.0.1 -u root --password="$${MYSQL_ROOT_PASSWORD}" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - gorse
+
+  master:
+    image: zhenghaoz/gorse-master:${GORSE_IMAGE_TAG:-0.5.11}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      GORSE_CACHE_STORE: mysql://gorse:${GORSE_MYSQL_PASSWORD:?set GORSE_MYSQL_PASSWORD in .env}@tcp(mysql:3306)/gorse
+      GORSE_DATA_STORE: mysql://gorse:${GORSE_MYSQL_PASSWORD:?set GORSE_MYSQL_PASSWORD in .env}@tcp(mysql:3306)/gorse
+      GORSE_DASHBOARD_USER_NAME: ${GORSE_DASHBOARD_USER:?set GORSE_DASHBOARD_USER in .env}
+      GORSE_DASHBOARD_PASSWORD: ${GORSE_DASHBOARD_PASSWORD:?set GORSE_DASHBOARD_PASSWORD in .env}
+      GORSE_SERVER_API_KEY: ${GORSE_SERVER_API_KEY:?set GORSE_SERVER_API_KEY in .env}
+      GORSE_ADMIN_API_KEY: ${GORSE_ADMIN_API_KEY:?set GORSE_ADMIN_API_KEY in .env}
+      GORSE_BLOB_URI: /var/lib/gorse/blob
+    command:
+      - -c
+      - /etc/gorse/config.toml
+      - --log-path
+      - /var/log/gorse/master.log
+      - --cache-path
+      - /var/lib/gorse/master_cache.data
+    ports:
+      - "${GORSE_DASHBOARD_PORT:-8088}:8088"
+    volumes:
+      - ./config.toml:/etc/gorse/config.toml:ro
+      - master_data:/var/lib/gorse
+      - gorse_log:/var/log/gorse
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - gorse
+
+  server:
+    image: zhenghaoz/gorse-server:${GORSE_IMAGE_TAG:-0.5.11}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      GORSE_SERVER_API_KEY: ${GORSE_SERVER_API_KEY:?set GORSE_SERVER_API_KEY in .env}
+    command:
+      - --master-host
+      - master
+      - --master-port
+      - "8086"
+      - --http-host
+      - 0.0.0.0
+      - --http-port
+      - "8087"
+      - --log-path
+      - /var/log/gorse/server.log
+      - --cache-path
+      - /var/lib/gorse/server_cache.data
+    ports:
+      - "${GORSE_API_PORT:-8087}:8087"
+    volumes:
+      - server_data:/var/lib/gorse
+      - gorse_log:/var/log/gorse
+    depends_on:
+      - master
+    networks:
+      - gorse
+
+  worker:
+    image: zhenghaoz/gorse-worker:${GORSE_IMAGE_TAG:-0.5.11}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    command:
+      - --master-host
+      - master
+      - --master-port
+      - "8086"
+      - --http-host
+      - 0.0.0.0
+      - --http-port
+      - "8089"
+      - --jobs
+      - "${GORSE_WORKER_JOBS:-1}"
+      - --log-path
+      - /var/log/gorse/worker.log
+      - --cache-path
+      - /var/lib/gorse/worker_cache.data
+    volumes:
+      - worker_data:/var/lib/gorse
+      - gorse_log:/var/log/gorse
+    depends_on:
+      - master
+    networks:
+      - gorse
+
+volumes:
+  mysql_data:
+  master_data:
+  server_data:
+  worker_data:
+  gorse_log:
+
+networks:
+  gorse:
+    name: nastool-gorse
