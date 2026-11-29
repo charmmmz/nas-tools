@@ -168,7 +168,7 @@ def _build_external_services(config):
         {
             "id": "trakt",
             "name": "Trakt",
-            "configured": bool(trakt.get("client_id") and trakt.get("client_secret")),
+            "configured": bool(trakt.get("client_id")),
             "authorized": bool(trakt.get("access_token") or trakt.get("refresh_token")),
         },
         {

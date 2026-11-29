@@ -7,6 +7,7 @@ from config import Config
 
 class Trakt:
     _base_url = "https://api.trakt.tv"
+    _auth_url = "https://auth.trakt.tv"
     _api_version = "2"
     _page_num = 20
     _max_limit = 100
@@ -79,15 +80,15 @@ class Trakt:
         return posters[0] if posters else ""
 
     def is_configured(self):
-        return bool(self._config.get("client_id") and self._config.get("client_secret"))
+        return bool(self._config.get("client_id"))
 
     def is_authorized(self):
         return bool(self._config.get("access_token") and self._config.get("refresh_token"))
 
     def get_device_code(self):
-        if not self._config.get("client_id"):
+        if not self.is_configured():
             return None
-        resp = self.__post("/oauth/device/code", {
+        resp = self.__post_oauth("/oauth/device/code", {
             "client_id": self._config.get("client_id")
         })
         if not resp or resp.status_code != 200:
@@ -97,10 +98,9 @@ class Trakt:
     def poll_device_token(self, device_code):
         if not device_code or not self.is_configured():
             return False, None
-        resp = self.__post("/oauth/device/token", {
+        resp = self.__post_oauth("/oauth/device/token", {
             "code": device_code,
-            "client_id": self._config.get("client_id"),
-            "client_secret": self._config.get("client_secret")
+            **self.__token_client_fields(),
         })
         if not resp or resp.status_code != 200:
             return False, resp.status_code if resp else None
@@ -111,10 +111,9 @@ class Trakt:
     def refresh_access_token(self):
         if not self.is_configured() or not self._config.get("refresh_token"):
             return False
-        resp = self.__post("/oauth/token", {
+        resp = self.__post_oauth("/oauth/token", {
             "refresh_token": self._config.get("refresh_token"),
-            "client_id": self._config.get("client_id"),
-            "client_secret": self._config.get("client_secret"),
+            **self.__token_client_fields(),
             "redirect_uri": self._config.get("redirect_uri") or self._default_redirect_uri,
             "grant_type": "refresh_token"
         })
@@ -122,6 +121,13 @@ class Trakt:
             return False
         self.__save_token_info(resp.json())
         return True
+
+    def __token_client_fields(self):
+        fields = {"client_id": self._config.get("client_id")}
+        client_secret = self._config.get("client_secret")
+        if client_secret:
+            fields["client_secret"] = client_secret
+        return fields
 
     def clear_authorization(self):
         self._config["access_token"] = ""
@@ -224,15 +230,8 @@ class Trakt:
         return RequestUtils(headers=self.__headers(auth=auth),
                             proxies=Config().get_proxies())
 
-    def __post(self, path, data):
-        req = self.__request(auth=path.startswith("/recommendations"))
-        return req.post_res(url=self.__url(path), json=data)
+    def __post_oauth(self, path, data):
+        return self.__request().post_res(url=f"{self._auth_url}{path}", json=data)
 
     def __get(self, path, params):
-        req = self.__request(auth=True)
-        return req.get_res(url=self.__url(path), params=params)
-
-    def __url(self, path):
-        if path.startswith("/oauth"):
-            return "%s%s" % (self._base_url, path)
-        return "%s%s" % (self._base_url, path)
+        return self.__request(auth=True).get_res(url=f"{self._base_url}{path}", params=params)

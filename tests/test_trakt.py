@@ -93,6 +93,56 @@ class TraktClientTest(TestCase):
         self.assertEqual(len(movies), 1)
         self.assertEqual(movies[0]["id"], 999)
 
+    def test_device_code_uses_auth_host(self):
+        device_code = {"device_code": "device", "verification_url": "https://auth.trakt.tv/activate"}
+        request = FakeRequest(post_response=FakeResponse(payload=device_code))
+        trakt = Trakt(config={"client_id": "client"}, request=request)
+
+        self.assertEqual(trakt.get_device_code(), device_code)
+        self.assertEqual(request.posts[0]["url"], "https://auth.trakt.tv/oauth/device/code")
+        self.assertEqual(request.posts[0]["json"], {"client_id": "client"})
+
+    def test_device_token_accepts_client_id_without_secret(self):
+        tokens = {"access_token": "access", "refresh_token": "refresh"}
+        for config in ({"client_id": "client"}, {"client_id": "client", "client_secret": ""}):
+            with self.subTest(config=config):
+                request = FakeRequest(post_response=FakeResponse(payload=tokens))
+                saved = Mock()
+                trakt = Trakt(config=config, config_saver=saved, request=request)
+
+                self.assertEqual(trakt.poll_device_token("device"), (True, tokens))
+                self.assertEqual(request.posts[0]["url"], "https://auth.trakt.tv/oauth/device/token")
+                self.assertEqual(request.posts[0]["json"], {"client_id": "client", "code": "device"})
+                self.assertTrue(trakt.is_authorized())
+                saved.assert_called_once_with(config)
+
+    def test_recommendations_refresh_with_client_id_and_use_api_host(self):
+        config = {
+            "client_id": "client",
+            "redirect_uri": "http://localhost:3000/callback",
+            "access_token": "old-access",
+            "refresh_token": "old-refresh",
+            "expires_at": int(time.time()) - 10,
+        }
+        request = FakeRequest(
+            post_response=FakeResponse(payload={"access_token": "new-access", "refresh_token": "new-refresh"}),
+            get_response=FakeResponse(payload=[{"title": "Movie", "ids": {"tmdb": 999}}]),
+        )
+        trakt = Trakt(config=config, request=request)
+
+        movies = trakt.get_movie_recommendations()
+
+        self.assertEqual([movie["id"] for movie in movies], [999])
+        self.assertEqual(request.posts[0]["url"], "https://auth.trakt.tv/oauth/token")
+        self.assertEqual(request.posts[0]["json"], {
+            "client_id": "client",
+            "redirect_uri": "http://localhost:3000/callback",
+            "refresh_token": "old-refresh",
+            "grant_type": "refresh_token",
+        })
+        self.assertEqual(config["refresh_token"], "new-refresh")
+        self.assertEqual(request.gets[0]["url"], "https://api.trakt.tv/recommendations/movies")
+
     def test_refresh_expiring_token_persists_new_token_fields(self):
         saved = []
         created_at = int(time.time())
@@ -120,6 +170,8 @@ class TraktClientTest(TestCase):
         self.assertEqual(config["refresh_token"], "new-refresh")
         self.assertEqual(config["expires_at"], created_at + 604800)
         self.assertEqual(saved[-1]["access_token"], "new-access")
+        self.assertEqual(request.posts[0]["url"], "https://auth.trakt.tv/oauth/token")
+        self.assertEqual(request.posts[0]["json"]["client_secret"], "secret")
         self.assertEqual(request.posts[0]["json"]["grant_type"], "refresh_token")
 
 

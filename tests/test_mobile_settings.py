@@ -13,7 +13,7 @@ class MobileSettingsTest(TestCase):
                 "qbittorrent": {"qbhost": "127.0.0.1", "qbport": "8080", "qbusername": "admin"},
                 "jackett": {"host": "http://127.0.0.1:9117", "api_key": "jackett-key"},
                 "emby": {"host": "http://emby.local:8096", "api_key": "emby-key"},
-                "trakt": {"client_id": "client", "client_secret": "secret", "access_token": "token"},
+                "trakt": {"client_id": "client", "access_token": "token", "refresh_token": "refresh"},
                 "douban": {"users": ["alice"], "cookie": "cookie"},
                 "ratings": {"mdblist_api_key": "mdb-key"},
             },

@@ -31,9 +31,9 @@
               </div>
               <div class="col-xl-4">
                 <div class="mb-3">
-                  <label class="form-label required">Client Secret <span class="form-help"
-                                                                           title="在Trakt应用详情中获取"
-                                                                           data-bs-toggle="tooltip">?</span></label>
+                  <label class="form-label">Client Secret（选填） <span class="form-help"
+                                                                       title="只有 Client ID 时留空"
+                                                                       data-bs-toggle="tooltip">?</span></label>
                   <input type="password" value="{{ TraktConfig.client_secret or '' }}" class="form-control"
                          id="trakt.client_secret" autocomplete="off">
                 </div>
@@ -41,7 +41,7 @@
               <div class="col-xl-4">
                 <div class="mb-3">
                   <label class="form-label">Redirect URI <span class="form-help"
-                                                               title="设备授权可保持默认值"
+                                                               title="令牌续期时使用，请与 Trakt 应用中登记的地址保持一致"
                                                                data-bs-toggle="tooltip">?</span></label>
                   <input type="text" value="{{ TraktConfig.redirect_uri or 'urn:ietf:wg:oauth:2.0:oob' }}"
                          class="form-control" id="trakt.redirect_uri" autocomplete="off">
@@ -130,10 +130,11 @@
           return;
         }
         const data = ret.data || {};
+        const verificationUrl = data.verification_url || "https://auth.trakt.tv/activate";
         $("#trakt_device_code").val(data.device_code || "");
         $("#trakt_verification_url")
-          .attr("href", data.verification_url || "https://trakt.tv/activate")
-          .text(data.verification_url || "https://trakt.tv/activate");
+          .attr("href", verificationUrl)
+          .text(verificationUrl);
         $("#trakt_user_code").text(data.user_code || "");
         $("#trakt_device_code_panel").removeClass("d-none");
         $("#trakt_finish_btn").prop("disabled", false);
