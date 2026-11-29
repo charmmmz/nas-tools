@@ -24,8 +24,6 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
   Client Secret 配置继续可用。
 - GitHub Actions 将 `main` 的 `edge` 和 Git SHA 镜像发布到 GHCR，支持 amd64 和 arm64。
   容器默认源码地址、Web 版本检查和项目链接也改用 GitHub。
-- 默认镜像省略 MinIO 客户端。使用 MinIO 文件转移时，可在构建镜像时通过
-  `INSTALL_MINIO_CLIENT=true` 安装经过校验的客户端。
 
 ### Fixed
 
@@ -43,6 +41,8 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 ### Removed
 
 - 移除 Forgejo 构建与镜像发布流程。部署时从 `ghcr.io/charmmmz/nas-tools` 拉取镜像。
+- 镜像构建移除已归档的 MinIO 客户端 `mc`。已有 MinIO 转移配置可使用自行提供的客户端，
+  也可配置 Rclone 的 S3 连接后切换到相应的复制或移动模式。
 
 ## [3.2.0] - 2026-07-29
 

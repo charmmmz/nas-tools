@@ -12,7 +12,6 @@ on:
       - third_party.txt
       - docker/Dockerfile.beta
       - docker/entrypoint.sh
-      - docker/install-minio-client.sh
       - .dockerignore
       - .github/workflows/build-beta.yml
 

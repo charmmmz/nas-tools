@@ -1,7 +1,5 @@
 FROM python:3.10-alpine3.17
 
-ARG INSTALL_MINIO_CLIENT=false
-
 ENV LANG="C.UTF-8" \
     TZ="Asia/Shanghai" \
     NASTOOL_CONFIG="/config/config.yaml" \
@@ -20,14 +18,12 @@ ENV LANG="C.UTF-8" \
 WORKDIR ${WORKDIR}
 
 COPY package_list.txt requirements.txt ./
-COPY docker/install-minio-client.sh /tmp/install-minio-client.sh
 
 RUN apk add --no-cache libffi-dev $(grep -Ev '^(python3-dev|py3-pip)$' package_list.txt) \
     && ln -sf /usr/share/zoneinfo/${TZ} /etc/localtime \
     && echo "${TZ}" > /etc/timezone \
     && ln -sf "$(which python3)" /usr/bin/python \
     && curl https://rclone.org/install.sh | bash \
-    && if [ "$INSTALL_MINIO_CLIENT" = "true" ]; then sh /tmp/install-minio-client.sh; fi \
     && pip install --upgrade "pip<24" "setuptools<66" "wheel<0.42" \
     && pip install "cython<3" \
     && pip install --no-build-isolation -r requirements.txt \

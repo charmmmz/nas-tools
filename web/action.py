@@ -5026,7 +5026,8 @@ class WebAction:
         ) else ModuleConf.RMT_MODES
         return [{
             "value": value,
-            "name": name.value
+            "name": f"{name.value}（旧版，需自行提供 mc）"
+            if name in (RmtMode.MINIO, RmtMode.MINIOCOPY) else name.value
         } for value, name in RmtModes.items()]
 
     def __cookiecloud_sync(self, data):
