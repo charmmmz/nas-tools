@@ -64,6 +64,19 @@
     </div>
   </div>
 </div>
+<!-- 搜索任务提交提示 -->
+<div class="toast-container position-fixed end-0 bottom-0 p-3">
+  <div id="search-submitted-toast" class="toast" role="status" aria-live="polite" aria-atomic="true">
+    <div class="toast-header">
+      <span class="text-success me-2">{{ SVG.circle_check() }}</span>
+      <strong class="me-auto">搜索任务已提交</strong>
+      <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="关闭"></button>
+    </div>
+    <div class="toast-body" id="search_submitted_message">
+      可稍后在搜索历史中查看结果。
+    </div>
+  </div>
+</div>
 <!-- 等待框 -->
 <div class="modal" id="modal-wait" tabindex="-1" role="dialog" aria-hidden="true">
   <div class="modal-dialog modal-full-width modal-dialog-centered" role="document">
@@ -1014,7 +1027,12 @@
   function show_search_submitted(title, search_id) {
     const label = title ? `${title} ` : "";
     const hint = search_id ? "可稍后在搜索历史中查看结果。" : "请稍后在搜索历史中查看结果。";
-    show_success_modal(`${label}搜索任务已提交，${hint}`);
+    $("#search_submitted_message").text(`${label}${hint}`);
+    const toast = NastoolUI.getComponent("Toast", "#search-submitted-toast", {
+      autohide: true,
+      delay: 4500
+    });
+    toast?.show();
   }
 
   function media_search(tmdbid, title, type) {

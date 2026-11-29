@@ -170,9 +170,15 @@ class SearchResultTemplateTest(TestCase):
     def test_web_search_submission_reports_task_submission_without_polling(self):
         navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
         search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
+        submission_feedback = navigation.split(
+            "function show_search_submitted(title, search_id)", 1
+        )[1].split("function media_search", 1)[0]
 
         self.assertIn("function show_search_submitted(title, search_id)", navigation)
         self.assertIn("搜索任务已提交", navigation)
+        self.assertIn('id="search-submitted-toast"', navigation)
+        self.assertIn('NastoolUI.getComponent("Toast", "#search-submitted-toast"', submission_feedback)
+        self.assertNotIn("show_success_modal(", submission_feedback)
         self.assertIn("show_search_submitted(ret.name || title, ret.search_id)", navigation)
         self.assertIn("show_search_submitted(keyword, ret.search_id)", search)
         self.assertNotIn("正在提交搜索", navigation)
