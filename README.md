@@ -120,9 +120,7 @@ https://spk7.imnks.com/
 
   3) 移动模式会移动和删除原文件及目录；
   
-  4) RCLONE模式只针对RCLONE网盘使用场景，**注意，使用RCLONE模式需要自行映射rclone配置目录到容器中**，具体参考设置项小问号说明； 
-  
-  5) MinIO 等 S3 兼容存储使用 Rclone，配置方法和旧模式迁移见 [Docker 文档](docker/readme.md)。
+  4) Rclone 支持网盘和 S3 兼容存储。Docker 部署时将 Rclone 配置目录映射到容器中，连接方式见 [Docker 文档](docker/readme.md)。
 
 
 * 启动程序并配置：Docker默认使用3000端口启动（群晖套件默认3003端口），默认用户密码：admin/password（docker需要参考教程提前映射好端口、下载目录、媒体库目录）。登录管理界面后，在设置中根据每个配置项的提示在WEB页面修改好配置并重启生效（基础设置中有标红星的是必须要配置的，如TMDB APIKEY等），每一个配置项后都有小问号，点击会有详细的配置说明，推荐阅读。

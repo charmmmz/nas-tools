@@ -149,8 +149,8 @@ class FileTransfer:
                 if len(tv_formats) > 2:
                     self._tv_season_rmt_format = tv_formats[-2]
                     self._tv_file_rmt_format = tv_formats[-1]
-        self._default_rmt_mode = ModuleConf.RMT_MODES.get(Config().get_config('pt').get('rmt_mode', 'copy'),
-                                                          RmtMode.COPY)
+        mode = Config().get_config('pt').get('rmt_mode') or 'copy'
+        self._default_rmt_mode = ModuleConf.RMT_MODES.get(mode)
 
     @staticmethod
     def __transfer_command(file_item, target_file, rmt_mode):
@@ -176,15 +176,11 @@ class FileTransfer:
             elif rmt_mode == RmtMode.RCLONECOPY:
                 # Rclone复制
                 retcode, retmsg = SystemUtils.rclone_copy(file_item, target_file)
-            elif rmt_mode == RmtMode.MINIO:
-                # Minio移动
-                retcode, retmsg = SystemUtils.minio_move(file_item, target_file)
-            elif rmt_mode == RmtMode.MINIOCOPY:
-                # Minio复制
-                retcode, retmsg = SystemUtils.minio_copy(file_item, target_file)
-            else:
+            elif rmt_mode == RmtMode.COPY:
                 # 复制
                 retcode, retmsg = SystemUtils.copy(file_item, target_file)
+            else:
+                retcode, retmsg = -1, "转移方式已不可用，请重新选择"
         if retcode != 0:
             log.error("【Rmt】%s" % retmsg)
         return retcode
@@ -479,6 +475,10 @@ class FileTransfer:
 
         if not rmt_mode:
             rmt_mode = self._default_rmt_mode
+        if rmt_mode is None:
+            message = "默认文件转移方式已不可用，请在基础设置中重新选择"
+            log.error(f"【Rmt】{message}")
+            return __finish_transfer(False, message)
 
         log.info("【Rmt】开始处理：%s，转移方式：%s" % (in_path, rmt_mode.value))
 
@@ -1298,8 +1298,8 @@ if __name__ == "__main__":
     Config().init_syspath()
 
     parser = argparse.ArgumentParser(description='文件转移工具')
-    parser.add_argument('-m', '--mode', dest='mode', required=True,
-                        help='转移模式：link copy softlink move rclone rclonecopy minio miniocopy')
+    parser.add_argument('-m', '--mode', dest='mode', required=True, choices=ModuleConf.RMT_MODES,
+                        help='转移模式')
     parser.add_argument('-s', '--source', dest='s_path', required=True, help='硬链接源目录路径')
     parser.add_argument('-d', '--target', dest='t_path', required=False, help='硬链接目的目录路径')
     args = parser.parse_args()

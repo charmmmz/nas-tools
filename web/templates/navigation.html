@@ -572,6 +572,7 @@
             <div class="mb-3">
               <label class="form-label required">转移方式</label>
               <select id="rename_syncmod_manual" class="form-select">
+                <option value="" disabled>请选择转移方式</option>
                 {% for mode in RmtModeDict %}
                   <option value="{{ mode.value }}" {% if SyncMod==mode.value %}selected{% endif %}>{{ mode.name }}</option>
                 {% endfor %}
@@ -597,6 +598,7 @@
             <div class="mb-3">
               <label class="form-label required">转移方式</label>
               <select id="rename_syncmod_customize" class="form-select">
+                <option value="" disabled>请选择转移方式</option>
                 <option value="link" {% if SyncMod=="link" %} selected="selected" {% endif %}>硬链接</option>
                 <option value="softlink" {% if SyncMod=="softlink" %} selected="selected" {% endif %}>软链接</option>
                 <option value="copy" {% if SyncMod=="copy" %} selected="selected" {% endif %}>复制</option>
@@ -604,9 +606,6 @@
                 <option value="rclonecopy" {% if SyncMod=="rclonecopy" %} selected="selected" {% endif %}>Rclone复制
                 </option>
                 <option value="rclone" {% if SyncMod=="rclone" %} selected="selected" {% endif %}>Rclone移动</option>
-                <option value="miniocopy" {% if SyncMod=="miniocopy" %} selected="selected" {% endif %}>Minio复制（旧版，需自行提供 mc）
-                </option>
-                <option value="minio" {% if SyncMod=="minio" %} selected="selected" {% endif %}>Minio移动（旧版，需自行提供 mc）</option>
               </select>
             </div>
           </div>
@@ -2011,8 +2010,12 @@
   // media_type: 电影，电视剧，动漫
   function show_manual_transfer_modal(manual_type, inpath, syncmod, media_type, unknown_id, transferlog_id) {
     // 初始化类型
-    if (!syncmod) {
-      syncmod = '{{ SyncMod }}';
+    if (syncmod === '') {
+      syncmod = {{ SyncMod|tojson }};
+    }
+    const modeSelect = $(manual_type === 3 ? "#rename_syncmod_customize" : "#rename_syncmod_manual").val(syncmod);
+    if (!modeSelect.val()) {
+      modeSelect.val('');
     }
     let source = CURRENT_PAGE_URI;
     if (source === 'mediafile') {
@@ -2027,7 +2030,6 @@
       $('#rename_outpath_div').show();
       $("#rename_inpath").val(inpath);
       $("#rename_outpath").val('');
-      $("#rename_syncmod_customize").val(syncmod);
       $("#unknown_id").val("");
       $("#transferlog_id").val("");
     } else {
@@ -2036,7 +2038,6 @@
       $('#rename_inpath_div').hide();
       $('#rename_outpath_div').hide();
       $("#rename_path").val(inpath);
-      $("#rename_syncmod_manual").val(syncmod);
       $("#unknown_id").val(unknown_id);
       $("#transferlog_id").val(transferlog_id);
     }
@@ -2101,6 +2102,10 @@
       syncmod = $("#rename_syncmod_customize").val();
     } else {
       syncmod = $("#rename_syncmod_manual").val();
+    }
+    if (!syncmod) {
+      show_fail_modal("请选择可用的转移方式");
+      return;
     }
     const tmdb = $("#rename_tmdb").val();
     const season = $("#rename_season").val();

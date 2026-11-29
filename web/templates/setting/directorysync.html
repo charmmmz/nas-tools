@@ -74,7 +74,7 @@
                     </td>
                     <td>
                       <label class="form-check form-switch">
-                        <input class="form-check-input" type="checkbox" {% if SyncPath.enabled==1 %} checked {% endif %}
+                        <input class="form-check-input" type="checkbox" {% if not SyncPath.mode_supported %} disabled {% elif SyncPath.enabled==1 %} checked {% endif %}
                                aria-label="切换同步状态" data-nastool-action="toggle-sync-path"
                                data-sync-flag="enable" data-sync-id="{{ SyncPath.id }}">
                       </label>
@@ -142,9 +142,10 @@
           <div class="col-lg-3">
             <div class="mb-3">
               <label class="form-label required">同步方式 <span class="form-help"
-                                                                title="目录同步使用的文件转移方式，根据不同的程序版本可选项会有所不同。硬链接模式要求源目录和目的目录或媒体库目录在一个磁盘分区或者存储空间/共享文件夹，Docker运行时需要直接映射源目录和目的目录或媒体库目录的上级目录，否则docker仍然会认为是跨盘；移动模式会直接移动原文件，会影响做种，请谨慎使用；Rclone 支持网盘和对象存储，需要自行映射rclone配置目录到容器中（/root/.config/rclone）或在容器内使用rclone config完成rclone配置，网盘配置名称必须为：NASTOOL，可自行通过Docker添加环境变量传递参数优化传输，参考：https://rclone.org/docs/#environment-variables；MinIO 等 S3 兼容存储可使用 Rclone 的 S3 连接。使用旧版 MinIO 模式时，需要自行提供 mc 客户端并配置名为 NASTOOL 的别名"
+                                                                title="目录同步使用的文件转移方式，根据不同的程序版本可选项会有所不同。硬链接模式要求源目录和目的目录或媒体库目录在一个磁盘分区或者存储空间/共享文件夹，Docker运行时需要直接映射源目录和目的目录或媒体库目录的上级目录，否则docker仍然会认为是跨盘；移动模式会直接移动原文件，会影响做种，请谨慎使用；Rclone 支持网盘和对象存储，需要自行映射rclone配置目录到容器中（/root/.config/rclone）或在容器内使用rclone config完成rclone配置，连接名称必须为 NASTOOL，可自行通过Docker添加环境变量传递参数优化传输，参考：https://rclone.org/docs/#environment-variables"
                                                                 data-bs-toggle="tooltip">?</span></label>
               <select id="syncmod_flag" class="form-select">
+                <option value="" disabled>请选择同步方式</option>
                 {% for mode in RmtModeDict %}
                 <option value="{{ mode.value }}">{{ mode.name }}</option>
                 {% endfor %}
@@ -183,6 +184,7 @@
     $("#from_path").val('');
     $("#to_path").val('');
     $("#unknown_path").val('');
+    $("#syncmod_flag").val('copy');
     NastoolUI.showModal("#modal-directory");
   }
 
@@ -196,7 +198,10 @@
         $("#from_path").val(sync_item.from);
         $("#to_path").val(sync_item.to);
         $("#unknown_path").val(sync_item.unknown);
-        $("#syncmod_flag").val(sync_item.syncmod);
+        const modeSelect = $("#syncmod_flag").val(sync_item.syncmod);
+        if (!modeSelect.val()) {
+          modeSelect.val('');
+        }
         if (sync_item.rename == 1) {
           $("#rename_flag").prop("checked", true);
         } else {

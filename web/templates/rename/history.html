@@ -160,7 +160,7 @@
                             重新识别
                           </a>
                           <a class="dropdown-item"
-                             href='javascript:rename_history("{{ History.TYPE }}", "{{ History.SOURCE_FILENAME }}", "{{ History.ID }}", "{{ History.RMT_MODE }}")'>
+                             href='javascript:rename_history("{{ History.TYPE }}", "{{ History.SOURCE_FILENAME }}", "{{ History.ID }}", {{ History.RMT_MODE|tojson }})'>
                             手动识别
                           </a>
                           <a class="dropdown-item text-danger"

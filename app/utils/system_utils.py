@@ -221,46 +221,6 @@ class SystemUtils:
             return -1, str(err)
 
     @staticmethod
-    def minio_move(src, dest):
-        """
-        Minio移动
-        """
-        try:
-            src = os.path.normpath(src)
-            dest = dest.replace("\\", "/")
-            if dest.startswith("/"):
-                dest = dest[1:]
-            retcode = subprocess.run(['mc', 'mv',
-                                      '--recursive',
-                                      src,
-                                      f'NASTOOL/{dest}'],
-                                     startupinfo=SystemUtils.__get_hidden_shell()).returncode
-            return retcode, ""
-        except Exception as err:
-            ExceptionUtils.exception_traceback(err)
-            return -1, str(err)
-
-    @staticmethod
-    def minio_copy(src, dest):
-        """
-        Minio复制
-        """
-        try:
-            src = os.path.normpath(src)
-            dest = dest.replace("\\", "/")
-            if dest.startswith("/"):
-                dest = dest[1:]
-            retcode = subprocess.run(['mc', 'cp',
-                                      '--recursive',
-                                      src,
-                                      f'NASTOOL/{dest}'],
-                                     startupinfo=SystemUtils.__get_hidden_shell()).returncode
-            return retcode, ""
-        except Exception as err:
-            ExceptionUtils.exception_traceback(err)
-            return -1, str(err)
-
-    @staticmethod
     def get_windows_drives():
         """
         获取Windows所有盘符

@@ -58,11 +58,11 @@ class Downloader:
         self.systemconfig = SystemConfig()
         # 下载器配置
         pt = Config().get_config('pt')
+        self._pt_rmt_mode = ModuleConf.RMT_MODES.get(pt.get("rmt_mode") or "copy")
         if pt:
             self._default_client_type = ModuleConf.DOWNLOADER_DICT.get(pt.get('pt_client')) or DownloaderType.QB
             self._pt_monitor_only = pt.get("pt_monitor_only")
             self._download_order = pt.get("download_order")
-            self._pt_rmt_mode = ModuleConf.RMT_MODES.get(pt.get("rmt_mode", "copy"), RmtMode.COPY)
         # 下载目录配置
         self._downloaddir = Config().get_config('downloaddir') or []
         # 下载设置
@@ -318,6 +318,9 @@ class Downloader:
         """
         转移下载完成的文件，进行文件识别重命名到媒体库目录
         """
+        if self._pt_rmt_mode is None:
+            log.error("【Downloader】默认文件转移方式已不可用，请在基础设置中重新选择")
+            return
         if self.default_client:
             try:
                 lock.acquire()
@@ -339,7 +342,7 @@ class Downloader:
                         self.default_client.set_torrents_status(ids=task.get("id"),
                                                                 tags=task.get("tags"))
                     else:
-                        if self._pt_rmt_mode in [RmtMode.MOVE, RmtMode.RCLONE, RmtMode.MINIO]:
+                        if self._pt_rmt_mode in (RmtMode.MOVE, RmtMode.RCLONE):
                             log.warn("【Downloader】移动模式下删除种子文件：%s" % task.get("id"))
                             self.default_client.delete_torrents(delete_file=True, ids=task.get("id"))
                         else:

@@ -44,11 +44,9 @@ docker run -d \
 `ghcr.io/charmmmz/nas-tools:3.2.0`。GitHub Actions 在推送对应的 `v*` Git tag 时发布稳定版。
 `main` 开发版使用 `edge` 和 `sha-<提交号>`，`dev` 测试版使用 `beta` 和 `sha-<提交号>-beta`。
 
-向 MinIO 或其他 S3 兼容存储传输文件时，使用镜像自带的 Rclone。为容器配置名为
-`NASTOOL` 的 [S3 连接](https://rclone.org/s3/#minio)，先用 `rclone lsd NASTOOL:` 验证连通性，
-再把基础设置中的默认文件转移方式或目录同步规则改为对应的 Rclone 复制或移动。
-已有 MinIO 转移配置想继续使用旧模式时，需要自行向容器提供 `PATH` 上的 `mc` 客户端
-和名为 `NASTOOL` 的 `mc` 别名。
+向 S3 兼容存储传输文件时，使用镜像自带的 Rclone。为容器配置名为 `NASTOOL` 的
+[S3 连接](https://rclone.org/s3/)，用 `rclone lsd NASTOOL:桶名` 验证连通性，再在基础设置或
+目录同步规则中选择 Rclone 复制或移动。目的目录以桶名称开头，例如 `/media/movies` 中的桶名是 `media`。
 
 **docker-compose**
 

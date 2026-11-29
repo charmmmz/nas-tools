@@ -255,9 +255,12 @@
               <div class="col-lg">
                 <div class="mb-3">
                   <label class="form-label required">默认文件转移方式 <span class="form-help"
-                                                                            title="默认使用的文件转移方式，下载器监控转移等场景使用，根据不同的程序版本可选项会有所不同。硬链接模式要求源目录和目的目录或媒体库目录在一个磁盘分区或者存储空间/共享文件夹，Docker运行时需要直接映射源目录和目的目录或媒体库目录的上级目录，否则docker仍然会认为是跨盘；移动模式会直接移动原文件，会影响做种，请谨慎使用；Rclone 支持网盘和对象存储，需要自行映射rclone配置目录到容器中（/root/.config/rclone）或在容器内使用rclone config完成rclone配置，网盘配置名称必须为：NASTOOL，可自行通过Docker添加环境变量传递参数优化传输，参考：https://rclone.org/docs/#environment-variables；MinIO 等 S3 兼容存储可使用 Rclone 的 S3 连接。使用旧版 MinIO 模式时，需要自行提供 mc 客户端并配置名为 NASTOOL 的别名"
+                                                                            title="默认使用的文件转移方式，下载器监控转移等场景使用，根据不同的程序版本可选项会有所不同。硬链接模式要求源目录和目的目录或媒体库目录在一个磁盘分区或者存储空间/共享文件夹，Docker运行时需要直接映射源目录和目的目录或媒体库目录的上级目录，否则docker仍然会认为是跨盘；移动模式会直接移动原文件，会影响做种，请谨慎使用；Rclone 支持网盘和对象存储，需要自行映射rclone配置目录到容器中（/root/.config/rclone）或在容器内使用rclone config完成rclone配置，连接名称必须为 NASTOOL，可自行通过Docker添加环境变量传递参数优化传输，参考：https://rclone.org/docs/#environment-variables"
                                                                             data-bs-toggle="tooltip">?</span></label>
                   <select class="form-select" id="pt.rmt_mode">
+                  {% if Config.pt.rmt_mode and Config.pt.rmt_mode not in RmtModeDict|map(attribute='value') %}
+                    <option value="" disabled selected>原转移方式已不可用，请重新选择</option>
+                  {% endif %}
                   {% for mode in RmtModeDict %}
                     <option value="{{ mode.value }}" {% if Config.pt.rmt_mode==mode.value %}selected{% endif %}>{{ mode.name }}</option>
                   {% endfor %}
@@ -1118,6 +1121,9 @@
     ajax_post("update_config", params, function (ret) {
       if (flag) {
         $("#" + type + "_btn").text("保存").attr("disabled", false);
+      }
+      if (ret.code !== 0 && ret.msg) {
+        show_fail_modal(ret.msg);
       }
     });
   }

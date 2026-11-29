@@ -28,9 +28,7 @@ class ModuleConf(object):
         "softlink": RmtMode.SOFTLINK,
         "move": RmtMode.MOVE,
         "rclone": RmtMode.RCLONE,
-        "rclonecopy": RmtMode.RCLONECOPY,
-        "minio": RmtMode.MINIO,
-        "miniocopy": RmtMode.MINIOCOPY
+        "rclonecopy": RmtMode.RCLONECOPY
     }
 
     # 精简版转移模式

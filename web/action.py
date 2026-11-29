@@ -827,6 +827,8 @@ class WebAction:
         """
         path = dest_dir = None
         syncmod = ModuleConf.RMT_MODES.get(data.get("syncmod"))
+        if syncmod is None:
+            return {"retcode": -1, "retmsg": "请选择可用的转移方式"}
         logid = data.get("logid")
         if logid:
             paths = self.dbhelper.get_transfer_path_by_id(logid)
@@ -891,11 +893,13 @@ class WebAction:
         """
         自定义识别
         """
+        syncmod = ModuleConf.RMT_MODES.get(data.get("syncmod"))
+        if syncmod is None:
+            return {"retcode": -1, "retmsg": "请选择可用的转移方式"}
         inpath = data.get("inpath")
         if not os.path.exists(inpath):
             return {"retcode": -1, "retmsg": "输入路径不存在"}
         outpath = data.get("outpath")
-        syncmod = ModuleConf.RMT_MODES.get(data.get("syncmod"))
         tmdbid = data.get("tmdb")
         mtype = data.get("type")
         season = data.get("season")
@@ -1338,6 +1342,8 @@ class WebAction:
         """
         更新配置信息
         """
+        if "pt.rmt_mode" in data and data["pt.rmt_mode"] not in ModuleConf.RMT_MODES:
+            return {"code": 1, "msg": "请选择可用的默认文件转移方式"}
         cfg = Config().get_config()
         cfgs = dict(data).items()
         # 仅测试不保存
@@ -1370,6 +1376,8 @@ class WebAction:
         dest = data.get("to")
         unknown = data.get("unknown")
         mode = data.get("syncmod")
+        if mode not in ModuleConf.RMT_MODES:
+            return {"code": 1, "msg": "请选择可用的目录同步方式"}
         rename = 1 if StringUtils.to_bool(data.get("rename"), False) else 0
         enabled = 1 if StringUtils.to_bool(data.get("enabled"), False) else 0
         # 源目录检查
@@ -1454,6 +1462,8 @@ class WebAction:
             # 若启用，则关闭其他相同源目录的同步目录
             if checked:
                 sync_item = self.dbhelper.get_config_sync_paths(sid=sid)[0]
+                if sync_item.MODE not in ModuleConf.RMT_MODES:
+                    return {"code": 1, "msg": "请编辑该规则并重新选择目录同步方式"}
                 self.dbhelper.check_config_sync_paths(source=sync_item.SOURCE,
                                                       enabled=0)
             self.dbhelper.check_config_sync_paths(sid=sid,
@@ -1574,60 +1584,43 @@ class WebAction:
         未识别的重新识别
         """
         flag = data.get("flag")
-        ids = data.get("ids")
-        ret_flag = True
-        ret_msg = []
-        if flag == "unidentification":
-            for wid in ids:
-                paths = self.dbhelper.get_unknown_path_by_id(wid)
-                if paths:
-                    path = paths[0].PATH
-                    dest_dir = paths[0].DEST
-                    rmt_mode = ModuleConf.get_enum_item(
-                        RmtMode, paths[0].MODE) if paths[0].MODE else None
-                else:
-                    return {"retcode": -1, "retmsg": "未查询到未识别记录"}
-                if not dest_dir:
-                    dest_dir = ""
-                if not path:
-                    return {"retcode": -1, "retmsg": "未识别路径有误"}
-                succ_flag, msg = FileTransfer().transfer_media(in_from=SyncType.MAN,
-                                                               rmt_mode=rmt_mode,
-                                                               in_path=path,
-                                                               target_dir=dest_dir)
-                if succ_flag:
-                    self.dbhelper.update_transfer_unknown_state(path)
-                else:
-                    ret_flag = False
-                    if msg not in ret_msg:
-                        ret_msg.append(msg)
+        is_unknown = flag == "unidentification"
+        if is_unknown:
+            get_records = self.dbhelper.get_unknown_path_by_id
+            missing_message = "未查询到未识别记录"
         elif flag == "history":
-            for wid in ids:
-                paths = self.dbhelper.get_transfer_path_by_id(wid)
-                if paths:
-                    path = os.path.join(
-                        paths[0].SOURCE_PATH, paths[0].SOURCE_FILENAME)
-                    dest_dir = paths[0].DEST
-                    rmt_mode = ModuleConf.get_enum_item(
-                        RmtMode, paths[0].MODE) if paths[0].MODE else None
-                else:
-                    return {"retcode": -1, "retmsg": "未查询到转移日志记录"}
-                if not dest_dir:
-                    dest_dir = ""
-                if not path:
-                    return {"retcode": -1, "retmsg": "未识别路径有误"}
-                succ_flag, msg = FileTransfer().transfer_media(in_from=SyncType.MAN,
-                                                               rmt_mode=rmt_mode,
-                                                               in_path=path,
-                                                               target_dir=dest_dir)
-                if not succ_flag:
-                    ret_flag = False
-                    if msg not in ret_msg:
-                        ret_msg.append(msg)
-        if ret_flag:
-            return {"retcode": 0, "retmsg": "转移成功"}
+            get_records = self.dbhelper.get_transfer_path_by_id
+            missing_message = "未查询到转移日志记录"
         else:
-            return {"retcode": 2, "retmsg": "、".join(ret_msg)}
+            return {"retcode": 0, "retmsg": "转移成功"}
+
+        errors = []
+        for record_id in data.get("ids"):
+            records = get_records(record_id)
+            if not records:
+                return {"retcode": -1, "retmsg": missing_message}
+            record = records[0]
+            path = record.PATH if is_unknown else os.path.join(record.SOURCE_PATH, record.SOURCE_FILENAME)
+            if not path:
+                return {"retcode": -1, "retmsg": "未识别路径有误"}
+
+            rmt_mode = ModuleConf.get_enum_item(RmtMode, record.MODE)
+            if record.MODE and rmt_mode is None:
+                message = "记录的转移方式已不可用，请手动选择转移方式"
+            else:
+                success, message = FileTransfer().transfer_media(in_from=SyncType.MAN,
+                                                                  rmt_mode=rmt_mode,
+                                                                  in_path=path,
+                                                                  target_dir=record.DEST or "")
+                if success:
+                    if is_unknown:
+                        self.dbhelper.update_transfer_unknown_state(path)
+                    continue
+            if message not in errors:
+                errors.append(message)
+        if errors:
+            return {"retcode": 2, "retmsg": "、".join(errors)}
+        return {"retcode": 0, "retmsg": "转移成功"}
 
     def __media_info(self, data):
         """
@@ -4431,12 +4424,14 @@ class WebAction:
         SyncPaths = []
         if sync_paths:
             for sync_item in sync_paths:
+                mode = ModuleConf.RMT_MODES.get(sync_item.MODE)
                 SyncPath = {'id': sync_item.ID,
                             'from': sync_item.SOURCE,
                             'to': sync_item.DEST or "",
                             'unknown': sync_item.UNKNOWN or "",
                             'syncmod': sync_item.MODE,
-                            'syncmod_name': RmtMode[sync_item.MODE.upper()].value,
+                            'syncmod_name': mode.value if mode else '请重新选择转移方式',
+                            'mode_supported': mode is not None,
                             'rename': sync_item.RENAME,
                             'enabled': sync_item.ENABLED}
                 SyncPaths.append(SyncPath)
@@ -5026,8 +5021,7 @@ class WebAction:
         ) else ModuleConf.RMT_MODES
         return [{
             "value": value,
-            "name": f"{name.value}（旧版，需自行提供 mc）"
-            if name in (RmtMode.MINIO, RmtMode.MINIOCOPY) else name.value
+            "name": name.value
         } for value, name in RmtModes.items()]
 
     def __cookiecloud_sync(self, data):

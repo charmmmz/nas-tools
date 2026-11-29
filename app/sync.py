@@ -83,6 +83,9 @@ class Sync(object):
                 only_link = False if sync_item.RENAME else True
                 # 转移方式
                 path_syncmode = ModuleConf.RMT_MODES.get(sync_item.MODE)
+                if path_syncmode is None:
+                    log.warn(f"【Sync】{sync_item.SOURCE} 的转移方式已不可用，请在目录同步中重新选择")
+                    continue
                 # 源目录|目的目录|未知目录
                 monpath = sync_item.SOURCE
                 target_path = sync_item.DEST

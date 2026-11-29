@@ -86,7 +86,7 @@
                             重新识别
                           </a>
                           <a class="dropdown-item"
-                             href='javascript:show_rename_modal("{{ Path.id }}", "{{ Path.name }}", "{{ Path.rmt_mode }}")'>
+                             href='javascript:show_rename_modal("{{ Path.id }}", "{{ Path.name }}", {{ Path.rmt_mode|tojson }})'>
                             手动识别
                           </a>
                           <div class="dropdown-divider"></div>
