@@ -24,6 +24,8 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
   Client Secret 配置继续可用。
 - GitHub Actions 将 `main` 的 `edge` 和 Git SHA 镜像发布到 GHCR，支持 amd64 和 arm64。
   容器默认源码地址、Web 版本检查和项目链接也改用 GitHub。
+- 默认镜像省略 MinIO 客户端。使用 MinIO 文件转移时，可在构建镜像时通过
+  `INSTALL_MINIO_CLIENT=true` 安装经过校验的客户端。
 
 ### Fixed
 
@@ -37,7 +39,6 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
   `Authorization` 请求头发送 API Key。
 - 提升暗色模式下历史记录等密集数据表格的字体清晰度与信息层级，并修复 Tabler 1.4
   升级后部分标题字重失效的问题。
-- 修复旧版 MinIO 客户端下载地址失效导致的 Docker 镜像构建失败。
 
 ### Removed
 

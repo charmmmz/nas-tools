@@ -44,6 +44,12 @@ docker run -d \
 `ghcr.io/charmmmz/nas-tools:3.2.0`。GitHub Actions 在推送对应的 `v*` Git tag 时发布稳定版。
 `main` 开发版使用 `edge` 和 `sha-<提交号>`，`dev` 测试版使用 `beta` 和 `sha-<提交号>-beta`。
 
+使用 MinIO 复制或移动模式时，从仓库根目录构建带 `mc` 客户端的镜像：
+
+```sh
+docker build -f docker/Dockerfile --build-arg INSTALL_MINIO_CLIENT=true -t nastool:minio .
+```
+
 **docker-compose**
 
 新建`docker-compose.yaml`文件如下，并以命令`docker-compose up -d`启动。
