@@ -18,15 +18,14 @@ ENV LANG="C.UTF-8" \
 WORKDIR ${WORKDIR}
 
 COPY package_list.txt requirements.txt ./
+COPY docker/install-minio-client.sh /tmp/install-minio-client.sh
 
 RUN apk add --no-cache libffi-dev $(grep -Ev '^(python3-dev|py3-pip)$' package_list.txt) \
     && ln -sf /usr/share/zoneinfo/${TZ} /etc/localtime \
     && echo "${TZ}" > /etc/timezone \
     && ln -sf "$(which python3)" /usr/bin/python \
     && curl https://rclone.org/install.sh | bash \
-    && if [ "$(uname -m)" = "x86_64" ]; then ARCH=amd64; elif [ "$(uname -m)" = "aarch64" ]; then ARCH=arm64; fi \
-    && curl -fSL https://dl.min.io/client/mc/release/linux-${ARCH}/mc --create-dirs -o /usr/bin/mc \
-    && chmod +x /usr/bin/mc \
+    && sh /tmp/install-minio-client.sh \
     && pip install --upgrade "pip<24" "setuptools<66" "wheel<0.42" \
     && pip install "cython<3" \
     && pip install --no-build-isolation -r requirements.txt \
