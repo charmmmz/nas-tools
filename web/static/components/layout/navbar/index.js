@@ -2,7 +2,7 @@ import { LayoutNavbarButton } from "./button.js"; export { LayoutNavbarButton };
 import { html, nothing } from "../../utility/lit-core.min.js";
 import { CustomElement } from "../../utility/utility.js";
 
-const repoUrl = "https://forgejo.charmmmz.xyz/Charm/nas-tools";
+const repoUrl = "https://github.com/charmmmz/nas-tools";
 
 // name: 服务原名
 // page: 导航路径

@@ -3,7 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.utils.types import MediaType
+from version import APP_VERSION
 from web.action import WebAction
+from web.backend.web_utils import WebUtils
 
 
 class FakeConfig:
@@ -59,6 +61,22 @@ class FakeMediaFactory:
 
 
 class WebActionConfigTest(unittest.TestCase):
+
+    def test_version_check_reads_github_main_commit(self):
+        url = "https://github.com/charmmmz/nas-tools/commit/1234567890abcdef"
+        response = SimpleNamespace(json=lambda: {
+            "sha": "1234567890abcdef",
+            "html_url": url,
+            "commit": {"message": "Update the project"},
+        })
+        with patch("web.backend.web_utils.RequestUtils") as request:
+            request.return_value.get_res.return_value = response
+
+            self.assertEqual(WebUtils.get_latest_version(), (f"{APP_VERSION} 1234567", url, True))
+
+        request.return_value.get_res.assert_called_once_with(
+            "https://api.github.com/repos/charmmmz/nas-tools/commits/main"
+        )
 
     def test_update_subtitle_config_reloads_subtitle_singleton(self):
         fake_config = FakeConfig()

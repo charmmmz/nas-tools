@@ -71,10 +71,12 @@ docker pull ghcr.io/charmmmz/nas-tools:latest
 ```
 教程见 [这里](docker/readme.md) 。
 
-项目镜像会在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`。
-稳定版镜像只在发布匹配 `version.py` 的 `v*` Git tag 时更新：滚动稳定版使用
-`latest`，固定版本可使用 `3.2.0`。日常 `main` 构建使用 `edge` 和 Git SHA 标签，
-不会覆盖正式版本。
+GitHub Actions 将 `linux/amd64` 和 `linux/arm64` 镜像发布到 GitHub Container Registry
+（GHCR）。镜像在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`。
+
+- 稳定版使用 `latest` 或固定版本 `3.2.0`，由与 `version.py` 一致的 `v*` Git tag 发布。
+- `main` 开发版使用 `edge` 或 `sha-<提交号>`。
+- `dev` 测试版使用 `beta` 或 `sha-<提交号>-beta`。
 
 ### 2、本地运行
 python3.10版本，需要预安装cython，如发现缺少依赖包需额外安装

@@ -8,7 +8,7 @@
 
 - 支持 amd64/arm64 架构；
 
-- 重启即可更新程序，如果依赖有变化，会自动尝试重新安装依赖，若依赖自动安装不成功，会提示更新镜像；
+- 更新时拉取 GitHub Container Registry（GHCR）上的新镜像并重建容器；
 
 - 可以以非root用户执行任务，降低程序权限和潜在风险；
 
@@ -41,8 +41,8 @@ docker run -d \
 ```
 
 如需固定到当前项目版本，可将镜像标签改为
-`ghcr.io/charmmmz/nas-tools:3.1.2`。稳定版本标签只在发布对应 `v*` Git tag 时生成，
-之后不会被普通分支构建覆盖；开发构建使用 `edge`、`beta` 或 Git SHA 标签。
+`ghcr.io/charmmmz/nas-tools:3.2.0`。GitHub Actions 在推送对应的 `v*` Git tag 时发布稳定版。
+`main` 开发版使用 `edge` 和 `sha-<提交号>`，`dev` 测试版使用 `beta` 和 `sha-<提交号>-beta`。
 
 **docker-compose**
 

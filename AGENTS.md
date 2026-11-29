@@ -22,6 +22,6 @@
 - Ordinary `dev` builds may publish only the moving `beta` channel and an
   immutable Git SHA beta tag.
 - Keep fixed image tags in documentation synchronized with the released version.
-- Verify GitHub and Forgejo tags resolve to the same release commit.
-- GitHub publishes the complete multi-platform image; Forgejo provides the
-  faster self-hosted image path.
+- Verify the GitHub tag resolves to the intended release commit.
+- GitHub Actions builds the complete `linux/amd64` and `linux/arm64` images and
+  publishes them to GitHub Container Registry.

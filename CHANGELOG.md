@@ -22,6 +22,8 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 - Web 端成功发起资源搜索后改用自动消失的小提示，不再以全屏遮罩弹窗打断当前操作。
 - Trakt 设备授权和令牌续期改用 `auth.trakt.tv`。新应用可只填 Client ID，已有的
   Client Secret 配置继续可用。
+- GitHub Actions 将 `main` 的 `edge` 和 Git SHA 镜像发布到 GHCR，支持 amd64 和 arm64。
+  容器默认源码地址、Web 版本检查和项目链接也改用 GitHub。
 
 ### Fixed
 
@@ -35,6 +37,10 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
   `Authorization` 请求头发送 API Key。
 - 提升暗色模式下历史记录等密集数据表格的字体清晰度与信息层级，并修复 Tabler 1.4
   升级后部分标题字重失效的问题。
+
+### Removed
+
+- 移除 Forgejo 构建与镜像发布流程。部署时从 `ghcr.io/charmmmz/nas-tools` 拉取镜像。
 
 ## [3.2.0] - 2026-07-29
 
@@ -208,12 +214,6 @@ GitHub Container Registry 多平台镜像：
 
 ```text
 ghcr.io/charmmmz/nas-tools:3.0.1
-```
-
-Forgejo 自用镜像：
-
-```text
-forgejo.charmmmz.xyz/charm/nas-tools:3.0.1
 ```
 
 iOS 客户端源码位于 `ios/NASTOOLMobile`。本版本不附带已签名 IPA，需要使用自己的

@@ -70,9 +70,10 @@
 4. 在文件顶部恢复一个新的空 `[Unreleased]`。
 5. 更新文件底部的版本比较链接。
 6. 使用该版本段生成 GitHub Release Notes，不直接使用提交列表。
-7. 确认 GitHub 与 Forgejo tag 指向同一个发布提交。
-8. 推送与 `version.py` 一致的 `v*` Git tag，由正式构建更新版本镜像和 `latest`；
-   普通 `main` 构建只允许更新 `edge` 与 Git SHA 标签。
+7. 将与 `version.py` 一致的 `v*` Git tag 推送到 GitHub，并核对该标签指向预期的发布提交。
+8. GitHub Actions 将 `linux/amd64` 和 `linux/arm64` 的正式镜像发布到 GHCR，更新版本标签
+   和 `latest`。普通 `main` 构建更新 `edge` 与 Git SHA 标签，`dev` 构建更新 `beta` 与
+   带 `-beta` 后缀的 Git SHA 标签。
 
 ## Agent 工作约定
 
