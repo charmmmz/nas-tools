@@ -858,6 +858,8 @@ final class NastoolAPIClientTests: XCTestCase {
                         "title": "大红灯笼高高挂",
                         "year": 1991,
                         "overview": "改编自苏童小说《妻妾成群》。",
+                        "genres": ["Drama", "Romance"],
+                        "runtime_minutes": 125,
                         "image": "/mediaserver/image?item_id=movie-1&image_type=Primary",
                         "backdrop": "",
                         "rating": {
@@ -905,6 +907,14 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(
             response.data.sections.first?.items.first?.progressPercent,
             12.5
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.genres,
+            ["Drama", "Romance"]
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.runtimeMinutes,
+            125
         )
         XCTAssertEqual(
             response.data.sections.first?.items.first?.rating?.displayText,
@@ -959,6 +969,136 @@ final class NastoolAPIClientTests: XCTestCase {
         )
 
         XCTAssertEqual(response.data.undoToken, "undo-1")
+    }
+
+    func testFetchAuthenticatedImageUsesGetAndTokenForSameOrigin() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+        let imageURL = try XCTUnwrap(
+            URL(
+                string:
+                    "https://nas.example.com/mediaserver/image?item_id=movie-1&image_type=Primary"
+            )
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url, imageURL)
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "Authorization"),
+                "jwt-token"
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "image/jpeg"]
+                )!,
+                Data([0xFF, 0xD8, 0xFF])
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let data = try await client.fetchAuthenticatedImage(from: imageURL)
+
+        XCTAssertEqual(data, Data([0xFF, 0xD8, 0xFF]))
+    }
+
+    func testFetchAuthenticatedImageDoesNotLeakTokenToAnotherOrigin() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+        let imageURL = try XCTUnwrap(
+            URL(string: "https://images.example.com/poster.jpg")
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "image/jpeg"]
+                )!,
+                Data([0xFF, 0xD8, 0xFF])
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        _ = try await client.fetchAuthenticatedImage(from: imageURL)
+    }
+
+    func testFetchAuthenticatedImageRetriesFallbackForAuthEnvelope() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "expired-jwt",
+            fallbackToken: "api-key"
+        )
+        let imageURL = try XCTUnwrap(
+            URL(
+                string:
+                    "https://nas.example.com/mediaserver/image?item_id=movie-1&image_type=Primary"
+            )
+        )
+        var authorizations: [String?] = []
+
+        MockURLProtocol.requestHandler = { request in
+            let authorization = request.value(
+                forHTTPHeaderField: "Authorization"
+            )
+            authorizations.append(authorization)
+            if authorization == "expired-jwt" {
+                return (
+                    HTTPURLResponse(
+                        url: try XCTUnwrap(request.url),
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: ["Content-Type": "application/json"]
+                    )!,
+                    Data(
+                        """
+                        {
+                          "code": 403,
+                          "success": false,
+                          "message": "安全认证未通过，请检查Token"
+                        }
+                        """.utf8
+                    )
+                )
+            }
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "image/jpeg"]
+                )!,
+                Data([0xFF, 0xD8, 0xFF])
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let data = try await client.fetchAuthenticatedImage(from: imageURL)
+
+        XCTAssertEqual(authorizations, ["expired-jwt", "api-key"])
+        XCTAssertEqual(data, Data([0xFF, 0xD8, 0xFF]))
     }
 
     func testFetchHomeMediaDetailPostsMediaDetailEndpoint() async throws {

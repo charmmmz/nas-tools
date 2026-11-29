@@ -5,6 +5,196 @@ import XCTest
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
+    func testForYouDeckBuilderKeepsUniqueLocalNonContinueCards() {
+        let duplicate = makeForYouItem(id: "movie-1", title: "馆内电影")
+        let sections = [
+            ForYouSection(
+                id: "continue",
+                title: "继续观看",
+                subtitle: nil,
+                items: [makeForYouItem(id: "continue-1", title: "未看完")]
+            ),
+            ForYouSection(
+                id: "top_picks",
+                title: "馆内精选",
+                subtitle: nil,
+                items: [
+                    duplicate,
+                    ForYouItem(
+                        key: "tmdb:2",
+                        local: false,
+                        itemID: "",
+                        tmdbID: "2",
+                        title: "未入库热门"
+                    )
+                ]
+            ),
+            ForYouSection(
+                id: "high_rated",
+                title: "高分未看",
+                subtitle: nil,
+                items: [
+                    duplicate,
+                    makeForYouItem(id: "movie-3", title: "另一部电影")
+                ]
+            )
+        ]
+        let date = Date(timeIntervalSince1970: 1_775_000_000)
+
+        let first = ForYouDeckBuilder.cards(from: sections, date: date)
+        let second = ForYouDeckBuilder.cards(from: sections, date: date)
+
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(Set(first.map(\.item.key)), ["local:movie-1", "local:movie-3"])
+        XCTAssertFalse(first.contains { $0.sectionID == "continue" })
+        XCTAssertTrue(first.allSatisfy(\.item.local))
+    }
+
+    func testForYouStoreLoadsAdvancesHidesAndUndoes() async throws {
+        let api = ForYouAPISpy()
+        api.response = makeForYouResponse()
+        let store = ForYouStore(api: api)
+
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.fetchLimits, [20])
+        XCTAssertEqual(store.cards.count, 2)
+        let firstCard = try XCTUnwrap(store.currentCard)
+
+        store.advance()
+
+        XCTAssertNotEqual(store.currentCard?.id, firstCard.id)
+
+        let hiddenCard = try XCTUnwrap(store.currentCard)
+        await store.hideCurrent()
+
+        XCTAssertEqual(api.hiddenItemKeys, [hiddenCard.item.key])
+        XCTAssertEqual(api.hiddenSections, [hiddenCard.sectionID])
+        XCTAssertEqual(store.cards.count, 1)
+        XCTAssertTrue(store.canUndoFeedback)
+
+        await store.undoLastFeedback()
+
+        XCTAssertEqual(api.undoTokens, ["undo-token"])
+        XCTAssertEqual(store.cards.count, 2)
+        XCTAssertEqual(store.currentCard, hiddenCard)
+        XCTAssertFalse(store.canUndoFeedback)
+    }
+
+    func testForYouDrawBuilderPrioritizesTonightPreferences() {
+        let cards = [
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy-short",
+                    title: "轻松喜剧",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 96
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy-standard",
+                    title: "标准喜剧",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 118
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy-long",
+                    title: "喜剧长片",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 150
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "drama",
+                    title: "疤面煞星",
+                    genres: ["Drama", "Crime"],
+                    runtimeMinutes: 170
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            )
+        ]
+        let preferences = ForYouDrawPreferences(
+            duration: .short,
+            genre: .comedy,
+            mood: .relax
+        )
+
+        let hand = ForYouDrawBuilder.draw(
+            from: cards,
+            preferences: preferences,
+            seed: 42
+        )
+
+        XCTAssertEqual(hand.count, 3)
+        XCTAssertEqual(hand.first?.item.itemID, "comedy-short")
+        XCTAssertTrue(
+            hand.allSatisfy {
+                $0.item.genres.contains("Comedy")
+            }
+        )
+        XCTAssertFalse(hand.map(\.item.itemID).contains("drama"))
+        XCTAssertEqual(Set(hand.map(\.id)).count, 3)
+    }
+
+    func testForYouDrawBuilderDoesNotFillAcrossSelectedGenre() {
+        let cards = [
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy",
+                    title: "唯一喜剧",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 96
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "crime",
+                    title: "犯罪剧情",
+                    genres: ["Drama", "Crime"],
+                    runtimeMinutes: 170
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            )
+        ]
+
+        let hand = ForYouDrawBuilder.draw(
+            from: cards,
+            preferences: ForYouDrawPreferences(genre: .comedy),
+            seed: 42
+        )
+
+        XCTAssertEqual(hand.map(\.item.itemID), ["comedy"])
+    }
+
+    func testForYouStoreAddsCurrentCardToContinueWatching() async throws {
+        let api = ForYouAPISpy()
+        api.response = makeForYouResponse()
+        let store = ForYouStore(api: api)
+
+        await store.loadIfNeeded()
+        let itemID = try XCTUnwrap(store.currentCard?.item.itemID)
+        XCTAssertFalse(store.isCurrentInContinueWatching)
+
+        await store.addCurrentToContinueWatching()
+
+        XCTAssertEqual(api.continueItemIDs, [itemID])
+        XCTAssertTrue(store.isCurrentInContinueWatching)
+    }
+
     func testFeaturedHeroKeepsFixedLoadingHeight() {
         XCTAssertEqual(HomeFeaturedHeroLayout.height, 330)
     }
@@ -752,6 +942,48 @@ private final class HomeFeaturedAPISpy: HomeFeaturedAPI, @unchecked Sendable {
     }
 }
 
+private final class ForYouAPISpy: ForYouAPI, @unchecked Sendable {
+    var response = makeForYouResponse()
+    var fetchLimits: [Int] = []
+    var hiddenItemKeys: [String] = []
+    var hiddenSections: [String] = []
+    var undoTokens: [String] = []
+    var continueItemIDs: [String] = []
+
+    func fetchForYou(limit: Int) async throws -> ForYouResponse {
+        fetchLimits.append(limit)
+        return response
+    }
+
+    func hideForYouItem(
+        itemKey: String,
+        section: String
+    ) async throws -> ForYouFeedbackResponse {
+        hiddenItemKeys.append(itemKey)
+        hiddenSections.append(section)
+        return ForYouFeedbackResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            data: ForYouFeedbackPayload(undoToken: "undo-token")
+        )
+    }
+
+    func undoForYouFeedback(
+        token: String
+    ) async throws -> NastoolCommandResponse {
+        undoTokens.append(token)
+        return successfulCommandResponse()
+    }
+
+    func addForYouItemToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        continueItemIDs.append(itemID)
+        return successfulCommandResponse()
+    }
+}
+
 private final class InMemoryHomeFeaturedPositionStorage: HomeFeaturedPositionStorage {
     var offset: Int
 
@@ -815,6 +1047,60 @@ private func makeFeaturedResponse(
                 reason: "Library pick"
             )
         )
+    )
+}
+
+private func makeForYouResponse() -> ForYouResponse {
+    ForYouResponse(
+        code: 0,
+        success: true,
+        message: nil,
+        data: ForYouPayload(
+            personalized: true,
+            sections: [
+                ForYouSection(
+                    id: "top_picks",
+                    title: "馆内精选",
+                    subtitle: nil,
+                    items: [
+                        makeForYouItem(id: "movie-1", title: "大红灯笼高高挂"),
+                        makeForYouItem(id: "movie-2", title: "霸王别姬")
+                    ]
+                )
+            ]
+        )
+    )
+}
+
+private func makeForYouItem(
+    id: String,
+    title: String,
+    genres: [String] = [],
+    runtimeMinutes: Int = 0
+) -> ForYouItem {
+    ForYouItem(
+        key: "local:\(id)",
+        local: true,
+        itemID: id,
+        tmdbID: id.replacingOccurrences(of: "movie-", with: ""),
+        title: title,
+        year: "1993",
+        overview: "Overview",
+        genres: genres,
+        runtimeMinutes: runtimeMinutes,
+        imagePath: "/mediaserver/image?item_id=\(id)&image_type=Primary",
+        reason: "馆内精选"
+    )
+}
+
+private func successfulCommandResponse() -> NastoolCommandResponse {
+    NastoolCommandResponse(
+        code: 0,
+        retcode: nil,
+        success: true,
+        message: nil,
+        msg: nil,
+        retmsg: nil
     )
 }
 

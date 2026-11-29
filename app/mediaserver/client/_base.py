@@ -1,7 +1,28 @@
 from abc import ABCMeta, abstractmethod
+from urllib.parse import urlsplit, urlunsplit
 
 
 class _IMediaClient(metaclass=ABCMeta):
+
+    @staticmethod
+    def _normalize_web_host(value):
+        value = str(value or "").strip()
+        if not value:
+            return ""
+        if not value.startswith(("http://", "https://")):
+            value = "http://" + value
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") \
+                or not parsed.netloc \
+                or parsed.username \
+                or parsed.password:
+            return ""
+        path = parsed.path.rstrip("/")
+        for suffix in ("/web/index.html", "/web"):
+            if path.endswith(suffix):
+                path = path[:-len(suffix)]
+                break
+        return urlunsplit((parsed.scheme, parsed.netloc, path.rstrip("/"), "", ""))
 
     @abstractmethod
     def match(self, ctype):

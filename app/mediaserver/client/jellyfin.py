@@ -1,4 +1,5 @@
 import re
+from urllib.parse import quote, urlencode
 
 import log
 from config import Config
@@ -36,6 +37,19 @@ class Jellyfin(_IMediaClient):
             if self._host and self._apikey:
                 self._user = self.get_admin_user()
 
+    @staticmethod
+    def auth_headers(api_key):
+        token = quote(api_key, safe="")
+        return {
+            "Authorization": (
+                'MediaBrowser Client="NAStool", Device="NAS", DeviceId="nastool", '
+                f'Version="1.0", Token="{token}"'
+            )
+        }
+
+    def _request(self):
+        return RequestUtils(headers=self.auth_headers(self._apikey))
+
     @classmethod
     def match(cls, ctype):
         return True if ctype in [cls.schema, cls.server_type] else False
@@ -46,15 +60,23 @@ class Jellyfin(_IMediaClient):
         """
         return True if self.get_medias_count() else False
 
+    def get_web_item_url(self, item_id):
+        item_id = str(item_id or "").strip()
+        web_host = self._client_config.get("web_host") or self._host
+        web_base = self._normalize_web_host(web_host)
+        if not item_id or not web_base:
+            return ""
+        return f"{web_base}/web/index.html#/details?{urlencode({'id': item_id})}"
+
     def __get_jellyfin_librarys(self):
         """
         获取Jellyfin媒体库的信息
         """
         if not self._host or not self._apikey:
             return []
-        req_url = "%sLibrary/VirtualFolders?api_key=%s" % (self._host, self._apikey)
+        req_url = self._host + "Library/VirtualFolders"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url)
             if res:
                 return res.json()
             else:
@@ -71,9 +93,9 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey:
             return 0
-        req_url = "%sUsers?api_key=%s" % (self._host, self._apikey)
+        req_url = self._host + "Users"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url)
             if res:
                 return len(res.json())
             else:
@@ -92,7 +114,7 @@ class Jellyfin(_IMediaClient):
             return []
         req_url = "%sUsers" % self._host
         try:
-            res = RequestUtils().get_res(req_url, params={"api_key": self._apikey})
+            res = self._request().get_res(req_url)
             if not res or res.status_code != 200:
                 return []
             return [
@@ -115,9 +137,9 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey:
             return None
-        req_url = "%sUsers?api_key=%s" % (self._host, self._apikey)
+        req_url = self._host + "Users"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url)
             if res:
                 users = res.json()
                 for user in users:
@@ -136,10 +158,10 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey:
             return []
-        req_url = "%sSystem/ActivityLog/Entries?api_key=%s&Limit=%s" % (self._host, self._apikey, num)
+        req_url = self._host + "System/ActivityLog/Entries"
         ret_array = []
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url, params={"Limit": num})
             if res:
                 ret_json = res.json()
                 items = ret_json.get('Items')
@@ -173,9 +195,9 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey:
             return None
-        req_url = "%sItems/Counts?api_key=%s" % (self._host, self._apikey)
+        req_url = self._host + "Items/Counts"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url)
             if res:
                 return res.json()
             else:
@@ -192,10 +214,10 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey or not self._user:
             return None
-        req_url = "%sUsers/%s/Items?api_key=%s&searchTerm=%s&IncludeItemTypes=Series&Limit=10&Recursive=true" % (
-            self._host, self._user, self._apikey, name)
+        req_url = f"{self._host}Users/{self._user}/Items"
+        params = {"searchTerm": name, "IncludeItemTypes": "Series", "Limit": 10, "Recursive": "true"}
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url, params=params)
             if res:
                 res_items = res.json().get("Items")
                 if res_items:
@@ -222,10 +244,9 @@ class Jellyfin(_IMediaClient):
             return "", ""
         if not season:
             season = 1
-        req_url = "%sShows/%s/Seasons?api_key=%s&userId=%s" % (
-            self._host, series_id, self._apikey, self._user)
+        req_url = f"{self._host}Shows/{series_id}/Seasons"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url, params={"userId": self._user})
             if res:
                 res_items = res.json().get("Items")
                 if res_items:
@@ -247,10 +268,10 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey or not self._user:
             return None
-        req_url = "%sUsers/%s/Items?api_key=%s&searchTerm=%s&IncludeItemTypes=Movie&Limit=10&Recursive=true" % (
-            self._host, self._user, self._apikey, title)
+        req_url = f"{self._host}Users/{self._user}/Items"
+        params = {"searchTerm": title, "IncludeItemTypes": "Movie", "Limit": 10, "Recursive": "true"}
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url, params=params)
             if res:
                 res_items = res.json().get("Items")
                 if res_items:
@@ -289,10 +310,10 @@ class Jellyfin(_IMediaClient):
         if tmdb_id and item_tmdbid:
             if str(tmdb_id) != str(item_tmdbid):
                 return []
-        req_url = "%sShows/%s/Episodes?seasonId=%s&&userId=%s&isMissing=false&api_key=%s" % (
-            self._host, series_id, season_id, self._user, self._apikey)
+        req_url = f"{self._host}Shows/{series_id}/Episodes"
+        params = {"seasonId": season_id, "userId": self._user, "isMissing": "false"}
         try:
-            res_json = RequestUtils().get_res(req_url)
+            res_json = self._request().get_res(req_url, params=params)
             if res_json:
                 res_items = res_json.json().get("Items")
                 exists_episodes = []
@@ -330,9 +351,9 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey:
             return None
-        req_url = "%sItems/%s/RemoteImages?api_key=%s" % (self._host, item_id, self._apikey)
+        req_url = f"{self._host}Items/{item_id}/RemoteImages"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url)
             if res:
                 images = res.json().get("Images")
                 for image in images:
@@ -353,9 +374,9 @@ class Jellyfin(_IMediaClient):
         """
         if not self._host or not self._apikey:
             return False
-        req_url = "%sLibrary/Refresh?api_key=%s" % (self._host, self._apikey)
+        req_url = self._host + "Library/Refresh"
         try:
-            res = RequestUtils().post_res(req_url)
+            res = self._request().post_res(req_url)
             if res:
                 return True
             else:
@@ -396,10 +417,9 @@ class Jellyfin(_IMediaClient):
             return {}
         if not self._host or not self._apikey:
             return {}
-        req_url = "%sUsers/%s/Items/%s?api_key=%s" % (
-            self._host, self._user, itemid, self._apikey)
+        req_url = f"{self._host}Users/{self._user}/Items/{itemid}"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url)
             if res and res.status_code == 200:
                 return res.json()
         except Exception as e:
@@ -414,9 +434,9 @@ class Jellyfin(_IMediaClient):
             yield {}
         if not self._host or not self._apikey:
             yield {}
-        req_url = "%sUsers/%s/Items?parentId=%s&api_key=%s" % (self._host, self._user, parent, self._apikey)
+        req_url = f"{self._host}Users/{self._user}/Items"
         try:
-            res = RequestUtils().get_res(req_url)
+            res = self._request().get_res(req_url, params={"parentId": parent})
             if res and res.status_code == 200:
                 results = res.json().get("Items") or []
                 for result in results:
@@ -454,11 +474,9 @@ class Jellyfin(_IMediaClient):
             raise ValueError("Jellyfin推荐用户ID无效")
         base_path = "Users/%s/Items" % user_id if user_id else "Items"
         params = {
-            "api_key": self._apikey,
             "Recursive": True,
             "IncludeItemTypes": "Movie",
-            "Fields": "Overview,CommunityRating,CriticRating,DateCreated,Genres,"
-                      "ProviderIds,ProductionYear,OriginalTitle,RunTimeTicks",
+            "Fields": "Overview,DateCreated,Genres,ProviderIds,OriginalTitle",
             "EnableImages": False,
             "EnableUserData": bool(user_id),
             "EnableTotalRecordCount": False
@@ -467,13 +485,12 @@ class Jellyfin(_IMediaClient):
         history = []
         if user_id:
             history_params = {
-                "api_key": self._apikey,
                 "Recursive": True,
                 "IncludeItemTypes": "Movie",
                 "Filters": "IsPlayed",
                 "SortBy": "DatePlayed",
                 "SortOrder": "Descending",
-                "Fields": "Genres,ProviderIds,ProductionYear",
+                "Fields": "Genres,ProviderIds",
                 "EnableImages": False,
                 "EnableUserData": True,
                 "EnableTotalRecordCount": False,
@@ -487,7 +504,7 @@ class Jellyfin(_IMediaClient):
 
     def __get_recommendation_items(self, path, params):
         req_url = "%s%s" % (self._host, path)
-        res = RequestUtils().get_res(req_url, params=params)
+        res = self._request().get_res(req_url, params=params)
         if res is None or res.status_code != 200:
             status_code = res.status_code if res is not None else "无响应"
             raise RuntimeError("Jellyfin推荐数据查询失败，HTTP状态：%s" % status_code)

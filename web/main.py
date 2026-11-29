@@ -27,6 +27,7 @@ from app.helper import SecurityHelper, MetaHelper, ChromeHelper, ThreadHelper
 from app.indexer import Indexer
 from app.media.meta import MetaInfo
 from app.mediaserver import WebhookEvent
+from app.mediaserver.client.jellyfin import Jellyfin
 from app.message import Message
 from app.rsschecker import RssChecker
 from app.sites import Sites
@@ -44,7 +45,7 @@ from web.backend.user import User
 from web.backend.wallpaper import get_login_wallpaper
 from web.backend.web_utils import WebUtils
 from web.mobile_ws import register_mobile_websocket
-from web.security import require_auth
+from web.security import require_auth, login_required as api_login_required
 
 # 配置文件锁
 ConfigLock = Lock()
@@ -62,6 +63,22 @@ Compress(App)
 LoginManager = LoginManager()
 LoginManager.login_view = "login"
 LoginManager.init_app(App)
+
+
+def session_or_api_login_required(func):
+    """
+    Allow browser sessions and mobile API credentials to share selected routes.
+    """
+    api_protected = api_login_required(func)
+
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        if current_user.is_authenticated:
+            return func(*args, **kwargs)
+        return api_protected(*args, **kwargs)
+
+    return wrapper
+
 
 # API注册
 App.register_blueprint(apiv1_bp, url_prefix="/api/v1")
@@ -118,7 +135,7 @@ def tmdb_image():
 
 
 @App.route('/mediaserver/image', methods=['GET'])
-@login_required
+@session_or_api_login_required
 def mediaserver_image():
     item_id = str(request.args.get("item_id") or "").strip()
     image_type = str(request.args.get("image_type") or "Primary").strip()
@@ -147,13 +164,18 @@ def mediaserver_image():
         item_id,
         image_type
     )
-    res = RequestUtils(timeout=10).get_res(
+    image_params = {
+        "maxWidth": 780 if image_type == "Primary" else 1600,
+        "quality": 88
+    }
+    image_headers = None
+    if server_type == "jellyfin":
+        image_headers = Jellyfin.auth_headers(api_key)
+    else:
+        image_params["api_key"] = api_key
+    res = RequestUtils(timeout=10, headers=image_headers).get_res(
         url=target,
-        params={
-            "api_key": api_key,
-            "maxWidth": 780 if image_type == "Primary" else 1600,
-            "quality": 88
-        }
+        params=image_params
     )
     if not res or res.status_code != 200 or not res.content:
         return make_response("", 404)

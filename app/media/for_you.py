@@ -351,6 +351,8 @@ class ForYouService:
                      or "",
             "year": item.get("year") or "",
             "overview": item.get("overview") or "",
+            "genres": item.get("genres") or [],
+            "runtime_minutes": self.__runtime_minutes(item),
             "image": "/mediaserver/image?item_id=%s&image_type=Primary"
                      % item_id,
             "backdrop": "",
@@ -407,6 +409,8 @@ class ForYouService:
                 "title": title,
                 "year": item.get("year") or "",
                 "overview": item.get("overview") or "",
+                "genres": (local or {}).get("genres") or [],
+                "runtime_minutes": self.__runtime_minutes(local or {}),
                 "image": self.__image_proxy(item.get("image")),
                 "backdrop": self.__image_proxy(item.get("backdrop")),
                 "rating": (item.get("ratings") or [None])[0],
@@ -507,6 +511,14 @@ class ForYouService:
         if not position or not runtime:
             return 0
         return round(min(position / runtime * 100.0, 99.0), 1)
+
+    @staticmethod
+    def __runtime_minutes(item):
+        try:
+            runtime_ticks = int((item or {}).get("runtime_ticks") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return 0
+        return max(0, round(runtime_ticks / 600_000_000))
 
     @staticmethod
     def __local_key(item):

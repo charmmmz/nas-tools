@@ -57,18 +57,16 @@
               <button type="button" class="btn btn-light" id="library-featured-detail">
                 查看详情
               </button>
-              <div class="btn-group library-featured-emby-control d-none"
+              <div class="library-featured-media-server-control d-none"
                    id="library-featured-media-server-control"
                    role="group"
-                   aria-label="Emby 操作">
+                   aria-label="媒体服务器操作">
                 <a class="btn btn-outline-light"
                    id="library-featured-media-server"
                    target="_blank"
                    rel="noopener noreferrer">
-                  <img src="../static/img/emby.png"
-                       class="library-featured-media-server-logo"
-                       alt="">
-                  在 Emby 中打开
+                  <img class="library-featured-media-server-logo" alt="">
+                  <span class="library-featured-media-server-label">打开影片</span>
                 </a>
                 <button type="button"
                         class="btn btn-outline-light btn-icon"
@@ -576,40 +574,33 @@
     const mediaServerButton = $("#library-featured-media-server");
     const mediaServerControl = $("#library-featured-media-server-control");
     const continueButton = $("#library-featured-add-continue");
-    if (data.media_server === "emby" && data.media_server_url) {
-      mediaServerButton
-        .attr("href", data.media_server_url);
-      mediaServerControl.removeClass("d-none");
+    const canOpen = updateLibraryMediaServerLink(mediaServerControl, mediaServerButton, data);
+    const canAddToContinue = canOpen && data.media_server === "emby";
+    mediaServerControl.toggleClass("btn-group", canAddToContinue);
+    continueButton.toggleClass("d-none", !canAddToContinue).off("click");
+    if (canAddToContinue) {
       set_library_featured_continue_state(
         Number(data.playback_position_ticks || 0) > 0
       );
-      continueButton
-        .off("click")
-        .on("click", function () {
-          const button = $(this);
-          button.prop("disabled", true);
-          button.find("span").text("…");
-          ajax_post(
-            "add_library_featured_to_continue",
-            {item_id: data.id},
-            function (result) {
-              if (result.code === 0) {
-                set_library_featured_continue_state(true);
-                return;
-              }
-              set_library_featured_continue_state(false);
-              show_fail_modal(result.msg || "加入继续播放失败");
-            },
-            true,
-            false
-          );
-        });
-    } else {
-      mediaServerButton
-        .removeAttr("href");
-      mediaServerControl.addClass("d-none");
-      continueButton
-        .off("click");
+      continueButton.on("click", function () {
+        const button = $(this);
+        button.prop("disabled", true);
+        button.find("span").text("…");
+        ajax_post(
+          "add_library_featured_to_continue",
+          {item_id: data.id},
+          function (result) {
+            if (result.code === 0) {
+              set_library_featured_continue_state(true);
+              return;
+            }
+            set_library_featured_continue_state(false);
+            show_fail_modal(result.msg || "加入继续播放失败");
+          },
+          true,
+          false
+        );
+      });
     }
     $("#library-featured-next")
       .prop("disabled", Number(ret.total || 0) <= 1)

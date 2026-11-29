@@ -217,6 +217,14 @@ class ForYouServiceTest(TestCase):
             sections["top_picks"]["items"][0]["image"],
             "/mediaserver/image?item_id=2&image_type=Primary"
         )
+        self.assertEqual(
+            sections["top_picks"]["items"][0]["genres"],
+            ["Crime"]
+        )
+        self.assertEqual(
+            sections["top_picks"]["items"][0]["runtime_minutes"],
+            120
+        )
 
     def test_hidden_item_is_removed_from_all_sections(self):
         service, _ = self.service(hidden={"local:2", "tmdb:900"})
@@ -342,5 +350,7 @@ class ForYouWebContractTest(TestCase):
         self.assertIn('class="for-you-card-poster" data-for-you-action="detail"', template)
         self.assertNotIn('data-for-you-action="detail">详情</button>', template)
         self.assertIn("rating-imdb.svg", template)
-        self.assertIn("for-you-card-action is-icon is-emby", template)
+        self.assertIn("for-you-card-action is-icon is-media-server", template)
+        self.assertIn("libraryMediaServerBrand(item.media_server)", template)
+        self.assertIn("updateLibraryMediaServerLink(mediaControl, mediaButton, data)", template)
         self.assertIn('aria-label="不感兴趣"', template)

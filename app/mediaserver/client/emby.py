@@ -1,7 +1,7 @@
 import datetime
 import os
 import re
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode
 
 import log
 from config import Config
@@ -59,7 +59,7 @@ class Emby(_IMediaClient):
         if not item_id:
             return ""
         web_host = (self._client_config or {}).get("web_host") or self._host
-        web_base = self.__normalize_web_host(web_host)
+        web_base = self._normalize_web_host(web_host)
         if not web_base:
             return ""
         query = {"id": item_id}
@@ -229,32 +229,6 @@ class Emby(_IMediaClient):
         except Exception as err:
             log.warn("【Emby】读取服务器ID失败：%s" % err)
         return self._server_id or ""
-
-    @staticmethod
-    def __normalize_web_host(value):
-        value = str(value or "").strip()
-        if not value:
-            return ""
-        if not value.startswith(("http://", "https://")):
-            value = "http://" + value
-        parsed = urlsplit(value)
-        if parsed.scheme not in ("http", "https") \
-                or not parsed.netloc \
-                or parsed.username \
-                or parsed.password:
-            return ""
-        path = parsed.path.rstrip("/")
-        for suffix in ("/web/index.html", "/web"):
-            if path.endswith(suffix):
-                path = path[:-len(suffix)]
-                break
-        return urlunsplit((
-            parsed.scheme,
-            parsed.netloc,
-            path.rstrip("/"),
-            "",
-            ""
-        )).rstrip("/")
 
     def __get_emby_librarys(self):
         """

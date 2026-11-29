@@ -508,13 +508,42 @@ class JellyfinFamilyRecommendationAdapterTest(TestCase):
         client._apikey = "key"
 
         with patch("app.mediaserver.client.jellyfin.RequestUtils",
-                   return_value=request):
+                   return_value=request) as request_utils:
             result = client.get_library_recommendation_data()
 
+        authorization = request_utils.call_args.kwargs["headers"]["Authorization"]
+        self.assertTrue(authorization.startswith('MediaBrowser '))
+        self.assertIn('Token="key"', authorization)
         self.assertEqual(len(result["candidates"]), 1)
         self.assertEqual(result["history"], [])
         self.assertEqual(request.calls[0][0], "http://jellyfin/Items")
+        self.assertNotIn("api_key", request.calls[0][1])
         self.assertFalse(request.calls[0][1]["EnableUserData"])
+        self.assertEqual(
+            set(request.calls[0][1]["Fields"].split(",")),
+            {"Overview", "DateCreated", "Genres", "ProviderIds", "OriginalTitle"}
+        )
+        self.assertEqual(result["candidates"][0]["runtime_ticks"], 72000000000)
+        self.assertEqual(result["candidates"][0]["community_rating"], 8.2)
+
+    def test_jellyfin_builds_browser_link_using_external_address_or_server(self):
+        client = Jellyfin.__new__(Jellyfin)
+        client._host = "http://jellyfin:8096/"
+        client._client_config = {
+            "web_host": "https://media.example.com/jellyfin/web/index.html?api_key=secret#/home"
+        }
+
+        self.assertEqual(
+            client.get_web_item_url("movie-1"),
+            "https://media.example.com/jellyfin/web/index.html#/details?id=movie-1"
+        )
+        client._client_config = {}
+        self.assertEqual(
+            client.get_web_item_url("movie-1"),
+            "http://jellyfin:8096/web/index.html#/details?id=movie-1"
+        )
+        client._client_config = {"web_host": "https://user:secret@media.example.com"}
+        self.assertEqual(client.get_web_item_url("movie-1"), "")
 
     def test_recommendation_user_id_rejects_path_characters(self):
         client = Emby.__new__(Emby)
@@ -646,6 +675,7 @@ class LibraryFeaturedUiContractTest(TestCase):
 
     def test_index_loads_featured_movie_without_blocking_page_render(self):
         source = (self.root / "web/templates/index.html").read_text()
+        utilities = (self.root / "web/static/js/util.js").read_text()
         styles = (
             self.root / "web/static/css/library-featured.css"
         ).read_text()
@@ -689,20 +719,21 @@ class LibraryFeaturedUiContractTest(TestCase):
         self.assertIn(".library-featured-transition-layer.is-active.is-fading", styles)
         self.assertIn("@keyframes library-featured-content-in", styles)
         self.assertIn('id="library-featured-media-server"', source)
-        self.assertIn("data.media_server_url", source)
-        self.assertIn("在 Emby 中打开", source)
+        self.assertIn("updateLibraryMediaServerLink(mediaServerControl, mediaServerButton, data)", source)
+        self.assertIn('name: "Jellyfin", logo: "../static/img/jellyfin.png"', utilities)
+        self.assertIn('const canAddToContinue = canOpen && data.media_server === "emby"', source)
         self.assertIn(
             'id="library-featured-media-server-control"',
             source
         )
         self.assertIn(
-            "btn-group library-featured-emby-control",
+            "library-featured-media-server-control d-none",
             source
         )
         self.assertIn('id="library-featured-add-continue"', source)
         self.assertIn('"add_library_featured_to_continue"', source)
         self.assertIn("set_library_featured_continue_state", source)
-        self.assertIn(".library-featured-emby-control", styles)
+        self.assertIn(".library-featured-media-server-control", styles)
         self.assertIn(".library-featured.is-switching", styles)
         self.assertIn(".library-featured-rating-link:hover", styles)
         self.assertIn(".library-featured-media-server-logo", styles)

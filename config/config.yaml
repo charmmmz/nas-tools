@@ -107,6 +107,8 @@ emby:
 jellyfin:
   # 【Jellyfin服务器IP地址和端口】：注意区分http和https，http时可以不加http://，https时必须加https://
   host: http://127.0.0.1:8096
+  # 【Jellyfin Web外部地址】：留空时使用服务器地址
+  web_host:
   # 【Jellyfin ApiKey】：在Jellyfin设置->高级->API密钥处生成
   api_key:
 

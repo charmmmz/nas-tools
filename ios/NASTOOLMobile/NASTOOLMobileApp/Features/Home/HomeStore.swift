@@ -22,6 +22,26 @@ protocol HomeFeaturedAPI: Sendable {
 
 extension NastoolAPIClient: HomeFeaturedAPI {}
 
+protocol ForYouAPI: Sendable {
+    func fetchForYou(limit: Int) async throws -> ForYouResponse
+    func hideForYouItem(
+        itemKey: String,
+        section: String
+    ) async throws -> ForYouFeedbackResponse
+    func undoForYouFeedback(token: String) async throws -> NastoolCommandResponse
+    func addForYouItemToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse
+}
+
+extension NastoolAPIClient: ForYouAPI {}
+
+protocol AuthenticatedImageAPI: Sendable {
+    func fetchAuthenticatedImage(from url: URL) async throws -> Data
+}
+
+extension NastoolAPIClient: AuthenticatedImageAPI {}
+
 protocol HomeDetailAPI: Sendable {
     func fetchHomeMediaDetail(tmdbID: String, mediaType: String) async throws -> HomeMediaDetailResponse
     func searchKeyword(
@@ -105,6 +125,548 @@ extension LibraryFeaturedMovie {
             isFavorite: true,
             rssID: nil
         )
+    }
+}
+
+extension ForYouItem {
+    var mediaDetailItem: MediaDetailItem? {
+        guard let tmdbID = tmdbID.nilIfEmpty else {
+            return nil
+        }
+        return MediaDetailItem(
+            tmdbID: tmdbID,
+            mediaType: "MOV",
+            title: title,
+            year: year,
+            posterPath: imagePath,
+            backdropPath: backdropPath,
+            overview: overview,
+            voteText: rating?.displayText.nilIfEmpty,
+            ratings: rating.map { [$0] } ?? [],
+            isFavorite: local,
+            rssID: nil
+        )
+    }
+}
+
+struct ForYouDeckCard: Equatable, Hashable, Identifiable {
+    let item: ForYouItem
+    let sectionID: String
+    let sectionTitle: String
+
+    var id: String { "\(sectionID):\(item.key)" }
+}
+
+enum ForYouDeckBuilder {
+    static func cards(
+        from sections: [ForYouSection],
+        date: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> [ForYouDeckCard] {
+        let preferredSections = sections.filter { $0.id != "continue" }
+        var seenKeys = Set<String>()
+        let cards = preferredSections.flatMap { section in
+            section.items.compactMap { item -> ForYouDeckCard? in
+                guard item.local,
+                      !item.itemID.isEmpty,
+                      seenKeys.insert(item.key).inserted else {
+                    return nil
+                }
+                return ForYouDeckCard(
+                    item: item,
+                    sectionID: section.id,
+                    sectionTitle: section.title
+                )
+            }
+        }
+
+        let components = calendar.dateComponents(
+            [.year, .month, .day],
+            from: date
+        )
+        let dayKey = [
+            components.year ?? 0,
+            components.month ?? 0,
+            components.day ?? 0
+        ]
+        .map(String.init)
+        .joined(separator: "-")
+
+        return cards.sorted { lhs, rhs in
+            let leftScore = stableScore(for: "\(dayKey)|\(lhs.item.key)")
+            let rightScore = stableScore(for: "\(dayKey)|\(rhs.item.key)")
+            if leftScore == rightScore {
+                return lhs.id < rhs.id
+            }
+            return leftScore < rightScore
+        }
+    }
+
+    private static func stableScore(for value: String) -> UInt64 {
+        value.utf8.reduce(14_695_981_039_346_656_037) { hash, byte in
+            (hash ^ UInt64(byte)) &* 1_099_511_628_211
+        }
+    }
+}
+
+enum ForYouDrawDuration: String, CaseIterable, Identifiable {
+    case any
+    case short
+    case standard
+    case long
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any:
+            "不限"
+        case .short:
+            "轻松一部"
+        case .standard:
+            "标准片长"
+        case .long:
+            "沉浸长片"
+        }
+    }
+
+    func matches(runtimeMinutes: Int) -> Bool {
+        guard runtimeMinutes > 0 else {
+            return false
+        }
+        switch self {
+        case .any:
+            return true
+        case .short:
+            return runtimeMinutes < 105
+        case .standard:
+            return (105...145).contains(runtimeMinutes)
+        case .long:
+            return runtimeMinutes > 145
+        }
+    }
+}
+
+enum ForYouDrawGenre: String, CaseIterable, Identifiable {
+    case any
+    case action
+    case suspense
+    case scienceFiction
+    case comedy
+    case drama
+    case animation
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .any:
+            "不限"
+        case .action:
+            "动作冒险"
+        case .suspense:
+            "悬疑犯罪"
+        case .scienceFiction:
+            "科幻奇幻"
+        case .comedy:
+            "喜剧"
+        case .drama:
+            "剧情爱情"
+        case .animation:
+            "动画"
+        }
+    }
+
+    fileprivate var keywords: Set<String> {
+        switch self {
+        case .any:
+            []
+        case .action:
+            ["action", "adventure", "动作", "冒险"]
+        case .suspense:
+            ["thriller", "mystery", "crime", "悬疑", "惊悚", "犯罪"]
+        case .scienceFiction:
+            [
+                "science fiction",
+                "sci-fi",
+                "fantasy",
+                "科幻",
+                "奇幻"
+            ]
+        case .comedy:
+            ["comedy", "喜剧"]
+        case .drama:
+            ["drama", "romance", "剧情", "爱情"]
+        case .animation:
+            ["animation", "动画"]
+        }
+    }
+}
+
+enum ForYouDrawMood: String, CaseIterable, Identifiable {
+    case anything
+    case relax
+    case exciting
+    case thoughtful
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .anything:
+            "随缘"
+        case .relax:
+            "放松一下"
+        case .exciting:
+            "来点刺激"
+        case .thoughtful:
+            "烧脑一点"
+        }
+    }
+
+    fileprivate var keywords: Set<String> {
+        switch self {
+        case .anything:
+            []
+        case .relax:
+            [
+                "comedy",
+                "family",
+                "animation",
+                "romance",
+                "喜剧",
+                "家庭",
+                "动画",
+                "爱情"
+            ]
+        case .exciting:
+            [
+                "action",
+                "adventure",
+                "thriller",
+                "horror",
+                "动作",
+                "冒险",
+                "惊悚",
+                "恐怖"
+            ]
+        case .thoughtful:
+            [
+                "mystery",
+                "crime",
+                "science fiction",
+                "documentary",
+                "悬疑",
+                "犯罪",
+                "科幻",
+                "纪录"
+            ]
+        }
+    }
+}
+
+struct ForYouDrawPreferences: Equatable {
+    var duration: ForYouDrawDuration = .any
+    var genre: ForYouDrawGenre = .any
+    var mood: ForYouDrawMood = .anything
+}
+
+enum ForYouDrawBuilder {
+    static func draw(
+        from cards: [ForYouDeckCard],
+        preferences: ForYouDrawPreferences,
+        seed: Int,
+        count: Int = 3
+    ) -> [ForYouDeckCard] {
+        let eligibleCards: [ForYouDeckCard]
+        if preferences.genre.keywords.isEmpty {
+            eligibleCards = cards
+        } else {
+            eligibleCards = cards.filter {
+                matchesSelectedGenre($0, genre: preferences.genre)
+            }
+        }
+
+        return eligibleCards
+            .map { card in
+                (
+                    card: card,
+                    preferenceScore: preferenceScore(
+                        card,
+                        preferences: preferences
+                    ),
+                    shuffleScore: stableScore(
+                        for: "\(seed)|\(card.id)"
+                    )
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.preferenceScore != rhs.preferenceScore {
+                    return lhs.preferenceScore > rhs.preferenceScore
+                }
+                if lhs.shuffleScore != rhs.shuffleScore {
+                    return lhs.shuffleScore < rhs.shuffleScore
+                }
+                return lhs.card.id < rhs.card.id
+            }
+            .prefix(max(0, count))
+            .map(\.card)
+    }
+
+    private static func preferenceScore(
+        _ card: ForYouDeckCard,
+        preferences: ForYouDrawPreferences
+    ) -> Int {
+        var score = 0
+        if preferences.duration != .any,
+           preferences.duration.matches(
+               runtimeMinutes: card.item.runtimeMinutes
+           ) {
+            score += 8
+        }
+        if !preferences.mood.keywords.isEmpty,
+           !normalizedGenres(for: card).isDisjoint(
+               with: preferences.mood.keywords
+           ) {
+            score += 4
+        }
+        return score
+    }
+
+    private static func matchesSelectedGenre(
+        _ card: ForYouDeckCard,
+        genre: ForYouDrawGenre
+    ) -> Bool {
+        !normalizedGenres(for: card).isDisjoint(with: genre.keywords)
+    }
+
+    private static func normalizedGenres(
+        for card: ForYouDeckCard
+    ) -> Set<String> {
+        Set(
+            card.item.genres.map {
+                $0.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                ).lowercased()
+            }
+        )
+    }
+
+    private static func stableScore(for value: String) -> UInt64 {
+        value.utf8.reduce(14_695_981_039_346_656_037) { hash, byte in
+            (hash ^ UInt64(byte)) &* 1_099_511_628_211
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class ForYouStore {
+    private struct HiddenCard {
+        let card: ForYouDeckCard
+        let index: Int
+        let undoToken: String
+    }
+
+    private let api: ForYouAPI
+    private var didAttemptInitialLoad = false
+    private var hiddenCard: HiddenCard?
+    private var continueWatchingItemIDs = Set<String>()
+
+    private(set) var cards: [ForYouDeckCard] = []
+    private(set) var currentIndex = 0
+    private(set) var personalized = false
+    private(set) var isLoading = true
+    private(set) var isSendingFeedback = false
+    private(set) var isAddingToContinue = false
+    private(set) var errorMessage: String?
+    private(set) var statusMessage: String?
+
+    init(api: ForYouAPI) {
+        self.api = api
+    }
+
+    var currentCard: ForYouDeckCard? {
+        guard cards.indices.contains(currentIndex) else {
+            return nil
+        }
+        return cards[currentIndex]
+    }
+
+    var canAdvance: Bool {
+        cards.count > 1 && !isLoading
+    }
+
+    var canUndoFeedback: Bool {
+        hiddenCard != nil && !isSendingFeedback
+    }
+
+    var isCurrentInContinueWatching: Bool {
+        guard let item = currentCard?.item else {
+            return false
+        }
+        return item.playbackPositionTicks > 0
+            || continueWatchingItemIDs.contains(item.itemID)
+    }
+
+    func loadIfNeeded() async {
+        guard !didAttemptInitialLoad else {
+            return
+        }
+        didAttemptInitialLoad = true
+        await load()
+    }
+
+    func reload() async {
+        didAttemptInitialLoad = true
+        await load()
+    }
+
+    func advance() {
+        guard canAdvance else {
+            return
+        }
+        currentIndex = (currentIndex + 1) % cards.count
+        statusMessage = nil
+    }
+
+    func hideCurrent() async {
+        guard let card = currentCard, !isSendingFeedback else {
+            return
+        }
+        isSendingFeedback = true
+        defer {
+            isSendingFeedback = false
+        }
+        do {
+            let response = try await api.hideForYouItem(
+                itemKey: card.item.key,
+                section: card.sectionID
+            )
+            guard response.code == 0,
+                  let undoToken = response.data.undoToken?.nilIfEmpty else {
+                errorMessage = response.message ?? "无法提交不感兴趣反馈。"
+                return
+            }
+
+            let removedIndex = currentIndex
+            hiddenCard = HiddenCard(
+                card: card,
+                index: removedIndex,
+                undoToken: undoToken
+            )
+            cards.remove(at: removedIndex)
+            if cards.isEmpty {
+                currentIndex = 0
+            } else if currentIndex >= cards.count {
+                currentIndex = 0
+            }
+            statusMessage = "已减少此类推荐"
+            errorMessage = nil
+        } catch {
+            if error is CancellationError {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func undoLastFeedback() async {
+        guard let hiddenCard, !isSendingFeedback else {
+            return
+        }
+        isSendingFeedback = true
+        defer {
+            isSendingFeedback = false
+        }
+        do {
+            let response = try await api.undoForYouFeedback(
+                token: hiddenCard.undoToken
+            )
+            guard response.isSuccess else {
+                errorMessage = response.message
+                    ?? response.msg
+                    ?? response.retmsg
+                    ?? "无法撤销反馈。"
+                return
+            }
+
+            let insertionIndex = min(hiddenCard.index, cards.count)
+            cards.insert(hiddenCard.card, at: insertionIndex)
+            currentIndex = insertionIndex
+            self.hiddenCard = nil
+            statusMessage = "已撤销"
+            errorMessage = nil
+        } catch {
+            if error is CancellationError {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func addCurrentToContinueWatching() async {
+        guard let item = currentCard?.item,
+              !item.itemID.isEmpty,
+              !isAddingToContinue,
+              !isCurrentInContinueWatching else {
+            return
+        }
+        isAddingToContinue = true
+        defer {
+            isAddingToContinue = false
+        }
+        do {
+            let response = try await api.addForYouItemToContinue(
+                itemID: item.itemID
+            )
+            guard response.isSuccess else {
+                errorMessage = response.message
+                    ?? response.msg
+                    ?? response.retmsg
+                    ?? "无法加入继续播放。"
+                return
+            }
+            continueWatchingItemIDs.insert(item.itemID)
+            statusMessage = "已加入继续播放"
+            errorMessage = nil
+        } catch {
+            if error is CancellationError {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func load() async {
+        guard !isLoading || cards.isEmpty else {
+            return
+        }
+        isLoading = true
+        defer {
+            isLoading = false
+        }
+        do {
+            let response = try await api.fetchForYou(limit: 20)
+            guard response.code == 0 else {
+                errorMessage = response.message ?? "为你推荐加载失败。"
+                return
+            }
+            personalized = response.data.personalized
+            cards = ForYouDeckBuilder.cards(from: response.data.sections)
+            currentIndex = 0
+            hiddenCard = nil
+            statusMessage = nil
+            errorMessage = nil
+        } catch {
+            if error is CancellationError {
+                return
+            }
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

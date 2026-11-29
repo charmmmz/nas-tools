@@ -105,6 +105,28 @@ final class NastoolModelDecodingTests: XCTestCase {
         XCTAssertEqual(resolvedURL?.absoluteString, posterURL)
     }
 
+    func testHomeImageResolverPreservesMediaServerQuery() throws {
+        let baseURL = try XCTUnwrap(
+            URL(string: "https://nas.example.com/nastool")
+        )
+        let imagePath =
+            "/mediaserver/image?item_id=movie-1&image_type=Primary"
+
+        let resolvedURL = try XCTUnwrap(
+            HomeImageURLResolver.resolvedURL(
+                path: imagePath,
+                baseURL: baseURL
+            )
+        )
+
+        XCTAssertEqual(
+            resolvedURL.absoluteString,
+            "https://nas.example.com/mediaserver/image?" +
+                "item_id=movie-1&image_type=Primary"
+        )
+        XCTAssertFalse(resolvedURL.path.contains("%3F"))
+    }
+
     func testDownloadingResponseDecodesApiActionWrappedResult() throws {
         let data = Data("""
         {

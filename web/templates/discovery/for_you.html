@@ -44,18 +44,16 @@
             <button type="button" class="btn btn-light" id="for-you-featured-detail">
               查看详情
             </button>
-            <div class="btn-group library-featured-emby-control d-none"
+            <div class="library-featured-media-server-control d-none"
                  id="for-you-featured-media-server-control"
                  role="group"
-                 aria-label="Emby 操作">
+                 aria-label="媒体服务器操作">
               <a class="btn btn-outline-light"
                  id="for-you-featured-media-server"
                  target="_blank"
                  rel="noopener noreferrer">
-                <img src="../static/img/emby.png"
-                     class="library-featured-media-server-logo"
-                     alt="">
-                在 Emby 中打开
+                <img class="library-featured-media-server-logo" alt="">
+                <span class="library-featured-media-server-label">打开影片</span>
               </a>
               <button type="button"
                       class="btn btn-outline-light btn-icon"
@@ -342,14 +340,16 @@
     const mediaControl = $("#for-you-featured-media-server-control");
     const mediaButton = $("#for-you-featured-media-server");
     const continueButton = $("#for-you-featured-add-continue");
-    if (data.media_server === "emby" && data.media_server_url) {
-      mediaControl.removeClass("d-none");
-      mediaButton.attr("href", data.media_server_url);
+    const canOpen = updateLibraryMediaServerLink(mediaControl, mediaButton, data);
+    const canAddToContinue = canOpen && data.media_server === "emby";
+    mediaControl.toggleClass("btn-group", canAddToContinue);
+    continueButton.toggleClass("d-none", !canAddToContinue).off("click");
+    if (canAddToContinue) {
       for_you_set_continue_state(
         continueButton,
         Number(data.playback_position_ticks || 0) > 0
       );
-      continueButton.off("click").on("click", function () {
+      continueButton.on("click", function () {
         const button = this;
         $(button).prop("disabled", true).find("span").text("…");
         ajax_post("add_library_featured_to_continue", {item_id: data.id}, function (result) {
@@ -361,10 +361,6 @@
           show_fail_modal(result.msg || "加入继续播放失败");
         }, true, false);
       });
-    } else {
-      mediaControl.addClass("d-none");
-      mediaButton.removeAttr("href");
-      continueButton.off("click");
     }
     $("#for-you-featured-next")
       .prop("disabled", Number(ret.total || 0) <= 1)
@@ -421,14 +417,15 @@
   function for_you_render_card(item, sectionId) {
     const local = Boolean(item.local);
     const progress = Math.max(0, Math.min(Number(item.progress_percent || 0), 100));
-    const openAction = local && item.media_server_url
-      ? `<a class="for-you-card-action is-icon is-emby"
+    const brand = libraryMediaServerBrand(item.media_server);
+    const openAction = local && brand && item.media_server_url
+      ? `<a class="for-you-card-action is-icon is-media-server"
             href="${for_you_escape(item.media_server_url)}"
             target="_blank"
             rel="noopener noreferrer"
-            title="在 Emby 中打开"
-            aria-label="在 Emby 中打开">
-           <img src="../static/img/emby.png" alt="">
+            title="在 ${brand.name} 中打开"
+            aria-label="在 ${brand.name} 中打开">
+           <img src="${brand.logo}" alt="">
          </a>`
       : `<button class="for-you-card-action is-icon"
                  type="button"

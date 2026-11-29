@@ -1,18 +1,22 @@
 import SwiftUI
 import UIKit
 
-typealias HomeViewAPI = HomeAPI & HomeFeaturedAPI & HomeDetailAPI & PlaybackAPI
+typealias HomeViewAPI = HomeAPI & HomeFeaturedAPI & HomeDetailAPI
+    & PlaybackAPI & ForYouAPI & AuthenticatedImageAPI
 
 struct HomeView: View {
     @State private var store: HomeStore
     @State private var featuredStore: HomeFeaturedStore
+    @State private var forYouStore: ForYouStore
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
+    @State private var isShowingForYouDeck = false
     @State private var selectedItem: MediaDetailItem?
     @State private var selectedDetailDetent: PresentationDetent = .medium
     @State private var detailCache = HomeMediaDetailCache()
 
     private let detailAPI: any HomeDetailAPI
+    private let authenticatedImageAPI: any AuthenticatedImageAPI
     private let imageBaseURL: URL?
     let onAmbientPosterPathsChange: ([String]) -> Void
 
@@ -23,8 +27,10 @@ struct HomeView: View {
     ) {
         _store = State(initialValue: HomeStore(api: api))
         _featuredStore = State(initialValue: HomeFeaturedStore(api: api))
+        _forYouStore = State(initialValue: ForYouStore(api: api))
         _playbackStore = State(initialValue: PlaybackStore(api: api))
         self.detailAPI = api
+        self.authenticatedImageAPI = api
         self.imageBaseURL = imageBaseURL
         self.onAmbientPosterPathsChange = onAmbientPosterPathsChange
     }
@@ -51,6 +57,7 @@ struct HomeView: View {
                         isInContinueWatching:
                             featuredStore.isCurrentInContinueWatching,
                         imageBaseURL: imageBaseURL,
+                        imageAPI: authenticatedImageAPI,
                         onShowDetails: { movie in
                             selectedDetailDetent = .medium
                             selectedItem = movie.mediaDetailItem
@@ -72,6 +79,23 @@ struct HomeView: View {
                     )
                     .padding(.horizontal)
                 }
+
+                ForYouDeckTeaser(
+                    cardCount: forYouStore.cards.count,
+                    personalized: forYouStore.personalized,
+                    isLoading: forYouStore.isLoading,
+                    errorMessage: forYouStore.errorMessage,
+                    onActivate: {
+                        if forYouStore.cards.isEmpty {
+                            Task {
+                                await forYouStore.reload()
+                            }
+                        } else {
+                            isShowingForYouDeck = true
+                        }
+                    }
+                )
+                .padding(.horizontal)
 
                 HomeHeader(
                     groupSelection: groupSelection,
@@ -130,6 +154,7 @@ struct HomeView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
@@ -152,6 +177,7 @@ struct HomeView: View {
             await store.loadInitial()
             await playbackStore.load()
             await featuredStore.reloadCurrent()
+            await forYouStore.reload()
         }
         .task {
             await store.loadIfNeeded()
@@ -161,6 +187,9 @@ struct HomeView: View {
         .task {
             await featuredStore.loadIfNeeded()
             reportAmbientPosterPaths()
+        }
+        .task {
+            await forYouStore.loadIfNeeded()
         }
         .onChange(of: store.items) { _, _ in
             reportAmbientPosterPaths()
@@ -186,6 +215,13 @@ struct HomeView: View {
             .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
+        }
+        .fullScreenCover(isPresented: $isShowingForYouDeck) {
+            ForYouDeckView(
+                store: forYouStore,
+                imageAPI: authenticatedImageAPI,
+                imageBaseURL: imageBaseURL
+            )
         }
     }
 
@@ -436,6 +472,7 @@ private struct HomeFeaturedSection: View {
     let isAddingToContinue: Bool
     let isInContinueWatching: Bool
     let imageBaseURL: URL?
+    let imageAPI: any AuthenticatedImageAPI
     let onShowDetails: (LibraryFeaturedMovie) -> Void
     let onOpenMediaServer: (URL) -> Void
     let onAddToContinue: () -> Void
@@ -451,6 +488,7 @@ private struct HomeFeaturedSection: View {
                     isAddingToContinue: isAddingToContinue,
                     isInContinueWatching: isInContinueWatching,
                     imageBaseURL: imageBaseURL,
+                    imageAPI: imageAPI,
                     onShowDetails: {
                         onShowDetails(movie)
                     },
@@ -493,6 +531,7 @@ private struct HomeFeaturedHero: View {
     let isAddingToContinue: Bool
     let isInContinueWatching: Bool
     let imageBaseURL: URL?
+    let imageAPI: any AuthenticatedImageAPI
     let onShowDetails: () -> Void
     let onOpenMediaServer: () -> Void
     let onAddToContinue: () -> Void
@@ -516,10 +555,10 @@ private struct HomeFeaturedHero: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            HomeRemoteImage(
+            HomeAuthenticatedRemoteImage(
                 path: movie.backdropPath ?? movie.posterPath,
                 baseURL: imageBaseURL,
-                contentMode: .fill
+                api: imageAPI
             )
 
             LinearGradient(
@@ -595,44 +634,43 @@ private struct HomeFeaturedHero: View {
                     if movie.mediaServerURL != nil {
                         HStack(spacing: 0) {
                             Button(action: onOpenMediaServer) {
-                                Label(
-                                    "Emby",
-                                    systemImage: "play.rectangle.fill"
-                                )
-                                .padding(.horizontal, 12)
-                                .frame(height: 34)
+                                MediaServerBrandLabel(mediaServer: movie.mediaServer)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 34)
                             }
                             .buttonStyle(.plain)
 
-                            Rectangle()
-                                .fill(.white.opacity(0.34))
-                                .frame(width: 1, height: 20)
+                            if movie.mediaServer == "emby" {
+                                Rectangle()
+                                    .fill(.white.opacity(0.34))
+                                    .frame(width: 1, height: 20)
 
-                            Button(action: onAddToContinue) {
-                                Group {
-                                    if isAddingToContinue {
-                                        ProgressView()
-                                            .tint(.white)
-                                    } else {
-                                        Image(
-                                            systemName: isInContinueWatching
-                                                ? "checkmark"
-                                                : "plus"
-                                        )
+                                Button(action: onAddToContinue) {
+                                    Group {
+                                        if isAddingToContinue {
+                                            ProgressView()
+                                                .tint(.white)
+                                        } else {
+                                            Image(
+                                                systemName: isInContinueWatching
+                                                    ? "checkmark"
+                                                    : "plus"
+                                            )
+                                        }
                                     }
+                                    .frame(width: 38, height: 34)
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(width: 38, height: 34)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .disabled(
+                                    isAddingToContinue || isInContinueWatching
+                                )
+                                .accessibilityLabel(
+                                    isInContinueWatching
+                                        ? "Already in Continue Watching"
+                                        : "Add to Continue Watching"
+                                )
                             }
-                            .buttonStyle(.plain)
-                            .disabled(
-                                isAddingToContinue || isInContinueWatching
-                            )
-                            .accessibilityLabel(
-                                isInContinueWatching
-                                    ? "Already in Continue Watching"
-                                    : "Add to Continue Watching"
-                            )
                         }
                         .foregroundStyle(.white)
                         .background(.black.opacity(0.08))
@@ -711,6 +749,685 @@ private struct HomeFeaturedSkeleton: View {
         .frame(maxWidth: .infinity)
         .frame(height: HomeFeaturedHeroLayout.height)
         .accessibilityHidden(true)
+    }
+}
+
+enum ForYouDeckLayout {
+    static let teaserHeight: CGFloat = 156
+    static let cardAspectRatio: CGFloat = 0.69
+
+    static func cardHeight(availableHeight: CGFloat) -> CGFloat {
+        min(520, max(320, availableHeight - 220))
+    }
+}
+
+private struct ForYouDeckTeaser: View {
+    let cardCount: Int
+    let personalized: Bool
+    let isLoading: Bool
+    let errorMessage: String?
+    let onActivate: () -> Void
+
+    var body: some View {
+        Button(action: onActivate) {
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color.indigo.opacity(0.96),
+                        Color.purple.opacity(0.88),
+                        Color.black.opacity(0.92)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                Circle()
+                    .fill(.white.opacity(0.10))
+                    .frame(width: 180, height: 180)
+                    .blur(radius: 1)
+                    .offset(x: 150, y: -72)
+
+                FilmContactSheetGrid(prominence: 0.38)
+
+                HStack(spacing: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(
+                            personalized ? "为你推荐" : "馆内精选",
+                            systemImage: "sparkles"
+                        )
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.76))
+
+                        Text("今晚抽一部")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(.white)
+
+                        Text(
+                            errorMessage == nil
+                                ? "选好口味，再从三张未知电影卡里挑一张"
+                                : "卡组暂时没有准备好"
+                        )
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.74))
+                            .lineLimit(2)
+
+                        HStack(spacing: 7) {
+                            if isLoading {
+                                ProgressView()
+                                    .tint(.white)
+                                    .controlSize(.small)
+                                Text("正在装入卡组")
+                            } else if cardCount > 0 {
+                                Text("\(cardCount) 张")
+                                Image(systemName: "arrow.right")
+                            } else {
+                                Text("点击重试")
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    ZStack {
+                        ForYouMiniCard(rotation: -9, offset: -16)
+                        ForYouMiniCard(rotation: 8, offset: 15)
+                        ForYouMiniCard(rotation: 0, offset: 0)
+                            .overlay {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "sparkles")
+                                        .font(.title2.weight(.bold))
+                                    Text("?")
+                                        .font(.largeTitle.weight(.black))
+                                }
+                                .foregroundStyle(.white)
+                            }
+                    }
+                    .frame(width: 104, height: 126)
+                }
+                .padding(.horizontal, 20)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: ForYouDeckLayout.teaserHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.22), radius: 16, y: 8)
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityLabel(
+            cardCount > 0
+                ? "今晚抽一部，\(cardCount) 张馆内电影卡"
+                : "今晚抽一部暂不可用，点击重试"
+        )
+    }
+}
+
+private struct ForYouMiniCard: View {
+    let rotation: Double
+    let offset: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [
+                        .white.opacity(0.24),
+                        .white.opacity(0.08)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .frame(width: 78, height: 112)
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(.white.opacity(0.34), lineWidth: 1)
+            }
+            .rotationEffect(.degrees(rotation))
+            .offset(x: offset)
+    }
+}
+
+private enum ForYouDrawStage {
+    case setup
+    case choosing
+    case revealed
+}
+
+private struct ForYouDeckView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let store: ForYouStore
+    let imageAPI: any AuthenticatedImageAPI
+    let imageBaseURL: URL?
+
+    @State private var stage: ForYouDrawStage = .setup
+    @State private var preferences = ForYouDrawPreferences()
+    @State private var hand: [ForYouDeckCard] = []
+    @State private var selectedCard: ForYouDeckCard?
+    @State private var drawSeed = 0
+    @State private var drawMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { proxy in
+                ZStack {
+                    ForYouDeckBackground()
+
+                    if store.isLoading && store.cards.isEmpty {
+                        ProgressView("正在准备今晚的卡组…")
+                            .tint(.white)
+                            .foregroundStyle(.white)
+                    } else {
+                        stageContent(availableSize: proxy.size)
+                    }
+                }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle("今晚抽一部")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .foregroundStyle(.white)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func stageContent(availableSize: CGSize) -> some View {
+        if store.cards.isEmpty {
+            ContentUnavailableView(
+                "卡组空了",
+                systemImage: "rectangle.stack.badge.minus",
+                description: Text("刷新后再试，或在 Web 端调整推荐反馈。")
+            )
+        } else {
+            switch stage {
+            case .setup:
+                setupContent
+            case .choosing:
+                choosingContent(availableWidth: availableSize.width)
+            case .revealed:
+                if let selectedCard {
+                    revealedContent(
+                        card: selectedCard,
+                        availableSize: availableSize
+                    )
+                } else {
+                    setupContent
+                }
+            }
+        }
+    }
+
+    private var setupContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("先说说今晚想看什么")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text("类型会严格匹配；片长和心情用于同类型影片内排序。")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.66))
+                }
+
+                if let drawMessage {
+                    Label(drawMessage, systemImage: "exclamationmark.circle")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+
+                preferenceSection(title: "片长") {
+                    ForEach(ForYouDrawDuration.allCases) { option in
+                        ForYouPreferenceChip(
+                            title: option.title,
+                            isSelected: preferences.duration == option
+                        ) {
+                            preferences.duration = option
+                        }
+                    }
+                }
+
+                preferenceSection(title: "类型") {
+                    ForEach(ForYouDrawGenre.allCases) { option in
+                        ForYouPreferenceChip(
+                            title: option.title,
+                            isSelected: preferences.genre == option
+                        ) {
+                            preferences.genre = option
+                        }
+                    }
+                }
+
+                preferenceSection(title: "心情") {
+                    ForEach(ForYouDrawMood.allCases) { option in
+                        ForYouPreferenceChip(
+                            title: option.title,
+                            isSelected: preferences.mood == option
+                        ) {
+                            preferences.mood = option
+                        }
+                    }
+                }
+
+                Button {
+                    dealThreeCards()
+                } label: {
+                    Label("洗牌，给我三张", systemImage: "rectangle.stack.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.white)
+                .foregroundStyle(.black)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 26)
+            .padding(.bottom, 32)
+        }
+    }
+
+    private func choosingContent(availableWidth: CGFloat) -> some View {
+        let cardWidth = max(
+            82,
+            min(116, (availableWidth - 68) / 3)
+        )
+        let cardHeight = cardWidth / ForYouDeckLayout.cardAspectRatio
+
+        return VStack(spacing: 22) {
+            Spacer(minLength: 14)
+
+            VStack(spacing: 6) {
+                Text("从三张里选一张")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                Text(preferenceSummary)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.64))
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 10) {
+                ForEach(Array(hand.enumerated()), id: \.element.id) {
+                    index,
+                    card in
+                    Button {
+                        reveal(card)
+                    } label: {
+                        ForYouCardBack()
+                            .frame(width: cardWidth, height: cardHeight)
+                            .overlay(alignment: .bottom) {
+                                Text(["A", "B", "C"][min(index, 2)])
+                                    .font(.caption.weight(.black))
+                                    .tracking(1.4)
+                                    .foregroundStyle(.white.opacity(0.86))
+                                    .padding(.bottom, 16)
+                            }
+                            .shadow(
+                                color: .black.opacity(0.34),
+                                radius: 18,
+                                y: 12
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        "未知电影卡 \(["A", "B", "C"][min(index, 2)])"
+                    )
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            Text("选定后才会揭晓，三张牌不会提前显示任何影片信息。")
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.56))
+
+            Button("重新选条件") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    stage = .setup
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+
+            Spacer(minLength: 16)
+        }
+        .padding(.horizontal, 22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func revealedContent(
+        card: ForYouDeckCard,
+        availableSize: CGSize
+    ) -> some View {
+        let cardHeight = min(
+            470,
+            max(330, availableSize.height - 215)
+        )
+        let cardWidth = min(
+            availableSize.width - 44,
+            cardHeight * ForYouDeckLayout.cardAspectRatio
+        )
+
+        return VStack(spacing: 14) {
+            VStack(spacing: 4) {
+                Text("今晚的选择")
+                    .font(.caption.weight(.bold))
+                    .tracking(1.2)
+                    .foregroundStyle(.white.opacity(0.62))
+                Text("就是它了")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+            }
+
+            ForYouCardFront(
+                card: card,
+                imageAPI: imageAPI,
+                imageBaseURL: imageBaseURL
+            )
+            .frame(width: cardWidth, height: cardHeight)
+            .shadow(color: .black.opacity(0.38), radius: 24, y: 16)
+
+            Button {
+                if let url = card.item.mediaServerURL {
+                    UIApplication.shared.open(url, options: [:])
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    MediaServerBrandLabel(
+                        mediaServer: card.item.mediaServer,
+                        title: "今晚就看它"
+                    )
+                    Image(systemName: "arrow.up.right")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.white)
+            .foregroundStyle(.black)
+            .disabled(card.item.mediaServerURL == nil)
+
+            Button("重新抽取") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    selectedCard = nil
+                    stage = .setup
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.66))
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func preferenceSection<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.white)
+            HomeRatingFlowLayout(spacing: 8) {
+                content()
+            }
+        }
+    }
+
+    private var preferenceSummary: String {
+        [
+            preferences.duration.title,
+            preferences.genre.title,
+            preferences.mood.title
+        ]
+        .joined(separator: " · ")
+    }
+
+    private func dealThreeCards() {
+        drawSeed += 1
+        let newHand = ForYouDrawBuilder.draw(
+            from: store.cards,
+            preferences: preferences,
+            seed: drawSeed
+        )
+        guard newHand.count == 3 else {
+            hand = []
+            selectedCard = nil
+            drawMessage = "符合这个类型的候选不足三部，请换个类型再试。"
+            return
+        }
+        hand = newHand
+        selectedCard = nil
+        drawMessage = nil
+        withAnimation(.easeInOut(duration: 0.24)) {
+            stage = .choosing
+        }
+    }
+
+    private func reveal(_ card: ForYouDeckCard) {
+        selectedCard = card
+        withAnimation(.spring(response: 0.46, dampingFraction: 0.84)) {
+            stage = .revealed
+        }
+    }
+}
+
+private struct ForYouPreferenceChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isSelected ? .black : .white)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .background(
+                    isSelected
+                        ? Color.white
+                        : Color.white.opacity(0.10),
+                    in: Capsule()
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct ForYouDeckBackground: View {
+    var body: some View {
+        ZStack {
+            Color.black
+
+            LinearGradient(
+                colors: [
+                    Color.indigo.opacity(0.56),
+                    Color.purple.opacity(0.22),
+                    Color.black
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            Circle()
+                .fill(Color.purple.opacity(0.22))
+                .frame(width: 360, height: 360)
+                .blur(radius: 90)
+                .offset(x: 140, y: -230)
+
+            FilmContactSheetGrid(prominence: 0.30)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+private struct ForYouFlipCard: View {
+    let card: ForYouDeckCard
+    let isRevealed: Bool
+    let imageAPI: any AuthenticatedImageAPI
+    let imageBaseURL: URL?
+
+    var body: some View {
+        ZStack {
+            ForYouCardBack()
+                .opacity(isRevealed ? 0 : 1)
+
+            ForYouCardFront(
+                card: card,
+                imageAPI: imageAPI,
+                imageBaseURL: imageBaseURL
+            )
+            .rotation3DEffect(
+                .degrees(180),
+                axis: (x: 0, y: 1, z: 0)
+            )
+            .opacity(isRevealed ? 1 : 0)
+        }
+        .rotation3DEffect(
+            .degrees(isRevealed ? 180 : 0),
+            axis: (x: 0, y: 1, z: 0),
+            perspective: 0.72
+        )
+    }
+}
+
+private struct ForYouCardBack: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.indigo,
+                            Color.purple.opacity(0.88),
+                            Color.black.opacity(0.96)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                .padding(9)
+
+            FilmEdgePerforations(opacity: 0.12)
+                .padding(.vertical, 18)
+
+            VStack(spacing: 16) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 28, weight: .bold))
+                Text("?")
+                    .font(.system(size: 74, weight: .black, design: .rounded))
+                Text("NASTOOL PICK")
+                    .font(.caption2.weight(.bold))
+                    .tracking(2.2)
+            }
+            .foregroundStyle(.white)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+}
+
+private struct ForYouCardFront: View {
+    let card: ForYouDeckCard
+    let imageAPI: any AuthenticatedImageAPI
+    let imageBaseURL: URL?
+
+    private var facts: String {
+        [
+            card.item.year?.nilIfEmpty,
+            card.item.rating?.displayText.nilIfEmpty
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            HomeAuthenticatedRemoteImage(
+                path: card.item.imagePath,
+                baseURL: imageBaseURL,
+                api: imageAPI
+            )
+
+            LinearGradient(
+                colors: [
+                    .clear,
+                    .black.opacity(0.24),
+                    .black.opacity(0.94)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(card.item.reason?.nilIfEmpty ?? card.sectionTitle)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(.purple.opacity(0.74), in: Capsule())
+                    .lineLimit(1)
+
+                Text(card.item.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+
+                if !facts.isEmpty {
+                    Text(facts)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+
+                if let overview = card.item.overview?.nilIfEmpty {
+                    Text(overview)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(3)
+                }
+
+                if card.item.progressPercent > 0 {
+                    ProgressView(
+                        value: min(
+                            1,
+                            max(0, card.item.progressPercent / 100)
+                        )
+                    )
+                    .tint(.white)
+                }
+            }
+            .padding(20)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+        }
     }
 }
 
@@ -2295,10 +3012,14 @@ enum HomeImageURLResolver {
             return nil
         }
         if path.hasPrefix("/") {
-            guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            guard var components = URLComponents(
+                url: baseURL,
+                resolvingAgainstBaseURL: false
+            ), let relativeComponents = URLComponents(string: path) else {
                 return nil
             }
-            components.path = path
+            components.percentEncodedPath = relativeComponents.percentEncodedPath
+            components.percentEncodedQuery = relativeComponents.percentEncodedQuery
             return components.url
         }
         return URL(string: path, relativeTo: baseURL)?.absoluteURL
@@ -2382,6 +3103,106 @@ struct HomeRemoteImage: View {
             .font(.largeTitle)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var resolvedURL: URL? {
+        HomeImageURLResolver.resolvedURL(path: path, baseURL: baseURL)
+    }
+}
+
+private struct MediaServerBrandLabel: View {
+    let mediaServer: String?
+    var title: String? = nil
+
+    private var brand: (name: String, logo: String)? {
+        switch mediaServer {
+        case "emby": return ("Emby", "emby-logo")
+        case "jellyfin": return ("Jellyfin", "jellyfin-logo")
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        Label {
+            Text(title ?? brand?.name ?? "Open")
+        } icon: {
+            if let brand {
+                Image(brand.logo)
+                    .resizable()
+                    .renderingMode(.original)
+                    .scaledToFit()
+                    .frame(width: 17, height: 17)
+            } else {
+                Image(systemName: "play.tv")
+            }
+        }
+    }
+}
+
+private struct HomeAuthenticatedRemoteImage: View {
+    let path: String?
+    let baseURL: URL?
+    let api: any AuthenticatedImageAPI
+
+    @State private var image: UIImage?
+    @State private var isLoading = false
+    @State private var didFail = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else if isLoading {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(
+                        systemName:
+                            didFail
+                                ? "photo.badge.exclamationmark"
+                                : "film"
+                    )
+                    .font(.largeTitle)
+                    .foregroundStyle(.white.opacity(0.54))
+                }
+            }
+            .frame(
+                width: proxy.size.width,
+                height: proxy.size.height
+            )
+            .clipped()
+        }
+        .background(Color.black)
+        .clipped()
+        .task(id: resolvedURL) {
+            image = nil
+            didFail = false
+            guard let resolvedURL else {
+                return
+            }
+            isLoading = true
+            defer {
+                isLoading = false
+            }
+            do {
+                let data = try await api.fetchAuthenticatedImage(
+                    from: resolvedURL
+                )
+                guard !Task.isCancelled, let loadedImage = UIImage(data: data) else {
+                    didFail = true
+                    return
+                }
+                image = loadedImage
+            } catch {
+                if error is CancellationError {
+                    return
+                }
+                didFail = true
+            }
+        }
     }
 
     private var resolvedURL: URL? {
@@ -2562,6 +3383,137 @@ private struct PreviewHomeAPI: HomeViewAPI {
 
     func addSubscription(_ request: AddSubscriptionRequest) async throws -> NastoolCommandResponse {
         NastoolCommandResponse(code: 0, retcode: nil, success: true, message: nil, msg: nil, retmsg: nil)
+    }
+
+    func fetchForYou(limit: Int) async throws -> ForYouResponse {
+        ForYouResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            data: ForYouPayload(
+                personalized: true,
+                sections: [
+                    ForYouSection(
+                        id: "top_picks",
+                        title: "馆内精选",
+                        subtitle: "优先从你的媒体库中挑选",
+                        items: [
+                            ForYouItem(
+                                key: "local:preview-1",
+                                local: true,
+                                itemID: "preview-1",
+                                tmdbID: "10404",
+                                title: "大红灯笼高高挂",
+                                year: "1991",
+                                overview: "在一座深宅里，目光、规矩与命运交错。",
+                                imagePath: "/preview-poster",
+                                rating: HomeMediaRating(
+                                    source: "vote",
+                                    label: "媒体库",
+                                    value: 8.2,
+                                    maxValue: 10,
+                                    displayText: "8.2"
+                                ),
+                                reason: "因为你常看剧情",
+                                mediaServer: "emby",
+                                mediaServerURL: URL(
+                                    string:
+                                        "https://emby.example.com/web/index.html#!/item?id=preview-1"
+                                )
+                            ),
+                            ForYouItem(
+                                key: "local:preview-2",
+                                local: true,
+                                itemID: "preview-2",
+                                tmdbID: "12493",
+                                title: "霸王别姬",
+                                year: "1993",
+                                overview: "半个世纪的舞台与人生。",
+                                imagePath: "/preview-poster",
+                                reason: "高分未看",
+                                mediaServer: "emby",
+                                mediaServerURL: URL(
+                                    string:
+                                        "https://emby.example.com/web/index.html#!/item?id=preview-2"
+                                )
+                            )
+                        ]
+                    )
+                ]
+            )
+        )
+    }
+
+    func hideForYouItem(
+        itemKey: String,
+        section: String
+    ) async throws -> ForYouFeedbackResponse {
+        ForYouFeedbackResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            data: ForYouFeedbackPayload(undoToken: "preview-undo")
+        )
+    }
+
+    func undoForYouFeedback(
+        token: String
+    ) async throws -> NastoolCommandResponse {
+        NastoolCommandResponse(
+            code: 0,
+            retcode: nil,
+            success: true,
+            message: nil,
+            msg: nil,
+            retmsg: nil
+        )
+    }
+
+    func addForYouItemToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        NastoolCommandResponse(
+            code: 0,
+            retcode: nil,
+            success: true,
+            message: nil,
+            msg: nil,
+            retmsg: nil
+        )
+    }
+
+    func fetchAuthenticatedImage(from url: URL) async throws -> Data {
+        let size = CGSize(width: 720, height: 1080)
+        return UIGraphicsImageRenderer(size: size).jpegData(
+            withCompressionQuality: 0.9
+        ) { context in
+            let colors = [
+                UIColor(red: 0.12, green: 0.08, blue: 0.24, alpha: 1).cgColor,
+                UIColor(red: 0.58, green: 0.10, blue: 0.22, alpha: 1).cgColor,
+                UIColor(red: 0.04, green: 0.03, blue: 0.08, alpha: 1).cgColor
+            ]
+            let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors as CFArray,
+                locations: [0, 0.48, 1]
+            )
+            if let gradient {
+                context.cgContext.drawLinearGradient(
+                    gradient,
+                    start: .zero,
+                    end: CGPoint(x: size.width, y: size.height),
+                    options: []
+                )
+            }
+
+            UIColor.white.withAlphaComponent(0.13).setFill()
+            context.cgContext.fillEllipse(
+                in: CGRect(x: 380, y: 90, width: 250, height: 250)
+            )
+            context.cgContext.fillEllipse(
+                in: CGRect(x: 90, y: 360, width: 360, height: 360)
+            )
+        }
     }
 
     func fetchCurrentPlayback() async throws -> MobilePlaybackResponse {

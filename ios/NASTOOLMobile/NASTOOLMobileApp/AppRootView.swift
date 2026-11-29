@@ -322,6 +322,120 @@ private struct AmbientPosterBackdrop: View {
 
 }
 
+struct FilmContactSheetGrid: View {
+    var prominence: Double = 1
+
+    var body: some View {
+        Canvas { context, size in
+            let cellWidth = max(108, min(136, size.width * 0.32))
+            let cellHeight = cellWidth * 1.34
+            let stripWidth: CGFloat = 8
+            let columns = Int(ceil(size.width / cellWidth)) + 1
+            let rows = Int(ceil(size.height / cellHeight)) + 1
+            let originX = (size.width.truncatingRemainder(dividingBy: cellWidth) / 2) - cellWidth
+            let originY = (size.height.truncatingRemainder(dividingBy: cellHeight) / 2) - cellHeight
+
+            let stripColor = Color.black.opacity(0.11 * prominence)
+            let edgeColor = Color.white.opacity(0.040 * prominence)
+            let perforationColor = Color.white.opacity(0.068 * prominence)
+
+            for column in 0...columns {
+                let x = originX + CGFloat(column) * cellWidth
+                context.fill(
+                    Path(CGRect(
+                        x: x - stripWidth / 2,
+                        y: 0,
+                        width: stripWidth,
+                        height: size.height
+                    )),
+                    with: .color(stripColor)
+                )
+
+                var edgePath = Path()
+                edgePath.move(to: CGPoint(x: x - stripWidth / 2, y: 0))
+                edgePath.addLine(to: CGPoint(x: x - stripWidth / 2, y: size.height))
+                edgePath.move(to: CGPoint(x: x + stripWidth / 2, y: 0))
+                edgePath.addLine(to: CGPoint(x: x + stripWidth / 2, y: size.height))
+                context.stroke(edgePath, with: .color(edgeColor), lineWidth: 0.6)
+
+                for y in stride(from: originY + 12, through: size.height, by: 18) {
+                    let hole = CGRect(x: x - 2.1, y: y, width: 4.2, height: 8)
+                    context.fill(
+                        Path(roundedRect: hole, cornerRadius: 1.5),
+                        with: .color(perforationColor)
+                    )
+                }
+            }
+
+            for row in 0...rows {
+                let y = originY + CGFloat(row) * cellHeight
+                context.fill(
+                    Path(CGRect(
+                        x: 0,
+                        y: y - stripWidth / 2,
+                        width: size.width,
+                        height: stripWidth
+                    )),
+                    with: .color(stripColor)
+                )
+
+                var edgePath = Path()
+                edgePath.move(to: CGPoint(x: 0, y: y - stripWidth / 2))
+                edgePath.addLine(to: CGPoint(x: size.width, y: y - stripWidth / 2))
+                edgePath.move(to: CGPoint(x: 0, y: y + stripWidth / 2))
+                edgePath.addLine(to: CGPoint(x: size.width, y: y + stripWidth / 2))
+                context.stroke(edgePath, with: .color(edgeColor), lineWidth: 0.6)
+
+                for x in stride(from: originX + 14, through: size.width, by: 20) {
+                    let hole = CGRect(x: x, y: y - 2, width: 8, height: 4)
+                    context.fill(
+                        Path(roundedRect: hole, cornerRadius: 1.4),
+                        with: .color(perforationColor)
+                    )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct FilmEdgePerforations: View {
+    var opacity: Double = 0.18
+
+    var body: some View {
+        GeometryReader { proxy in
+            let holeHeight: CGFloat = 11
+            let spacing: CGFloat = 10
+            let count = max(1, Int(proxy.size.height / (holeHeight + spacing)))
+
+            HStack {
+                perforationColumn(count: count, holeHeight: holeHeight, spacing: spacing)
+                Spacer()
+                perforationColumn(count: count, holeHeight: holeHeight, spacing: spacing)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func perforationColumn(
+        count: Int,
+        holeHeight: CGFloat,
+        spacing: CGFloat
+    ) -> some View {
+        VStack(spacing: spacing) {
+            ForEach(0..<count, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 1.8, style: .continuous)
+                    .fill(.white.opacity(opacity))
+                    .frame(width: 5, height: holeHeight)
+            }
+        }
+    }
+}
+
 #Preview {
     AppRootView()
         .environment(SessionStore(credentialStore: VolatileCredentialStore()))

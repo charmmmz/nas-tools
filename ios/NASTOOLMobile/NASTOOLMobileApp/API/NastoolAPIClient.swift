@@ -318,6 +318,26 @@ final class NastoolAPIClient: @unchecked Sendable {
         )
     }
 
+    func fetchAuthenticatedImage(from url: URL) async throws -> Data {
+        let sendsAuthorization = isSameOriginAsBaseURL(url)
+        do {
+            return try await performImageRequest(
+                url: url,
+                authorization: sendsAuthorization ? token : nil
+            )
+        } catch let error as NastoolAPIError {
+            guard sendsAuthorization,
+                  case .authorizationFailure = error,
+                  let fallbackAuthorization else {
+                throw error
+            }
+            return try await performImageRequest(
+                url: url,
+                authorization: fallbackAuthorization
+            )
+        }
+    }
+
     func hideForYouItem(
         itemKey: String,
         section: String
@@ -572,6 +592,51 @@ final class NastoolAPIClient: @unchecked Sendable {
             throw NastoolAPIError.invalidBaseURL
         }
         return url
+    }
+
+    private func performImageRequest(
+        url: URL,
+        authorization: String?
+    ) async throws -> Data {
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .useProtocolCachePolicy
+        )
+        request.httpMethod = "GET"
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        if let authorization, !authorization.isEmpty {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NastoolAPIError.invalidResponse
+        }
+        if [401, 403].contains(httpResponse.statusCode) {
+            throw NastoolAPIError.authorizationFailure("登录已失效")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw NastoolAPIError.httpStatus(httpResponse.statusCode)
+        }
+        if let status = try? decoder.decode(
+            NastoolEnvelopeStatus.self,
+            from: data
+        ), status.isAuthorizationFailure {
+            throw NastoolAPIError.authorizationFailure(status.displayMessage)
+        }
+        guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
+            throw NastoolAPIError.invalidResponse
+        }
+        guard !data.isEmpty else {
+            throw NastoolAPIError.invalidResponse
+        }
+        return data
+    }
+
+    private func isSameOriginAsBaseURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == baseURL.scheme?.lowercased()
+            && url.host?.lowercased() == baseURL.host?.lowercased()
+            && url.port == baseURL.port
     }
 
     private func formEncoded(fields: [String: String?]) -> Data {

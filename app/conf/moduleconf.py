@@ -749,6 +749,14 @@ class ModuleConf(object):
                     "type": "text",
                     "placeholder": "http://127.0.0.1:8096"
                 },
+                "web_host": {
+                    "id": "jellyfin.web_host",
+                    "required": False,
+                    "title": "Web外部地址",
+                    "tooltip": "供浏览器和移动端打开 Jellyfin 影片详情，留空时使用服务器地址",
+                    "type": "text",
+                    "placeholder": "https://jellyfin.example.com"
+                },
                 "api_key": {
                     "id": "jellyfin.api_key",
                     "required": True,

@@ -2,6 +2,32 @@
 // 进度条配置
 NProgress.configure({ showSpinner: false });
 
+function libraryMediaServerBrand(server) {
+    switch (server) {
+        case "emby":
+            return {name: "Emby", logo: "../static/img/emby.png"};
+        case "jellyfin":
+            return {name: "Jellyfin", logo: "../static/img/jellyfin.png"};
+        default:
+            return null;
+    }
+}
+
+function updateLibraryMediaServerLink(control, link, item) {
+    const brand = libraryMediaServerBrand(item.media_server);
+    if (!brand || !item.media_server_url) {
+        control.addClass("d-none");
+        link.removeAttr("href");
+        return false;
+    }
+
+    control.removeClass("d-none").attr("aria-label", `${brand.name} 操作`);
+    link.attr("href", item.media_server_url);
+    link.find(".library-featured-media-server-logo").attr("src", brand.logo);
+    link.find(".library-featured-media-server-label").text(`在 ${brand.name} 中打开`);
+    return true;
+}
+
 // Ajax主方法
 function ajax_post(cmd, params, handler, aync=true, show_progress=true) {
     if (show_progress) {

@@ -277,11 +277,12 @@
   min-width: 2.5rem;
 }
 
-.library-featured-emby-control {
+.library-featured-media-server-control {
+  display: inline-flex;
   vertical-align: middle;
 }
 
-.library-featured-emby-control .btn {
+.library-featured-media-server-control .btn {
   margin: 0;
 }
 

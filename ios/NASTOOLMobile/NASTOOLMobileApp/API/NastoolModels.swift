@@ -1204,6 +1204,7 @@ struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
     let reason: String?
     let score: Double?
     let tmdbURL: URL?
+    let mediaServer: String?
     let mediaServerURL: URL?
     let playbackPositionTicks: Int64
 
@@ -1223,6 +1224,7 @@ struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
         case reason
         case score
         case tmdbURL = "tmdb_url"
+        case mediaServer = "media_server"
         case mediaServerURL = "media_server_url"
         case playbackPositionTicks = "playback_position_ticks"
     }
@@ -1243,6 +1245,7 @@ struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
         reason: String? = nil,
         score: Double? = nil,
         tmdbURL: URL? = nil,
+        mediaServer: String? = nil,
         mediaServerURL: URL? = nil,
         playbackPositionTicks: Int64 = 0
     ) {
@@ -1261,6 +1264,7 @@ struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
         self.reason = reason
         self.score = score
         self.tmdbURL = tmdbURL
+        self.mediaServer = mediaServer
         self.mediaServerURL = mediaServerURL
         self.playbackPositionTicks = playbackPositionTicks
     }
@@ -1282,6 +1286,7 @@ struct LibraryFeaturedMovie: Decodable, Equatable, Hashable, Identifiable {
         reason = try container.decodeIfPresent(String.self, forKey: .reason)
         score = try container.decodeFlexibleDoubleIfPresent(forKey: .score)
         tmdbURL = try container.decodeIfPresent(URL.self, forKey: .tmdbURL)
+        mediaServer = try container.decodeIfPresent(String.self, forKey: .mediaServer)
         mediaServerURL = try container.decodeIfPresent(URL.self, forKey: .mediaServerURL)
         playbackPositionTicks = Int64(
             try container.decodeFlexibleIntIfPresent(
@@ -1318,6 +1323,8 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
     let title: String
     let year: String?
     let overview: String?
+    let genres: [String]
+    let runtimeMinutes: Int
     let imagePath: String?
     let backdropPath: String?
     let rating: HomeMediaRating?
@@ -1337,6 +1344,8 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         case title
         case year
         case overview
+        case genres
+        case runtimeMinutes = "runtime_minutes"
         case imagePath = "image"
         case backdropPath = "backdrop"
         case rating
@@ -1345,6 +1354,44 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         case mediaServerURL = "media_server_url"
         case progressPercent = "progress_percent"
         case playbackPositionTicks = "playback_position_ticks"
+    }
+
+    init(
+        key: String,
+        local: Bool,
+        itemID: String,
+        tmdbID: String,
+        title: String,
+        year: String? = nil,
+        overview: String? = nil,
+        genres: [String] = [],
+        runtimeMinutes: Int = 0,
+        imagePath: String? = nil,
+        backdropPath: String? = nil,
+        rating: HomeMediaRating? = nil,
+        reason: String? = nil,
+        mediaServer: String? = nil,
+        mediaServerURL: URL? = nil,
+        progressPercent: Double = 0,
+        playbackPositionTicks: Int64 = 0
+    ) {
+        self.key = key
+        self.local = local
+        self.itemID = itemID
+        self.tmdbID = tmdbID
+        self.title = title
+        self.year = year
+        self.overview = overview
+        self.genres = genres
+        self.runtimeMinutes = runtimeMinutes
+        self.imagePath = imagePath
+        self.backdropPath = backdropPath
+        self.rating = rating
+        self.reason = reason
+        self.mediaServer = mediaServer
+        self.mediaServerURL = mediaServerURL
+        self.progressPercent = progressPercent
+        self.playbackPositionTicks = playbackPositionTicks
     }
 
     init(from decoder: Decoder) throws {
@@ -1356,6 +1403,13 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         title = try container.decodeIfPresent(String.self, forKey: .title) ?? key
         year = try container.decodeFlexibleStringIfPresent(forKey: .year)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        genres = try container.decodeIfPresent(
+            [String].self,
+            forKey: .genres
+        ) ?? []
+        runtimeMinutes = try container.decodeFlexibleIntIfPresent(
+            forKey: .runtimeMinutes
+        ) ?? 0
         imagePath = try container.decodeIfPresent(String.self, forKey: .imagePath)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         rating = try container.decodeIfPresent(HomeMediaRating.self, forKey: .rating)
