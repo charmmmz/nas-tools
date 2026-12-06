@@ -9,8 +9,12 @@ import app.db.media_db as media_db_module
 from app.db.media_db import MediaDb
 from app.db.models import BaseMedia, MEDIASYNCITEMS, MEDIASYNCSTATISTIC
 from app.mediaserver.client.emby import Emby
+from app.mediaserver.client.jellyfin import Jellyfin
 from app.mediaserver.client.plex import Plex
+from app.mediaserver.media_server import MediaServer
 from app.mediaserver.webhook_event import WebhookEvent
+from app.utils.types import MediaServerType
+from web.main import App
 
 
 class FakeResponse:
@@ -105,6 +109,86 @@ class EmbyBatchItemsTest(TestCase):
         with patch("app.mediaserver.client.emby.RequestUtils", return_value=request):
             with self.assertRaisesRegex(RuntimeError, "HTTP状态：500"):
                 list(client.get_items("library-1"))
+
+
+class JellyfinBatchItemsTest(TestCase):
+    @staticmethod
+    def build_client():
+        client = object.__new__(Jellyfin)
+        client._host = "http://jellyfin.local:8096/"
+        client._apikey = "api-key"
+        client._user = "admin-1"
+        return client
+
+    def test_get_items_batches_details_and_preserves_series_in_separate_folders(self):
+        movie = {
+            "Id": "movie-1",
+            "ParentId": "library-1",
+            "Type": "Movie",
+            "Name": "Movie",
+            "OriginalTitle": "Original Movie",
+            "ProductionYear": 2026,
+            "ProviderIds": {"Tmdb": "10", "Imdb": "tt10"},
+            "Path": "/media/movie.mkv",
+            "DateCreated": "2026-12-06T09:00:00Z",
+        }
+        folders = [
+            {"Id": "folder-1", "Type": "Folder"},
+            {"Id": "folder-2", "Type": "Folder"},
+        ]
+        series = {"Type": "Series", "Name": "Series", "ProviderIds": {"Tmdb": "20"}}
+        request = Mock()
+        request.get_res.side_effect = [
+            FakeResponse({"Items": [movie, *folders], "TotalRecordCount": 3}),
+            FakeResponse({"Items": [{**series, "Id": "series-1"}], "TotalRecordCount": 1}),
+            FakeResponse({"Items": [{**series, "Id": "series-2"}], "TotalRecordCount": 1}),
+        ]
+        client = self.build_client()
+        with patch.object(client, "_request", return_value=request):
+            items = list(client.get_items("library-1"))
+
+        self.assertEqual(items[0], {
+            "id": "movie-1",
+            "library": "library-1",
+            "type": "Movie",
+            "title": "Movie",
+            "originalTitle": "Original Movie",
+            "year": 2026,
+            "tmdbid": "10",
+            "imdbid": "tt10",
+            "path": "/media/movie.mkv",
+            "dateCreated": "2026-12-06T09:00:00Z",
+            "json": str(movie),
+        })
+        self.assertEqual([(item["id"], item["tmdbid"]) for item in items[1:]],
+                         [("series-1", "20"), ("series-2", "20")])
+        self.assertEqual(len(request.get_res.call_args_list), 3)
+        for call, parent in zip(request.get_res.call_args_list, ("library-1", "folder-1", "folder-2")):
+            self.assertEqual(call.args, ("http://jellyfin.local:8096/Users/admin-1/Items",))
+            self.assertEqual(call.kwargs["params"]["ParentId"], parent)
+            self.assertFalse(call.kwargs["params"]["Recursive"])
+            self.assertIn("ProviderIds", call.kwargs["params"]["Fields"])
+
+    def test_sync_preserves_previous_snapshot_if_a_nested_folder_is_incomplete(self):
+        client = self.build_client()
+        request = Mock()
+        request.get_res.side_effect = [
+            FakeResponse({"MovieCount": 1, "SeriesCount": 1}),
+            FakeResponse([{"ItemId": "library-1", "Name": "Library"}]),
+            FakeResponse({
+                "Items": [{"Id": "movie-1", "Type": "Movie"}, {"Id": "folder-1", "Type": "Folder"}],
+                "TotalRecordCount": 2,
+            }),
+            FakeResponse({"Items": [], "TotalRecordCount": 1}),
+        ]
+        mediaserver = object.__new__(type(MediaServer()))
+        mediaserver._server = client
+        mediaserver.mediadb = Mock()
+        mediaserver.progress = Mock()
+
+        with patch.object(client, "_request", return_value=request):
+            self.assertIsNone(mediaserver.sync_mediaserver())
+        mediaserver.mediadb.sync_snapshot.assert_not_called()
 
 
 class PlexItemsTest(TestCase):
@@ -221,6 +305,20 @@ class MediaDbSnapshotTest(TestCase):
         self.assertEqual(statistics.MOVIE_COUNT, "2")
         self.assertEqual(statistics.TV_COUNT, "0")
 
+    def test_exists_matches_tmdb_and_title_only_on_the_selected_server(self):
+        self.db.sync_snapshot("Emby", [self.item("emby-1", "Movie", "Legacy Movie", 2026, "1")])
+        self.db.sync_snapshot("Jellyfin", [
+            self.item("jellyfin-1", "Movie", "Current Movie", 2026, "2"),
+            self.item("jellyfin-2", "Movie", "Title Only", 2024),
+        ])
+
+        self.assertFalse(self.db.exists("Jellyfin", "Legacy Movie", 2026, 1))
+        self.assertTrue(self.db.exists("Emby", "Legacy Movie", 2026, 1))
+        self.assertTrue(self.db.exists("Jellyfin", "Translated Movie", None, 2))
+        self.assertFalse(self.db.exists("Jellyfin", "Current Movie", 2026, 1))
+        self.assertTrue(self.db.exists("Jellyfin", "Title Only", 2024, 3))
+        self.assertFalse(self.db.exists("Jellyfin", "Title Only", 2026, None))
+
     def test_list_synced_items_sorts_by_date_created_before_pagination(self):
         self.db.sync_snapshot("Emby", [
             self.item("movie-old", "Movie", "Zulu", 2024, date_created="2024-01-01T00:00:00Z"),
@@ -324,7 +422,7 @@ class MediaDbSnapshotTest(TestCase):
         self.assertEqual(items[0].YEAR, "2025")
 
 
-class EmbyLibraryWebhookTest(TestCase):
+class LibraryWebhookTest(TestCase):
     def setUp(self):
         WebhookEvent._library_sync_timer = None
 
@@ -335,9 +433,10 @@ class EmbyLibraryWebhookTest(TestCase):
         WebhookEvent._library_sync_timer = None
 
     @staticmethod
-    def build_handler():
+    def build_handler(server_type=MediaServerType.EMBY):
         handler = object.__new__(WebhookEvent)
         handler.mediaserver = Mock()
+        handler.mediaserver.get_type.return_value = server_type
         return handler
 
     def test_library_event_schedules_debounced_snapshot_without_parsing_sparse_item(self):
@@ -352,7 +451,8 @@ class EmbyLibraryWebhookTest(TestCase):
 
         timer_factory.assert_called_once_with(
             WebhookEvent.LIBRARY_SYNC_DELAY_SECONDS,
-            handler.mediaserver.sync_mediaserver
+            handler.mediaserver.sync_mediaserver,
+            args=(MediaServerType.EMBY,)
         )
         self.assertTrue(timer.daemon)
         timer.start.assert_called_once_with()
@@ -369,3 +469,36 @@ class EmbyLibraryWebhookTest(TestCase):
 
         first_timer.cancel.assert_called_once_with()
         second_timer.start.assert_called_once_with()
+
+    def test_jellyfin_add_and_delete_notifications_reach_the_shared_sync_timer(self):
+        handler = self.build_handler(MediaServerType.JELLYFIN)
+        first_timer, second_timer = Mock(), Mock()
+        client = App.test_client()
+
+        with patch("web.main.WebhookEvent", return_value=handler), \
+                patch("web.main.SpeedLimiter"), patch("web.main.ThreadHelper") as thread_helper, \
+                patch("app.mediaserver.webhook_event.threading.Timer",
+                      side_effect=[first_timer, second_timer]) as timer_factory:
+            thread_helper.return_value.start_thread.side_effect = lambda fn, args: fn(*args)
+            for event in ("ItemAdded", "ItemDeleted"):
+                response = client.post("/jellyfin", json={"NotificationType": event})
+                self.assertEqual(response.data, b"Ok")
+
+        self.assertEqual(timer_factory.call_count, 2)
+        timer_factory.assert_called_with(WebhookEvent.LIBRARY_SYNC_DELAY_SECONDS,
+                                         handler.mediaserver.sync_mediaserver,
+                                         args=(MediaServerType.JELLYFIN,))
+        first_timer.cancel.assert_called_once_with()
+        second_timer.start.assert_called_once_with()
+
+    def test_inactive_jellyfin_events_do_not_start_a_sync(self):
+        handler = self.build_handler(MediaServerType.EMBY)
+        with patch("app.mediaserver.webhook_event.threading.Timer") as timer_factory:
+            handler.jellyfin_action({"NotificationType": "ItemDeleted"})
+        timer_factory.assert_not_called()
+
+    def test_pending_webhook_skips_sync_if_media_server_changed(self):
+        mediaserver = object.__new__(type(MediaServer()))
+        mediaserver._server = Mock(server_type="Emby")
+        mediaserver.sync_mediaserver(MediaServerType.JELLYFIN)
+        mediaserver._server.get_medias_count.assert_not_called()

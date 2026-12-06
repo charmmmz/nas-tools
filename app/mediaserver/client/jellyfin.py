@@ -16,7 +16,6 @@ class Jellyfin(_IMediaClient):
     _apikey = None
     _host = None
     _user = None
-    _libraries = []
 
     def __init__(self, config=None):
         if config:
@@ -67,25 +66,6 @@ class Jellyfin(_IMediaClient):
         if not item_id or not web_base:
             return ""
         return f"{web_base}/web/index.html#/details?{urlencode({'id': item_id})}"
-
-    def __get_jellyfin_librarys(self):
-        """
-        获取Jellyfin媒体库的信息
-        """
-        if not self._host or not self._apikey:
-            return []
-        req_url = self._host + "Library/VirtualFolders"
-        try:
-            res = self._request().get_res(req_url)
-            if res:
-                return res.json()
-            else:
-                log.error(f"【{self.server_type}】Library/VirtualFolders 未获取到返回数据")
-                return []
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.server_type}】连接Library/VirtualFolders 出错：" + str(e))
-            return []
 
     def get_user_count(self):
         """
@@ -402,12 +382,19 @@ class Jellyfin(_IMediaClient):
         """
         获取媒体服务器所有媒体库列表
         """
-        if self._host and self._apikey:
-            self._libraries = self.__get_jellyfin_librarys()
-        libraries = []
-        for library in self._libraries:
-            libraries.append({"id": library.get("ItemId"), "name": library.get("Name")})
-        return libraries
+        if not self._host or not self._apikey:
+            return []
+        libraries = self.__get_sync_data("Library/VirtualFolders")
+        if not isinstance(libraries, list):
+            raise RuntimeError("Jellyfin媒体库列表响应无效")
+        return [{"id": library["ItemId"], "name": library.get("Name")} for library in libraries]
+
+    def __get_sync_data(self, path, params=None):
+        res = self._request().get_res(self._host + path, params=params)
+        if res is None or res.status_code != 200:
+            status = res.status_code if res is not None else "无响应"
+            raise RuntimeError(f"Jellyfin同步查询失败，HTTP状态：{status}")
+        return res.json()
 
     def get_iteminfo(self, itemid):
         """
@@ -428,40 +415,44 @@ class Jellyfin(_IMediaClient):
 
     def get_items(self, parent):
         """
-        获取媒体服务器所有媒体库列表
+        按目录批量获取电影和剧集及其详情。
         """
+        if not self._host or not self._apikey or not self._user:
+            raise RuntimeError("Jellyfin同步需要服务器地址、API Key和管理员用户")
         if not parent:
-            yield {}
-        if not self._host or not self._apikey:
-            yield {}
-        req_url = f"{self._host}Users/{self._user}/Items"
-        try:
-            res = self._request().get_res(req_url, params={"parentId": parent})
-            if res and res.status_code == 200:
-                results = res.json().get("Items") or []
-                for result in results:
-                    if not result:
-                        continue
-                    if result.get("Type") in ["Movie", "Series"]:
-                        item_info = self.get_iteminfo(result.get("Id"))
-                        yield {"id": result.get("Id"),
-                               "library": item_info.get("ParentId"),
-                               "type": item_info.get("Type"),
-                               "title": item_info.get("Name"),
-                               "originalTitle": item_info.get("OriginalTitle"),
-                               "year": item_info.get("ProductionYear"),
-                               "tmdbid": item_info.get("ProviderIds", {}).get("Tmdb"),
-                               "imdbid": item_info.get("ProviderIds", {}).get("Imdb"),
-                               "path": item_info.get("Path"),
-                               "dateCreated": item_info.get("DateCreated"),
-                               "json": str(item_info)}
-                    elif "Folder" in result.get("Type"):
-                        for item in self.get_items(result.get("Id")):
-                            yield item
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.server_type}】连接Users/Items出错：" + str(e))
-        yield {}
+            raise RuntimeError("Jellyfin媒体库目录缺少ID")
+        # Jellyfin的递归查询会合并位于不同目录的同一剧集，按目录查询保留各自的条目。
+        data = self.__get_sync_data(f"Users/{self._user}/Items", params={
+            "ParentId": parent,
+            "Recursive": False,
+            "Fields": "Path,ProviderIds,ParentId,OriginalTitle,DateCreated",
+            "EnableImages": False,
+            "EnableUserData": False,
+            "EnableTotalRecordCount": True
+        })
+        results = data.get("Items")
+        if not isinstance(results, list) or data.get("TotalRecordCount") != len(results):
+            raise RuntimeError("Jellyfin媒体库条目响应不完整")
+        for result in results:
+            item_id = result["Id"]
+            item_type = result["Type"]
+            if not item_id or not item_type:
+                raise RuntimeError("Jellyfin媒体库条目缺少ID或类型")
+            if item_type in ("Movie", "Series"):
+                provider_ids = result.get("ProviderIds") or {}
+                yield {"id": item_id,
+                       "library": result.get("ParentId"),
+                       "type": item_type,
+                       "title": result.get("Name"),
+                       "originalTitle": result.get("OriginalTitle"),
+                       "year": result.get("ProductionYear"),
+                       "tmdbid": provider_ids.get("Tmdb"),
+                       "imdbid": provider_ids.get("Imdb"),
+                       "path": result.get("Path"),
+                       "dateCreated": result.get("DateCreated"),
+                       "json": str(result)}
+            elif "Folder" in item_type:
+                yield from self.get_items(item_id)
 
     def get_library_recommendation_data(self, user_id=None, history_limit=50):
         """

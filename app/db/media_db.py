@@ -226,27 +226,19 @@ class MediaDb:
     def exists(self, server_type, title, year, tmdbid):
         if not server_type or not title:
             return False
+        server_items = self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.SERVER == server_type)
         if tmdbid:
-            count = self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.TMDBID == str(tmdbid)).count()
-            if count:
+            tmdbid = str(tmdbid)
+            if server_items.filter(MEDIASYNCITEMS.TMDBID == tmdbid).first():
                 return True
+        title_matches = server_items.filter(MEDIASYNCITEMS.TITLE == title)
         if year:
-            items = self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.SERVER == server_type,
-                                                              MEDIASYNCITEMS.TITLE == title,
-                                                              MEDIASYNCITEMS.YEAR == str(year)).all()
-        else:
-            items = self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.SERVER == server_type,
-                                                              MEDIASYNCITEMS.TITLE == title).all()
-        if items:
-            if tmdbid:
-                for item in items:
-                    if not item.TMDBID or item.TMDBID == str(tmdbid):
-                        return True
-                return False
-            else:
-                return True
-        else:
-            return False
+            title_matches = title_matches.filter(MEDIASYNCITEMS.YEAR == str(year))
+        if tmdbid:
+            title_matches = title_matches.filter(or_(MEDIASYNCITEMS.TMDBID.is_(None),
+                                                     MEDIASYNCITEMS.TMDBID == "",
+                                                     MEDIASYNCITEMS.TMDBID == tmdbid))
+        return title_matches.first() is not None
 
     def list_synced_items(self, server_type=None, item_type=None, keyword=None,
                           page=1, page_size=30, sort_by="title"):

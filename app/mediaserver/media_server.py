@@ -209,23 +209,24 @@ class MediaServer:
             return []
         return self.server.get_items(parent)
 
-    def sync_mediaserver(self):
+    def sync_mediaserver(self, expected_type=None):
         """
         同步媒体库所有数据到本地数据库
         """
-        if not self.server:
-            return
         with lock:
+            server = self.server
+            if not server or (expected_type and server.server_type != expected_type.value):
+                return
             log.info("【MediaServer】开始同步媒体库数据...")
             self.progress.start("mediasync")
             self.progress.update(ptype="mediasync", text="请稍候...")
             try:
-                medias_count = self.get_medias_count()
+                medias_count = server.get_medias_count()
                 if not medias_count:
                     raise RuntimeError("无法获取媒体库数量")
                 total_media_count = (medias_count.get("MovieCount") or 0) \
                     + (medias_count.get("SeriesCount") or 0)
-                libraries = self.get_libraries()
+                libraries = server.get_libraries()
                 if total_media_count and not libraries:
                     raise RuntimeError("媒体库列表为空，取消本次同步")
 
@@ -235,7 +236,7 @@ class MediaServer:
                         ptype="mediasync",
                         text="正在获取 %s 数据..." % library.get("name")
                     )
-                    for item in self.get_items(library.get("id")):
+                    for item in server.get_items(library.get("id")):
                         if not item or item.get("id") is None:
                             continue
                         snapshot[str(item.get("id"))] = item
@@ -252,7 +253,7 @@ class MediaServer:
                     raise RuntimeError("媒体库快照为空，取消本次同步")
 
                 sync_result = self.mediadb.sync_snapshot(
-                    server_type=self._server_type.value,
+                    server_type=server.server_type,
                     items=snapshot.values()
                 )
                 total_count = sync_result.get("total_count")

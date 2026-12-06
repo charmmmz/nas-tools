@@ -5,6 +5,7 @@ import log
 from app.message import Message
 from app.mediaserver import MediaServer
 from app.media import Media
+from app.utils.types import MediaServerType
 from web.backend.web_utils import WebUtils
 
 
@@ -101,7 +102,10 @@ class WebhookEvent:
         执行Jellyfin webhook动作
         """
         event_info = self.__parse_jellyfin_msg(message)
-        if event_info.get("event") in ["PlaybackStart", "PlaybackStop"]:
+        event = event_info.get("event")
+        if event in ("ItemAdded", "ItemDeleted"):
+            self.__schedule_library_sync(MediaServerType.JELLYFIN, event)
+        elif event in ("PlaybackStart", "PlaybackStop"):
             self.send_webhook_message(event_info, 'jellyfin')
 
     def emby_action(self, message):
@@ -110,7 +114,7 @@ class WebhookEvent:
         """
         event = message.get("Event")
         if event in ["library.new", "library.deleted"]:
-            self.__schedule_library_sync(event)
+            self.__schedule_library_sync(MediaServerType.EMBY, event)
             return
         event_info = self.__parse_emby_msg(message)
         if event_info.get("event") == "system.webhooktest":
@@ -121,21 +125,24 @@ class WebhookEvent:
                                          "user.authenticationfailed"]:
             self.send_webhook_message(event_info, 'emby')
 
-    def __schedule_library_sync(self, event):
+    def __schedule_library_sync(self, server_type, event):
         """
-        合并Emby扫描时的连续入库事件，待元数据稳定后执行一次快照差量同步。
+        合并连续的媒体库变更事件，待元数据稳定后同步。
         """
         cls = type(self)
         with cls._library_sync_lock:
+            if self.mediaserver.get_type() != server_type:
+                return
             if cls._library_sync_timer:
                 cls._library_sync_timer.cancel()
             cls._library_sync_timer = threading.Timer(
                 cls.LIBRARY_SYNC_DELAY_SECONDS,
-                self.mediaserver.sync_mediaserver
+                self.mediaserver.sync_mediaserver,
+                args=(server_type,)
             )
             cls._library_sync_timer.daemon = True
             cls._library_sync_timer.start()
-        log.info("【MediaServer】收到Emby媒体库变更事件 %s，已安排差量同步" % event)
+        log.info(f"【MediaServer】收到{server_type.value}媒体库变更事件 {event}，已安排差量同步")
 
     def send_webhook_message(self, event_info, channel):
         """
