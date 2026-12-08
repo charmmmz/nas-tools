@@ -9,6 +9,7 @@ from pkg_resources import parse_version as v
 import log
 import qbittorrentapi
 from app.downloader.client._base import _IDownloadClient
+from app.downloader.qbittorrent_storage import qbit_access_path
 from app.utils import ExceptionUtils, StringUtils
 from app.utils.types import DownloaderType
 from config import Config
@@ -180,6 +181,13 @@ class Qbittorrent(_IDownloadClient):
             trans_tasks.append(
                 {'path': os.path.join(true_path, trans_name).replace("\\", "/"), 'id': torrent.get('hash')})
         return trans_tasks
+
+    @staticmethod
+    def get_replace_path(path):
+        mapped = _IDownloadClient.get_replace_path(path)
+        if path and mapped == os.path.normpath(path):
+            return qbit_access_path(mapped)
+        return mapped
 
     def get_remove_torrents(self, config=None):
         if not config:

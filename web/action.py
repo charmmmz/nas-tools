@@ -22,6 +22,7 @@ from app.brushtask import BrushTask
 from app.conf import SystemConfig, ModuleConf
 from app.doubansync import DoubanSync
 from app.downloader import Downloader
+from app.downloader.qbittorrent_storage import download_disks, storage_status, switch_storage
 from app.downloader.client import Qbittorrent, Transmission
 from app.filetransfer import FileTransfer
 from app.filter import Filter
@@ -252,6 +253,7 @@ class WebAction:
             "get_sites": self.__get_sites,
             "get_indexers": self.__get_indexers,
             "get_download_dirs": self.__get_download_dirs,
+            "qbittorrent_storage": self.__qbittorrent_storage,
             "find_hardlinks": self.__find_hardlinks,
             "update_sites_cookie_ua": self.__update_sites_cookie_ua,
             "set_site_captcha_code": self.__set_site_captcha_code,
@@ -4832,6 +4834,31 @@ class WebAction:
         获取索引器
         """
         return {"code": 0, "indexers": Indexer().get_indexer_dict()}
+
+    @staticmethod
+    def __qbittorrent_storage(data):
+        if "系统设置" not in str(current_user.pris).split(","):
+            return {"code": 1, "msg": "切换下载盘需要系统设置权限"}
+        config = Config().get_config()
+        if (config.get("pt") or {}).get("pt_client") != "qbittorrent" or not download_disks(config):
+            return {"code": 1, "msg": "当前未配置 qBittorrent 下载盘"}
+        downloader = Downloader()
+        client = downloader.default_client
+        if not client or not client.qbc:
+            return {"code": 1, "msg": "无法连接 qBittorrent"}
+        try:
+            if data and "disk" in data:
+                if not isinstance(data["disk"], str):
+                    raise ValueError("请选择已配置的下载盘")
+                switch_storage(client.qbc, data["disk"], data.get("expected_path"))
+                downloader.refresh_download_dirs()
+                return {"code": 0}
+            return {"code": 0, **storage_status(client.qbc, config)}
+        except ValueError as error:
+            return {"code": 1, "msg": str(error)}
+        except Exception as error:
+            log.error(f"【qBittorrent】下载盘操作失败 ({type(error).__name__})")
+            return {"code": 1, "msg": "下载盘操作失败，请检查 qBittorrent 连接和目录配置"}
 
     @staticmethod
     def __get_download_dirs(data):

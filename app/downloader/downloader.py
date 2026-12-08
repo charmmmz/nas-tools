@@ -64,7 +64,7 @@ class Downloader:
             self._pt_monitor_only = pt.get("pt_monitor_only")
             self._download_order = pt.get("download_order")
         # 下载目录配置
-        self._downloaddir = Config().get_config('downloaddir') or []
+        self.refresh_download_dirs()
         # 下载设置
         self._download_setting = {
             "-1": {
@@ -94,6 +94,9 @@ class Downloader:
                 "ratio_limit": download_setting.RATIO_LIMIT / 100,
                 "seeding_time_limit": download_setting.SEEDING_TIME_LIMIT,
                 "downloader": download_setting.DOWNLOADER}
+
+    def refresh_download_dirs(self):
+        self._downloaddir = Config().get_config('downloaddir') or []
 
     def __build_class(self, ctype, conf=None):
         for downloader_schema in self._downloader_schema:

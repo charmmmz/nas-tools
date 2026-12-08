@@ -252,6 +252,13 @@ qbittorrent:
   force_upload: true
   # 是否开始自动管理模式
   auto_management: false
+  # 下载盘预设。qb 和 nas 分别是 qBittorrent 和 NAS-Tool 里同一目录的绝对路径。
+  # 配置后可在「下载器」切换。请预先挂载所有盘，并保留已有任务使用的路径。
+  # 默认保存路径可使用预设目录下的子目录。启用临时下载时，将临时目录放在同一预设目录下，
+  # 并与 NAS-Tool 监控的成品目录分开。切换前需在目标盘建立对应目录。
+  # download_disks:
+  #   media-a: {qb: /downloads-a, nas: /media-a/video}
+  #   media-b: {qb: /downloads-b, nas: /media-b/video}
 
 # 【配置transmission下载软件】：pt区的pt_client如配置为transmission则需要同步配置该项，需要3.0以上版本，否则可能会报错
 transmission:
