@@ -12,7 +12,7 @@ from app.message import Message
 from app.sites import Sites
 from app.subtitle import Subtitle
 from app.conf import SystemConfig
-from app.utils import Torrent, StringUtils, SystemUtils, ExceptionUtils
+from app.utils import Torrent, StringUtils, SystemUtils, ExceptionUtils, PathUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, DownloaderType, SearchType, RmtMode
 from config import Config, PT_TAG, RMT_MEDIAEXT
@@ -332,6 +332,14 @@ class Downloader:
                 else:
                     tag = None
                 trans_tasks = self.default_client.get_transfer_task(tag=tag)
+                monitor_paths = Config().get_config("pt").get("pt_monitor_paths")
+                if monitor_paths:
+                    if isinstance(monitor_paths, str):
+                        monitor_paths = [monitor_paths]
+                    trans_tasks = [
+                        task for task in trans_tasks or []
+                        if any(PathUtils.is_path_in_path(path, task.get("path")) for path in monitor_paths)
+                    ]
                 if trans_tasks:
                     log.info("【Downloader】开始转移下载文件...")
                 else:

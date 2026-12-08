@@ -1154,10 +1154,17 @@ def customwords():
 def directorysync():
     RmtModeDict = WebAction().get_rmt_modes()
     SyncPaths = WebAction().get_directorysync().get("result")
+    pt = Config().get_config("pt") or {}
+    completion_paths = pt.get("pt_monitor_paths") or []
+    if isinstance(completion_paths, str):
+        completion_paths = [completion_paths]
+    completion_mode = ModuleConf.RMT_MODES.get(pt.get("rmt_mode") or "copy")
     return render_template("setting/directorysync.html",
                            SyncPaths=SyncPaths,
                            SyncCount=len(SyncPaths),
-                           RmtModeDict=RmtModeDict)
+                           RmtModeDict=RmtModeDict,
+                           CompletionPaths=completion_paths if pt.get("pt_monitor") and completion_mode else [],
+                           CompletionMode=completion_mode.value if completion_mode else None)
 
 
 # 豆瓣页面

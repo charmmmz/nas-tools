@@ -451,7 +451,7 @@
                     <input class="form-check-input" type="checkbox" id="pt.pt_monitor"
                            {% if Config.pt.pt_monitor %}checked{% endif %}>
                     <span class="form-check-label">下载软件监控 <span class="form-help"
-                                                                      title="监控下载软件，下载完成后自动进行文件转移，与目录同步监控下载目录二选一开启"
+                                                                      title="下载完成后自动整理。可在配置文件中限制下载目录，同一个目录只启用一种整理方式。"
                                                                       data-bs-toggle="tooltip">?</span></span>
                   </label>
                 </div>
@@ -462,7 +462,7 @@
                     <input class="form-check-input" type="checkbox" id="pt.pt_monitor_only" {% if
                       Config.pt.pt_monitor_only %}checked{% endif %}>
                     <span class="form-check-label">只管理NAStool添加的下载 <span class="form-help"
-                                                                                 title="启用后只有含NASTOOL标签的下载任务才会被自动转移和显示，关闭则下载软件中所有的任务都会转移和显示；仅支持Qbittorrent、Transmission下载器"
+                                                                                 title="开启后只显示和整理带 NASTOOL 标签的任务。关闭后也可处理手动添加的任务，自动整理仍受监控目录范围限制。仅支持 qBittorrent 和 Transmission。"
                                                                                  data-bs-toggle="tooltip">?</span></span>
                   </label>
                 </div>

@@ -45,6 +45,32 @@ class TransferModesTest(unittest.TestCase):
         client.set_torrents_status.assert_not_called()
         client.delete_torrents.assert_not_called()
 
+    def test_download_transfer_is_limited_to_configured_monitor_directories(self):
+        downloader = object.__new__(inspect.getclosurevars(Downloader).nonlocals['cls'])
+        client = Mock()
+        movie_paths = [f'/media-0{index}/video/Movie/example.mkv' for index in (1, 2, 3)]
+        client.get_transfer_task.return_value = [
+            *[{'id': path, 'path': path} for path in movie_paths],
+            {'id': 'other-disk', 'path': '/media-04/video/Movie/example.mkv'},
+            {'id': 'similar-prefix', 'path': '/media-01/video-backup/example.mkv'},
+        ]
+        downloader._default_client_type = DownloaderType.QB
+        downloader.clients = {DownloaderType.QB.value: client}
+        downloader._pt_rmt_mode = RmtMode.LINK
+        downloader.filetransfer = Mock()
+        downloader.filetransfer.transfer_media.return_value = (True, '')
+
+        with patch('app.downloader.downloader.Config') as config:
+            config.return_value.get_config.return_value = {
+                'pt_monitor_paths': ['/media-01/video', '/media-02/video', '/media-03/video'],
+            }
+            downloader.transfer()
+
+        self.assertEqual([call.kwargs['in_path'] for call in downloader.filetransfer.transfer_media.call_args_list], movie_paths)
+        self.assertEqual([call.kwargs['rmt_mode'] for call in downloader.filetransfer.transfer_media.call_args_list], [RmtMode.LINK] * 3)
+        self.assertEqual([call.kwargs['ids'] for call in client.set_torrents_status.call_args_list], movie_paths)
+        client.delete_torrents.assert_not_called()
+
     def test_sync_skips_removed_rule_and_keeps_supported_rule(self):
         sync = object.__new__(inspect.getclosurevars(Sync).nonlocals['cls'])
         with TemporaryDirectory() as root:

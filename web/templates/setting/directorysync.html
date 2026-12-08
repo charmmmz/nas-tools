@@ -31,10 +31,9 @@
       <div class="col-12">
         <div class="card">
           <div class="card-body border-bottom py-3">
-            <div class="d-flex">
-              <div class="text-muted">
-                共 {{ SyncCount }} 条记录
-              </div>
+            <div class="d-flex align-items-center justify-content-between gap-2">
+              <h3 class="card-title mb-0">目录变动时整理</h3>
+              <div class="text-muted">{{ SyncCount }} 条规则</div>
             </div>
           </div>
           <div class="table-responsive">
@@ -55,7 +54,7 @@
                   <tr>
                     <td>{{ SyncPath.from or '' }}</td>
                     <td>
-                      {{ SyncPath.to or '' }}
+                      {{ SyncPath.to or '按媒体库设置' }}
                       {% if SyncPath.unknown and SyncPath.rename %}
                         <div class="text-muted">
                           未识别：{{ SyncPath.unknown }}
@@ -103,6 +102,23 @@
           </div>
         </div>
       </div>
+      {% if CompletionPaths %}
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body border-bottom py-3">
+            <div class="d-flex align-items-center justify-content-between gap-2">
+              <h3 class="card-title mb-0">下载完成后整理</h3>
+              <span class="badge">{{ CompletionMode }}</span>
+            </div>
+          </div>
+          <ul class="list-group list-group-flush">
+            {% for path in CompletionPaths %}
+            <li class="list-group-item text-break">{{ path }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      {% endif %}
     </div>
   </div>
 </div>

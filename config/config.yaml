@@ -186,8 +186,11 @@ pt:
   # 【下载使用的客户端软件】：qbittorrent、transmission、client115、aria2
   pt_client: qbittorrent
   # 【下载软件监控开关】：是否监控下载软件：true、false，如为true则下载完成会自动转移和重命名，如为false则不会处理
-  # 下载软件监控与Sync下载目录同步不要同时开启，否则功能存在重复
+  # 同一个下载目录只启用下载软件监控或目录同步中的一种，避免重复整理。
   pt_monitor: false
+  # 仅整理这些 NAS-Tool 可访问目录下的已完成任务。留空时检查所有下载目录。
+  # pt_monitor_paths:
+  #   - /media-a/video
   # 【只监控NASTool添加的下载】：启用后只有NASTool添加的下载才会被自动转移和显示，关闭则下载软件中所有的任务都会转移和显示
   pt_monitor_only: true
   # 【下载完成后转移到媒体库的转移模式】：link、copy、softlink、move、rclone、rclonecopy
