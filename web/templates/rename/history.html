@@ -124,6 +124,15 @@
                       </div>
                     </td>
                     <td>
+                      {% if History.CURRENT_FILES %}
+                        <span class="text-muted history-meta">当前媒体库路径</span>
+                        {% for file in History.CURRENT_FILES %}
+                          <div class="text-break">
+                            <a href="#" data-library-dir="{{ file.directory }}"
+                               onclick="return open_history_library(this)">{{ file.path }}</a>
+                          </div>
+                        {% endfor %}
+                      {% else %}
                       <div class="text-wrap">
                         <a href='javascript:navmenu("mediafile?dir={{ History.SOURCE_PATH.replace("\\", "/") }}")'>
                           {{ History.SOURCE_FILENAME or '' }}</a>
@@ -141,6 +150,7 @@
                           {{ History.DEST_FILENAME or '' }}
                         {% endif %}
                       </div>
+                      {% endif %}
                     </td>
                     <td>
                       <div class="text-nowrap">
@@ -155,6 +165,7 @@
                           {{ SVG.dots_vertical() }}
                         </a>
                         <div class="dropdown-menu dropdown-menu-end">
+                          {% if not History.CURRENT_FILES %}
                           <a class="dropdown-item"
                              href='javascript:re_identification("history", ["{{ History.ID }}"])'>
                             重新识别
@@ -163,16 +174,28 @@
                              href='javascript:rename_history("{{ History.TYPE }}", "{{ History.SOURCE_FILENAME }}", "{{ History.ID }}", {{ History.RMT_MODE|tojson }})'>
                             手动识别
                           </a>
+                          {% endif %}
+                          {% if History.RECLAIM_PREVIEW %}
+                          <a class="dropdown-item"
+                             href='javascript:preview_history_reclaim({{ History.ID|int }})'>
+                            预览释放空间
+                          </a>
+                          <a class="dropdown-item text-danger" href="#"
+                             data-history-id="{{ History.ID|int }}" data-history-title="{{ History.TITLE }}"
+                             onclick="return confirm_history_record_delete(this)">
+                            仅删除整理记录
+                          </a>
+                          {% endif %}
                           <a class="dropdown-item text-danger"
-                             href='javascript:single_delete_history("del_source", "{{ History.ID }}", "{{ History.TITLE }} ({{ History.YEAR }}) {{ History.SEASON_EPISODE }}")'>
+                             href='javascript:preview_history_delete("del_source", [{{ History.ID|int }}])'>
                             删除源文件
                           </a>
                           <a class="dropdown-item text-danger"
-                             href='javascript:single_delete_history("del_dest", "{{ History.ID }}", "{{ History.TITLE }} ({{ History.YEAR }}) {{ History.SEASON_EPISODE }}")'>
+                             href='javascript:preview_history_delete("del_dest", [{{ History.ID|int }}])'>
                             删除媒体库文件
                           </a>
                           <a class="dropdown-item text-danger"
-                             href='javascript:single_delete_history("del_all", "{{ History.ID }}", "{{ History.TITLE }} ({{ History.YEAR }}) {{ History.SEASON_EPISODE }}")'>
+                             href='javascript:preview_history_delete("del_all", [{{ History.ID|int }}])'>
                             删除源及媒体库文件
                           </a>
                         </div>
@@ -218,6 +241,25 @@
     </div>
   </div>
 </div>
+<div class="modal modal-blur fade" id="history-path-preview" tabindex="-1" aria-labelledby="history-path-preview-title"
+     aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title" id="history-path-preview-title"></h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <pre id="history-path-preview-text" class="mb-0 text-break"
+             style="white-space: pre-wrap; max-height: 55vh; overflow-y: auto"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+        <button type="button" class="btn btn-danger d-none" id="history-path-delete-confirm">确认删除</button>
+      </div>
+    </div>
+  </div>
+</div>
 <script type="text/javascript">
   // 上一页
   function go_pre_page(search, page) {
@@ -234,20 +276,81 @@
     show_manual_transfer_modal(2, path, rmt_mode, type, '', id);
   }
 
-  //删除
-  function delete_history(flag, logids, name) {
-    let msg = "";
-    if (flag === 'del_all') {
-      msg = '源文件及媒体库';
-    } else if (flag === 'del_source') {
-      msg = '源';
-    } else if  (flag === 'del_dest') {
-      msg = '媒体库';
+  function show_history_path_preview(title, lines, onConfirm, confirmLabel = "确认删除") {
+    $("#history-path-preview-title").text(title);
+    $("#history-path-preview-text").text(lines.join("\n"));
+    const button = $("#history-path-delete-confirm");
+    button.off("click").text(confirmLabel).toggleClass("d-none", !onConfirm);
+    if (onConfirm) {
+      button.one("click", onConfirm);
     }
-    show_confirm_modal(`${name} 对应${msg}文件将被同步删除，是否确认？`, function () {
-      hide_confirm_modal();
-      ajax_post("delete_history", {"flag": flag, "logids": logids}, function (ret) {
+    NastoolUI.showModal("#history-path-preview");
+  }
+
+  function open_history_library(link) {
+    navmenu("mediafile?dir=" + encodeURIComponent(link.dataset.libraryDir));
+    return false;
+  }
+
+  function preview_history_reclaim(logid) {
+    ajax_post("preview_history_reclaim", {logid: logid}, function (response) {
+      if (response.retcode !== 0) {
+        show_fail_modal(response.retmsg || response.msg || "释放空间预览失败");
+        return;
+      }
+      const {current_path, legacy_path, allocated_bytes} = response.result;
+      const lines = ["Jellyfin 当前媒体库", current_path, "", "旧媒体库", legacy_path];
+      if (allocated_bytes !== null) {
+        const gib = (allocated_bytes / (1024 ** 3)).toLocaleString(undefined, {maximumFractionDigits: 2});
+        lines.push("", `两条硬链接都移除且文件关闭后，预计释放 ${gib} GiB。`);
+      }
+      if (!response.token) {
+        show_history_path_preview("释放空间预览（只读）", lines);
+        return;
+      }
+      show_history_path_preview("释放空间预览", lines, function () {
+        NastoolUI.hideModal("#history-path-preview");
+        ajax_post("delete_history_reclaim", {logid: logid, preview_token: response.token}, function (result) {
+          if (result.retcode !== 0) {
+            show_fail_modal(result.retmsg || result.msg || "删除失败");
+            return;
+          }
+          show_success_modal("两条硬链接已删除", window_history_refresh);
+        });
+      }, "确认删除两条硬链接");
+    });
+  }
+
+  function confirm_history_record_delete(link) {
+    const {historyId, historyTitle} = link.dataset;
+    show_history_path_preview("仅删除整理记录", [`《${historyTitle}》`, "此操作仅移除这条整理记录。"], function () {
+      NastoolUI.hideModal("#history-path-preview");
+      ajax_post("delete_history", {logids: [historyId]}, function (result) {
+        if (result.retcode !== 0) {
+          show_fail_modal(result.retmsg || result.msg || "删除整理记录失败");
+          return;
+        }
         window_history_refresh();
+      });
+    }, "确认删除整理记录");
+    return false;
+  }
+
+  function preview_history_delete(flag, logids) {
+    ajax_post("preview_history_delete", {flag: flag, logids: logids}, function (preview) {
+      if (preview.retcode !== 0) {
+        show_fail_modal(preview.retmsg || preview.msg || "删除预览失败");
+        return;
+      }
+      show_history_path_preview("删除历史文件预览", preview.paths, function () {
+        NastoolUI.hideModal("#history-path-preview");
+        ajax_post("delete_history", {flag: flag, logids: logids, preview_token: preview.token}, function (ret) {
+          if (ret.retcode !== 0) {
+            show_fail_modal(ret.retmsg || ret.msg || "删除失败");
+            return;
+          }
+          window_history_refresh();
+        });
       });
     });
   }
@@ -267,16 +370,10 @@
       return;
     }
     if (flag.startsWith("del")) {
-      delete_history(flag, logids, "");
+      preview_history_delete(flag, logids);
     } else if (flag === "reidentification") {
       re_identification("history", logids);
     }
-  }
-
-  //单条记录删除
-  function single_delete_history(flag, logid, name) {
-    const logids = [logid];
-    delete_history(flag, logids, name);
   }
 
 </script>

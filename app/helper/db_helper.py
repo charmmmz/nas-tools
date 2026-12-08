@@ -388,6 +388,12 @@ class DbHelper:
         """
         self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.ID == int(logid)).delete()
 
+    @DbPersist(_db)
+    def delete_transfer_logs_by_ids(self, logids):
+        deleted = self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.ID.in_(logids)).delete()
+        if deleted != len(logids):
+            raise ValueError("整理记录在删除过程中发生变化")
+
     def get_transfer_unknown_paths(self, ):
         """
         查询未识别的记录列表

@@ -8,10 +8,13 @@ import shutil
 import signal
 import time
 from math import floor
+from threading import Lock
 from urllib.parse import unquote
 
 import cn2an
+from flask import current_app
 from flask_login import logout_user, current_user
+from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import generate_password_hash
 
 import log
@@ -47,6 +50,10 @@ from app.subscribe import Subscribe
 from app.subtitle import Subtitle
 from app.sync import Sync, stop_monitor
 from app.torrentremover import TorrentRemover
+from app.transfer_history_paths import (
+    audited_paths, current_library_paths, current_path_preview, delete_planned_files,
+    history_delete_plan, history_delete_token, load_path_audit, reclaim_space_preview,
+)
 from app.speedlimiter import SpeedLimiter
 from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
@@ -58,6 +65,9 @@ from app.search_result_scope import build_search_history, finish_search_task, ge
     normalize_media_type, start_search_task
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
+
+
+history_delete_lock = Lock()
 
 
 def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None, tmdb_url=None):
@@ -98,6 +108,10 @@ class WebAction:
             "del_unknown_path": self.__del_unknown_path,
             "rename": self.__rename,
             "rename_udf": self.__rename_udf,
+            "preview_history_delete": self.__preview_history_delete,
+            "preview_history_paths": self.__preview_history_paths,
+            "preview_history_reclaim": self.__preview_history_reclaim,
+            "delete_history_reclaim": self.__delete_history_reclaim,
             "delete_history": self.__delete_history,
             "logging": self.__logging,
             "version": self.__version,
@@ -986,89 +1000,94 @@ class WebAction:
                                                                udf_flag=True)
         return succ_flag, ret_msg
 
+    def __history_rows(self, logids):
+        if not isinstance(logids, list) or not logids or any(
+                type(value) not in (int, str) or not str(value).isdecimal() or int(value) < 1
+                for value in logids):
+            raise ValueError("请选择有效的整理记录")
+        rows = []
+        for logid in dict.fromkeys(map(int, logids)):
+            found = self.dbhelper.get_transfer_path_by_id(logid)
+            if not found:
+                raise ValueError(f"整理记录 {logid} 已不存在，请刷新页面")
+            rows.append(found[0].as_dict())
+        return rows
+
+    def __preview_history_paths(self, data):
+        try:
+            history, = self.__history_rows([data.get("logid")])
+            audit, mounts = load_path_audit(Config().get_config_path())
+            return {"retcode": 0, "result": current_path_preview(history, audit, mounts)}
+        except (OSError, ValueError) as error:
+            return {"retcode": 1, "retmsg": str(error)}
+
+    def __history_reclaim_plan(self, data):
+        history, = self.__history_rows([data.get("logid")])
+        audit, mounts = load_path_audit(Config().get_config_path())
+        result, plan = reclaim_space_preview(history, audit, mounts)
+        allowed = audit[history["ID"]].get("reclaim_delete") is True
+        return history, result, plan, allowed
+
+    def __preview_history_reclaim(self, data):
+        try:
+            history, result, plan, allowed = self.__history_reclaim_plan(data)
+            response = {"retcode": 0, "result": result}
+            if allowed and current_user.is_authenticated:
+                serializer = URLSafeTimedSerializer(current_app.secret_key, salt="history-reclaim")
+                fingerprint = history_delete_token([history], "reclaim", plan)
+                response["token"] = serializer.dumps([current_user.get_id(), fingerprint])
+            return response
+        except (OSError, ValueError) as error:
+            return {"retcode": 1, "retmsg": str(error)}
+
+    def __delete_history_reclaim(self, data):
+        try:
+            token = data.get("preview_token")
+            if not current_user.is_authenticated or not isinstance(token, str) or not token:
+                raise ValueError("请先预览两个硬链接，再确认删除")
+            serializer = URLSafeTimedSerializer(current_app.secret_key, salt="history-reclaim")
+            try:
+                confirmed = serializer.loads(token, max_age=900)
+            except BadData as error:
+                raise ValueError("预览已失效，请重新预览") from error
+            with history_delete_lock:
+                history, _, plan, allowed = self.__history_reclaim_plan(data)
+                fingerprint = history_delete_token([history], "reclaim", plan)
+                if not allowed or confirmed != [current_user.get_id(), fingerprint]:
+                    raise ValueError("预览与当前文件不一致，请重新核对")
+                delete_planned_files(plan, shared_links=2)
+        except (OSError, ValueError) as error:
+            log.error(f"【History】{error}")
+            return {"retcode": 1, "retmsg": str(error)}
+        return {"retcode": 0}
+
+    def __preview_history_delete(self, data):
+        try:
+            histories = self.__history_rows(data.get("logids"))
+            flag = data.get("flag")
+            audit, mounts = load_path_audit(Config().get_config_path())
+            plan = history_delete_plan(histories, flag, audit, mounts)
+            return {"retcode": 0, "paths": [str(path) for path in plan],
+                    "token": history_delete_token(histories, flag, plan)}
+        except (OSError, ValueError) as error:
+            return {"retcode": 1, "retmsg": str(error)}
+
     def __delete_history(self, data):
-        """
-        删除识别记录及文件
-        """
-        logids = data.get('logids')
-        flag = data.get('flag')
-        for logid in logids:
-            # 读取历史记录
-            paths = self.dbhelper.get_transfer_path_by_id(logid)
-            if paths:
-                # 删除记录
-                self.dbhelper.delete_transfer_log_by_id(logid)
-                # 根据flag删除文件
-                source_path = paths[0].SOURCE_PATH
-                source_filename = paths[0].SOURCE_FILENAME
-                dest = paths[0].DEST
-                dest_path = paths[0].DEST_PATH
-                dest_filename = paths[0].DEST_FILENAME
-                if flag in ["del_source", "del_all"]:
-                    del_flag, del_msg = self.delete_media_file(
-                        source_path, source_filename)
-                    if not del_flag:
-                        log.error(f"【History】{del_msg}")
-                    else:
-                        log.info(f"【History】{del_msg}")
-                if flag in ["del_dest", "del_all"]:
-                    if dest_path and dest_filename:
-                        del_flag, del_msg = self.delete_media_file(
-                            dest_path, dest_filename)
-                        if not del_flag:
-                            log.error(f"【History】{del_msg}")
-                        else:
-                            log.info(f"【History】{del_msg}")
-                    else:
-                        meta_info = MetaInfo(title=source_filename)
-                        meta_info.title = paths[0].TITLE
-                        meta_info.category = paths[0].CATEGORY
-                        meta_info.year = paths[0].YEAR
-                        if paths[0].SEASON_EPISODE:
-                            meta_info.begin_season = int(
-                                str(paths[0].SEASON_EPISODE).replace("S", ""))
-                        if paths[0].TYPE == MediaType.MOVIE.value:
-                            meta_info.type = MediaType.MOVIE
-                        else:
-                            meta_info.type = MediaType.TV
-                        # 删除文件
-                        dest_path = FileTransfer().get_dest_path_by_info(dest=dest, meta_info=meta_info)
-                        if dest_path and dest_path.find(meta_info.title) != -1:
-                            rm_parent_dir = False
-                            if not meta_info.get_season_list():
-                                # 电影，删除整个目录
-                                try:
-                                    shutil.rmtree(dest_path)
-                                except Exception as e:
-                                    ExceptionUtils.exception_traceback(e)
-                            elif not meta_info.get_episode_string():
-                                # 电视剧但没有集数，删除季目录
-                                try:
-                                    shutil.rmtree(dest_path)
-                                except Exception as e:
-                                    ExceptionUtils.exception_traceback(e)
-                                rm_parent_dir = True
-                            else:
-                                # 有集数的电视剧，删除对应的集数文件
-                                for dest_file in PathUtils.get_dir_files(dest_path):
-                                    file_meta_info = MetaInfo(
-                                        os.path.basename(dest_file))
-                                    if file_meta_info.get_episode_list() and set(
-                                            file_meta_info.get_episode_list()
-                                    ).issubset(set(meta_info.get_episode_list())):
-                                        try:
-                                            os.remove(dest_file)
-                                        except Exception as e:
-                                            ExceptionUtils.exception_traceback(
-                                                e)
-                                rm_parent_dir = True
-                            if rm_parent_dir \
-                                    and not PathUtils.get_dir_files(os.path.dirname(dest_path), exts=RMT_MEDIAEXT):
-                                # 没有媒体文件时，删除整个目录
-                                try:
-                                    shutil.rmtree(os.path.dirname(dest_path))
-                                except Exception as e:
-                                    ExceptionUtils.exception_traceback(e)
+        try:
+            with history_delete_lock:
+                histories = self.__history_rows(data.get("logids"))
+                flag = data.get("flag")
+                if flag not in (None, ""):
+                    audit, mounts = load_path_audit(Config().get_config_path())
+                    plan = history_delete_plan(histories, flag, audit, mounts)
+                    if data.get("preview_token") != history_delete_token(histories, flag, plan):
+                        raise ValueError("请预览当前文件后再确认删除")
+                    delete_planned_files(plan)
+                if not self.dbhelper.delete_transfer_logs_by_ids([item["ID"] for item in histories]):
+                    raise ValueError("整理记录删除失败，请刷新页面核对文件状态")
+        except (OSError, ValueError) as error:
+            log.error(f"【History】{error}")
+            return {"retcode": 1, "retmsg": str(error)}
         return {"retcode": 0}
 
     @staticmethod
@@ -4298,15 +4317,24 @@ class WebAction:
             CurrentPage = int(CurrentPage)
         totalCount, historys = self.dbhelper.get_transfer_history(
             SearchStr, CurrentPage, PageNum)
+        audit, mounts = load_path_audit(Config().get_config_path())
         historys_list = []
         for history in historys:
             history = history.as_dict()
             sync_mode = history.get("MODE")
             rmt_mode = ModuleConf.get_dictenum_key(
                 ModuleConf.RMT_MODES, sync_mode) if sync_mode else ""
+            entry = audited_paths(history, audit)
+            current_files = []
+            if entry:
+                current_files = [{"path": display, "directory": str(path.parent)}
+                                 for display, path in zip(entry["jellyfin"], current_library_paths(entry, mounts))]
             history.update({
                 "SYNC_MODE": sync_mode,
-                "RMT_MODE": rmt_mode
+                "RMT_MODE": rmt_mode,
+                "CURRENT_PATHS": [file["path"] for file in current_files],
+                "CURRENT_FILES": current_files,
+                "RECLAIM_PREVIEW": bool(entry and entry.get("reclaim_preview") is True),
             })
             historys_list.append(history)
         TotalPage = floor(totalCount / PageNum) + 1
