@@ -421,6 +421,18 @@ class FileTransfer:
                                          new_name=new_file,
                                          rmt_mode=rmt_mode)
 
+    def _minimum_transfer_size(self, min_filesize):
+        if str(min_filesize).isdigit():
+            return int(min_filesize) * 1024 * 1024
+        return self._min_filesize
+
+    def is_below_minimum_size(self, path, min_filesize=None):
+        minimum = self._minimum_transfer_size(min_filesize)
+        try:
+            return minimum > 0 and os.path.getsize(path) < minimum
+        except FileNotFoundError:
+            return False
+
     def transfer_media(self,
                        in_from: Enum,
                        in_path,
@@ -439,7 +451,7 @@ class FileTransfer:
         识别并转移一个文件、多个文件或者目录
         :param in_from: 来源，即调用该功能的渠道
         :param in_path: 转移的路径，可能是一个文件也可以是一个目录
-        :param files: 文件清单，非空时以该文件清单为准，为空时从in_path中按后缀和大小限制检索需要处理的文件清单
+        :param files: 文件清单，未指定时从in_path中按后缀检索；媒体文件统一检查大小
         :param target_dir: 目的文件夹，非空的转移到该文件夹，为空时则按类型转移到配置文件中的媒体库文件夹
         :param unknown_dir: 未识别文件夹，非空时未识别的媒体文件转移到该文件夹，为空时则使用配置文件中的未识别文件夹
         :param rmt_mode: 文件转移方式
@@ -447,7 +459,7 @@ class FileTransfer:
         :param media_type: 手动识别转移时传入的文件类型，如未输入，则自动识别
         :param season: 手动识别目录或文件时传入的的字号，如未输入，则自动识别
         :param episode: (EpisodeFormat，是否批处理匹配)
-        :param min_filesize: 过滤小文件大小的上限值
+        :param min_filesize: 最小文件大小（MiB），未指定时沿用基础设置，0表示不限制
         :param udf_flag: 自定义转移标志，为True时代表是自定义转移，此时很多处理不一样
         :param root_path: 是否根目录下的文件
         :return: 处理状态，错误信息
@@ -500,25 +512,13 @@ class FileTransfer:
                     file_list = [bluray_disk_dir]
                     log.info("【Rmt】当前为蓝光原盘文件夹：%s" % str(in_path))
                 else:
-                    if str(min_filesize) == "0":
-                        # 不限制大小
-                        now_filesize = 0
-                    else:
-                        # 未输入大小限制默认为配置大小限制
-                        now_filesize = self._min_filesize if not str(min_filesize).isdigit() else int(
-                            min_filesize) * 1024 * 1024
                     # 查找目录下的文件
                     file_list = PathUtils.get_dir_files(in_path=in_path,
                                                         episode_format=episode[0],
-                                                        exts=RMT_MEDIAEXT,
-                                                        filesize=now_filesize)
+                                                        exts=RMT_MEDIAEXT)
                     log.debug("【Rmt】文件清单：" + str(file_list))
-                    if len(file_list) == 0:
-                        log.warn("【Rmt】%s 目录下未找到媒体文件，当前最小文件大小限制为 %s"
-                                 % (in_path, StringUtils.str_filesize(now_filesize)))
-                        return __finish_transfer(False,
-                                                 "目录下未找到媒体文件，当前最小文件大小限制为 %s"
-                                                 % StringUtils.str_filesize(now_filesize))
+                    if not file_list:
+                        return __finish_transfer(False, "目录下未找到媒体文件")
             # 传入的是个文件
             else:
                 if not os.path.exists(in_path):
@@ -535,8 +535,17 @@ class FileTransfer:
                 else:
                     file_list = [in_path]
         else:
-            # 传入的是个文件列表，这些文失件是in_path下面的文件
-            file_list = files
+            # 传入的是in_path下的文件列表
+            file_list = list(files)
+
+        if not bluray_disk_dir:
+            file_list = [path for path in file_list
+                         if os.path.isfile(path) and not self.is_below_minimum_size(path, min_filesize)]
+            if not file_list:
+                minimum = StringUtils.str_filesize(self._minimum_transfer_size(min_filesize))
+                message = f"没有达到最小文件大小限制（{minimum}）的可用媒体文件"
+                log.info(f"【Rmt】{in_path} {message}")
+                return __finish_transfer(in_from == SyncType.MON, message)
 
         #  过滤掉文件列表
         file_list, msg = self.check_ignore(file_list=file_list)

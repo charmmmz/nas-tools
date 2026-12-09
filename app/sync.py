@@ -32,12 +32,15 @@ class FileMonitorHandler(FileSystemEventHandler):
         self.sync.file_change_handler(event, "创建", event.src_path)
 
     def on_moved(self, event):
+        self.sync.forget_size_retry(event.src_path)
         self.sync.file_change_handler(event, "移动", event.dest_path)
 
-    """
+    def on_deleted(self, event):
+        self.sync.forget_size_retry(event.src_path)
+
     def on_modified(self, event):
-        self.sync.file_change_handler(event, "修改", event.src_path)
-    """
+        if not event.is_directory:
+            self.sync.retry_growing_file(event)
 
 
 @singleton
@@ -53,6 +56,7 @@ class Sync(object):
     _need_sync_paths = {}
 
     def __init__(self):
+        self._waiting_for_size = set()
         self.init_config()
 
     def init_config(self):
@@ -129,6 +133,14 @@ class Sync(object):
             return []
         return [os.path.normpath(key) for key in self.sync_dir_config.keys()]
 
+    def forget_size_retry(self, path):
+        self._waiting_for_size.discard(path)
+
+    def retry_growing_file(self, event):
+        path = event.src_path
+        if path in self._waiting_for_size and not self.filetransfer.is_below_minimum_size(path):
+            self.file_change_handler(event, "修改", path)
+
     def file_change_handler(self, event, text, event_path):
         """
         处理文件变化
@@ -147,6 +159,7 @@ class Sync(object):
                 try:
                     lock.acquire()
                     if event_path not in self._synced_files:
+                        self.forget_size_retry(event_path)
                         self._synced_files.append(event_path)
                         need_handler_flag = True
                 finally:
@@ -218,6 +231,14 @@ class Sync(object):
                         ext = os.path.splitext(name)[-1]
                         if ext.lower() not in RMT_MEDIAEXT:
                             return
+                    if not self.filetransfer.check_ignore([event_path])[0]:
+                        return
+                    if (self.filetransfer.is_below_minimum_size(event_path)
+                            and not PathUtils.get_bluray_dir(from_dir)):
+                        with lock:
+                            self._waiting_for_size.add(event_path)
+                            self._synced_files.remove(event_path)
+                        return
                     # 监控根目录下的文件发生变化时直接发走
                     if is_root_path:
                         ret, ret_msg = self.filetransfer.transfer_media(in_from=SyncType.MON,

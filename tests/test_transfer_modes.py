@@ -7,12 +7,71 @@ from unittest.mock import Mock, patch
 
 from app.downloader.downloader import Downloader
 from app.filetransfer import FileTransfer
-from app.sync import Sync
+from app.sync import FileMonitorHandler, Sync
 from app.utils.types import DownloaderType, RmtMode, SyncType
 from web.action import WebAction
 
 
 class TransferModesTest(unittest.TestCase):
+    def test_minimum_transfer_size_applies_before_identification(self):
+        transfer = object.__new__(FileTransfer)
+        transfer.progress = Mock()
+        transfer.media = Mock()
+        transfer.media.get_media_info_on_files.return_value = None
+        transfer.dbhelper = Mock()
+        transfer.dbhelper.is_transfer_notin_blacklist.return_value = True
+        transfer._min_filesize = 150 * 1024 * 1024
+
+        with TemporaryDirectory() as root:
+            short = str(Path(root) / 'Trailer.mkv')
+            feature = str(Path(root) / 'Movie.mkv')
+            with open(short, 'wb') as handle:
+                handle.truncate(61 * 1024 * 1024)
+            with open(feature, 'wb') as handle:
+                handle.truncate(150 * 1024 * 1024)
+
+            for input_path, options in ((root, {'files': [short, feature]}), (root, {})):
+                with self.subTest(options=options):
+                    transfer.media.reset_mock()
+                    transfer.transfer_media(SyncType.MON, input_path, rmt_mode=RmtMode.LINK, **options)
+                    self.assertEqual(transfer.media.get_media_info_on_files.call_args.args[0], [feature])
+
+            transfer.media.reset_mock()
+            skipped, _ = transfer.transfer_media(SyncType.MON, short, rmt_mode=RmtMode.LINK)
+            self.assertTrue(skipped)
+            transfer.media.get_media_info_on_files.assert_not_called()
+
+            transfer.transfer_media(SyncType.MAN, short, rmt_mode=RmtMode.LINK, min_filesize=0)
+            self.assertEqual(transfer.media.get_media_info_on_files.call_args.args[0], [short])
+
+    def test_watch_retries_a_growing_download_at_the_minimum_size(self):
+        sync = object.__new__(inspect.getclosurevars(Sync).nonlocals['cls'])
+        sync._synced_files = []
+        sync._need_sync_paths = {}
+        sync._waiting_for_size = set()
+        sync.filetransfer = Mock()
+        sync.filetransfer.transfer_media.return_value = (True, "")
+        sync.filetransfer.check_ignore.side_effect = lambda paths: (paths, '')
+        sync.filetransfer.is_target_dir_path.return_value = False
+        sync.filetransfer.is_below_minimum_size.side_effect = lambda path: Path(path).stat().st_size < 8
+
+        with TemporaryDirectory() as root:
+            sync.sync_dir_config = {root: {'target': root + '-library', 'unknown': root + '-unknown',
+                                           'onlylink': False, 'syncmod': RmtMode.LINK}}
+            path = Path(root) / 'Movie.mkv'
+            path.write_bytes(b'small')
+            event = SimpleNamespace(is_directory=False, src_path=str(path))
+            handler = FileMonitorHandler(root, sync)
+            handler.on_created(event)
+            handler.on_modified(event)
+            sync.filetransfer.transfer_media.assert_not_called()
+
+            path.write_bytes(b'big file')
+            handler.on_modified(event)
+            handler.on_modified(event)
+            sync.filetransfer.transfer_media.assert_called_once()
+            self.assertNotIn(str(path), sync._waiting_for_size)
+
     def test_removed_modes_are_absent_from_settings(self):
         with patch('web.action.SystemUtils.is_lite_version', return_value=False):
             modes = {mode['value'] for mode in WebAction.get_rmt_modes()}
