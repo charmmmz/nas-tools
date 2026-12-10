@@ -88,6 +88,11 @@ class LoginWallpaperTest(TestCase):
         self.assertNotIn("nastool-login-film-rating", html)
         self.assertNotIn("nastool-login-film-overview", html)
 
+        movie["overview"] = "A synopsis with < & > characters."
+        html = template.render(LoginWallpaper=wallpaper.LoginWallpaper(image.image, movie))
+        self.assertIn('class="nastool-login-film-overview"', html)
+        self.assertIn("A synopsis with &lt; &amp; &gt; characters.", html)
+
     @patch("web.backend.wallpaper.get_login_wallpaper")
     def test_periodic_refresh_clears_wallpaper_cache(self, get_wallpaper_mock):
         get_wallpaper_mock.return_value = "refreshed"
