@@ -550,6 +550,11 @@ def recommend():
     PersonId = request.args.get("personid") or ""
     Keyword = request.args.get("keyword") or ""
     Source = request.args.get("source") or ""
+    if Type == "SEARCH":
+        return render_template("discovery/search_results.html",
+                               Keyword=Keyword,
+                               Source=Source,
+                               CurrentPage=CurrentPage)
     FilterKey = request.args.get("filter") or ""
     Params = json.loads(request.args.get("params")) if request.args.get("params") else {}
     return render_template("discovery/recommend.html",
@@ -639,7 +644,7 @@ def media_detail():
     TmdbId = request.args.get("id")
     Type = request.args.get("type")
     origin = request.args.get("from")
-    BackLabel = "返回为你推荐" if origin == "for_you" else ""
+    BackLabel = {"search": "返回搜索结果", "for_you": "返回为你推荐"}.get(origin)
     item_id = request.args.get("library_item") or ""
     playback_url = playback_label = ""
     if origin == "for_you" and re.fullmatch(r"[A-Za-z0-9-]+", item_id):

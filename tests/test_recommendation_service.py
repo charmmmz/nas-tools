@@ -3,6 +3,7 @@
 import json
 import threading
 from unittest import TestCase
+from unittest.mock import Mock, patch
 
 from app.media.recommendation import RecommendationPosterCache, RecommendationService
 from app.utils.types import MediaType
@@ -103,6 +104,24 @@ class FakeTrakt:
 
 
 class RecommendationServiceTest(TestCase):
+    def test_search_reports_library_state_even_for_subscribed_titles(self):
+        transfer = Mock()
+        transfer.get_media_exists_flag.side_effect = [("1", "subscription"), ("0", "")]
+        provider = Mock(return_value=[
+            {"id": 456, "title": "Subscribed", "year": "2026", "type": "TV"},
+            {"id": 789, "title": "Missing", "type": "MOV"}
+        ])
+        service = RecommendationService(media_factory=FakeMedia,
+                                        search_provider=provider,
+                                        filetransfer_factory=lambda: transfer)
+        with patch("app.media.recommendation.MediaServer") as server:
+            server.return_value.check_item_exists.return_value = True
+            cards = service.get_recommend({"type": "SEARCH", "keyword": "test", "source": "tmdb"})["Items"]
+
+        self.assertEqual([card["in_library"] for card in cards], [True, False])
+        self.assertEqual(cards[0]["fav"], "1")
+        server.return_value.check_item_exists.assert_called_once_with(title="Subscribed", year="2026", tmdbid=456)
+
     def test_recommendation_poster_cache_uses_stable_dict_type(self):
         dict_helper = FakeDictHelper()
         dict_helper.values[("RecommendationPosterCache", "poster:trakt:电影:123")] = json.dumps({

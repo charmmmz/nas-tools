@@ -11,6 +11,7 @@ from lxml import etree
 import log
 from app.media.media import Media
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings, normalize_rating_source
+from app.mediaserver import MediaServer
 from app.utils import RequestUtils
 from app.utils.types import MediaType
 from config import TMDB_IMAGE_ORIGINAL_URL, TMDB_IMAGE_W500_URL
@@ -464,16 +465,25 @@ class RecommendationService:
             return
         filetransfer = self._filetransfer_factory()
         for card in cards:
+            media_id = card.get("tmdbid") or card.get("id")
             fav, rssid = filetransfer.get_media_exists_flag(
                 mtype=card.get("type") or fallback_type,
                 title=card.get("title"),
                 year=card.get("year"),
-                mediaid=card.get("tmdbid") or card.get("id")
+                mediaid=media_id
             )
             card.update({
                 "fav": fav,
                 "rssid": rssid
             })
+            if fallback_type == "SEARCH":
+                card["in_library"] = str(fav) == "2" or (
+                    str(fav) == "1" and bool(MediaServer().check_item_exists(
+                        title=card.get("title"),
+                        year=card.get("year"),
+                        tmdbid=media_id if str(media_id).isdigit() else None
+                    ))
+                )
 
 
 def _card_media_type(card):

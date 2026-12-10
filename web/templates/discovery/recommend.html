@@ -28,7 +28,7 @@
   CurrentPage = {{ CurrentPage or 1 }};
 
   // 类型
-  // MOV/TV/BANGUMI/SEARCH/DOWNLOADED/TRENDING/DISCOVER/DOUBANTAG
+  // MOV/TV/BANGUMI/DOWNLOADED/TRENDING/DISCOVER/DOUBANTAG
   Type = '{{ Type or "" }}';
 
   // 子类型
@@ -67,8 +67,8 @@
   // 过滤参数
   Params = {{ Params|safe or "{}" }}
 
-  // 媒体推荐/发现/搜索列表统一使用信息更完整的推荐卡片
-  var RecommendationTypes = ["MOV", "TV", "SEARCH", "TRENDING", "DISCOVER", "DOUBANTAG", "TRAKT", "DOWNLOADED"];
+  // 媒体推荐和发现列表使用信息更完整的推荐卡片
+  var RecommendationTypes = ["MOV", "TV", "TRENDING", "DISCOVER", "DOUBANTAG", "TRAKT", "DOWNLOADED"];
   var UseRecommendationCard = RecommendationTypes.includes(Type) && SubType !== "bangumi";
   $("#recommend_content")
     .removeClass("grid-media-card grid-recommendation-card")

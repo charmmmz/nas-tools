@@ -1,0 +1,231 @@
+{% import 'macro/svg.html' as SVG %}
+<link rel="stylesheet" href="../static/css/media-search.css">
+
+<section id="media-search-results" class="media-search-page" aria-labelledby="media-search-title"
+         data-keyword="{{ Keyword }}" data-source="{{ Source }}"
+         data-next-page="{{ [1, [CurrentPage|int, 10]|min]|max }}" data-filter="all" data-library-only="false">
+  <div class="container-xl">
+    <header class="media-search-header">
+      <h1 id="media-search-title">搜索结果</h1>
+      <p>{{ Keyword }}<span data-result-count></span></p>
+    </header>
+    <div class="media-search-toolbar">
+      <div class="media-search-filters" role="group" aria-label="媒体类型">
+        {% for value, label in [('all', '全部'), ('MOV', '电影'), ('TV', '剧集')] %}
+        <button type="button" data-media-type="{{ value }}" aria-pressed="{{ 'true' if value == 'all' else 'false' }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <button type="button" data-library-filter aria-pressed="false">{{ SVG.check() }} 已入库</button>
+    </div>
+    <ul class="media-search-list" data-result-list role="list" aria-label="影视搜索结果"></ul>
+    <p class="media-search-status" data-search-status role="status">正在搜索…</p>
+    <div class="media-search-footer">
+      <button type="button" class="btn" data-load-more hidden>加载更多</button>
+    </div>
+  </div>
+
+  <template data-result-template>
+    <li class="media-search-row">
+      <button type="button" class="media-search-detail" data-open-detail data-history-focus>
+        <span class="media-search-poster"><img alt="" loading="lazy" decoding="async"></span>
+        <span class="media-search-copy">
+          <strong class="media-search-name" data-result-name></strong>
+          <span class="media-search-meta">
+            <span data-result-meta></span>
+            <span class="media-search-library" data-in-library hidden>{{ SVG.check() }} 已入库</span>
+            <span data-subscribed hidden>已订阅</span>
+          </span>
+          <span class="media-search-overview" data-result-overview></span>
+        </span>
+      </button>
+      <div class="media-search-actions">
+        <button type="button" class="btn media-search-resource" data-search-resource>
+          {{ SVG.search() }} <span>搜资源</span>
+        </button>
+        <button type="button" class="btn btn-icon btn-ghost-secondary media-search-subscribe" data-subscribe>
+          <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4z"/>
+          </svg>
+        </button>
+      </div>
+    </li>
+  </template>
+</section>
+
+<script>
+(function init_media_search_results() {
+  const root = document.getElementById("media-search-results");
+  const list = root.querySelector("[data-result-list]");
+  const template = root.querySelector("[data-result-template]");
+  const status = root.querySelector("[data-search-status]");
+  const count = root.querySelector("[data-result-count]");
+  const more = root.querySelector("[data-load-more]");
+  const noImage = "../static/img/no-image.png";
+  let loading = false;
+  let failed = false;
+  document.querySelector("layout-searchbar")?.setSearchQuery?.(root.dataset.keyword);
+
+  function applyFilters() {
+    const {filter, libraryOnly, nextPage} = root.dataset;
+    let visible = 0;
+    for (const row of list.children) {
+      row.hidden = (filter !== "all" && filter !== row.dataset.type)
+        || (libraryOnly === "true" && row.dataset.inLibrary !== "true");
+      visible += Number(!row.hidden);
+    }
+    count.textContent = loading && !list.children.length ? "" : " · " + visible + " 项";
+    let message = "";
+    if (failed) {
+      message = "搜索结果加载失败";
+    } else if (loading && !visible) {
+      message = "正在搜索…";
+    } else if (!visible) {
+      message = nextPage ? "已加载的结果中没有符合条件的影视" : "没有符合条件的影视";
+    }
+    status.textContent = message;
+    status.hidden = !message;
+    more.hidden = !nextPage || (loading && !list.children.length);
+    more.disabled = loading;
+    more.textContent = loading ? "加载中…" : failed ? "重试" : "加载更多";
+    list.setAttribute("aria-busy", String(loading));
+  }
+
+  function setSubscribed(row, subscribed) {
+    row.dataset.subscribed = String(subscribed);
+    row.querySelector("[data-subscribed]").hidden = !subscribed;
+    const button = row.querySelector("[data-subscribe]");
+    const label = subscribed ? "取消订阅" : "订阅";
+    button.title = label;
+    button.setAttribute("aria-label", `${label} ${row.querySelector("[data-result-name]").textContent}`);
+    button.setAttribute("aria-pressed", String(subscribed));
+  }
+
+  function makeRow(item, index) {
+    const row = template.content.firstElementChild.cloneNode(true);
+    const title = item.title || "未命名";
+    const details = row.querySelector("[data-open-detail]");
+    row.dataset.mediaId = item.tmdbid || item.id || "";
+    row.dataset.type = item.type || "";
+    row.dataset.year = item.year || "";
+    row.dataset.inLibrary = String(item.in_library ?? (String(item.fav) === "2"));
+    details.id = `media-search-item-${index}`;
+    details.disabled = !row.dataset.mediaId;
+    details.setAttribute("aria-label", `查看 ${title} 详情`);
+    row.querySelector("img").src = item.image || noImage;
+    row.querySelector("[data-result-name]").textContent = title;
+    row.querySelector("[data-result-meta]").textContent = [
+      item.original_title !== title ? item.original_title : "",
+      item.year,
+      item.media_type,
+      Number(item.vote) > 0 ? `★ ${item.vote}` : ""
+    ].filter(Boolean).join(" · ");
+    row.querySelector("[data-result-overview]").textContent = item.overview || "";
+    row.querySelector("[data-in-library]").hidden = row.dataset.inLibrary !== "true";
+    row.querySelector("[data-search-resource]").setAttribute("aria-label", `搜资源 ${title}`);
+    setSubscribed(row, String(item.fav) === "1");
+    return row;
+  }
+
+  function loadPage() {
+    const page = Number(root.dataset.nextPage);
+    if (!root.isConnected || !page || loading) {
+      return;
+    }
+    loading = true;
+    failed = false;
+    applyFilters();
+    ajax_post("get_recommend", {
+      type: "SEARCH",
+      keyword: root.dataset.keyword,
+      source: root.dataset.source,
+      page
+    }, function (response) {
+      if (!root.isConnected) {
+        return;
+      }
+      loading = false;
+      failed = response.code !== 0 || !Array.isArray(response.Items);
+      if (!failed) {
+        const start = list.children.length;
+        list.append(...response.Items.map((item, index) => makeRow(item, start + index)));
+        root.dataset.nextPage = response.Items.length && page < 10 ? String(page + 1) : "";
+      }
+      applyFilters();
+      window_history();
+      if (!failed && root.dataset.filter === "all" && root.dataset.libraryOnly === "false") {
+        requestAnimationFrame(function () {
+          if (!hasScrollbar()) {
+            loadPage();
+          }
+        });
+      }
+    }, true, false);
+  }
+
+  root.addEventListener("error", function (event) {
+    const image = event.target;
+    if (image.tagName === "IMG" && image.getAttribute("src") !== noImage) {
+      image.src = noImage;
+    }
+  }, true);
+
+  root.addEventListener("click", async function (event) {
+    const button = event.target.closest("button");
+    if (!button) {
+      return;
+    }
+    if (button.hasAttribute("data-load-more")) {
+      loadPage();
+      return;
+    }
+    if (button.dataset.mediaType || button.hasAttribute("data-library-filter")) {
+      if (button.dataset.mediaType) {
+        root.dataset.filter = button.dataset.mediaType;
+        for (const option of root.querySelectorAll("[data-media-type]")) {
+          option.setAttribute("aria-pressed", String(option === button));
+        }
+      } else {
+        root.dataset.libraryOnly = String(root.dataset.libraryOnly !== "true");
+        button.setAttribute("aria-pressed", root.dataset.libraryOnly);
+      }
+      applyFilters();
+      return;
+    }
+    const row = button.closest(".media-search-row");
+    if (!row) {
+      return;
+    }
+    const {mediaId, type, year, subscribed} = row.dataset;
+    const title = row.querySelector("[data-result-name]").textContent;
+    if (button.hasAttribute("data-open-detail")) {
+      button.focus({preventScroll: true});
+      const params = new URLSearchParams({type, id: mediaId, from: "search"});
+      navmenu(`media_detail?${params}`);
+    } else if (button.hasAttribute("data-search-resource")) {
+      media_search(mediaId, title, type);
+    } else if (button.hasAttribute("data-subscribe")) {
+      try {
+        const {Golbal} = await import("../static/components/utility/utility.js");
+        if (root.isConnected) {
+          Golbal.lit_love_click(title, year, type, mediaId, subscribed === "true" ? "1" : "0",
+            () => setSubscribed(row, false), () => setSubscribed(row, true));
+        }
+      } catch {
+        show_fail_modal("订阅操作暂时不可用");
+      }
+    }
+  });
+
+  $(window).on("scroll.mediaSearchResults", function () {
+    if (!failed && getScrollRate() < 0.01) {
+      loadPage();
+    }
+  });
+
+  applyFilters();
+  if (!list.children.length && root.dataset.nextPage) {
+    loadPage();
+  }
+})();
+</script>

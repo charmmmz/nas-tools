@@ -203,19 +203,23 @@ export class LayoutSearchbar extends CustomElement {
     this._suggestion_state = "closed";
   }
 
+  setSearchQuery(query) {
+    this._query = this._normalize_query(query);
+    this._close_suggestions();
+  }
+
   _submit_full_search() {
     const query = this._normalize_query(this._query);
     if (!query) {
       return;
     }
-    this._close_suggestions();
+    this.setSearchQuery(query);
     navmenu(
       "recommend?type=SEARCH&title=搜索结果"
       + "&subtitle=" + encodeURIComponent(query)
       + "&keyword=" + encodeURIComponent(query)
       + "&source=" + encodeURIComponent(this._search_source)
     );
-    this._query = "";
   }
 
   _open_suggestion(item) {
