@@ -521,6 +521,14 @@
   min-height: 27rem;
 }
 
+.for-you-page[data-origin="index"] .for-you-section-placeholder .for-you-card {
+  min-height: 0;
+}
+
+.for-you-section-placeholder[data-for-you-section="continue"] .for-you-card-poster {
+  aspect-ratio: 16 / 9;
+}
+
 .for-you-section-placeholder .for-you-card-poster,
 .for-you-section-placeholder .for-you-placeholder-line {
   overflow: hidden;

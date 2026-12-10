@@ -230,6 +230,19 @@ class ForYouServiceTest(TestCase):
             120
         )
 
+    def test_library_home_loads_only_resume_and_recent_shelves(self):
+        service, _ = self.service()
+
+        full_page = service.get_page(user_id="user-1", limit=6)
+        with patch.object(service._media, "get_tmdb_trending") as trending:
+            home = service.get_page(user_id="user-1", limit=6, library_home=True)
+
+        self.assertEqual(home["code"], 0)
+        self.assertEqual([section["id"] for section in home["sections"]], ["continue", "recent"])
+        self.assertEqual(home["sections"], [section for section in full_page["sections"]
+                                          if section["id"] in ("continue", "recent")])
+        trending.assert_not_called()
+
     def test_hidden_item_is_removed_from_all_sections(self):
         service, _ = self.service(hidden={"local:2", "tmdb:900"})
 

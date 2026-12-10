@@ -644,10 +644,10 @@ def media_detail():
     TmdbId = request.args.get("id")
     Type = request.args.get("type")
     origin = request.args.get("from")
-    BackLabel = {"search": "返回搜索结果", "for_you": "返回为你推荐"}.get(origin)
+    BackLabel = {"search": "返回搜索结果", "for_you": "返回为你推荐", "index": "返回我的媒体库"}.get(origin)
     item_id = request.args.get("library_item") or ""
     playback_url = playback_label = ""
-    if origin == "for_you" and re.fullmatch(r"[A-Za-z0-9-]+", item_id):
+    if origin in ("for_you", "index") and re.fullmatch(r"[A-Za-z0-9-]+", item_id):
         server = MediaServer()
         playback_url = server.get_web_item_url(item_id)
         if playback_url:

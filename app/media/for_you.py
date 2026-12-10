@@ -134,7 +134,7 @@ class ForYouService:
         self._max_workers = max(1, int(max_workers or 1))
         self._ranker = ranker
 
-    def get_page(self, user_id=None, limit=FOR_YOU_DEFAULT_LIMIT):
+    def get_page(self, user_id=None, limit=FOR_YOU_DEFAULT_LIMIT, library_home=False):
         server_type = self.__server_type()
         if server_type not in ("Emby", "Jellyfin"):
             return {"code": 1, "msg": "当前媒体服务器暂不支持为你推荐"}
@@ -281,6 +281,8 @@ class ForYouService:
 
         sections = []
         for section in local_sections:
+            if library_home and section["id"] not in ("continue", "recent"):
+                continue
             cards = self.__enrich_local_items(
                 server_type,
                 section.get("items") or []
@@ -290,13 +292,14 @@ class ForYouService:
                 result["items"] = cards
                 sections.append(result)
 
-        trending = self.__trending_section(
-            candidates=candidates,
-            hidden=hidden,
-            limit=limit
-        )
-        if trending:
-            sections.append(trending)
+        if not library_home:
+            trending = self.__trending_section(
+                candidates=candidates,
+                hidden=hidden,
+                limit=limit
+            )
+            if trending:
+                sections.append(trending)
 
         return {
             "code": 0,

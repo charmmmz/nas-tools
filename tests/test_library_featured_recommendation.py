@@ -3,6 +3,8 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+from jinja2 import Environment, FileSystemLoader
+
 from app.media.library_recommendation import (
     LIBRARY_RECOMMENDATION_DETAIL_TTL,
     LibraryRecommendationCache,
@@ -685,73 +687,24 @@ class JellyfinFamilyRecommendationAdapterTest(TestCase):
 class LibraryFeaturedUiContractTest(TestCase):
     root = Path(__file__).resolve().parents[1]
 
-    def test_index_loads_featured_movie_without_blocking_page_render(self):
-        source = (self.root / "web/templates/index.html").read_text()
-        utilities = (self.root / "web/static/js/util.js").read_text()
-        styles = (
-            self.root / "web/static/css/library-featured.css"
-        ).read_text()
+    def test_index_renders_shared_spotlight_with_library_controls(self):
+        env = Environment(loader=FileSystemLoader(self.root / "web/templates"), autoescape=True)
+        template = env.get_template("index.html")
+        home = template.render(ServerSucess=True, MediaCount={}, Activitys=[])
+        recommendations = env.get_template("discovery/for_you.html").render()
 
-        self.assertIn('id="library-featured-shell"', source)
-        self.assertNotIn('id="library-featured-shell" class="mb-4" hidden', source)
-        self.assertIn('class="library-featured is-loading"', source)
-        self.assertIn('class="library-featured-skeleton"', source)
-        self.assertIn(".library-featured-skeleton", styles)
-        self.assertIn("height: 390px", styles)
-        self.assertIn("height: 410px", styles)
-        self.assertIn('ajax_post("get_library_featured_movie"', source)
-        self.assertIn("load_library_featured_movie(library_featured_offset + 1)", source)
-        self.assertIn("restore_library_featured_offset()", source)
-        self.assertIn("remember_library_featured_offset(library_featured_offset)", source)
-        self.assertIn('document.createElement(ratingUrl ? "a" : "span")', source)
-        self.assertIn('badge.target = "_blank"', source)
-        self.assertIn('featured.classList.add("is-switching")', source)
-        self.assertIn("request_library_featured_movie(offset", source)
-        self.assertIn("prefetch_next_library_featured_movie(ret)", source)
-        self.assertIn("preload.src = ret.data.backdrop_proxy", source)
-        self.assertIn("(function init_library_featured() {", source)
-        self.assertIn("is_active_library_featured_instance()", source)
-        self.assertLess(
-            source.index("(function init_library_featured() {"),
-            source.index("const NASTOOL_LIBRARY_FEATURED_OFFSET_KEY")
-        )
-        self.assertLess(
-            source.index("const NASTOOL_LIBRARY_FEATURED_OFFSET_KEY"),
-            source.index(
-                "})();",
-                source.index("const NASTOOL_LIBRARY_FEATURED_OFFSET_KEY")
-            )
-        )
-        self.assertIn(
-            'document.getElementById("library-featured") === library_featured_root',
-            source
-        )
-        self.assertIn("library-featured-transition-layer", source)
-        self.assertIn("transition_library_featured_background", source)
-        self.assertIn(".library-featured-transition-layer.is-active.is-fading", styles)
-        self.assertIn("@keyframes library-featured-content-in", styles)
-        self.assertIn('id="library-featured-media-server"', source)
-        self.assertIn("updateLibraryMediaServerLink(mediaServerControl, mediaServerButton, data)", source)
-        self.assertIn('name: "Jellyfin", logo: "../static/img/jellyfin.png"', utilities)
-        self.assertIn('const canAddToContinue = canOpen && data.media_server === "emby"', source)
-        self.assertIn(
-            'id="library-featured-media-server-control"',
-            source
-        )
-        self.assertIn(
-            "library-featured-media-server-control d-none",
-            source
-        )
-        self.assertIn('id="library-featured-add-continue"', source)
-        self.assertIn('"add_library_featured_to_continue"', source)
-        self.assertIn("set_library_featured_continue_state", source)
-        self.assertIn(".library-featured-media-server-control", styles)
-        self.assertIn(".library-featured.is-switching", styles)
-        self.assertIn(".library-featured-rating-link:hover", styles)
-        self.assertIn(".library-featured-media-server-logo", styles)
+        self.assertEqual(home.count('id="for-you-featured"'), 1)
+        self.assertIn('data-origin="index"', home)
+        self.assertIn('data-origin="for_you"', recommendations)
+        self.assertIn('<h2 class="library-featured-title"', home)
+        self.assertIn('<h1 class="library-featured-title"', recommendations)
+        self.assertIn('class="library-featured is-loading"', home)
+        self.assertIn('aria-label="媒体库同步"', home)
+        self.assertIn('id="chart-movie-bg"', home)
+        self.assertNotIn('id="for-you-featured"', template.render(ServerSucess=False))
 
     def test_featured_movie_uses_rating_logos_and_global_ambient_backdrop(self):
-        index = (self.root / "web/templates/index.html").read_text()
+        spotlight = (self.root / "web/templates/discovery/for_you.html").read_text()
         navigation = (
             self.root / "web/templates/navigation.html"
         ).read_text()
@@ -763,8 +716,8 @@ class LibraryFeaturedUiContractTest(TestCase):
             self.root / "web/static/components/layout/searchbar/index.js"
         ).read_text()
 
-        self.assertIn("rating_logo_url(rating.source)", index)
-        self.assertIn("set_nastool_ambient_backdrop(data.backdrop_proxy)", index)
+        self.assertIn("rating_logo_url(rating.source)", spotlight)
+        self.assertIn("set_nastool_ambient_backdrop(data.backdrop_proxy)", spotlight)
         self.assertIn("NASTOOL_AMBIENT_STORAGE_KEY", navigation)
         self.assertIn("update_nastool_ambient_context(page)", navigation)
         self.assertIn("#nastool-ambient-backdrop.is-visible", styles)

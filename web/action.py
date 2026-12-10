@@ -3850,7 +3850,8 @@ class WebAction:
         user_id = WebAction.__recommendation_user_id()
         return ForYouService().get_page(
             user_id=user_id,
-            limit=data.get("limit")
+            limit=data.get("limit"),
+            library_home=data.get("library_home") is True
         )
 
     @staticmethod

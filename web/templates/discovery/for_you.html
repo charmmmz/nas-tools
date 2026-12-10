@@ -1,8 +1,10 @@
 {% import 'macro/svg.html' as SVG %}
+{% set LibraryHome = ForYouOrigin == "index" %}
+{% set FeaturedHeading = "h2" if LibraryHome else "h1" %}
 <link rel="stylesheet" href="../static/css/library-featured.css">
 <link rel="stylesheet" href="../static/css/for-you.css">
 
-<div class="for-you-page">
+<div class="for-you-page" data-origin="{{ 'index' if LibraryHome else 'for_you' }}">
     <section id="for-you-featured-shell" aria-label="馆内推荐">
       <article id="for-you-featured"
                class="library-featured is-loading"
@@ -20,7 +22,7 @@
         </div>
         <div class="library-featured-content">
           <div class="library-featured-eyebrow">为你推荐</div>
-          <h1 class="library-featured-title" id="for-you-featured-title"></h1>
+          <{{ FeaturedHeading }} class="library-featured-title" id="for-you-featured-title"></{{ FeaturedHeading }}>
           <div class="library-featured-meta">
             <span class="library-featured-reason" id="for-you-featured-reason"></span>
             <span id="for-you-featured-facts"></span>
@@ -67,8 +69,9 @@
     </section>
 
     <div class="for-you-sections" id="for-you-sections" aria-live="polite">
-      {% for index in range(5) %}
-      <section class="for-you-section for-you-section-placeholder" aria-hidden="true">
+      {% for index in range(2 if LibraryHome else 5) %}
+      <section class="for-you-section for-you-section-placeholder" aria-hidden="true"
+               {% if LibraryHome %}data-for-you-section="{{ 'continue' if loop.first else 'recent' }}"{% endif %}>
         <div class="for-you-section-heading">
           <div>
             <div class="placeholder col-5 mb-2"></div>
@@ -108,6 +111,8 @@
   ) {
     return;
   }
+  const origin = for_you_sections_root.closest(".for-you-page").dataset.origin;
+  const libraryHome = origin === "index";
 
   var for_you_featured_offset = 0;
   var for_you_featured_total = 0;
@@ -151,7 +156,7 @@
 
   function for_you_detail(route, itemId, resume = false) {
     if (route) {
-      const params = new URLSearchParams({from: "for_you"});
+      const params = new URLSearchParams({from: origin});
       if (itemId) params.set("library_item", itemId);
       if (resume) params.set("resume", "1");
       navmenu(`${route}&${params}`);
@@ -287,7 +292,7 @@
     for_you_transition_featured_background(featured, data.backdrop_proxy);
     if (typeof set_nastool_ambient_backdrop === "function") {
       set_nastool_ambient_backdrop(data.backdrop_proxy);
-      update_nastool_ambient_context("for_you");
+      update_nastool_ambient_context(origin);
     }
     $("#for-you-featured-title").text(data.title);
     $("#for-you-featured-reason").text(data.reason || "馆内精选");
@@ -536,7 +541,7 @@
     const root = for_you_sections_root;
     const sections = Array.isArray(ret.sections) ? ret.sections : [];
     if (!sections.length) {
-      root.innerHTML = '<div class="for-you-empty mt-4">目前没有足够的推荐数据。完成媒体库同步或选择推荐用户后再试试。</div>';
+      root.innerHTML = libraryHome ? "" : '<div class="for-you-empty mt-4">目前没有足够的推荐数据。完成媒体库同步或选择推荐用户后再试试。</div>';
       return;
     }
     const orderedSections = [
@@ -563,12 +568,12 @@
   }
 
   function for_you_load_sections() {
-    ajax_post("get_for_you", {limit: 10}, function (ret) {
+    ajax_post("get_for_you", {limit: 10, library_home: libraryHome}, function (ret) {
       if (!is_active_for_you_instance()) {
         return;
       }
       if (ret.code !== 0) {
-        for_you_sections_root.innerHTML = `<div class="for-you-empty mt-4">${for_you_escape(ret.msg || "推荐暂时不可用")}</div>`;
+        for_you_sections_root.innerHTML = libraryHome ? "" : `<div class="for-you-empty mt-4">${for_you_escape(ret.msg || "推荐暂时不可用")}</div>`;
         return;
       }
       for_you_render_sections(ret);
