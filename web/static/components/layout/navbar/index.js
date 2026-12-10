@@ -653,7 +653,14 @@ export class LayoutNavbar extends CustomElement {
     this._update_url = repoUrl;
     this._is_update = false;
     this._close_on_outside_click = (event) => {
-      if (!this.contains(event.target)) {
+      if (!this._open_section) {
+        return;
+      }
+      const menuId = `nastool-section-${this._open_section}`;
+      const menu = this.querySelector(`#${menuId}`);
+      const trigger = this.querySelector(`[aria-controls="${menuId}"]`);
+      const path = event.composedPath();
+      if (!path.includes(menu) && !path.includes(trigger)) {
         this._open_section = "";
       }
     };
@@ -661,12 +668,12 @@ export class LayoutNavbar extends CustomElement {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("pointerdown", this._close_on_outside_click);
+    document.addEventListener("click", this._close_on_outside_click, true);
     window.addEventListener("resize", this._position_open_section);
   }
 
   disconnectedCallback() {
-    document.removeEventListener("pointerdown", this._close_on_outside_click);
+    document.removeEventListener("click", this._close_on_outside_click, true);
     window.removeEventListener("resize", this._position_open_section);
     super.disconnectedCallback();
   }
