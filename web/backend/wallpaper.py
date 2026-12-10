@@ -1,5 +1,6 @@
 import base64
 import datetime
+from dataclasses import dataclass
 from functools import lru_cache
 
 from app.media import Media
@@ -7,9 +8,15 @@ from app.utils import RequestUtils, ExceptionUtils
 from config import Config
 
 
-def get_login_wallpaper(today=None):
+@dataclass(frozen=True)
+class LoginWallpaper:
+    image: str
+    movie: dict | None = None
+
+
+def get_login_wallpaper(today=None) -> LoginWallpaper | None:
     """
-    获取Base64编码的壁纸图片
+    获取Base64编码的壁纸图片和对应电影信息
     """
     today = today or datetime.datetime.now().strftime('%Y%m%d')
     return _get_login_wallpaper(today)
@@ -24,7 +31,7 @@ def refresh_login_wallpaper():
 
 
 @lru_cache(maxsize=2)
-def _get_login_wallpaper(today):
+def _get_login_wallpaper(today) -> LoginWallpaper | None:
     """
     按日期缓存登录壁纸，并在首选来源不可用时尝试备用来源
     """
@@ -40,22 +47,23 @@ def _get_login_wallpaper(today):
 
     for wallpaper_source in wallpaper_sources:
         try:
-            img_url = wallpaper_source(today)
+            img_url, movie = wallpaper_source(today)
             if not img_url:
                 continue
             res = RequestUtils(timeout=10).get_res(img_url)
             if res and res.status_code == 200 and res.content:
-                return base64.b64encode(res.content).decode()
+                return LoginWallpaper(image=base64.b64encode(res.content).decode(), movie=movie)
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
-    return ""
+    return None
 
 
-def __get_themoviedb_wallpaper(today):
+def __get_themoviedb_wallpaper(_today):
     """
-    获取TheMovieDb的随机背景图
+    获取TMDB随机电影的背景图和电影信息
     """
-    return Media().get_random_discover_backdrop()
+    movie = Media().get_random_discover_movie()
+    return (movie["backdrop"], movie) if movie else ("", None)
 
 
 def __get_bing_wallpaper(today):
@@ -70,7 +78,7 @@ def __get_bing_wallpaper(today):
             for image in payload.get('images') or []:
                 image_url = image.get('url')
                 if image_url:
-                    return f"https://cn.bing.com{image_url}"
+                    return f"https://cn.bing.com{image_url}", None
     except Exception as err:
         ExceptionUtils.exception_traceback(err)
-    return ""
+    return "", None

@@ -2082,15 +2082,15 @@ class Media:
             print(str(err))
             return []
 
-    def get_random_discover_backdrop(self):
+    def get_random_discover_movie(self):
         """
-        获取TMDB热门电影随机一张背景图
+        随机选择一部有背景图的TMDB热门电影
         """
-        movies = self.get_movie_discover()
+        movies = [movie for movie in self.get_movie_discover() or []
+                  if movie.get("backdrop_path")]
         if movies:
-            backdrops = [movie.get("backdrop_path") for movie in movies]
-            return TMDB_IMAGE_ORIGINAL_URL % backdrops[round(random.uniform(0, len(backdrops) - 1))]
-        return ""
+            return self.__dict_tmdbinfos([random.choice(movies)], MediaType.MOVIE)[0]
+        return None
 
     def save_rename_cache(self, file_name, cache_info):
         """
