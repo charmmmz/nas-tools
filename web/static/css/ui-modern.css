@@ -188,6 +188,73 @@
         linear-gradient(135deg, #52525b, #27272a);
 }
 
+:root[data-nastool-palette] {
+    --nastool-palette-card: color-mix(in srgb, var(--nastool-palette-background), white 64%);
+    --nastool-palette-bar: color-mix(in srgb, var(--nastool-palette-background), white 40%);
+    --nastool-palette-border: color-mix(in srgb, var(--nastool-palette-background), var(--nastool-palette-accent) 20%);
+    --nastool-palette-field: color-mix(in srgb, var(--nastool-palette-background), var(--nastool-palette-text) 4%);
+    --nastool-palette-active: color-mix(in srgb, var(--nastool-palette-background), var(--nastool-palette-action) 10%);
+    --nastool-ambient-opacity: 0.08;
+    --nastool-ambient-home-opacity: 0.16;
+}
+
+:root[data-nastool-palette][data-bs-theme="dark"] {
+    --nastool-palette-card: color-mix(in srgb, var(--nastool-palette-background), white 5%);
+    --nastool-palette-bar: color-mix(in srgb, var(--nastool-palette-background), white 3%);
+    --nastool-palette-border: color-mix(in srgb, var(--nastool-palette-background), var(--nastool-palette-accent) 38%);
+    --nastool-palette-active: color-mix(in srgb, var(--nastool-palette-background), var(--nastool-palette-action) 15%);
+}
+
+:root[data-nastool-palette] {
+    --tblr-brand: var(--nastool-palette-text);
+    --tblr-primary: var(--nastool-palette-action);
+    --tblr-primary-rgb: var(--nastool-palette-action-rgb);
+    --tblr-primary-fg: var(--nastool-palette-background);
+    --tblr-primary-lt: var(--nastool-palette-active);
+    --tblr-primary-darken: var(--nastool-accent-hover);
+    --tblr-body-bg: var(--nastool-palette-background);
+    --tblr-body-bg-rgb: var(--nastool-palette-background-rgb);
+    --tblr-body-color: var(--nastool-palette-text);
+    --tblr-body-color-rgb: var(--nastool-palette-text-rgb);
+    --tblr-emphasis-color: var(--nastool-palette-text);
+    --tblr-emphasis-color-rgb: var(--nastool-palette-text-rgb);
+    --tblr-secondary-color: var(--nastool-palette-muted);
+    --tblr-tertiary-color: var(--nastool-palette-muted);
+    --tblr-muted: var(--nastool-palette-muted);
+    --tblr-bg-surface: var(--nastool-palette-card);
+    --tblr-bg-surface-secondary: var(--nastool-palette-field);
+    --tblr-bg-surface-tertiary: var(--nastool-palette-active);
+    --tblr-border-color: var(--nastool-palette-border);
+    --tblr-border-color-translucent: var(--nastool-palette-border);
+    --tblr-active-bg: var(--nastool-palette-active);
+    --tblr-link-color: var(--nastool-palette-action);
+    --tblr-link-color-rgb: var(--nastool-palette-action-rgb);
+    --tblr-link-hover-color: var(--nastool-palette-text);
+    --tblr-link-hover-color-rgb: var(--nastool-palette-text-rgb);
+    --nastool-shell-bg: var(--nastool-palette-background);
+    --nastool-surface: var(--nastool-palette-card);
+    --nastool-surface-solid: var(--nastool-palette-card);
+    --nastool-surface-muted: var(--nastool-palette-field);
+    --nastool-sidebar-bg: color-mix(in srgb, var(--nastool-palette-background), var(--nastool-palette-text) 2%);
+    --nastool-topbar-bg: var(--nastool-palette-bar);
+    --nastool-border: var(--nastool-palette-border);
+    --nastool-border-strong: var(--nastool-palette-border);
+    --nastool-chrome-field: var(--nastool-palette-field);
+    --nastool-chrome-border: var(--nastool-palette-border);
+    --nastool-chrome-text: var(--nastool-palette-text);
+    --nastool-chrome-muted: var(--nastool-palette-muted);
+    --nastool-chrome-accent: var(--nastool-palette-action);
+    --nastool-chrome-active: var(--nastool-palette-active);
+    --nastool-chrome-mark: var(--nastool-palette-action);
+    --nastool-chrome-mark-text: var(--nastool-palette-background);
+    --nastool-accent-solid: var(--nastool-palette-action);
+    --nastool-accent-hover: color-mix(in srgb, var(--nastool-palette-action), var(--nastool-palette-background) 12%);
+    --nastool-accent-text: var(--nastool-palette-text);
+    --nastool-accent-contrast: var(--nastool-palette-background);
+    --nastool-accent-soft: var(--nastool-palette-active);
+    --nastool-accent-gradient: linear-gradient(var(--nastool-palette-action), var(--nastool-palette-action));
+}
+
 html {
     color-scheme: light;
     background: var(--nastool-shell-bg);
@@ -759,6 +826,70 @@ a.card:hover {
     overflow: hidden;
 }
 
+.nastool-theme-group + .nastool-theme-group {
+    margin-top: 1.25rem;
+}
+
+.nastool-theme-group legend {
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 650;
+}
+
+.nastool-theme-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: 0.75rem;
+}
+
+.nastool-theme-option {
+    display: block;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.nastool-theme-option-card {
+    display: grid;
+    gap: 0.6rem;
+    height: 100%;
+    padding: 0.55rem;
+    border: 1px solid var(--nastool-border-strong);
+    border-radius: var(--nastool-radius-sm);
+    background: var(--nastool-surface-muted);
+    color: var(--tblr-body-color);
+}
+
+.nastool-theme-swatches {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    min-height: 2.25rem;
+    overflow: hidden;
+    border: 1px solid var(--nastool-border);
+    border-radius: 0.35rem;
+}
+
+.nastool-theme-option-name {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.35rem;
+    font-size: 0.875rem;
+}
+
+.nastool-theme-option input:checked + .nastool-theme-option-card {
+    border-color: var(--nastool-chrome-accent);
+    box-shadow: 0 0 0 1px var(--nastool-chrome-accent);
+}
+
+.nastool-theme-option input:checked + .nastool-theme-option-card .nastool-theme-option-name::after {
+    color: var(--nastool-chrome-accent);
+    content: "✓";
+}
+
+.nastool-theme-option input:focus-visible + .nastool-theme-option-card {
+    outline: 2px solid var(--nastool-chrome-accent);
+    outline-offset: 3px;
+}
+
 .dropdown-menu {
     border-radius: var(--nastool-radius-md);
     padding: 0.45rem;
@@ -1079,6 +1210,47 @@ a.card:hover {
     color: transparent;
     font-weight: 300;
     -webkit-background-clip: text;
+}
+
+:root[data-nastool-palette] body.layout-fluid .page {
+    background-image: none !important;
+}
+
+:root[data-nastool-palette] :is(.lit-recommendation-card, .up-next-card) {
+    border-color: var(--nastool-border);
+    background: var(--nastool-surface);
+    color: var(--tblr-body-color);
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-body, .up-next-card-body) {
+    background: var(--nastool-surface);
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-poster, .up-next-poster) {
+    background: var(--nastool-surface-muted);
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-poster, .up-next-poster)::after {
+    background: linear-gradient(90deg, transparent 58%, color-mix(in srgb, var(--nastool-surface) 70%, transparent));
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-title, .up-next-card h3) {
+    color: var(--tblr-body-color);
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-meta, .recommendation-card-overview, .up-next-meta, .up-next-overview) {
+    color: var(--tblr-muted);
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-action, .up-next-action, .up-next-source-badge) {
+    border-color: var(--nastool-border);
+    background: var(--nastool-surface-muted);
+    color: var(--tblr-body-color);
+}
+
+:root[data-nastool-palette] :is(.recommendation-card-action, .up-next-action):hover {
+    border-color: var(--nastool-chrome-accent);
+    background: var(--nastool-accent-soft);
 }
 
 .nastool-login-page .page {

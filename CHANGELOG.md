@@ -9,6 +9,7 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ### Added
 
+- 右上角用户菜单新增「应用主题」，可预览色卡并即时切换。浏览器分别记住所选的明亮和暗黑主题。
 - 资源搜索结果支持按发布标题标注的音轨筛选，可同时查看 TrueHD Atmos、DD+ Atmos、DTS:X 等版本。
 - Jellyfin 可在入库和删除后自动同步 NASTOOL 的媒体库。启用 Jellyfin Webhook 插件，
   将 `ItemAdded` 和 `ItemDeleted` 以 JSON 发送到 NASTOOL 的 `/jellyfin`。
