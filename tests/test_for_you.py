@@ -202,6 +202,10 @@ class ForYouServiceTest(TestCase):
             25.0
         )
         self.assertEqual(
+            sections["continue"]["items"][0]["backdrop"],
+            "/mediaserver/image?item_id=1&image_type=Backdrop"
+        )
+        self.assertEqual(
             sections["top_picks"]["items"][0]["title"],
             "Original Movie 2"
         )

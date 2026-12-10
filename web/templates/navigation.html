@@ -2294,10 +2294,12 @@
   }
 
   function window_history(newflag=false, extra=undefined){
+    const focused = document.activeElement?.closest("#page_content [data-history-focus]");
     const state = {
       title: document.title,
       html: $("#page_content").html(),         // 页面内容
-      scroll: $(".page").scrollTop(),  // 页面滚动位置
+      scroll: window.scrollY,                  // 页面滚动位置
+      focusId: focused?.id,
       CurrentPage: sessionStorage.CurrentPage, // 页面当前页码
       page: CURRENT_PAGE_URI,                  // 当前页面地址
       extra: extra,                            // 额外的保存数据
@@ -2653,6 +2655,7 @@
           $('#page_content').html(e.state.html).ready(function() {
             $(window).scrollTop(e.state.scroll);
             NastoolUI.enhancePage(document.querySelector("#page_content"));
+            document.getElementById(e.state.focusId)?.focus({preventScroll: true});
           })
         }
     });

@@ -188,7 +188,7 @@ class LibraryRecommendationService:
         self._cache = cache or LibraryRecommendationCache(now=self._now)
         self._pool_size = max(1, int(pool_size or LIBRARY_RECOMMENDATION_POOL_SIZE))
 
-    def get_featured_movie(self, user_id=None, offset=0):
+    def get_featured_movie(self, user_id=None, offset=0, direction=1):
         server_type = self.__server_type()
         if server_type not in ("Emby", "Jellyfin"):
             return {"code": 1, "msg": "当前媒体服务器暂不支持馆内电影推荐"}
@@ -250,8 +250,9 @@ class LibraryRecommendationService:
         except (TypeError, ValueError):
             offset = 0
 
+        step_direction = -1 if direction == -1 else 1
         for step in range(len(items)):
-            index = (offset + step) % len(items)
+            index = (offset + step * step_direction) % len(items)
             item = items[index]
             detail = self.__enrich_item(server_type=server_type, item=item)
             if detail and detail.get("backdrop"):

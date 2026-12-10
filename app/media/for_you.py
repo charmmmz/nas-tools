@@ -365,13 +365,16 @@ class ForYouService:
 
     def __merge_live_state(self, card, item):
         card = dict(card)
+        position = self.__position_ticks(item)
         card.update({
             "key": self.__local_key(item),
             "reason": item.get("reason") or "馆内精选",
-            "playback_position_ticks": self.__position_ticks(item),
+            "playback_position_ticks": position,
             "progress_percent": self.__progress_percent(item),
             "last_played_date": item.get("last_played_date") or ""
         })
+        if position > 0:
+            card["backdrop"] = "/mediaserver/image?item_id=%s&image_type=Backdrop" % card["item_id"]
         return card
 
     def __trending_section(self, candidates, hidden, limit):

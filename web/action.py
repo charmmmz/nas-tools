@@ -3837,7 +3837,8 @@ class WebAction:
         server_config = Config().get_config(server_type) or {}
         return LibraryRecommendationService().get_featured_movie(
             user_id=server_config.get("recommendation_user_id"),
-            offset=data.get("offset")
+            offset=data.get("offset"),
+            direction=data.get("direction", 1)
         )
 
     @staticmethod

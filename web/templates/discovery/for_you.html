@@ -1,20 +1,9 @@
+{% import 'macro/svg.html' as SVG %}
 <link rel="stylesheet" href="../static/css/library-featured.css">
 <link rel="stylesheet" href="../static/css/for-you.css">
 
 <div class="for-you-page">
-  <div class="container-xl">
-    <div class="page-header d-print-none">
-      <div class="row align-items-end">
-        <div class="col">
-          <h2 class="page-title">为你推荐</h2>
-          <div class="text-muted mt-1 for-you-intro">
-            从你的媒体库、观看记录和本周趋势中挑选电影。推荐理由可解释，也可以随时告诉我你不感兴趣。
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <section id="for-you-featured-shell" class="mt-3" aria-live="polite">
+    <section id="for-you-featured-shell" aria-label="馆内推荐">
       <article id="for-you-featured"
                class="library-featured is-loading"
                aria-labelledby="for-you-featured-title"
@@ -30,8 +19,8 @@
           <span class="library-featured-skeleton-line is-actions"></span>
         </div>
         <div class="library-featured-content">
-          <div class="library-featured-eyebrow" id="for-you-featured-eyebrow">今日首选</div>
-          <h3 class="library-featured-title" id="for-you-featured-title"></h3>
+          <div class="library-featured-eyebrow">为你推荐</div>
+          <h1 class="library-featured-title" id="for-you-featured-title"></h1>
           <div class="library-featured-meta">
             <span class="library-featured-reason" id="for-you-featured-reason"></span>
             <span id="for-you-featured-facts"></span>
@@ -41,18 +30,15 @@
                id="for-you-featured-ratings"
                aria-label="电影评分"></div>
           <div class="library-featured-actions">
-            <button type="button" class="btn btn-light" id="for-you-featured-detail">
-              查看详情
-            </button>
             <div class="library-featured-media-server-control d-none"
                  id="for-you-featured-media-server-control"
                  role="group"
                  aria-label="媒体服务器操作">
-              <a class="btn btn-outline-light"
+              <a class="btn for-you-featured-play"
                  id="for-you-featured-media-server"
                  target="_blank"
                  rel="noopener noreferrer">
-                <img class="library-featured-media-server-logo" alt="">
+                {{ SVG.player_play() }}
                 <span class="library-featured-media-server-label">打开影片</span>
               </a>
               <button type="button"
@@ -63,15 +49,24 @@
                 <span aria-hidden="true">+</span>
               </button>
             </div>
-            <button type="button" class="btn btn-outline-light" id="for-you-featured-next">
-              换一部
+            <button type="button" class="btn btn-outline-light" id="for-you-featured-detail" data-history-focus>
+              {{ SVG.info_circle() }} 详情
             </button>
           </div>
+        </div>
+        <div class="for-you-featured-pagination d-none" role="group" aria-label="切换推荐影片">
+          <button type="button" class="for-you-featured-step" id="for-you-featured-prev" aria-label="上一部">
+            {{ SVG.chevron_left() }}
+          </button>
+          <span id="for-you-featured-position" aria-live="polite"></span>
+          <button type="button" class="for-you-featured-step" id="for-you-featured-next" aria-label="下一部">
+            {{ SVG.chevron_right() }}
+          </button>
         </div>
       </article>
     </section>
 
-    <div id="for-you-sections" aria-live="polite">
+    <div class="for-you-sections" id="for-you-sections" aria-live="polite">
       {% for index in range(5) %}
       <section class="for-you-section for-you-section-placeholder" aria-hidden="true">
         <div class="for-you-section-heading">
@@ -92,7 +87,6 @@
       </section>
       {% endfor %}
     </div>
-  </div>
 </div>
 
 <div class="for-you-snackbar d-none" id="for-you-snackbar" role="status">
@@ -116,6 +110,7 @@
   }
 
   var for_you_featured_offset = 0;
+  var for_you_featured_total = 0;
   var for_you_featured_token = 0;
   var for_you_featured_prefetch = {
     offset: null,
@@ -154,9 +149,12 @@
     return String(rating?.url || "");
   }
 
-  function for_you_detail(route) {
+  function for_you_detail(route, itemId, resume = false) {
     if (route) {
-      navmenu(route);
+      const params = new URLSearchParams({from: "for_you"});
+      if (itemId) params.set("library_item", itemId);
+      if (resume) params.set("resume", "1");
+      navmenu(`${route}&${params}`);
     }
   }
 
@@ -189,35 +187,36 @@
     $(button).find("span").text(added ? "✓" : "+");
   }
 
-  function for_you_request_featured(offset, callback) {
+  function for_you_request_featured(offset, callback, direction = 1) {
     const targetOffset = Math.max(0, Math.floor(Number(offset) || 0));
     const state = for_you_featured_prefetch;
-    if (state.offset === targetOffset && state.response) {
+    if (state.offset === targetOffset && state.direction === direction && state.response) {
       if (typeof callback === "function") {
         callback(state.response);
       }
       return;
     }
-    if (state.offset === targetOffset && state.loading) {
+    if (state.offset === targetOffset && state.direction === direction && state.loading) {
       if (typeof callback === "function") {
         state.callbacks.push(callback);
       }
       return;
     }
 
-    for_you_featured_prefetch = {
+    const pending = {
       offset: targetOffset,
+      direction,
       response: null,
       loading: true,
       callbacks: typeof callback === "function" ? [callback] : []
     };
-    ajax_post("get_library_featured_movie", {offset: targetOffset}, function (ret) {
-      const pending = for_you_featured_prefetch;
-      if (pending.offset !== targetOffset) {
+    for_you_featured_prefetch = pending;
+    ajax_post("get_library_featured_movie", {offset: targetOffset, direction}, function (ret) {
+      if (for_you_featured_prefetch !== pending) {
         return;
       }
       const finish = function () {
-        if (for_you_featured_prefetch.offset !== targetOffset) {
+        if (for_you_featured_prefetch !== pending) {
           return;
         }
         pending.loading = false;
@@ -242,7 +241,7 @@
     if (Number(ret.total || 0) <= 1) {
       return;
     }
-    for_you_request_featured(Number(ret.index || 0) + 1);
+    for_you_request_featured((Number(ret.index || 0) + 1) % ret.total);
   }
 
   function for_you_transition_featured_background(featured, backdrop) {
@@ -290,14 +289,13 @@
       set_nastool_ambient_backdrop(data.backdrop_proxy);
       update_nastool_ambient_context("for_you");
     }
-    $("#for-you-featured-eyebrow").text(ret.personalized ? "今日为你首选" : "今日馆内首选");
     $("#for-you-featured-title").text(data.title);
     $("#for-you-featured-reason").text(data.reason || "馆内精选");
-    $("#for-you-featured-overview").text(data.overview || "");
+    $("#for-you-featured-overview").text(data.overview || "").prop("hidden", !data.overview);
     const facts = [
+      data.original_title !== data.title ? data.original_title : "",
       data.year,
-      Array.isArray(data.genres) ? data.genres.slice(0, 3).join(" / ") : "",
-      data.runtime_minutes ? `${data.runtime_minutes} 分钟` : ""
+      data.runtime_minutes ? for_you_duration(data.runtime_minutes) : ""
     ].filter(Boolean);
     $("#for-you-featured-facts").text(facts.join(" · "));
 
@@ -333,14 +331,19 @@
     });
 
     for_you_featured_offset = Number(ret.index || 0);
+    for_you_featured_total = Number(ret.total || 0);
     for_you_remember_offset(for_you_featured_offset);
     $("#for-you-featured-detail").off("click").on("click", function () {
-      for_you_detail(data.detail_route);
+      this.focus({preventScroll: true});
+      for_you_detail(data.detail_route, data.id, Number(data.playback_position_ticks) > 0);
     });
     const mediaControl = $("#for-you-featured-media-server-control");
     const mediaButton = $("#for-you-featured-media-server");
     const continueButton = $("#for-you-featured-add-continue");
     const canOpen = updateLibraryMediaServerLink(mediaControl, mediaButton, data);
+    if (canOpen && Number(data.playback_position_ticks) > 0) {
+      mediaButton.find(".library-featured-media-server-label").text("继续观看");
+    }
     const canAddToContinue = canOpen && data.media_server === "emby";
     mediaControl.toggleClass("btn-group", canAddToContinue);
     continueButton.toggleClass("d-none", !canAddToContinue).off("click");
@@ -362,16 +365,13 @@
         }, true, false);
       });
     }
-    $("#for-you-featured-next")
-      .prop("disabled", Number(ret.total || 0) <= 1)
-      .off("click")
-      .on("click", function () {
-        for_you_load_featured(for_you_featured_offset + 1);
-      });
+    $(".for-you-featured-pagination").toggleClass("d-none", for_you_featured_total <= 1);
+    $("#for-you-featured-position").text(`${for_you_featured_offset + 1} / ${for_you_featured_total}`);
+    $(".for-you-featured-step").attr("aria-disabled", "false");
     for_you_prefetch_next_featured(ret);
   }
 
-  function for_you_load_featured(offset) {
+  function for_you_load_featured(offset, direction = 1) {
     if (!is_active_for_you_instance()) {
       return;
     }
@@ -379,7 +379,7 @@
     const isSwitching = featured.classList.contains("is-ready");
     const token = ++for_you_featured_token;
     featured.classList.add("is-switching");
-    $("#for-you-featured-next").prop("disabled", true);
+    $(".for-you-featured-step").attr("aria-disabled", "true");
     for_you_request_featured(offset, function (ret) {
       if (
         token !== for_you_featured_token
@@ -393,11 +393,35 @@
         }
         featured.classList.remove("is-loading", "is-switching");
         featured.setAttribute("aria-busy", "false");
-        $("#for-you-featured-next").prop("disabled", false);
+        $(".for-you-featured-step").attr("aria-disabled", "false");
         return;
       }
       for_you_render_featured(ret);
-    });
+    }, direction);
+  }
+
+  function for_you_step_featured(direction) {
+    if (for_you_featured_total <= 1 || for_you_featured_root.classList.contains("is-switching")) {
+      return;
+    }
+    const offset = (for_you_featured_offset + direction + for_you_featured_total) % for_you_featured_total;
+    for_you_load_featured(offset, direction);
+  }
+
+  const pagination = for_you_featured_root.querySelector(".for-you-featured-pagination");
+  pagination.querySelector("#for-you-featured-prev").addEventListener("click", () => for_you_step_featured(-1));
+  pagination.querySelector("#for-you-featured-next").addEventListener("click", () => for_you_step_featured(1));
+  pagination.addEventListener("keydown", function (event) {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      for_you_step_featured(event.key === "ArrowLeft" ? -1 : 1);
+    }
+  });
+
+  function for_you_duration(minutes) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return (hours ? `${hours}小时` : "") + (rest || !hours ? `${rest}分` : "");
   }
 
   function for_you_render_rating(rating) {
@@ -414,10 +438,37 @@
       </span>`;
   }
 
+  function for_you_render_resume(item, brand, progress) {
+    const poster = item.image || "../static/img/no-image.png";
+    const remaining = Math.ceil(Number(item.runtime_minutes || 0) - Number(item.playback_position_ticks || 0) / 600000000);
+    const time = remaining > 0 ? `剩余 ${for_you_duration(remaining)}` : (progress > 0 ? `已看 ${progress}%` : "");
+    return `
+      <a class="for-you-resume-link" href="${for_you_escape(item.media_server_url)}"
+         target="_blank" rel="noopener noreferrer"
+         aria-label="在 ${brand.name} 中继续观看 ${for_you_escape(item.title)}">
+        <span class="for-you-card-poster">
+          <img class="for-you-card-image" src="${for_you_escape(item.backdrop || poster)}"
+               data-poster-fallback="${for_you_escape(poster)}" alt="" loading="lazy" decoding="async">
+          ${progress > 0 ? `<span class="for-you-card-progress" aria-hidden="true"><span style="width:${progress}%"></span></span>` : ""}
+        </span>
+        <h3 class="for-you-card-title" title="${for_you_escape(item.title)}">${for_you_escape(item.title)}</h3>
+        <span class="for-you-card-meta">${time}</span>
+      </a>`;
+  }
+
   function for_you_render_card(item, sectionId) {
     const local = Boolean(item.local);
     const progress = Math.max(0, Math.min(Number(item.progress_percent || 0), 100));
     const brand = libraryMediaServerBrand(item.media_server);
+    const canResume = sectionId === "continue" && local && brand && item.media_server_url;
+    const hideAction = `
+      <button class="for-you-card-action is-icon for-you-hide" type="button" data-for-you-action="hide"
+              title="不感兴趣" aria-label="不感兴趣">
+        <svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24" stroke-width="2"
+             stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 13v-8m0 8h-2a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2h2m10 8h1.35a2 2 0 0 0 1.94 -2.5l-1 -4a2 2 0 0 0 -1.94 -1.5h-6.35a3 3 0 0 0 -3 3v4a3 3 0 0 0 3 3h1v3a2 2 0 1 0 4 0v-5z"></path>
+        </svg>
+      </button>`;
     const openAction = local && brand && item.media_server_url
       ? `<a class="for-you-card-action is-icon is-media-server"
             href="${for_you_escape(item.media_server_url)}"
@@ -427,7 +478,7 @@
             aria-label="在 ${brand.name} 中打开">
            <img src="${brand.logo}" alt="">
          </a>`
-      : `<button class="for-you-card-action is-icon"
+      : local ? "" : `<button class="for-you-card-action is-icon"
                  type="button"
                  data-for-you-action="search"
                  title="搜索影片"
@@ -450,18 +501,18 @@
          </button>`
       : "";
     return `
-      <article class="for-you-card"
+      <article class="for-you-card${canResume ? " is-resume" : ""}"
                data-item-key="${for_you_escape(item.key)}"
                data-item-id="${for_you_escape(item.item_id)}"
                data-tmdbid="${for_you_escape(item.tmdbid)}"
                data-title="${for_you_escape(item.title)}"
                data-route="${for_you_escape(item.detail_route)}"
                data-section="${for_you_escape(sectionId)}">
+        ${canResume ? for_you_render_resume(item, brand, progress) + hideAction : `
         <div class="for-you-card-poster" data-for-you-action="detail" role="button" tabindex="0">
           <img class="for-you-card-image"
                src="${for_you_escape(item.image || "../static/img/no-image.png")}"
-               onerror="this.src='../static/img/no-image.png'"
-               alt="">
+               alt="" loading="lazy" decoding="async">
           ${for_you_render_rating(item.rating)}
           ${progress > 0 ? `<div class="for-you-card-progress" title="已观看 ${progress}%"><span style="width:${progress}%"></span></div>` : ""}
         </div>
@@ -472,21 +523,9 @@
           <div class="for-you-card-actions">
             ${openAction}
             ${continueAction}
-            <button class="for-you-card-action is-icon"
-                    type="button"
-                    data-for-you-action="hide"
-                    title="不感兴趣"
-                    aria-label="不感兴趣">
-              <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="18" height="18"
-                   viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"
-                   fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M7 13v-8"></path>
-                <path d="M7 13h-2a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2h2"></path>
-                <path d="M17 13h1.35a2 2 0 0 0 1.94 -2.5l-1 -4a2 2 0 0 0 -1.94 -1.5h-6.35a3 3 0 0 0 -3 3v4a3 3 0 0 0 3 3h1v3a2 2 0 1 0 4 0v-5z"></path>
-              </svg>
-            </button>
+            ${hideAction}
           </div>
-        </div>
+        </div>`}
       </article>`;
   }
 
@@ -500,14 +539,20 @@
       root.innerHTML = '<div class="for-you-empty mt-4">目前没有足够的推荐数据。完成媒体库同步或选择推荐用户后再试试。</div>';
       return;
     }
-    root.innerHTML = sections.map(function (section) {
+    const orderedSections = [
+      sections.find(section => section.id === "continue"),
+      sections.find(section => section.id === "recent"),
+      ...sections.filter(section => section.id !== "continue" && section.id !== "recent")
+    ].filter(Boolean);
+    root.innerHTML = orderedSections.map(function (section) {
       const items = Array.isArray(section.items) ? section.items : [];
+      const isShelf = section.id === "continue" || section.id === "recent";
       return `
         <section class="for-you-section" data-for-you-section="${for_you_escape(section.id)}">
           <div class="for-you-section-heading">
             <div>
-              <h3 class="for-you-section-title">${for_you_escape(section.title)}</h3>
-              <div class="for-you-section-subtitle">${for_you_escape(section.subtitle || "")}</div>
+              <h2 class="for-you-section-title">${section.id === "recent" ? "最近入库" : for_you_escape(section.title)}</h2>
+              ${!isShelf && section.subtitle ? `<div class="for-you-section-subtitle">${for_you_escape(section.subtitle)}</div>` : ""}
             </div>
           </div>
           <div class="for-you-rail">
@@ -543,6 +588,18 @@
     }, 9000);
   }
 
+  for_you_sections_root.addEventListener("error", function (event) {
+    const image = event.target;
+    if (image.tagName !== "IMG") return;
+    const fallback = image.dataset.posterFallback || "../static/img/no-image.png";
+    delete image.dataset.posterFallback;
+    if (image.getAttribute("src") !== fallback) {
+      image.src = fallback;
+    } else if (fallback !== "../static/img/no-image.png") {
+      image.src = "../static/img/no-image.png";
+    }
+  }, true);
+
   $(for_you_sections_root).on("click.forYou", "[data-for-you-action]", function (event) {
     if ($(event.target).closest(".for-you-card-rating").length) {
       return;
@@ -553,7 +610,7 @@
       return;
     }
     if (action === "detail") {
-      for_you_detail(card.dataset.route);
+      for_you_detail(card.dataset.route, card.dataset.itemId);
       return;
     }
     if (action === "search") {
@@ -597,7 +654,9 @@
         }
         card.classList.add("is-hiding");
         window.setTimeout(function () {
+          const section = card.closest(".for-you-section");
           card.remove();
+          if (!section?.querySelector(".for-you-card")) section?.remove();
         }, 180);
         for_you_show_undo(ret.undo_token);
       }, true, false);
@@ -608,7 +667,7 @@
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       const card = this.closest(".for-you-card");
-      for_you_detail(card?.dataset.route);
+      for_you_detail(card?.dataset.route, card?.dataset.itemId);
     }
   });
 

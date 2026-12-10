@@ -252,6 +252,18 @@ class LibraryRecommendationServiceTest(TestCase):
         self.assertTrue(ids[3].startswith("progress-"))
         self.assertEqual(results[3]["data"]["reason"], "继续看完")
 
+    def test_previous_featured_skips_missing_art_in_reverse_order(self):
+        cache = FakeCache()
+        service = self.service([movie("1"), movie("2"), movie("3")], cache=cache)
+        service.get_featured_movie()
+        pool = next(iter(cache.daily.values()))["items"]
+        cache.set_detail("Emby", pool[1]["id"], {"backdrop": ""})
+
+        result = service.get_featured_movie(offset=1, direction=-1)
+
+        self.assertEqual(result["index"], 0)
+        self.assertEqual(result["data"]["id"], pool[0]["id"])
+
     def test_recent_daily_pick_is_suppressed_for_new_day(self):
         cache = FakeCache()
         scope = "emby:user-1"

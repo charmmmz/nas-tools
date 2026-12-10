@@ -26,7 +26,7 @@ from app.filter import Filter
 from app.helper import SecurityHelper, MetaHelper, ChromeHelper, ThreadHelper
 from app.indexer import Indexer
 from app.media.meta import MetaInfo
-from app.mediaserver import WebhookEvent
+from app.mediaserver import MediaServer, WebhookEvent
 from app.mediaserver.client.jellyfin import Jellyfin
 from app.message import Message
 from app.rsschecker import RssChecker
@@ -638,9 +638,22 @@ def discovery_bangumi():
 def media_detail():
     TmdbId = request.args.get("id")
     Type = request.args.get("type")
+    origin = request.args.get("from")
+    BackLabel = "返回为你推荐" if origin == "for_you" else ""
+    item_id = request.args.get("library_item") or ""
+    playback_url = playback_label = ""
+    if origin == "for_you" and re.fullmatch(r"[A-Za-z0-9-]+", item_id):
+        server = MediaServer()
+        playback_url = server.get_web_item_url(item_id)
+        if playback_url:
+            server_name = server.get_type().value
+            playback_label = "继续观看" if request.args.get("resume") == "1" else f"在 {server_name} 中打开"
     return render_template("discovery/mediainfo.html",
                            TmdbId=TmdbId,
-                           Type=Type)
+                           Type=Type,
+                           BackLabel=BackLabel,
+                           PlaybackUrl=playback_url,
+                           PlaybackLabel=playback_label)
 
 
 # 演职人员页面

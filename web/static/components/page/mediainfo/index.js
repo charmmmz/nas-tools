@@ -7,6 +7,9 @@ export class PageMediainfo extends CustomElement {
     media_type: { attribute: "media-type" },
     // TMDBID/DB:豆瓣ID
     tmdbid: { attribute: "media-tmdbid" },
+    back_label: { attribute: "media-back-label" },
+    playback_url: { attribute: "media-playback-url" },
+    playback_label: { attribute: "media-playback-label" },
     // 是否订阅/下载
     fav: {},
     // 媒体信息
@@ -210,7 +213,18 @@ export class PageMediainfo extends CustomElement {
           text-decoration: none;
         }
       </style>
-      <div class="container-xl placeholder-glow page-wrapper-top-off lit-media-info-page-bg">
+      <div class="container-xl placeholder-glow lit-media-info-page-bg ${this.back_label ? "" : "page-wrapper-top-off"}">
+        ${this.back_label ? html`
+          <div class="py-3">
+            <button type="button" class="btn btn-ghost-secondary" @click=${() => window.history.back()}>
+              <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5m7 7-7-7 7-7"/>
+              </svg>
+              ${this.back_label}
+            </button>
+          </div>
+        ` : nothing}
         <!-- 渲染媒体信息 -->
         <div class="card rounded-0 lit-media-info-background" style="border:none;height:calc(env(safe-area-inset-top) + var(--safe-area-inset-top) + 541px);">
           <custom-img style="border:none;height:calc(env(safe-area-inset-top) + var(--safe-area-inset-top) + 541px);"
@@ -251,7 +265,11 @@ export class PageMediainfo extends CustomElement {
                   <div class="align-self-center align-self-md-start me-1 mt-2">
                     ${Object.keys(this.media_info).length !== 0
                     ? html`
-                      <span class="btn btn-primary btn-pill me-1"
+                      ${this.playback_url ? html`
+                        <a class="btn btn-primary btn-pill me-1" href=${this.playback_url}
+                           target="_blank" rel="noopener noreferrer">${this.playback_label}</a>
+                      ` : nothing}
+                      <span class="btn ${this.playback_url ? "btn-outline-secondary" : "btn-primary"} btn-pill me-1"
                         @click=${(e) => {
                           e.stopPropagation();
                           media_search(this.tmdbid + "", this.media_info.title, this.media_type);
