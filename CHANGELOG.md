@@ -7,6 +7,8 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-10
+
 ### Added
 
 - 右上角用户菜单新增「应用主题」，可预览色卡并即时切换。浏览器分别记住所选的明亮和暗黑主题。
@@ -252,7 +254,8 @@ Apple Developer 签名通过 Xcode 构建；Live Activity 和远程推送还需�
 
 首次从旧版本升级前，建议备份 `/config` 和数据库。
 
-[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/charmmmz/nas-tools/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/charmmmz/nas-tools/compare/v3.1.2...v3.2.0
 [3.1.2]: https://github.com/charmmmz/nas-tools/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/charmmmz/nas-tools/compare/v3.1.0...v3.1.1

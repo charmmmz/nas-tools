@@ -41,7 +41,7 @@ docker run -d \
 ```
 
 如需固定到当前项目版本，可将镜像标签改为
-`ghcr.io/charmmmz/nas-tools:3.2.0`。GitHub Actions 在推送对应的 `v*` Git tag 时发布稳定版。
+`ghcr.io/charmmmz/nas-tools:4.0.0`。GitHub Actions 在推送对应的 `v*` Git tag 时发布稳定版。
 `main` 开发版使用 `edge` 和 `sha-<提交号>`，`dev` 测试版使用 `beta` 和 `sha-<提交号>-beta`。
 
 向 S3 兼容存储传输文件时，使用镜像自带的 Rclone。为容器配置名为 `NASTOOL` 的

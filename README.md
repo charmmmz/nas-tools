@@ -74,7 +74,7 @@ docker pull ghcr.io/charmmmz/nas-tools:latest
 GitHub Actions 将 `linux/amd64` 和 `linux/arm64` 镜像发布到 GitHub Container Registry
 （GHCR）。镜像在构建时打包当前仓库代码，部署时请保持 `NASTOOL_AUTO_UPDATE=false`。
 
-- 稳定版使用 `latest` 或固定版本 `3.2.0`，由与 `version.py` 一致的 `v*` Git tag 发布。
+- 稳定版使用 `latest` 或固定版本 `4.0.0`，由与 `version.py` 一致的 `v*` Git tag 发布。
 - `main` 开发版使用 `edge` 或 `sha-<提交号>`。
 - `dev` 测试版使用 `beta` 或 `sha-<提交号>-beta`。
 
