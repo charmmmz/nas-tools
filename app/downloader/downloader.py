@@ -408,6 +408,15 @@ class Downloader:
             tag = None
         return self.default_client.get_downloading_progress(tag=tag)
 
+    def get_web_download_progress(self, sync=False):
+        client = self.default_client
+        if not client:
+            return []
+        tag = [PT_TAG] if self._pt_monitor_only else None
+        if self._default_client_type == DownloaderType.QB:
+            return client.get_downloading_progress(tag=tag, web=True, sync=sync)
+        return client.get_downloading_progress(tag=tag)
+
     def get_torrents(self, torrent_ids):
         """
         根据ID或状态查询下载器中的种子信息

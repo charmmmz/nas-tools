@@ -658,10 +658,7 @@ def discovery_person():
 @App.route('/downloading', methods=['POST', 'GET'])
 @login_required
 def downloading():
-    DispTorrents = WebAction().get_downloading().get("result")
     return render_template("download/downloading.html",
-                           DownloadCount=len(DispTorrents),
-                           Torrents=DispTorrents,
                            Client=Config().get_config("pt").get("pt_client"))
 
 

@@ -1,5 +1,5 @@
 {% import 'macro/svg.html' as SVG %}
-{% import 'macro/oops.html' as OOPS %}
+<section id="download-page">
 <div class="container-xl">
   <!-- Page title -->
   <div class="page-header d-print-none">
@@ -21,10 +21,10 @@
             {{ SVG.plus() }}
           </button>
           <div class="dropdown-menu dropdown-menu-end">
-            <button class="dropdown-item" onclick="show_torrent_download_modal('torrent')">
+            <button class="dropdown-item" data-add-download="torrent">
               种子文件
             </button>
-            <button class="dropdown-item" onclick="show_torrent_download_modal('magnet')">
+            <button class="dropdown-item" data-add-download="magnet">
               磁力链接
             </button>
           </div>
@@ -33,145 +33,298 @@
     </div>
   </div>
 </div>
-{% if DownloadCount > 0 %}
   <div class="page-body">
     <div class="container-xl">
-      <div class="d-grid gap-3 grid-info-card">
-        {% for Torrent in Torrents %}
-          <div class="card">
-            <div class="card-body">
-              <div class="row align-items-center">
-                {% if Torrent.image %}
-                  <div class="col-3">
-                    <img src="{{ Torrent.image }}" class="rounded" alt="">
-                  </div>
-                {% endif %}
+      <div class="text-muted mb-3" data-download-status role="status">正在读取下载任务…</div>
+      <div class="d-grid gap-3 grid-info-card" data-download-list></div>
+      <button type="button" class="btn btn-outline-secondary mt-3 d-none" data-show-more>显示更多</button>
+    </div>
+  </div>
+
+  <template data-download-card>
+    <div class="card">
+      <div class="card-body">
+        <div class="row align-items-center">
+          <div class="col-3 d-none" data-poster>
+            <img class="rounded" loading="lazy" decoding="async" alt="">
+          </div>
+          <div class="col">
+            <h3 class="card-title mb-1" data-title></h3>
+            <div class="text-muted" data-speed></div>
+            <div class="mt-3" data-progress-group>
+              <div class="row g-2 align-items-center">
+                <div class="col-auto" data-percent></div>
                 <div class="col">
-                  <h3 class="card-title mb-1">
-                    <a class="text-reset">{{ Torrent.title }}</a>
-                  </h3>
-                  <div class="text-muted" id="speed_text_{{ Torrent.id }}">
-                    {{ Torrent.speed }}
-                  </div>
-                  {% if not Torrent.noprogress %}
-                    <div class="mt-3">
-                      <div class="row g-2 align-items-center">
-                        <div class="col-auto" id="progress_text_{{ Torrent.id }}">
-                          {{ Torrent.progress }}%
-                        </div>
-                        <div class="col">
-                          <div class="progress progress-sm">
-                            <div class="progress-bar" id="progress_{{ Torrent.id }}"
-                                style="width: {{ Torrent.progress }}%"
-                                role="progressbar" aria-valuenow="{{ Torrent.progress }}" aria-valuemin="0"
-                                aria-valuemax="100">
-                              <span class="visually-hidden"></span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  {% endif %}
-                </div>
-                <div class="col-auto">
-                  <div class="dropdown">
-                    {% if not Torrent.nomenu %}
-                      <a href="#" class="btn-action" data-bs-toggle="dropdown" aria-expanded="false">
-                        {{ SVG.dots_vertical() }}
-                      </a>
-                      <div class="dropdown-menu dropdown-menu-end">
-                        {% if Client != 'client115' %}
-                          <a href="javascript:start_pt_download('{{ Torrent.id }}')" id="start_btn_{{ Torrent.id }}"
-                            class="dropdown-item"
-                            style="{% if Torrent.state == 'Downloading' %}display:none{% endif %}">开始</a>
-                          <a href="javascript:stop_pt_download('{{ Torrent.id }}')" id="stop_btn_{{ Torrent.id }}"
-                            class="dropdown-item"
-                            style="{% if Torrent.state == 'Stoped' %}display:none{% endif %}">暂停</a>
-                        {% endif %}
-                        <a href="javascript:remove_pt_download('{{ Torrent.id }}')"
-                          class="dropdown-item text-danger">删除</a>
-                      </div>
-                    {% endif %}
+                  <div class="progress progress-sm">
+                    <div class="progress-bar" data-progress role="progressbar" aria-valuenow="0"
+                         aria-valuemin="0" aria-valuemax="100"></div>
                   </div>
                 </div>
-                <input type="hidden" class="download_ids" id="id_{{ Torrent.id }}" value="{{ Torrent.id }}">
               </div>
             </div>
           </div>
-        {% endfor %}
+          <div class="col-auto" data-controls>
+            <div class="dropdown">
+              <button type="button" class="btn-action" data-bs-toggle="dropdown"
+                      aria-expanded="false" aria-label="下载操作">{{ SVG.dots_vertical() }}</button>
+              <div class="dropdown-menu dropdown-menu-end">
+                {% if Client != 'client115' %}
+                  <button type="button" class="dropdown-item" data-operation="pt_start">开始</button>
+                  <button type="button" class="dropdown-item" data-operation="pt_stop">暂停</button>
+                {% endif %}
+                <button type="button" class="dropdown-item text-danger" data-operation="pt_remove">删除</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
-  </div>
-{% else %}
-{{ OOPS.nodatafound('没有下载任务', '当前下载器中没有正在下载的任务。') }}
-{% endif %}
+  </template>
+</section>
+
 <script type="text/javascript">
-  // 下载控制
-  function start_pt_download(id) {
-    ajax_post("pt_start", {"id": id}, function (ret) {
-      get_torrent_info(ret.id)
-    });
+(() => {
+  const page = document.getElementById("download-page");
+  const list = page.querySelector("[data-download-list]");
+  const status = page.querySelector("[data-download-status]");
+  const showMore = page.querySelector("[data-show-more]");
+  const template = page.querySelector("[data-download-card]");
+  const tasks = new Map();
+  const cards = new Map();
+  const display = new Map();
+  const visible = new Set();
+  const pageSize = 30;
+  let limit = pageSize;
+  let cursor;
+  let progressTimer;
+  let displayTimer;
+  let polling = false;
+  let loadingDisplay = false;
+  let refreshFailed = false;
+
+  list.replaceChildren();
+  status.textContent = "正在读取下载任务…";
+
+  const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const id = entry.target.dataset.task;
+      if (cards.get(id)?.element !== entry.target) {
+        continue;
+      }
+      if (entry.isIntersecting) {
+        visible.add(id);
+      } else {
+        visible.delete(id);
+      }
+    }
+    requestDisplay();
+  }, {rootMargin: "200px 0px"}) : null;
+
+  function paintProgress(card, task) {
+    card.speed.textContent = task.speed || "";
+    const percent = Number(task.progress) || 0;
+    card.percent.textContent = `${percent}%`;
+    card.progress.style.width = `${percent}%`;
+    card.progress.setAttribute("aria-valuenow", percent);
+    card.progressGroup.classList.toggle("d-none", Boolean(task.noprogress));
+    card.controls.classList.toggle("d-none", Boolean(task.nomenu));
+    card.start?.classList.toggle("d-none", task.state !== "Stoped");
+    card.stop?.classList.toggle("d-none", task.state === "Stoped");
   }
 
-  function stop_pt_download(id) {
-    ajax_post("pt_stop", {"id": id}, function (ret) {
-      get_torrent_info(ret.id)
-    });
+  function paintDisplay(card, task, details) {
+    card.title.textContent = details?.title || task.name || task.id;
+    const image = details?.image;
+    if (image && card.image.getAttribute("src") !== image) {
+      card.image.src = image;
+    } else if (!image) {
+      card.image.removeAttribute("src");
+    }
+    card.poster.classList.toggle("d-none", !image);
   }
 
-  function remove_pt_download(id) {
-    ajax_post("pt_remove", {"id": id}, function (ret) {
-      window_history_refresh();
-    });
+  function addCard(task) {
+    const element = template.content.firstElementChild.cloneNode(true);
+    element.dataset.task = task.id;
+    const find = selector => element.querySelector(selector);
+    const card = {
+      element,
+      name: task.name,
+      title: find("[data-title]"),
+      poster: find("[data-poster]"),
+      image: find("img"),
+      speed: find("[data-speed]"),
+      percent: find("[data-percent]"),
+      progress: find("[data-progress]"),
+      progressGroup: find("[data-progress-group]"),
+      controls: find("[data-controls]"),
+      start: find("[data-operation='pt_start']"),
+      stop: find("[data-operation='pt_stop']")
+    };
+    cards.set(task.id, card);
+    paintProgress(card, task);
+    paintDisplay(card, task, display.get(task.id));
+    if (observer) {
+      observer.observe(element);
+    } else {
+      visible.add(task.id);
+    }
+    return card;
   }
 
-  //更新所有种子页面信息
-  function get_all_torrents_info() {
-    let ids = [];
-    $(".download_ids").each(function () {
-      ids.push($(this).val());
-    });
-    if (ids.length == 0) {
+  function paintList(changed = new Set()) {
+    const ordered = [...tasks.values()].sort((a, b) =>
+      Number(a.state === "Queued") - Number(b.state === "Queued") ||
+      (a.priority > 0 ? a.priority : Infinity) - (b.priority > 0 ? b.priority : Infinity)
+    );
+    const shown = ordered.slice(0, limit);
+    const keep = new Set(shown.map(task => task.id));
+    const queued = ordered.filter(task => task.state === "Queued").length;
+
+    for (const [id, card] of cards) {
+      if (!keep.has(id)) {
+        observer?.unobserve(card.element);
+        card.element.remove();
+        visible.delete(id);
+        cards.delete(id);
+      }
+    }
+    let next = list.firstElementChild;
+    for (const task of shown) {
+      let card = cards.get(task.id);
+      if (!card) {
+        card = addCard(task);
+      } else if (changed.has(task.id)) {
+        paintProgress(card, task);
+        if (card.name !== task.name) {
+          card.name = task.name;
+          paintDisplay(card, task, display.get(task.id));
+        }
+      }
+      if (card.element !== next) {
+        list.insertBefore(card.element, next);
+      }
+      next = card.element.nextElementSibling;
+    }
+    status.textContent = ordered.length ? `共 ${ordered.length} 个任务，${queued} 个排队` : "当前没有下载任务";
+    showMore.classList.toggle("d-none", shown.length >= ordered.length);
+    requestDisplay();
+  }
+
+  function requestDisplay() {
+    if (!page.isConnected || document.hidden || loadingDisplay || displayTimer) {
       return;
     }
-    ajax_post("pt_info", {"ids": ids}, function (ret) {
-      if (ret.retcode == "0") {
-        for (let torrent of ret.torrents) {
-          update_torrent_ui(torrent);
-        }
-        setTimeout("get_all_torrents_info()", 2000);
-      }
-    }, true, false);
-  }
-
-  //更新一个种子页面信息
-  function get_torrent_info(id) {
-    ajax_post("pt_info", {"ids": id}, function (ret) {
-      if (ret.retcode == "0") {
-        for (let torrent of ret.torrents) {
-          update_torrent_ui(torrent);
-        }
-      }
-    }, true, false);
-  }
-
-  //更新单个种子的页面信息
-  function update_torrent_ui(info) {
-    $(`#speed_text_${info.id}`).text(info.speed);
-    $(`#progress_text_${info.id}`).text(`${info.progress}%`);
-    $(`#progress_${info.id}`).attr("style", `width: ${info.progress}%`)
-        .attr("aria-valuenow", info.progress);
-    if (info.state === "Stoped") {
-      $(`#start_btn_${info.id}`).show()
-      $(`#stop_btn_${info.id}`).hide()
-    } else {
-      $(`#start_btn_${info.id}`).hide()
-      $(`#stop_btn_${info.id}`).show()
+    const ids = [...visible].filter(id => cards.has(id) && !display.has(id)).slice(0, 8);
+    if (!ids.length) {
+      return;
     }
+    const requested = new Map(ids.map(id => [id, tasks.get(id)?.name]));
+    loadingDisplay = true;
+    ajax_post("download_display", {ids}, response => {
+      loadingDisplay = false;
+      if (!page.isConnected) {
+        observer?.disconnect();
+        return;
+      }
+      if (response.code !== 0 || !Array.isArray(response.result)) {
+        displayTimer = setTimeout(() => {
+          displayTimer = undefined;
+          requestDisplay();
+        }, 5000);
+        return;
+      }
+      const result = new Map(response.result.map(item => [item.id, item]));
+      for (const [id, name] of requested) {
+        const task = tasks.get(id);
+        if (!task || task.name !== name) {
+          continue;
+        }
+        const details = result.get(id) || {};
+        display.set(id, details);
+        const card = cards.get(id);
+        if (card) {
+          paintDisplay(card, task, details);
+        }
+      }
+      requestDisplay();
+    }, true, false);
   }
+
+  function refreshProgress() {
+    clearTimeout(progressTimer);
+    if (!page.isConnected) {
+      observer?.disconnect();
+      return;
+    }
+    if (polling) {
+      return;
+    }
+    if (document.hidden) {
+      progressTimer = setTimeout(refreshProgress, 5000);
+      return;
+    }
+    polling = true;
+    ajax_post("download_progress", {cursor}, response => {
+      polling = false;
+      if (!page.isConnected) {
+        observer?.disconnect();
+        return;
+      }
+      if (response.code !== 0 || !response.cursor) {
+        refreshFailed = true;
+        status.textContent = "暂时无法更新下载进度，正在重试…";
+        progressTimer = setTimeout(refreshProgress, 5000);
+        return;
+      }
+      const changed = new Set();
+      const incoming = new Set(response.changed.map(task => task.id));
+      const removed = response.reset ? [...tasks.keys()].filter(id => !incoming.has(id)) : response.removed;
+      for (const id of removed) {
+        tasks.delete(id);
+        display.delete(id);
+        visible.delete(id);
+      }
+      for (const task of response.changed) {
+        if (tasks.get(task.id)?.name !== task.name) {
+          display.delete(task.id);
+        }
+        tasks.set(task.id, task);
+        changed.add(task.id);
+      }
+      const first = !cursor;
+      cursor = response.cursor;
+      if (first || changed.size || removed.length || refreshFailed) {
+        paintList(changed);
+      } else {
+        requestDisplay();
+      }
+      refreshFailed = false;
+      progressTimer = setTimeout(refreshProgress, 2000);
+    }, true, false);
+  }
+
+  showMore.addEventListener("click", () => {
+    limit += pageSize;
+    paintList();
+  });
+
+  page.addEventListener("click", event => {
+    const add = event.target.closest("[data-add-download]");
+    if (add) {
+      showTorrentDownloadModal(add.dataset.addDownload);
+      return;
+    }
+    const action = event.target.closest("[data-operation]");
+    if (!action) {
+      return;
+    }
+    const id = action.closest("[data-task]").dataset.task;
+    ajax_post(action.dataset.operation, {id}, refreshProgress);
+  });
 
   //显示新增下载界面
-  function show_torrent_download_modal(type) {
+  function showTorrentDownloadModal(type) {
     show_download_modal('', '', '', function(){
       let magnet = $("#torrent_magnets").val();
       if (!torrent_dropzone || !torrent_dropzone.files || !torrent_dropzone.files[0] && !magnet) {
@@ -190,7 +343,7 @@
         if (ret.code == 0) {
           torrent_dropzone.removeAllFiles();
           $("#torrent_magnets").val("");
-          window_history_refresh();
+          refreshProgress();
         } else {
           show_fail_modal(`添加下载失败：${ret.msg}`, function() {
             $("#modal-search-download").modal('show');
@@ -200,7 +353,6 @@
     }, type);
   }
 
-  //事件
-  setTimeout("get_all_torrents_info()", 2000);
-
+  refreshProgress();
+})();
 </script>

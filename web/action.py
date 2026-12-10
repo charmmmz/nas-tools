@@ -12,6 +12,7 @@ from threading import Lock
 from urllib.parse import unquote
 
 import cn2an
+from cacheout import LRUCache
 from flask import current_app
 from flask_login import logout_user, current_user
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -64,11 +65,14 @@ from app.download_media_identity import build_download_identity_index, build_dow
     find_download_identity_for_torrent, merge_download_identity
 from app.search_result_scope import build_search_history, finish_search_task, get_search_task, is_search_history_marker, new_search_id, \
     normalize_media_type, start_search_task
+from web.backend.download_feed import DownloadFeed
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message
 from web.backend.web_utils import WebUtils
 
 
 history_delete_lock = Lock()
+download_feed = DownloadFeed()
+download_display_cache = LRUCache(maxsize=512, ttl=1800)
 
 
 def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None, tmdb_url=None):
@@ -106,6 +110,8 @@ class WebAction:
             "pt_stop": self.__pt_stop,
             "pt_remove": self.__pt_remove,
             "pt_info": self.__pt_info,
+            "download_progress": self.get_download_progress,
+            "download_display": self.get_download_display,
             "del_unknown_path": self.__del_unknown_path,
             "rename": self.__rename,
             "rename_udf": self.__rename_udf,
@@ -4251,11 +4257,44 @@ class WebAction:
         mtype = data.get("type")
         return {"code": 0, "result": [rec.as_dict() for rec in self.dbhelper.get_rss_history(rtype=mtype)]}
 
+    @staticmethod
+    def get_download_progress(data=None):
+        cursor = (data or {}).get('cursor')
+        try:
+            result = download_feed.read(cursor if isinstance(cursor, str) else None,
+                                        Downloader().get_web_download_progress)
+        except Exception as err:
+            log.warning(f"【下载进度】读取失败：{type(err).__name__}")
+            return {'code': 1, 'msg': '暂时无法读取下载进度'}
+        return {'code': 0, **result}
+
+    def get_download_display(self, data=None):
+        ids = (data or {}).get('ids')
+        if not isinstance(ids, list):
+            return {'code': 0, 'result': []}
+        tasks = download_feed.tasks(dict.fromkeys(key for key in ids[:12] if isinstance(key, str)))
+        result = []
+        uncached = []
+        for task in tasks:
+            key = (task['id'], task.get('name'))
+            display = download_display_cache.get(key)
+            if display is None:
+                uncached.append(task)
+            else:
+                result.append(display)
+        if uncached:
+            for task in self._enrich_downloads(uncached):
+                display = {key: task.get(key) for key in ('id', 'name', 'title', 'image')}
+                ttl = 1800 if task.get('tmdbid') else 120
+                download_display_cache.set((task['id'], task.get('name')), display, ttl=ttl)
+                result.append(display)
+        return {'code': 0, 'result': result}
+
     def get_downloading(self, data=None):
-        """
-        查询正在下载的任务
-        """
-        torrents = Downloader().get_downloading_progress()
+        """查询正在下载的任务和媒体资料，供移动端下载列表使用。"""
+        return {"code": 0, "result": self._enrich_downloads(Downloader().get_downloading_progress())}
+
+    def _enrich_downloads(self, torrents):
         download_ids = [torrent.get("id") for torrent in torrents if torrent.get("id")]
         torrent_names = [torrent.get("name") for torrent in torrents if torrent.get("name")]
         try:
@@ -4302,7 +4341,7 @@ class WebAction:
                 "media_type": normalize_media_type(media_info.type),
                 "year": media_info.year or ""
             })
-        return {"code": 0, "result": torrents}
+        return torrents
 
     def get_transfer_history(self, data):
         """

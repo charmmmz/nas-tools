@@ -29,7 +29,14 @@ class Qbittorrent(_IDownloadClient):
     username = None
     password = None
 
+    # Mirrors the states included by qBittorrent's "downloading" filter.
+    _download_states = frozenset({"downloading", "metaDL", "forcedMetaDL", "stalledDL", "checkingDL",
+                                  "stoppedDL", "pausedDL", "queuedDL", "forcedDL"})
+    _progress_fields = frozenset({"name", "state", "tags", "progress", "dlspeed", "upspeed", "eta", "priority"})
+
     def __init__(self, config=None):
+        self._download_rid = 0
+        self._download_torrents = {}
         if config:
             self._client_config = config
         else:
@@ -55,6 +62,8 @@ class Qbittorrent(_IDownloadClient):
     def connect(self):
         if self.host and self.port:
             self.qbc = self.__login_qbittorrent()
+            self._download_rid = 0
+            self._download_torrents.clear()
 
     def __login_qbittorrent(self):
         """
@@ -491,36 +500,75 @@ class Qbittorrent(_IDownloadClient):
         """
         pass
 
-    def get_downloading_progress(self, tag=None):
+    def get_downloading_progress(self, tag=None, *, web=False, sync=False):
         """
         获取正在下载的种子进度
         """
-        Torrents = self.get_downloading_torrents(tag=tag)
+        Torrents = self._sync_downloading_torrents(tag) if web and sync else None
+        if Torrents is None:
+            if web:
+                Torrents, failed = self.get_torrents(status=["downloading"], tag=tag)
+                if failed:
+                    raise ConnectionError("读取 qBittorrent 下载任务失败")
+            else:
+                Torrents = self.get_downloading_torrents(tag=tag)
         DispTorrents = []
         for torrent in Torrents:
             # 进度
-            progress = round(torrent.get('progress') * 100, 1)
-            if torrent.get('state') in ['pausedDL']:
+            progress = round((torrent.get('progress') or 0) * 100, 1)
+            torrent_state = torrent.get('state')
+            if torrent_state == 'pausedDL' or (web and torrent_state == 'stoppedDL'):
                 state = "Stoped"
                 speed = "已暂停"
+            elif web and torrent_state == 'queuedDL':
+                state = "Queued"
+                speed = "排队中"
             else:
                 state = "Downloading"
-                _dlspeed = StringUtils.str_filesize(torrent.get('dlspeed'))
-                _upspeed = StringUtils.str_filesize(torrent.get('upspeed'))
+                _dlspeed = StringUtils.str_filesize(torrent.get('dlspeed') or 0)
+                _upspeed = StringUtils.str_filesize(torrent.get('upspeed') or 0)
                 if progress >= 100:
                     speed = "%s%sB/s %s%sB/s" % (chr(8595), _dlspeed, chr(8593), _upspeed)
                 else:
-                    eta = StringUtils.str_timelong(torrent.get('eta'))
+                    eta = StringUtils.str_timelong(torrent.get('eta') or 0)
                     speed = "%s%sB/s %s%sB/s %s" % (chr(8595), _dlspeed, chr(8593), _upspeed, eta)
             # 主键
-            DispTorrents.append({
+            row = {
                 'id': torrent.get('hash'),
                 'name': torrent.get('name'),
                 'speed': speed,
                 'state': state,
-                'progress': progress
-            })
+                'progress': progress,
+            }
+            if web:
+                row['priority'] = torrent.get('priority') or 0
+            DispTorrents.append(row)
         return DispTorrents
+
+    def _sync_downloading_torrents(self, tag):
+        if not self.qbc:
+            return None
+        try:
+            update = self.qbc.sync_maindata(rid=self._download_rid, requests_args={'timeout': (3, 5)})
+            if 'rid' not in update or (not self._download_rid and not update.get('full_update')):
+                raise ValueError("Incomplete qBittorrent sync response")
+            if update.get('full_update'):
+                self._download_torrents.clear()
+            for key, changed in update.get('torrents', {}).items():
+                torrent = self._download_torrents.setdefault(key, {'hash': key})
+                torrent.update({field: value for field, value in changed.items() if field in self._progress_fields})
+            for key in update.get('torrents_removed', []):
+                self._download_torrents.pop(key, None)
+            self._download_rid = update['rid']
+            tags = set(tag or ())
+            return [torrent for torrent in self._download_torrents.values()
+                    if torrent.get('state') in self._download_states
+                    and tags.issubset(value.strip() for value in (torrent.get('tags') or '').split(','))]
+        except Exception as err:
+            self._download_rid = 0
+            self._download_torrents.clear()
+            log.debug(f"【qBittorrent】增量进度同步失败：{type(err).__name__}")
+            return None
 
     def set_speed_limit(self, download_limit=None, upload_limit=None):
         """
