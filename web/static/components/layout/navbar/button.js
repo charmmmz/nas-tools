@@ -1,7 +1,6 @@
 import { html } from "../../utility/lit-core.min.js";
 import { CustomElement } from "../../utility/utility.js";
 
-
 export class LayoutNavbarButton extends CustomElement {
   static properties = {
     _sidebar_collapsed: { state: true },
@@ -9,94 +8,53 @@ export class LayoutNavbarButton extends CustomElement {
 
   constructor() {
     super();
-    this._sidebar_collapsed = false;
+    try {
+      this._sidebar_collapsed = window.localStorage.getItem("nastoolSidebarCollapsed") === "1";
+    } catch {
+      this._sidebar_collapsed = false;
+    }
   }
 
   firstUpdated() {
-    try {
-      this._sidebar_collapsed =
-        window.localStorage.getItem("nastoolSidebarCollapsed") === "1";
-    } catch (error) {
-      this._sidebar_collapsed = false;
-    }
-    document.documentElement.classList.toggle(
-      "nastool-sidebar-collapsed",
-      this._sidebar_collapsed
-    );
+    this._apply_sidebar_state();
+  }
+
+  _apply_sidebar_state() {
+    document.documentElement.classList.toggle("nastool-sidebar-collapsed", this._sidebar_collapsed);
   }
 
   _toggle_sidebar() {
     this._sidebar_collapsed = !this._sidebar_collapsed;
-    document.documentElement.classList.toggle(
-      "nastool-sidebar-collapsed",
-      this._sidebar_collapsed
-    );
+    this._apply_sidebar_state();
     try {
-      window.localStorage.setItem(
-        "nastoolSidebarCollapsed",
-        this._sidebar_collapsed ? "1" : "0"
-      );
-    } catch (error) {
-      // 本地存储不可用时仍允许当前页面折叠。
+      window.localStorage.setItem("nastoolSidebarCollapsed", this._sidebar_collapsed ? "1" : "0");
+    } catch {
+      // 折叠状态仍在当前页面生效。
     }
   }
 
   render() {
+    const label = this._sidebar_collapsed ? "展开侧栏" : "收起侧栏";
+    const panel_icon = html`
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+        <path d="M9 4v16"></path>
+      </svg>
+    `;
     return html`
-      <style>
-        .nastool-sidebar-toggle {
-          width:2.75rem;
-          height:2.75rem;
-          flex:0 0 2.75rem;
-          margin-left:0.375rem;
-          align-items:center;
-          justify-content:center;
-          border:1px solid var(--nastool-border);
-          border-radius:0.9rem;
-          background:rgba(9,9,11,0.48);
-          color:var(--tblr-body-color);
-          backdrop-filter:blur(18px);
-          -webkit-backdrop-filter:blur(18px);
-          transition:background-color 160ms ease, transform 160ms ease;
-        }
-
-        .nastool-sidebar-toggle:hover {
-          background:rgba(63,63,70,0.72);
-          transform:translateY(-1px);
-        }
-
-        [data-bs-theme="light"] .nastool-sidebar-toggle {
-          background:rgba(244,244,245,0.68);
-        }
-      </style>
-      <button class="navbar-toggler d-lg-none ms-2" type="button" data-bs-toggle="offcanvas" data-bs-target="#litLayoutNavbar">
-        <span class="navbar-toggler-icon"></span>
+      <button type="button" class="nastool-chrome-button d-lg-none"
+              data-bs-toggle="offcanvas" data-bs-target="#litLayoutNavbar"
+              aria-label="打开导航" aria-controls="litLayoutNavbar">
+        ${panel_icon}
       </button>
-      <button class="nastool-sidebar-toggle d-none d-lg-inline-flex"
-              type="button"
-              title=${this._sidebar_collapsed ? "展开侧栏" : "收起侧栏"}
-              aria-label=${this._sidebar_collapsed ? "展开侧栏" : "收起侧栏"}
-              aria-pressed=${this._sidebar_collapsed ? "true" : "false"}
-              @click=${this._toggle_sidebar}>
-        ${this._sidebar_collapsed
-          ? html`
-            <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="20" height="20"
-                 viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"
-                 fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-              <path d="M9 6l6 6l-6 6"></path>
-            </svg>`
-          : html`
-            <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="20" height="20"
-                 viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"
-                 fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-              <path d="M15 6l-6 6l6 6"></path>
-            </svg>`}
+      <button type="button" class="nastool-chrome-button d-none d-lg-inline-flex"
+              title=${label} aria-label=${label} aria-controls="litLayoutNavbar"
+              aria-expanded=${String(!this._sidebar_collapsed)} @click=${this._toggle_sidebar}>
+        ${panel_icon}
       </button>
     `;
   }
 }
-
 
 window.customElements.define("layout-navbar-button", LayoutNavbarButton);

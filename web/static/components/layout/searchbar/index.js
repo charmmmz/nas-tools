@@ -35,6 +35,7 @@ export class LayoutSearchbar extends CustomElement {
     _suggestions: { state: true },
     _suggestion_state: { state: true },
     _active_suggestion_index: { state: true },
+    _recent_searches: { state: true },
   };
 
   constructor() {
@@ -51,41 +52,47 @@ export class LayoutSearchbar extends CustomElement {
     this._suggestion_timer = null;
     this._search_request_seq = 0;
     this._suggestion_cache = new Map();
-    this._document_pointer_handler = null;
-    this._scroll_handler = null;
-    this.classList.add("navbar", "fixed-top", "lit-searchbar");
-  }
-
-  firstUpdated() {
-    this._search_source = localStorage.getItem("SearchSource") ?? this.layout_search_source;
-    // 当前状态：是否模糊
-    let blur = false;
-    this._scroll_handler = () => {
-      const scroll_length = document.body.scrollTop || window.pageYOffset;
-      // 滚动发生时改变模糊状态
-      if (!blur && scroll_length >= 5) {
-        // 模糊状态
-        blur = true;
-        this.classList.add("lit-searchbar-blur");
-      } else if (blur && scroll_length < 5) {
-        // 非模糊状态
-       blur = false
-       this.classList.remove("lit-searchbar-blur");
-      }
-    };
-    window.addEventListener("scroll", this._scroll_handler);
+    this._recent_searches = [];
+    this._history_fetched_at = 0;
+    this._history_loading = false;
     this._document_pointer_handler = (event) => {
       if (!this.contains(event.target)) {
         this._close_suggestions();
       }
     };
-    document.addEventListener("pointerdown", this._document_pointer_handler);
+    this._document_key_handler = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
+          && !event.isComposing && !this.hidden
+          && !document.querySelector(".modal.show, .offcanvas.show, .offcanvas-lg.show")) {
+        event.preventDefault();
+        if (this.input === document.activeElement) {
+          this._handle_focus();
+        } else {
+          this.input?.focus();
+        }
+      }
+    };
+    this.classList.add("navbar", "fixed-top", "lit-searchbar");
   }
 
-  // 卸载事件
+  firstUpdated() {
+    this._search_source = this.layout_search_source;
+    try {
+      this._search_source = localStorage.getItem("SearchSource") ?? this.layout_search_source;
+    } catch {
+      // 搜索来源仍可在当前页面切换。
+    }
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("pointerdown", this._document_pointer_handler);
+    document.addEventListener("keydown", this._document_key_handler);
+  }
+
   disconnectedCallback() {
-    window.removeEventListener("scroll", this._scroll_handler);
     document.removeEventListener("pointerdown", this._document_pointer_handler);
+    document.removeEventListener("keydown", this._document_key_handler);
     clearTimeout(this._suggestion_timer);
     this._search_request_seq++;
     super.disconnectedCallback();
@@ -102,7 +109,11 @@ export class LayoutSearchbar extends CustomElement {
   _toggle_search_source(event) {
     event.preventDefault();
     this._search_source = this._search_source === "tmdb" ? "douban" : "tmdb";
-    localStorage.setItem("SearchSource", this._search_source);
+    try {
+      localStorage.setItem("SearchSource", this._search_source);
+    } catch {
+      // 搜索来源仍可在当前页面切换。
+    }
     if (this._normalize_query(this._query).length >= 2) {
       this._schedule_suggestions(this._query);
     }
@@ -114,7 +125,10 @@ export class LayoutSearchbar extends CustomElement {
   }
 
   _handle_focus() {
-    if (this._normalize_query(this._query).length >= 2 && this._suggestion_state === "closed") {
+    const length = this._normalize_query(this._query).length;
+    if (length === 0) {
+      this._show_recent_searches();
+    } else if (length >= 2 && this._suggestion_state === "closed") {
       this._schedule_suggestions(this._query);
     }
   }
@@ -133,6 +147,9 @@ export class LayoutSearchbar extends CustomElement {
     if (query.length < 2) {
       this._suggestions = [];
       this._suggestion_state = "closed";
+      if (!query) {
+        this._show_recent_searches();
+      }
       return;
     }
 
@@ -266,6 +283,49 @@ export class LayoutSearchbar extends CustomElement {
     return this._search_source === "douban" ? "豆瓣" : "TMDB";
   }
 
+  _show_recent_searches() {
+    if (!this.layout_userpris.includes("资源搜索")) {
+      return;
+    }
+    this._suggestion_state = "recent";
+    if (this._history_loading || Date.now() - this._history_fetched_at < 60000) {
+      return;
+    }
+    this._history_loading = true;
+    ajax_post("get_search_history", {page: 1, page_size: 5}, (ret) => {
+      this._history_loading = false;
+      if (Array.isArray(ret?.result)) {
+        this._recent_searches = ret.result.slice(0, 5);
+        this._history_fetched_at = Date.now();
+      }
+    }, true, false);
+  }
+
+  _render_recent_searches() {
+    if (this._suggestion_state !== "recent") {
+      return nothing;
+    }
+    const history_link = (label, page) => html`
+      <a class="nastool-recent-link" href="#" title=${label}
+         @click=${(event) => {
+           event.preventDefault();
+           this._close_suggestions();
+           navmenu(page);
+         }}>${label}</a>
+    `;
+    return html`
+      <div class="nastool-search-suggestions nastool-recent-searches" aria-label="最近搜索">
+        ${this._recent_searches.length ? html`
+          <div class="nastool-recent-heading">最近搜索</div>
+          ${this._recent_searches.map((item) =>
+            history_link(item.title || item.search_key, `search?search_id=${encodeURIComponent(item.search_id)}`)
+          )}
+        ` : nothing}
+        ${history_link("查看搜索历史", "search")}
+      </div>
+    `;
+  }
+
   _render_suggestions() {
     if (!this._suggestions_visible()) {
       return nothing;
@@ -351,87 +411,9 @@ export class LayoutSearchbar extends CustomElement {
   }
 
   render() {
+    const search_shortcut = /Macintosh|Mac OS X/.test(navigator.userAgent) ? "⌘ K" : "Ctrl K";
     return html`
       <style>
-
-        .lit-searchbar {
-          min-height:4.35rem;
-          border:0!important;
-          background:linear-gradient(180deg, var(--nastool-topbar-bg) 54%, transparent)!important;
-          box-shadow:none!important;
-          backdrop-filter:blur(22px) saturate(125%);
-          -webkit-backdrop-filter:blur(22px) saturate(125%);
-          transition:background-color 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
-        }
-
-        .lit-searchbar-blur {
-          border-bottom:1px solid var(--nastool-border)!important;
-          background:var(--nastool-topbar-bg)!important;
-          box-shadow:0 0.5rem 1.6rem rgba(0,0,0,0.06)!important;
-          backdrop-filter:blur(22px) saturate(135%);
-          -webkit-backdrop-filter:blur(22px) saturate(135%);
-        }
-
-        .nav-search-bar {
-          padding-inline:0.8rem 1rem;
-        }
-
-        .nav-search-bar > .d-flex {
-          width:100%;
-        }
-
-        .nastool-command-search {
-          position:relative;
-          min-height:2.85rem;
-          max-width:40rem;
-          border:1px solid var(--nastool-border);
-          border-radius:0.9rem;
-          background:var(--nastool-surface);
-          box-shadow:0 0.35rem 1.2rem rgba(0,0,0,0.065);
-          transition:border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
-        }
-
-        .nastool-user-menu {
-          flex:0 0 auto;
-          margin-left:auto!important;
-        }
-
-        .page.nastool-has-ambient .nastool-command-search,
-        .page.nastool-has-ambient .nastool-user-trigger {
-          background:rgba(9,9,11,0.54);
-          backdrop-filter:blur(22px) saturate(130%);
-          -webkit-backdrop-filter:blur(22px) saturate(130%);
-        }
-
-        [data-bs-theme="light"] .page.nastool-has-ambient .nastool-command-search,
-        [data-bs-theme="light"] .page.nastool-has-ambient .nastool-user-trigger {
-          background:rgba(244,244,245,0.62);
-        }
-
-        @media (min-width: 992px) {
-          .nav-search-bar > .d-flex {
-            position:relative;
-            min-height:3rem;
-          }
-
-          .nastool-command-search {
-            position:absolute;
-            left:50%;
-            width:min(40rem, calc(100% - 22rem));
-            margin-inline:0!important;
-            transform:translateX(-50%);
-          }
-
-          .nav-search-bar .nastool-command-search:focus-within {
-            transform:translateX(-50%) translateY(-1px);
-          }
-        }
-
-        .nastool-command-search:focus-within {
-          border-color:rgba(var(--tblr-primary-rgb),0.46);
-          box-shadow:0 0 0 0.22rem var(--nastool-focus-ring), 0 0.55rem 1.4rem rgba(0,0,0,0.09);
-          transform:translateY(-1px);
-        }
 
         .nastool-search-suggestions {
           position:absolute;
@@ -606,83 +588,7 @@ export class LayoutSearchbar extends CustomElement {
           white-space:nowrap;
         }
 
-        .nastool-command-search .input-group-text,
-        .nastool-command-search .form-control {
-          min-height:auto;
-          border:0;
-          background:transparent;
-          box-shadow:none;
-        }
-
-        .nastool-command-search .form-control {
-          font-size:0.93rem;
-        }
-
-        .nastool-user-trigger {
-          display:flex!important;
-          align-items:center;
-          gap:0.6rem;
-          min-height:2.85rem;
-          border:1px solid var(--nastool-border);
-          border-radius:0.9rem;
-          padding:0.35rem 0.65rem!important;
-          background:var(--nastool-surface);
-          box-shadow:0 0.3rem 1rem rgba(0,0,0,0.055);
-        }
-
-        .nastool-user-avatar {
-          display:inline-flex;
-          align-items:center;
-          justify-content:center;
-          width:2rem;
-          height:2rem;
-          border-radius:0.68rem;
-          background:linear-gradient(135deg, rgba(var(--tblr-primary-rgb),0.16), rgba(113,113,122,0.14));
-          color:var(--tblr-primary);
-        }
-
-        .nastool-user-meta {
-          display:flex;
-          min-width:5rem;
-          flex-direction:column;
-          line-height:1.05;
-        }
-
-        .nastool-user-meta strong {
-          max-width:8rem;
-          overflow:hidden;
-          font-size:0.78rem;
-          text-overflow:ellipsis;
-          white-space:nowrap;
-        }
-
-        .nastool-user-meta small {
-          margin-top:0.28rem;
-          color:var(--tblr-muted);
-          font-size:0.64rem;
-          letter-spacing:0.04em;
-          text-transform:uppercase;
-        }
-
         @media (max-width: 767.98px) {
-          .nav-search-bar {
-            padding-inline:0.15rem 0.55rem;
-          }
-
-          .nastool-user-meta {
-            display:none;
-          }
-
-          .nastool-user-trigger {
-            min-height:2.65rem;
-            padding:0.25rem!important;
-          }
-
-          .nastool-search-suggestions {
-            right:-3.5rem;
-            left:-0.5rem;
-          }
-
           .nastool-search-suggestion-action span {
             display:none;
           }
@@ -695,23 +601,18 @@ export class LayoutSearchbar extends CustomElement {
         }
 
       </style>
-      <div class="container-fluid nav-search-bar">
-        <div class="d-flex flex-row flex-grow-1 align-items-center py-1">
-          <!-- 导航展开按钮 -->
+      <div class="nastool-topbar">
           <layout-navbar-button></layout-navbar-button>
-          <!-- 搜索栏 -->
-          <div class="input-group input-group-flat mx-2 nastool-command-search"
-               @focusout=${this._handle_focusout}>
-            <span class="input-group-text form-control-rounded">
-              <a href="#" class="link-secondary" aria-label="切换搜索来源"
-                @click=${this._toggle_search_source}>
-                ${search_source_icon[this._search_source]}
-              </a>
-            </span>
-            <input type="text" class="home_search_bar form-control form-control-rounded"
-              placeholder="搜索电影、电视剧" autocomplete="off"
-              role="combobox" aria-autocomplete="list"
-              aria-controls="nastool-search-suggestions"
+          <div class="nastool-command-search" role="search" aria-label="影视搜索" @focusout=${this._handle_focusout}>
+            <svg class="icon nastool-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5"></circle>
+              <path d="m16 16 4 4"></path>
+            </svg>
+            <input type="text" class="home_search_bar" enterkeyhint="search"
+              placeholder="搜索电影、电视剧…" autocomplete="off"
+              role="combobox" aria-label="搜索电影、电视剧" aria-autocomplete="list"
+              aria-controls=${this._suggestions_visible() ? "nastool-search-suggestions" : nothing}
               aria-expanded=${this._suggestions_visible() ? "true" : "false"}
               aria-activedescendant=${this._active_suggestion_index >= 0
                 ? `nastool-search-option-${this._active_suggestion_index}`
@@ -719,13 +620,16 @@ export class LayoutSearchbar extends CustomElement {
               .value=${this._query}
               @input=${this._handle_input}
               @focus=${this._handle_focus}
+              @click=${this._handle_focus}
               @keydown=${this._handle_keydown}>
-            <span class="input-group-text form-control-rounded">
-              <a href="#" class="link-secondary" aria-label="高级搜索"
-                @click=${ (event) => {
-                  event.preventDefault();
-                  show_search_advanced_modal();
-                }}>
+            <kbd aria-hidden="true">${search_shortcut}</kbd>
+            <button type="button" class="nastool-search-button" aria-label="切换搜索来源"
+                    title=${`搜索来源 · ${this._suggestion_source_label()}`}
+                    @click=${this._toggle_search_source}>
+              ${search_source_icon[this._search_source]}
+            </button>
+            <button type="button" class="nastool-search-button" aria-label="高级搜索" title="高级搜索"
+                    @click=${() => show_search_advanced_modal()}>
                 <!-- http://tabler-icons.io/i/adjustments -->
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2"
                     stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -740,13 +644,12 @@ export class LayoutSearchbar extends CustomElement {
                   <line x1="18" y1="4" x2="18" y2="5"></line>
                   <line x1="18" y1="9" x2="18" y2="20"></line>
                 </svg>
-              </a>
-            </span>
+            </button>
             ${this._render_suggestions()}
+            ${this._render_recent_searches()}
           </div>
-          <!-- 头像 -->
-          <div class="nav-item dropdown me-2 ms-auto nastool-user-menu">
-              <a href="#" class="nav-link text-reset ms-1 nastool-user-trigger" data-bs-toggle="dropdown"
+          <div class="dropdown nastool-user-menu">
+              <button type="button" class="nastool-user-trigger" data-bs-toggle="dropdown" aria-expanded="false"
                  aria-label="打开用户菜单">
                 <span class="nastool-user-avatar">
                 <!-- http://tabler-icons.io/i/user -->
@@ -758,11 +661,8 @@ export class LayoutSearchbar extends CustomElement {
                   <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"></path>
                 </svg>
                 </span>
-                <span class="nastool-user-meta">
-                  <strong>${this.layout_username}</strong>
-                  <small>${this.layout_systemflag}</small>
-                </span>
-              </a>
+                <span class="nastool-user-name">${this.layout_username}</span>
+              </button>
               <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
                 <a class="dropdown-item hide-theme-dark" href="?theme=dark" role="button">暗黑风格</a>
                 <a class="dropdown-item hide-theme-light" href="?theme=light" role="button">明亮风格</a>
@@ -801,7 +701,6 @@ export class LayoutSearchbar extends CustomElement {
                 </a>
               </div>
             </div>
-          </div>
       </div>
     `;
   }

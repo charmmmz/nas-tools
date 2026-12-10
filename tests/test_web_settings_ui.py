@@ -25,10 +25,12 @@ class WebSettingsUITest(unittest.TestCase):
 
     def test_layout_navbar_is_viewport_bounded_and_scrollable(self):
         navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
+        styles = (ROOT_DIR / "web/static/css/ui-modern.css").read_text(encoding="utf-8")
 
-        self.assertIn("height:100vh", navbar)
-        self.assertIn("max-height:100vh", navbar)
-        self.assertIn("overflow-y:auto!important", navbar)
+        self.assertIn('class="nastool-sidebar-main"', navbar)
+        self.assertRegex(styles, r"#navbar-menu\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0 auto 0 0;")
+        self.assertRegex(styles, r"\.nastool-sidebar-main\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;")
+        self.assertRegex(styles, r"\.nastool-nav-submenu\s*\{[^}]*max-height:\s*calc\(100dvh - 1rem\);[^}]*overflow-y:\s*auto;")
 
 
 if __name__ == "__main__":

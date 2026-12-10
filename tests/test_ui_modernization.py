@@ -224,13 +224,14 @@ class UiModernizationTest(TestCase):
         self.assertIn(".nastool-page-title", styles)
         searchbar = SEARCHBAR_COMPONENT.read_text(encoding="utf-8")
         navbar_button = NAVBAR_BUTTON_COMPONENT.read_text(encoding="utf-8")
-        self.assertIn(".nastool-command-search", searchbar)
-        self.assertIn("max-width:40rem", searchbar)
-        self.assertIn("transform:translateX(-50%)", searchbar)
+        self.assertIn('class="nastool-command-search" role="search"', searchbar)
+        self.assertIn(".nastool-command-search {", styles)
+        self.assertIn("grid-template-columns: auto minmax(0, 25rem) minmax(0, 1fr)", styles)
         self.assertIn("nastoolSidebarCollapsed", navbar_button)
-        self.assertIn("nastool-sidebar-toggle", navbar_button)
+        self.assertIn('aria-controls="litLayoutNavbar"', navbar_button)
+        self.assertIn('data-bs-toggle="offcanvas"', navbar_button)
         self.assertIn("nastool-sidebar-collapsed", styles)
-        self.assertIn(".nastool-sidebar-brand", (
+        self.assertIn('class="nastool-sidebar-brand"', (
             NAVBAR_COMPONENT.read_text(encoding="utf-8")
         ))
 

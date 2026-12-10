@@ -2643,30 +2643,6 @@
       e.stopPropagation();
     });
 
-    /**
-     * 计算菜单列表高度
-     * @return {number}
-     */
-    function computeMenuListHeight() {
-      // '#navbar-menu > .order-first' 要打开菜单后才会显示，所以这里取固定值36
-      const menuFirstHeight = 36;
-      // 这个是经过测试得到的数值
-      const extra = 120;
-      return $('.navbar-brand').outerHeight() + menuFirstHeight + extra
-    }
-
-    /**
-     * 更新菜单列表高度
-     */
-    function updateMenuListHeight() {
-      const height = computeMenuListHeight();
-      $('.navbar ul.navbar-nav').css({
-        maxHeight: 'calc(100vh - ' + height + 'px)'
-      })
-    }
-    // 更新菜单高度
-    updateMenuListHeight()
-
     // 初始化季列表
     init_season_list();
 

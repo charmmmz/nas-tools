@@ -351,10 +351,13 @@ class SearchResultTemplateTest(TestCase):
 
     def test_search_history_navigation_copy_keeps_legacy_permission_name(self):
         navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
+        searchbar = (ROOT_DIR / "web/static/components/layout/searchbar/index.js").read_text(encoding="utf-8")
         users = (ROOT_DIR / "web/templates/setting/users.html").read_text(encoding="utf-8")
 
         self.assertIn('name: "资源搜索"', navbar)
-        self.assertIn('also: "搜索历史"', navbar)
+        self.assertIn('this.layout_userpris.includes("资源搜索")', searchbar)
+        self.assertIn('history_link("查看搜索历史", "search")', searchbar)
+        self.assertIn('ajax_post("get_search_history", {page: 1, page_size: 5}', searchbar)
         self.assertIn('value="资源搜索"', users)
         self.assertIn(">搜索历史</span>", users)
 

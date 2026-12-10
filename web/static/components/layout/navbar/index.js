@@ -4,20 +4,25 @@ import { CustomElement } from "../../utility/utility.js";
 
 const repoUrl = "https://github.com/charmmmz/nas-tools";
 
-// name: 服务原名
-// page: 导航路径
-// icon: 项目图标
-// : 显示别名 (可选)
+function navIcon(paths) {
+  return html`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d=${paths}></path>
+  </svg>`;
+}
+
+// name also identifies the permission stored for existing accounts.
 const navbar_list = [
   {
     name: "我的媒体库",
+    also: "媒体库",
     page: "index",
-    icon: html`
-      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-home" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"></path><polyline points="5 12 3 12 12 3 21 12 19 12"></polyline><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"></path><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"></path></svg>
-    `,
+    icon: navIcon("M4 5h4v14H4zM9 5h4v14H9zM15 6l3-1 4 13-3 1z"),
   },
   {
     name: "探索",
+    section: "explore",
+    icon: navIcon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z"),
     list: [
       {
         name: "为你推荐",
@@ -169,14 +174,13 @@ const navbar_list = [
   },
   {
     name: "资源搜索",
-    also: "搜索历史",
     page: "search",
-    icon: html`
-      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-search" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"></path><circle cx="10" cy="10" r="7"></circle><line x1="21" y1="21" x2="15" y2="15"></line></svg>
-    `,
   },
   {
     name: "站点管理",
+    also: "站点",
+    section: "sites",
+    icon: navIcon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"),
     list: [
       {
         name: "站点维护",
@@ -229,6 +233,9 @@ const navbar_list = [
   },
   {
     name: "订阅管理",
+    also: "订阅",
+    section: "subscriptions",
+    icon: navIcon("M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4z"),
     list: [
       {
         name: "电影订阅",
@@ -295,6 +302,9 @@ const navbar_list = [
   },
   {
     name: "下载管理",
+    also: "下载",
+    section: "downloads",
+    icon: navIcon("M12 3v12m-4-4 4 4 4-4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"),
     list: [
       {
         name: "正在下载",
@@ -355,6 +365,9 @@ const navbar_list = [
   },
   {
     name: "媒体整理",
+    also: "整理",
+    section: "organize",
+    icon: navIcon("M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v2M4 7v11a1 1 0 0 0 1 1h5m2-4h7l-2-2m3 6h-7l2 2"),
     list: [
       {
         name: "文件管理",
@@ -411,6 +424,7 @@ const navbar_list = [
   {
     name: "服务",
     page: "service",
+    footer: true,
     icon: html`
       <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-layout-2" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"></path><rect x="4" y="4" width="6" height="5" rx="2"></rect><rect x="4" y="13" width="6" height="7" rx="2"></rect><rect x="14" y="4" width="6" height="7" rx="2"></rect><rect x="14" y="15" width="6" height="5" rx="2"></rect></svg>
     `,
@@ -418,6 +432,9 @@ const navbar_list = [
   {
     name: "系统设置",
     also: "设置",
+    section: "settings",
+    footer: true,
+    icon: navIcon("M4 7h5m4 0h7M4 17h9m4 0h3M9 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0zm4 10a2 2 0 1 0 4 0 2 2 0 0 0-4 0z"),
     list: [
       {
         name: "基础设置",
@@ -608,12 +625,18 @@ const navbar_list = [
   },
 ];
 
+const section_order = ["我的媒体库", "探索", "订阅管理", "下载管理", "媒体整理", "站点管理"];
+const brand_icon = navIcon("M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5");
+const chevron_icon = navIcon("m9 6 6 6-6 6");
+const close_icon = navIcon("M6 6l12 12M18 6 6 18");
+
 export class LayoutNavbar extends CustomElement {
   static properties = {
     layout_gopage: { attribute: "layout-gopage" },
-    layout_appversion: { attribute: "layout-appversion"},
+    layout_appversion: { attribute: "layout-appversion" },
     layout_userpris: { attribute: "layout-userpris", type: Array },
-    _active_name: { state: true},
+    _active_name: { state: true },
+    _open_section: { state: true },
     _update_appversion: { state: true },
     _update_url: { state: true },
     _is_update: { state: true },
@@ -622,41 +645,51 @@ export class LayoutNavbar extends CustomElement {
   constructor() {
     super();
     this.layout_gopage = "";
-    this.layout_appversion = "v2.8.3 e950041";
-    this.layout_userpris = navbar_list.map((item) => (item.name));
+    this.layout_appversion = "";
+    this.layout_userpris = navbar_list.map((item) => item.name);
     this._active_name = "";
+    this._open_section = "";
     this._update_appversion = "";
     this._update_url = repoUrl;
     this._is_update = false;
-    this.classList.add("navbar","navbar-vertical","navbar-expand-lg","lit-navbar-fixed","lit-navbar","lit-navbar-hide-scrollbar");
+    this._close_on_outside_click = (event) => {
+      if (!this.contains(event.target)) {
+        this._open_section = "";
+      }
+    };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("pointerdown", this._close_on_outside_click);
+    window.addEventListener("resize", this._position_open_section);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("pointerdown", this._close_on_outside_click);
+    window.removeEventListener("resize", this._position_open_section);
+    super.disconnectedCallback();
   }
 
   firstUpdated() {
-    // 加载页面
     if (this.layout_gopage) {
       navmenu(this.layout_gopage);
     } else if (window.history.state?.page) {
-      //console.log("刷新页面");
       window_history_refresh();
     } else {
-      // 打开第一个页面
-      for (const item of navbar_list) {
-        if (item.name === this.layout_userpris[0]) {
-          navmenu(item.page ?? item.list[0].page);
-          break;
-        }
+      const item = navbar_list.find((entry) => entry.name === this.layout_userpris[0]);
+      if (item) {
+        navmenu(item.page ?? item.list[0].page);
       }
-      // 默认展开探索
-      setTimeout(() => { this.show_collapse("for_you") }, 200);
     }
-    // 删除logo动画 加点延迟切换体验好
+
     setTimeout(() => {
-      document.querySelector("#logo_animation").remove();
+      document.querySelector("#logo_animation")?.remove();
       this.removeAttribute("hidden");
-      document.querySelector("#page_content").removeAttribute("hidden");
-      document.querySelector("layout-searchbar").removeAttribute("hidden");
+      document.querySelector("#page_content")?.removeAttribute("hidden");
+      document.querySelector("layout-searchbar")?.removeAttribute("hidden");
     }, 200);
-    // 检查更新
+
     if (this.layout_userpris.includes("系统设置")) {
       this._check_new_version();
     }
@@ -683,287 +716,154 @@ export class LayoutNavbar extends CustomElement {
     });
   }
 
-  update_active(page) {
-    this._active_name = page ?? window.history.state?.page;
-    this.show_collapse(this._active_name);
+  updated(changed) {
+    if (changed.has("_open_section")) {
+      this._position_open_section();
+    }
   }
 
-  show_collapse(page) {
-    for (const item of this.querySelectorAll("[id^='lit-navbar-collapse-']")) {
-      for (const a of item.querySelectorAll("a")) {
-        if (page === a.getAttribute("data-lit-page")) {
-          item.classList.add("show");
-          this.querySelectorAll(`button[data-bs-target='#${item.id}']`)[0].classList.remove("collapsed");
-          return;
-        }
-      }
+  update_active(page) {
+    this._active_name = page ?? window.history.state?.page ?? "";
+    this._open_section = "";
+  }
+
+  _is_current_page(page) {
+    const [path, params] = page.split("?");
+    const [activePath, activeParams] = this._active_name.split("?");
+    if (path !== activePath) {
+      return false;
+    }
+    const current = new URLSearchParams(activeParams);
+    return [...new URLSearchParams(params)].every(([key, value]) => current.get(key) === value);
+  }
+
+  _position_open_section = () => {
+    if (!this._open_section || !window.matchMedia("(min-width: 992px)").matches) {
+      return;
+    }
+    const menu = this.querySelector(`#nastool-section-${this._open_section}`);
+    if (!menu || menu.hidden) {
+      return;
+    }
+    const trigger = this.querySelector(`[aria-controls="${menu.id}"]`);
+    const top = Math.min(
+      trigger.getBoundingClientRect().top,
+      window.innerHeight - menu.offsetHeight - 8
+    );
+    menu.style.setProperty("--nastool-flyout-top", `${Math.max(8, top)}px`);
+  };
+
+  _handle_sidebar_keydown(event) {
+    if (event.key !== "Escape" || !this._open_section) {
+      return;
+    }
+    this.querySelector(`[aria-controls="nastool-section-${this._open_section}"]`)?.focus();
+    this._open_section = "";
+    event.stopPropagation();
+  }
+
+  _handle_sidebar_focusout(event) {
+    if (event.relatedTarget && !this.contains(event.relatedTarget)) {
+      this._open_section = "";
     }
   }
 
   render() {
+    const primary = section_order
+      .map((name) => navbar_list.find((item) => item.name === name))
+      .filter((item) => this.layout_userpris.includes(item.name));
+    const footer = navbar_list.filter((item) => item.footer && this.layout_userpris.includes(item.name));
+
     return html`
-      <style>
-        
-        .navbar {
-          min-height: 3rem !important;
-        }
-        
-        .navbar .input-group-flat:focus-within {
-          box-shadow: none;
-        }
-        
-        .nav-search-bar {
-          padding-top: calc(env(safe-area-inset-top) + var(--safe-area-inset-top)) !important;
-          padding-left: env(safe-area-inset-left) !important;
-        }
-        
-        .lit-navar-close {
-            margin-top: calc(env(safe-area-inset-top) + var(--safe-area-inset-top)) !important;
-        }
-
-        .lit-navbar-fixed {
-          position:fixed;
-          top:0;
-          left:0;
-          z-index:1031;
-          height:100vh;
-          max-height:100vh;
-          overflow:hidden!important;
-        }
-
-        .lit-navbar-canvas {
-          width:calc(var(--tblr-offcanvas-width) - 120px)!important;
-          height:100vh;
-          max-height:100vh;
-          border:0;
-          background:var(--nastool-sidebar-bg);
-          box-shadow:1rem 0 3rem rgba(0,0,0,0.16)!important;
-          backdrop-filter:blur(28px) saturate(120%);
-          -webkit-backdrop-filter:blur(28px) saturate(120%);
-        }
-
-        .lit-navar-close {
-          position:fixed;
-          top:0;
-          left:calc(var(--tblr-offcanvas-width) - 120px);
-          z-index:var(--tblr-offcanvas-zindex);
-          width: 80px;
-        }
-
-        .lit-navbar-hide-scrollbar {
-          min-height:0;
-          max-height:100vh;
-          overflow-y:auto!important;
-          overscroll-behavior-y: contain!important;
-          scrollbar-width: none!important;
-          -ms-overflow-style: none!important;
-        }
-
-        .lit-navbar-hide-scrollbar::-webkit-scrollbar {
-          display: none;
-        }
-
-        .lit-navbar-nav {
-          max-height:none!important;
-        }
-
-        .lit-navbar {
-          background:transparent!important;
-        }
-        
-        .lit-navbar-logo {
-          height:2.2rem;
-          width:auto;
-          filter:grayscale(1) brightness(0) invert(1);
-        }
-
-        .nastool-sidebar-brand {
-          display:flex;
-          flex-direction:column;
-          align-items:flex-start;
-          gap:0.55rem;
-          margin:1.15rem 1rem 0.75rem;
-          padding:0.7rem 0.6rem 1rem;
-          border-bottom:1px solid rgba(255,255,255,0.1);
-        }
-
-        .nastool-sidebar-brand small {
-          color:rgba(212,212,216,0.58);
-          font-size:0.64rem;
-          font-weight:800;
-          letter-spacing:0.16em;
-        }
-
-        .nastool-sidebar-footer {
-          display:flex;
-          flex:1 1 auto;
-          align-items:center;
-          justify-content:center;
-          gap:0.45rem;
-          margin:0.65rem 1rem 1rem;
-          padding:0.65rem 0.8rem;
-          border:1px solid rgba(255,255,255,0.1);
-          border-radius:0.8rem;
-          background:rgba(255,255,255,0.055);
-          color:rgba(212,212,216,0.68);
-          font-size:0.76rem;
-          backdrop-filter:blur(12px);
-        }
-
-        .nastool-sidebar-footer a {
-          color:inherit!important;
-          text-decoration:none;
-        }
-
-        /* 屏蔽lg以下顶栏 */
-        @media (max-width: 992px) {
-          .lit-navbar {
-            height:0!important;
-            max-height:0!important;
-            min-height:0!important;
-            padding:0!important;
-            margin:0!important;
-          }
-        }
-
-        .lit-navbar-accordion-button {
-          color:rgba(244,244,245,0.78)!important;
-          font-size:0.93rem!important;
-          font-weight:650;
-          letter-spacing:0.005em;
-        }
-
-        .lit-navbar-accordion-item, .lit-navbar-accordion-item-active {
-          min-height:2.65rem;
-          border-radius:0.72rem;
-          color:rgba(228,228,231,0.72)!important;
-          font-size:0.9rem!important;
-          transition:background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
-        }
-
-        .lit-navbar-accordion-item .nav-link-icon,
-        .lit-navbar-accordion-item-active .nav-link-icon {
-          color:currentColor!important;
-          opacity:0.86;
-        }
-
-        .lit-navbar-accordion-item:hover {
-          background-color:rgba(255,255,255,0.075)!important;
-          color:#fff!important;
-          transform:translateX(2px);
-        }
-
-        .lit-navbar-accordion-item-active {
-          background:linear-gradient(135deg, rgba(250,250,250,0.98), rgba(212,212,216,0.94))!important;
-          color:#18181b!important;
-          box-shadow:0 0.55rem 1.25rem rgba(0,0,0,0.24);
-        }
-
-        .lit-navbar-accordion-button.accordion-button {
-          border-radius:0.72rem!important;
-          background:transparent!important;
-          box-shadow:none!important;
-        }
-
-        .lit-navbar-accordion-button.accordion-button:hover,
-        .lit-navbar-accordion-button.accordion-button:not(.collapsed) {
-          background:rgba(255,255,255,0.055)!important;
-          color:#fff!important;
-        }
-
-        .lit-navbar-accordion-button.accordion-button::after {
-          filter:grayscale(1) brightness(0) invert(1);
-          opacity:0.48;
-        }
-
-        @media (max-width: 991.98px) {
-          .lit-navbar-canvas {
-            width:min(19rem, calc(100vw - 3rem))!important;
-          }
-        }
-
-      </style>
-      <div class="container-fluid">
-        <div class="offcanvas offcanvas-start d-flex lit-navbar-canvas shadow" tabindex="-1" id="litLayoutNavbar">
-          <div class="d-flex flex-row flex-grow-1 lit-navbar-hide-scrollbar">
-            <div class="d-flex flex-column flex-grow-1">
-              <div class="nastool-sidebar-brand">
-                <img src="../static/img/logo-blue.png" alt="NAStool" class="lit-navbar-logo">
-                <small>MEDIA AUTOMATION</small>
-              </div>
-              <div class="accordion px-2 py-2 flex-grow-1">
-                ${navbar_list.map((item, index) => ( html`
-                  ${this.layout_userpris.includes(item.name)
-                  ? html`
-                    ${item.list?.length > 0
-                    ? html`
-                      <button class="accordion-button lit-navbar-accordion-button collapsed px-2 py-2" data-bs-toggle="collapse" data-bs-target="#lit-navbar-collapse-${index}" aria-expanded="false">
-                        ${item.also??item.name}
-                      </button>
-                      <div class="accordion-collapse collapse" id="lit-navbar-collapse-${index}">
-                        ${item.list.map((drop) => (this._render_page_item(drop, true)))}
-                      </div>`
-                    : this._render_page_item(item, false)
-                    } `
-                  : nothing }
-                `))}
-              </div>
-              <div class="d-flex align-items-end">
-                <span class="nastool-sidebar-footer ${this._is_update ? "bg-yellow" : ""}">
-                  <a href=${this._update_url} class="${this._is_update ? "text-yellow-fg" : "text-muted"}" target="_blank" rel="noreferrer">
-                    <strong>
-                      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-brand-github" width="24" height="24"
-                          viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round"
-                          stroke-linejoin="round">
-                        <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                        <path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"></path>
-                      </svg>
-                      ${!this._is_update ? this.layout_appversion : html`<del>${this.layout_appversion}</del>`}
-                    </strong>
-                  </a>
-                  ${this._is_update
-                  ? html`
-                    <svg xmlns="http://www.w3.org/2000/svg" class="cursor-pointer icon icon-tabler icon-tabler-arrow-big-up-lines-filled ms-2 text-red" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"
-                      @click=${ (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        update(this._update_appversion);
-                        return false;
-                      }}>
-                      <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                      <path d="M9 12h-3.586a1 1 0 0 1 -.707 -1.707l6.586 -6.586a1 1 0 0 1 1.414 0l6.586 6.586a1 1 0 0 1 -.707 1.707h-3.586v3h-6v-3z" fill="currentColor"></path>
-                      <path d="M9 21h6"></path>
-                      <path d="M9 18h6"></path>
-                    </svg>`
-                  : nothing }
-                </span>
-              </div>
-            </div>
-          </div>
+      <aside class="nastool-sidebar offcanvas-lg offcanvas-start" id="litLayoutNavbar" tabindex="-1"
+             aria-label="主导航" @keydown=${this._handle_sidebar_keydown}
+             @focusout=${this._handle_sidebar_focusout}
+             @hidden.bs.offcanvas=${() => { this._open_section = "" }}>
+        <div class="nastool-sidebar-brand">
+          <span class="nastool-sidebar-mark">${brand_icon}</span>
+          <span class="nastool-nav-label">NAStool</span>
+          <button type="button" class="nastool-chrome-button nastool-sidebar-close d-lg-none"
+                  aria-label="关闭导航" data-bs-dismiss="offcanvas" data-bs-target="#litLayoutNavbar">
+            ${close_icon}
+          </button>
         </div>
+        <nav class="nastool-sidebar-main" aria-label="媒体管理" @scroll=${this._position_open_section}>
+          ${primary.map((item) => this._render_nav_item(item))}
+        </nav>
+        <div class="nastool-sidebar-footer">
+          ${footer.length ? html`
+            <nav aria-label="系统">
+              ${footer.map((item) => this._render_nav_item(item))}
+            </nav>
+          ` : nothing}
+          ${this._render_version()}
+        </div>
+      </aside>
+    `;
+  }
+
+  _render_nav_item(item) {
+    if (!item.list) {
+      return this._render_page_item(item);
+    }
+
+    const label = item.also ?? item.name;
+    const active = item.list.some((child) => this._is_current_page(child.page));
+    const open = this._open_section === item.section;
+    return html`
+      <button type="button" class="nastool-nav-item" title=${label} aria-label=${label}
+              aria-controls="nastool-section-${item.section}" aria-expanded=${String(open)}
+              ?data-active=${active}
+              @click=${() => { this._open_section = open ? "" : item.section }}>
+        ${item.icon}<span class="nastool-nav-label">${label}</span>
+        <span class="nastool-nav-chevron" aria-hidden="true">${chevron_icon}</span>
+      </button>
+      <div class="nastool-nav-submenu" id="nastool-section-${item.section}" ?hidden=${!open}>
+        <div class="nastool-nav-submenu-heading">${label}</div>
+        ${item.list.map((child) => this._render_page_item(child, true))}
       </div>
     `;
   }
 
-  _render_page_item(item, child) {
+  _render_page_item(item, child = false) {
+    const label = item.also ?? item.name;
+    const active = this._is_current_page(item.page);
     return html`
-    <a class="nav-link lit-navbar-accordion-item${this._active_name === item.page ? "-active" : ""} my-1 p-2 ${child ? "ps-3" : "lit-navbar-accordion-button"}"
-      href="#" data-bs-dismiss="offcanvas"
-      data-lit-page=${item.page}
-      @click=${ (event) => {
-        event.preventDefault();
-        navmenu(item.page);
-      }}>
-      <span class="nav-link-icon" ?hidden=${!child}>
-        ${item.icon ?? nothing}
-      </span>
-      <span class="nav-link-title">
-        ${item.also ?? item.name}
-      </span>
-    </a>`    
+      <a class=${child ? "nastool-nav-subitem" : "nastool-nav-item"} title=${label} aria-label=${label}
+         href="#" data-bs-dismiss="offcanvas" data-bs-target="#litLayoutNavbar" data-lit-page=${item.page}
+         aria-current=${active ? "page" : nothing}
+         @click=${(event) => {
+           event.preventDefault();
+           navmenu(item.page);
+         }}>
+        <span class="nastool-nav-icon" aria-hidden="true">${item.icon ?? nothing}</span>
+        <span class=${child ? "" : "nastool-nav-label"}>${label}</span>
+      </a>
+    `;
   }
 
-}
+  _render_version() {
+    if (!this.layout_appversion) {
+      return nothing;
+    }
 
+    const version_label = `NAStool ${this.layout_appversion}`;
+    return html`
+      <div class="nastool-nav-version">
+        <a href=${this._update_url} target="_blank" rel="noreferrer" aria-label=${version_label} title=${version_label}>
+          ${navIcon("M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5a3 3 0 0 0-.6-2.3c2.8-.3 5.6-1.4 5.6-6a4.6 4.6 0 0 0-1.2-3.2 4.4 4.4 0 0 0-.1-3.2s-1.1-.3-3.7 1.2a13 13 0 0 0-6.2 0C6.3 2.5 5.2 2.8 5.2 2.8A4.4 4.4 0 0 0 5.1 6 4.6 4.6 0 0 0 4 9.2c0 4.6 2.8 5.7 5.6 6a3 3 0 0 0-.6 2.3V21")}
+          <span class="nastool-nav-label">${this.layout_appversion}</span>
+        </a>
+        ${this._is_update ? html`
+          <button type="button" class="nastool-chrome-button nastool-update-button"
+                  title=${`更新至 ${this._update_appversion}`} aria-label=${`更新至 ${this._update_appversion}`}
+                  @click=${() => update(this._update_appversion)}>
+            ${navIcon("M12 19V5m-5 5 5-5 5 5")}
+          </button>
+        ` : nothing}
+      </div>
+    `;
+  }
+}
 
 window.customElements.define("layout-navbar", LayoutNavbar);

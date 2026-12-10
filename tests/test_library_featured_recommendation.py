@@ -753,16 +753,15 @@ class LibraryFeaturedUiContractTest(TestCase):
 
         self.assertIn("rating_logo_url(rating.source)", index)
         self.assertIn("set_nastool_ambient_backdrop(data.backdrop_proxy)", index)
-        self.assertIn('id="nastool-ambient-backdrop"', navigation)
         self.assertIn("NASTOOL_AMBIENT_STORAGE_KEY", navigation)
         self.assertIn("update_nastool_ambient_context(page)", navigation)
         self.assertIn("#nastool-ambient-backdrop.is-visible", styles)
-        self.assertIn("--nastool-sidebar-bg:", styles)
-        self.assertIn("--nastool-topbar-bg: rgba(9, 9, 11, 0.52)", styles)
-        self.assertIn("backdrop-filter:blur(28px)", navbar)
-        self.assertIn("var(--nastool-topbar-bg)", searchbar)
-        self.assertIn("nastool-user-menu", searchbar)
-        self.assertIn("margin-left:auto!important", searchbar)
+        self.assertIn('id="nastool-ambient-backdrop" aria-hidden="true"', navigation)
+        self.assertIn('class="nastool-sidebar offcanvas-lg offcanvas-start"', navbar)
+        self.assertIn('class="nastool-topbar"', searchbar)
+        self.assertIn('class="dropdown nastool-user-menu"', searchbar)
+        self.assertIn("background: var(--nastool-sidebar-bg)", styles)
+        self.assertIn("background: var(--nastool-topbar-bg)", styles)
 
     def test_mobile_api_exposes_featured_library_movie(self):
         api = (self.root / "web/apiv1.py").read_text()
