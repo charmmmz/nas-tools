@@ -516,32 +516,28 @@ class Qbittorrent(_IDownloadClient):
         for torrent in Torrents:
             # 进度
             progress = round((torrent.get('progress') or 0) * 100, 1)
-            torrent_state = torrent.get('state')
-            if torrent_state == 'pausedDL' or (web and torrent_state == 'stoppedDL'):
-                state = "Stoped"
-                speed = "已暂停"
-            elif web and torrent_state == 'queuedDL':
-                state = "Queued"
-                speed = "排队中"
-            else:
-                state = "Downloading"
-                _dlspeed = StringUtils.str_filesize(torrent.get('dlspeed') or 0)
-                _upspeed = StringUtils.str_filesize(torrent.get('upspeed') or 0)
-                if progress >= 100:
-                    speed = "%s%sB/s %s%sB/s" % (chr(8595), _dlspeed, chr(8593), _upspeed)
-                else:
-                    eta = StringUtils.str_timelong(torrent.get('eta') or 0)
-                    speed = "%s%sB/s %s%sB/s %s" % (chr(8595), _dlspeed, chr(8593), _upspeed, eta)
-            # 主键
-            row = {
-                'id': torrent.get('hash'),
-                'name': torrent.get('name'),
-                'speed': speed,
-                'state': state,
-                'progress': progress,
-            }
+            row = {'id': torrent.get('hash'), 'name': torrent.get('name'), 'progress': progress}
             if web:
                 row['priority'] = torrent.get('priority') or 0
+            torrent_state = torrent.get('state')
+            if torrent_state == 'pausedDL' or (web and torrent_state == 'stoppedDL'):
+                row.update(state="Stoped", speed="已暂停")
+            elif web and torrent_state == 'queuedDL':
+                row.update(state="Queued", speed="排队中")
+            else:
+                _dlspeed = StringUtils.str_filesize(torrent.get('dlspeed') or 0)
+                _upspeed = StringUtils.str_filesize(torrent.get('upspeed') or 0)
+                eta = torrent.get('eta') or 0
+                time_left = StringUtils.str_timelong(eta) if progress < 100 else ""
+                speed = "↓%sB/s ↑%sB/s" % (_dlspeed, _upspeed)
+                if progress < 100:
+                    speed += f" {time_left}"
+                row.update(state="Downloading", speed=speed)
+                if web:
+                    row['download_speed'] = f"{str(_dlspeed).removesuffix('B')}B/s"
+                    row['upload_speed'] = f"{str(_upspeed).removesuffix('B')}B/s"
+                    # qBittorrent reports 100 days when it cannot estimate the ETA.
+                    row['eta_text'] = time_left if 0 < eta < 8640000 else ""
             DispTorrents.append(row)
         return DispTorrents
 

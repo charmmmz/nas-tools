@@ -1,84 +1,83 @@
 {% import 'macro/svg.html' as SVG %}
 <section id="download-page">
-<div class="container-xl">
-  <!-- Page title -->
-  <div class="page-header d-print-none">
-    <div class="row align-items-center">
-      <div class="col">
-        <h2 class="page-title">
-          正在下载
-        </h2>
-      </div>
-      <div class="col-auto ms-auto d-print-none">
-        <div class="btn-list">
-          <button data-bs-toggle="dropdown" type="button"
-              class="btn btn-primary d-none d-sm-inline-block dropdown-toggle">
-            {{ SVG.plus() }}
-            新增下载
-          </button>
-          <button data-bs-toggle="dropdown" type="button"
-              class="btn btn-primary d-sm-none btn-icon">
-            {{ SVG.plus() }}
-          </button>
-          <div class="dropdown-menu dropdown-menu-end">
-            <button class="dropdown-item" data-add-download="torrent">
-              种子文件
-            </button>
-            <button class="dropdown-item" data-add-download="magnet">
-              磁力链接
-            </button>
-          </div>
+  <div class="container-xl">
+    <header class="download-header">
+      <h2>正在下载</h2>
+      <div class="dropdown">
+        <button type="button" class="btn btn-primary download-add" data-bs-toggle="dropdown" aria-expanded="false">
+          {{ SVG.plus() }} 新增下载
+        </button>
+        <div class="dropdown-menu dropdown-menu-end">
+          <button type="button" class="dropdown-item" data-add-download="torrent">种子文件</button>
+          <button type="button" class="dropdown-item" data-add-download="magnet">磁力链接</button>
         </div>
       </div>
-    </div>
-  </div>
-</div>
-  <div class="page-body">
-    <div class="container-xl">
-      <div class="text-muted mb-3" data-download-status role="status">正在读取下载任务…</div>
-      <div class="d-grid gap-3 grid-info-card" data-download-list></div>
-      <button type="button" class="btn btn-outline-secondary mt-3 d-none" data-show-more>显示更多</button>
-    </div>
+    </header>
+
+    <section class="download-queue" aria-label="下载任务">
+      <div class="download-toolbar">
+        <div class="download-filters" role="group" aria-label="按任务状态筛选">
+          <button type="button" data-download-filter="" aria-pressed="true">全部</button>
+          <button type="button" data-download-filter="Downloading" aria-pressed="false">下载中</button>
+          <button type="button" data-download-filter="Queued" aria-pressed="false">排队</button>
+          <button type="button" data-download-filter="Stoped" aria-pressed="false">已暂停</button>
+        </div>
+        <label class="download-search">
+          <span aria-hidden="true">{{ SVG.search() }}</span>
+          <input type="search" placeholder="查找任务…" aria-label="查找下载任务" autocomplete="off" data-download-search>
+        </label>
+      </div>
+      <div class="download-grid download-columns" aria-hidden="true">
+        <span>名称</span><span>状态</span><span>进度</span><span>下载 / 上传</span><span>剩余时间</span>
+      </div>
+      <p class="download-notice" data-download-status role="status">正在读取下载任务…</p>
+      <ul class="download-list" role="list" data-download-list></ul>
+      <footer class="download-footer d-none" data-download-footer>
+        <span data-download-count></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary d-none" data-show-more>显示更多</button>
+      </footer>
+    </section>
   </div>
 
-  <template data-download-card>
-    <div class="card">
-      <div class="card-body">
-        <div class="row align-items-center">
-          <div class="col-3 d-none" data-poster>
-            <img class="rounded" loading="lazy" decoding="async" alt="">
-          </div>
-          <div class="col">
-            <h3 class="card-title mb-1" data-title></h3>
-            <div class="text-muted" data-speed></div>
-            <div class="mt-3" data-progress-group>
-              <div class="row g-2 align-items-center">
-                <div class="col-auto" data-percent></div>
-                <div class="col">
-                  <div class="progress progress-sm">
-                    <div class="progress-bar" data-progress role="progressbar" aria-valuenow="0"
-                         aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="col-auto" data-controls>
-            <div class="dropdown">
-              <button type="button" class="btn-action" data-bs-toggle="dropdown"
-                      aria-expanded="false" aria-label="下载操作">{{ SVG.dots_vertical() }}</button>
-              <div class="dropdown-menu dropdown-menu-end">
-                {% if Client != 'client115' %}
-                  <button type="button" class="dropdown-item" data-operation="pt_start">开始</button>
-                  <button type="button" class="dropdown-item" data-operation="pt_stop">暂停</button>
-                {% endif %}
-                <button type="button" class="dropdown-item text-danger" data-operation="pt_remove">删除</button>
-              </div>
-            </div>
+  <template data-download-row>
+    <li class="download-grid download-row">
+      <div class="download-name">
+        <span class="download-poster" aria-hidden="true">
+          {{ SVG.movie() }}<img loading="lazy" decoding="async" alt="">
+        </span>
+        <div class="download-name-text">
+          <span class="download-title text-truncate" data-title></span>
+          <span class="download-filename text-truncate" data-filename></span>
+        </div>
+      </div>
+      <span class="download-state" data-state></span>
+      <div class="download-progress" data-progress-group>
+        <span data-percent></span>
+        <div class="download-meter" data-progress role="progressbar" aria-label="下载进度"
+             aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      </div>
+      <div class="download-transfer">
+        <span class="download-down-rate" data-speed-down></span>
+        <span data-speed-up></span>
+        <span data-speed-fallback></span>
+      </div>
+      <div class="download-eta">
+        <span class="download-eta-label">剩余</span><span data-eta></span>
+      </div>
+      <div class="download-controls">
+        <div class="dropdown" data-controls>
+          <button type="button" class="download-row-menu" data-bs-toggle="dropdown" data-row-menu
+                  aria-expanded="false" aria-label="下载操作">{{ SVG.dots_vertical() }}</button>
+          <div class="dropdown-menu dropdown-menu-end">
+            {% if Client != 'client115' %}
+              <button type="button" class="dropdown-item" data-operation="pt_start">开始</button>
+              <button type="button" class="dropdown-item" data-operation="pt_stop">暂停</button>
+            {% endif %}
+            <button type="button" class="dropdown-item text-danger" data-operation="pt_remove">删除</button>
           </div>
         </div>
       </div>
-    </div>
+    </li>
   </template>
 </section>
 
@@ -87,14 +86,20 @@
   const page = document.getElementById("download-page");
   const list = page.querySelector("[data-download-list]");
   const status = page.querySelector("[data-download-status]");
+  const footer = page.querySelector("[data-download-footer]");
+  const count = page.querySelector("[data-download-count]");
   const showMore = page.querySelector("[data-show-more]");
-  const template = page.querySelector("[data-download-card]");
+  const template = page.querySelector("[data-download-row]");
+  const search = page.querySelector("[data-download-search]");
+  const filters = page.querySelectorAll("[data-download-filter]");
+  const stateLabels = {Downloading: "下载中", Queued: "排队", Stoped: "已暂停"};
   const tasks = new Map();
-  const cards = new Map();
+  const rows = new Map();
   const display = new Map();
   const visible = new Set();
   const pageSize = 30;
   let limit = pageSize;
+  let activeFilter = "";
   let cursor;
   let progressTimer;
   let displayTimer;
@@ -102,13 +107,10 @@
   let loadingDisplay = false;
   let refreshFailed = false;
 
-  list.replaceChildren();
-  status.textContent = "正在读取下载任务…";
-
   const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
     for (const entry of entries) {
       const id = entry.target.dataset.task;
-      if (cards.get(id)?.element !== entry.target) {
+      if (rows.get(id)?.element !== entry.target) {
         continue;
       }
       if (entry.isIntersecting) {
@@ -120,94 +122,139 @@
     requestDisplay();
   }, {rootMargin: "200px 0px"}) : null;
 
-  function paintProgress(card, task) {
-    card.speed.textContent = task.speed || "";
-    const percent = Number(task.progress) || 0;
-    card.percent.textContent = `${percent}%`;
-    card.progress.style.width = `${percent}%`;
-    card.progress.setAttribute("aria-valuenow", percent);
-    card.progressGroup.classList.toggle("d-none", Boolean(task.noprogress));
-    card.controls.classList.toggle("d-none", Boolean(task.nomenu));
-    card.start?.classList.toggle("d-none", task.state !== "Stoped");
-    card.stop?.classList.toggle("d-none", task.state === "Stoped");
+  function paintProgress(row, task) {
+    const percent = Math.min(100, Math.max(0, Number(task.progress) || 0));
+    row.percent.textContent = `${percent}%`;
+    row.progress.firstElementChild.style.width = `${percent}%`;
+    row.progress.setAttribute("aria-valuenow", percent);
+    row.state.dataset.state = task.state || "";
+    row.state.textContent = stateLabels[task.state] || (task.noprogress ? "处理中" : "—");
+    const hasRates = Boolean(task.download_speed || task.upload_speed);
+    const fallbackSpeed = task.state === "Downloading" && !hasRates ? task.speed : "";
+    row.speedDown.textContent = task.download_speed ? `↓ ${task.download_speed}` : "";
+    row.speedUp.textContent = task.upload_speed ? `↑ ${task.upload_speed}` : "";
+    row.speedFallback.textContent = hasRates ? "" : fallbackSpeed || "—";
+    row.eta.textContent = task.eta_text || "—";
+    row.element.classList.toggle("has-transfer", hasRates || Boolean(fallbackSpeed || task.eta_text));
+    row.progressGroup.classList.toggle("d-none", Boolean(task.noprogress));
+    row.controls.classList.toggle("d-none", Boolean(task.nomenu));
+    row.start?.classList.toggle("d-none", task.state !== "Stoped");
+    row.stop?.classList.toggle("d-none", task.state === "Stoped");
   }
 
-  function paintDisplay(card, task, details) {
-    card.title.textContent = details?.title || task.name || task.id;
-    const image = details?.image;
-    if (image && card.image.getAttribute("src") !== image) {
-      card.image.src = image;
-    } else if (!image) {
-      card.image.removeAttribute("src");
+  function paintDisplay(row, task, details) {
+    const name = task.name || task.id;
+    const title = details?.title?.trim() || name;
+    row.title.textContent = title;
+    row.title.title = title;
+    row.filename.textContent = title === name ? "" : name;
+    row.filename.title = name;
+    row.menu.setAttribute("aria-label", `${title} 下载操作`);
+    const image = details?.image || null;
+    if (row.image.getAttribute("src") !== image) {
+      row.image.classList.remove("is-loaded");
+      if (image) {
+        row.image.src = image;
+      } else {
+        row.image.removeAttribute("src");
+      }
     }
-    card.poster.classList.toggle("d-none", !image);
   }
 
-  function addCard(task) {
+  function addRow(task) {
     const element = template.content.firstElementChild.cloneNode(true);
     element.dataset.task = task.id;
     const find = selector => element.querySelector(selector);
-    const card = {
+    const row = {
       element,
       name: task.name,
       title: find("[data-title]"),
-      poster: find("[data-poster]"),
+      filename: find("[data-filename]"),
       image: find("img"),
-      speed: find("[data-speed]"),
+      state: find("[data-state]"),
+      speedDown: find("[data-speed-down]"),
+      speedUp: find("[data-speed-up]"),
+      speedFallback: find("[data-speed-fallback]"),
+      eta: find("[data-eta]"),
       percent: find("[data-percent]"),
       progress: find("[data-progress]"),
       progressGroup: find("[data-progress-group]"),
       controls: find("[data-controls]"),
+      menu: find("[data-row-menu]"),
       start: find("[data-operation='pt_start']"),
       stop: find("[data-operation='pt_stop']")
     };
-    cards.set(task.id, card);
-    paintProgress(card, task);
-    paintDisplay(card, task, display.get(task.id));
+    row.image.addEventListener("load", () => row.image.classList.add("is-loaded"));
+    rows.set(task.id, row);
+    paintProgress(row, task);
+    paintDisplay(row, task, display.get(task.id));
     if (observer) {
       observer.observe(element);
     } else {
       visible.add(task.id);
     }
-    return card;
+    return row;
   }
 
   function paintList(changed = new Set()) {
-    const ordered = [...tasks.values()].sort((a, b) =>
+    const term = search.value.trim().toLowerCase();
+    const matching = [...tasks.values()].filter(task =>
+      (!activeFilter || task.state === activeFilter) &&
+      (!term || (task.name || task.id).toLowerCase().includes(term) ||
+        display.get(task.id)?.title?.toLowerCase().includes(term))
+    );
+    matching.sort((a, b) =>
       Number(a.state === "Queued") - Number(b.state === "Queued") ||
       (a.priority > 0 ? a.priority : Infinity) - (b.priority > 0 ? b.priority : Infinity)
     );
-    const shown = ordered.slice(0, limit);
+    const shown = matching.slice(0, limit);
     const keep = new Set(shown.map(task => task.id));
-    const queued = ordered.filter(task => task.state === "Queued").length;
 
-    for (const [id, card] of cards) {
+    for (const [id, row] of rows) {
       if (!keep.has(id)) {
-        observer?.unobserve(card.element);
-        card.element.remove();
+        observer?.unobserve(row.element);
+        row.element.remove();
         visible.delete(id);
-        cards.delete(id);
+        rows.delete(id);
       }
     }
     let next = list.firstElementChild;
     for (const task of shown) {
-      let card = cards.get(task.id);
-      if (!card) {
-        card = addCard(task);
+      let row = rows.get(task.id);
+      if (!row) {
+        row = addRow(task);
       } else if (changed.has(task.id)) {
-        paintProgress(card, task);
-        if (card.name !== task.name) {
-          card.name = task.name;
-          paintDisplay(card, task, display.get(task.id));
+        paintProgress(row, task);
+        if (row.name !== task.name) {
+          row.name = task.name;
+          paintDisplay(row, task, display.get(task.id));
         }
       }
-      if (card.element !== next) {
-        list.insertBefore(card.element, next);
+      if (row.element !== next) {
+        list.insertBefore(row.element, next);
       }
-      next = card.element.nextElementSibling;
+      next = row.element.nextElementSibling;
     }
-    status.textContent = ordered.length ? `共 ${ordered.length} 个任务，${queued} 个排队` : "当前没有下载任务";
-    showMore.classList.toggle("d-none", shown.length >= ordered.length);
+    if (cursor && !refreshFailed) {
+      const message = !tasks.size ? "当前没有下载任务" : "没有符合条件的下载任务";
+      status.hidden = matching.length > 0;
+      if (!status.hidden && status.textContent !== message) {
+        status.textContent = message;
+      }
+    }
+    let summary = `找到 ${matching.length} / ${tasks.size} 个任务`;
+    if (matching.length === tasks.size) {
+      const queued = matching.filter(task => task.state === "Queued").length;
+      summary = `共 ${tasks.size} 个任务`;
+      if (queued) {
+        summary += `，${queued} 个排队`;
+      }
+    }
+    if (count.textContent !== summary) {
+      count.textContent = summary;
+    }
+    footer.classList.toggle("d-none", !tasks.size);
+    showMore.classList.toggle("d-none", shown.length >= matching.length);
     requestDisplay();
   }
 
@@ -215,7 +262,7 @@
     if (!page.isConnected || document.hidden || loadingDisplay || displayTimer) {
       return;
     }
-    const ids = [...visible].filter(id => cards.has(id) && !display.has(id)).slice(0, 8);
+    const ids = [...visible].filter(id => rows.has(id) && !display.has(id)).slice(0, 8);
     if (!ids.length) {
       return;
     }
@@ -242,12 +289,16 @@
         }
         const details = result.get(id) || {};
         display.set(id, details);
-        const card = cards.get(id);
-        if (card) {
-          paintDisplay(card, task, details);
+        const row = rows.get(id);
+        if (row) {
+          paintDisplay(row, task, details);
         }
       }
-      requestDisplay();
+      if (search.value.trim()) {
+        paintList();
+      } else {
+        requestDisplay();
+      }
     }, true, false);
   }
 
@@ -273,6 +324,7 @@
       }
       if (response.code !== 0 || !response.cursor) {
         refreshFailed = true;
+        status.hidden = false;
         status.textContent = "暂时无法更新下载进度，正在重试…";
         progressTimer = setTimeout(refreshProgress, 5000);
         return;
@@ -292,14 +344,14 @@
         tasks.set(task.id, task);
         changed.add(task.id);
       }
-      const first = !cursor;
+      const needsPaint = !cursor || changed.size || removed.length || refreshFailed;
       cursor = response.cursor;
-      if (first || changed.size || removed.length || refreshFailed) {
+      refreshFailed = false;
+      if (needsPaint) {
         paintList(changed);
       } else {
         requestDisplay();
       }
-      refreshFailed = false;
       progressTimer = setTimeout(refreshProgress, 2000);
     }, true, false);
   }
@@ -308,6 +360,22 @@
     limit += pageSize;
     paintList();
   });
+
+  function applyFilters() {
+    limit = pageSize;
+    paintList();
+  }
+
+  search.addEventListener("input", applyFilters);
+  for (const filter of filters) {
+    filter.addEventListener("click", () => {
+      activeFilter = filter.dataset.downloadFilter;
+      for (const button of filters) {
+        button.setAttribute("aria-pressed", String(button === filter));
+      }
+      applyFilters();
+    });
+  }
 
   page.addEventListener("click", event => {
     const add = event.target.closest("[data-add-download]");
