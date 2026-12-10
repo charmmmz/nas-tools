@@ -60,9 +60,18 @@
           <button type="button" class="for-you-featured-step" id="for-you-featured-prev" aria-label="上一部">
             {{ SVG.chevron_left() }}
           </button>
-          <span id="for-you-featured-position" aria-live="polite"></span>
+          <span class="visually-hidden" id="for-you-featured-position"></span>
+          <div class="for-you-featured-dots"></div>
           <button type="button" class="for-you-featured-step" id="for-you-featured-next" aria-label="下一部">
             {{ SVG.chevron_right() }}
+          </button>
+          <button type="button" class="for-you-featured-step for-you-featured-rotation"
+                  aria-label="暂停轮播" title="暂停轮播">
+            <span data-rotation-icon="pause" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                   stroke-linecap="round"><path d="M9 5v14m6-14v14"/></svg>
+            </span>
+            <span data-rotation-icon="play" aria-hidden="true" hidden>{{ SVG.player_play() }}</span>
           </button>
         </div>
       </article>
@@ -113,10 +122,18 @@
   }
   const origin = for_you_sections_root.closest(".for-you-page").dataset.origin;
   const libraryHome = origin === "index";
+  const pagination = for_you_featured_root.querySelector(".for-you-featured-pagination");
+  const featuredDots = pagination.querySelector(".for-you-featured-dots");
+  const rotationToggle = pagination.querySelector(".for-you-featured-rotation");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const rotationDelay = 5000;
+  let rotationTimer;
+  let rotationPaused = false;
+  let featuredInView = false;
+  let featuredSwitching = false;
 
   var for_you_featured_offset = 0;
   var for_you_featured_total = 0;
-  var for_you_featured_token = 0;
   var for_you_featured_prefetch = {
     offset: null,
     response: null,
@@ -249,6 +266,61 @@
     for_you_request_featured((Number(ret.index || 0) + 1) % ret.total);
   }
 
+  function for_you_can_rotate_featured() {
+    const focused = document.activeElement;
+    return is_active_for_you_instance()
+      && for_you_featured_total > 1
+      && featuredInView
+      && !document.hidden
+      && !rotationPaused
+      && !reducedMotion.matches
+      && !(focused !== rotationToggle && for_you_featured_root.contains(focused)
+        && focused.matches(":focus-visible"));
+  }
+
+  function for_you_schedule_rotation() {
+    window.clearTimeout(rotationTimer);
+    if (!featuredSwitching && for_you_can_rotate_featured()) {
+      rotationTimer = window.setTimeout(function () {
+        if (for_you_can_rotate_featured()) for_you_step_featured(1, true);
+      }, rotationDelay);
+    }
+  }
+
+  function for_you_update_featured_pagination() {
+    pagination.classList.toggle("d-none", for_you_featured_total <= 1);
+    pagination.querySelector("#for-you-featured-position").textContent =
+      `第 ${for_you_featured_offset + 1} 部，共 ${for_you_featured_total} 部`;
+    if (featuredDots.children.length !== for_you_featured_total) {
+      const dots = Array.from({length: for_you_featured_total}, function (_, index) {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "for-you-featured-dot";
+        dot.dataset.offset = index;
+        dot.setAttribute("aria-label", `切换到第 ${index + 1} 部`);
+        return dot;
+      });
+      featuredDots.replaceChildren(...dots);
+    }
+    const firstDot = Math.max(0, Math.min(for_you_featured_offset - 2, for_you_featured_total - 5));
+    const focusedDot = document.activeElement;
+    for (const dot of featuredDots.children) {
+      const index = Number(dot.dataset.offset);
+      dot.hidden = index < firstDot || index >= firstDot + 5;
+      dot.setAttribute("aria-current", String(index === for_you_featured_offset));
+    }
+    if (featuredDots.contains(focusedDot) && focusedDot.hidden) {
+      featuredDots.children[for_you_featured_offset]?.focus({preventScroll: true});
+    }
+  }
+
+  function for_you_set_featured_switching(switching) {
+    featuredSwitching = switching;
+    for_you_featured_root.classList.toggle("is-switching", switching);
+    pagination.querySelectorAll(".for-you-featured-step:not(.for-you-featured-rotation), .for-you-featured-dot")
+      .forEach(button => button.setAttribute("aria-disabled", String(switching)));
+  }
+
   function for_you_transition_featured_background(featured, backdrop) {
     const nextImage = `url("${String(backdrop).replace(/"/g, "%22")}")`;
     const previousImage = featured.style.backgroundImage;
@@ -278,15 +350,11 @@
     if (!is_active_for_you_instance()) {
       return;
     }
-    const data = ret.data || {};
+    const data = ret.data;
     const shell = for_you_featured_shell;
     const featured = for_you_featured_root;
-    if (!data.title || !data.backdrop_proxy) {
-      shell.hidden = true;
-      return;
-    }
     shell.hidden = false;
-    featured.classList.remove("is-loading", "is-switching");
+    featured.classList.remove("is-loading");
     featured.classList.add("is-ready");
     featured.setAttribute("aria-busy", "false");
     for_you_transition_featured_background(featured, data.backdrop_proxy);
@@ -370,58 +438,119 @@
         }, true, false);
       });
     }
-    $(".for-you-featured-pagination").toggleClass("d-none", for_you_featured_total <= 1);
-    $("#for-you-featured-position").text(`${for_you_featured_offset + 1} / ${for_you_featured_total}`);
-    $(".for-you-featured-step").attr("aria-disabled", "false");
+    for_you_update_featured_pagination();
+    for_you_set_featured_switching(false);
     for_you_prefetch_next_featured(ret);
+    for_you_schedule_rotation();
   }
 
-  function for_you_load_featured(offset, direction = 1) {
-    if (!is_active_for_you_instance()) {
+  function for_you_load_featured(offset, direction = 1, automatic = false) {
+    const featured = for_you_featured_root;
+    if (featuredSwitching || !is_active_for_you_instance()) {
       return;
     }
-    const featured = for_you_featured_root;
-    const isSwitching = featured.classList.contains("is-ready");
-    const token = ++for_you_featured_token;
-    featured.classList.add("is-switching");
-    $(".for-you-featured-step").attr("aria-disabled", "true");
+    const wasReady = featured.classList.contains("is-ready");
+    window.clearTimeout(rotationTimer);
+    for_you_set_featured_switching(true);
     for_you_request_featured(offset, function (ret) {
-      if (
-        token !== for_you_featured_token
-        || !is_active_for_you_instance()
-      ) {
+      if (!is_active_for_you_instance()) {
         return;
       }
-      if (ret.code !== 0 || !ret.data?.backdrop_proxy) {
-        if (!isSwitching) {
-          $("#for-you-featured-shell").prop("hidden", true);
+      if (ret.code !== 0 || !ret.data?.title || !ret.data?.backdrop_proxy
+        || (automatic && !for_you_can_rotate_featured())) {
+        if (!wasReady) {
+          for_you_featured_shell.hidden = true;
         }
-        featured.classList.remove("is-loading", "is-switching");
+        featured.classList.remove("is-loading");
         featured.setAttribute("aria-busy", "false");
-        $(".for-you-featured-step").attr("aria-disabled", "false");
+        for_you_set_featured_switching(false);
+        for_you_schedule_rotation();
         return;
       }
       for_you_render_featured(ret);
     }, direction);
   }
 
-  function for_you_step_featured(direction) {
-    if (for_you_featured_total <= 1 || for_you_featured_root.classList.contains("is-switching")) {
+  function for_you_step_featured(direction, automatic = false) {
+    if (for_you_featured_total <= 1) {
       return;
     }
     const offset = (for_you_featured_offset + direction + for_you_featured_total) % for_you_featured_total;
-    for_you_load_featured(offset, direction);
+    for_you_load_featured(offset, direction, automatic);
   }
 
-  const pagination = for_you_featured_root.querySelector(".for-you-featured-pagination");
+  function for_you_update_rotation_control() {
+    rotationToggle.hidden = reducedMotion.matches;
+    const label = rotationPaused ? "继续轮播" : "暂停轮播";
+    rotationToggle.setAttribute("aria-label", label);
+    rotationToggle.title = label;
+    rotationToggle.querySelector('[data-rotation-icon="play"]').hidden = !rotationPaused;
+    rotationToggle.querySelector('[data-rotation-icon="pause"]').hidden = rotationPaused;
+    for_you_schedule_rotation();
+  }
+
   pagination.querySelector("#for-you-featured-prev").addEventListener("click", () => for_you_step_featured(-1));
   pagination.querySelector("#for-you-featured-next").addEventListener("click", () => for_you_step_featured(1));
+  featuredDots.addEventListener("click", function (event) {
+    const dot = event.target.closest(".for-you-featured-dot");
+    if (dot && Number(dot.dataset.offset) !== for_you_featured_offset) {
+      for_you_load_featured(Number(dot.dataset.offset));
+    }
+  });
+  rotationToggle.addEventListener("click", function () {
+    rotationPaused = !rotationPaused;
+    for_you_update_rotation_control();
+  });
   pagination.addEventListener("keydown", function (event) {
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       for_you_step_featured(event.key === "ArrowLeft" ? -1 : 1);
     }
   });
+
+  let featuredTouchStart;
+  for_you_featured_root.addEventListener("touchstart", function (event) {
+    featuredTouchStart = event.touches.length === 1 && !event.target.closest("a, button")
+      ? event.touches[0] : null;
+  }, {passive: true});
+  for_you_featured_root.addEventListener("touchend", function (event) {
+    const start = featuredTouchStart;
+    featuredTouchStart = null;
+    const end = event.changedTouches[0];
+    if (!start || !end || end.identifier !== start.identifier) return;
+    const horizontal = end.clientX - start.clientX;
+    const vertical = end.clientY - start.clientY;
+    if (Math.abs(horizontal) >= 50 && Math.abs(horizontal) > Math.abs(vertical)) {
+      for_you_step_featured(horizontal < 0 ? 1 : -1);
+    }
+  }, {passive: true});
+  for_you_featured_root.addEventListener("touchcancel", () => { featuredTouchStart = null; }, {passive: true});
+
+  const carouselEvents = new AbortController();
+  document.addEventListener("visibilitychange", for_you_schedule_rotation, {signal: carouselEvents.signal});
+  reducedMotion.addEventListener("change", for_you_update_rotation_control, {signal: carouselEvents.signal});
+  for_you_featured_root.addEventListener("focusin", for_you_schedule_rotation);
+  for_you_featured_root.addEventListener("focusout", () => queueMicrotask(for_you_schedule_rotation));
+
+  const visibleRatio = 0.35;
+  const featuredIntersection = new IntersectionObserver(function ([entry]) {
+    featuredInView = entry.intersectionRatio >= visibleRatio;
+    for_you_schedule_rotation();
+  }, {threshold: visibleRatio});
+  featuredIntersection.observe(for_you_featured_root);
+
+  const pageContent = for_you_featured_root.closest("#page_content");
+  if (pageContent) {
+    const carouselUnmount = new MutationObserver(function () {
+      if (is_active_for_you_instance()) return;
+      window.clearTimeout(rotationTimer);
+      carouselEvents.abort();
+      featuredIntersection.disconnect();
+      carouselUnmount.disconnect();
+    });
+    carouselUnmount.observe(pageContent, {childList: true});
+  }
+  for_you_update_rotation_control();
 
   function for_you_duration(minutes) {
     const hours = Math.floor(minutes / 60);
