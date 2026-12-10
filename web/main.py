@@ -373,31 +373,35 @@ def for_you():
 @App.route('/search', methods=['POST', 'GET'])
 @login_required
 def search():
-    # 权限
-    if current_user.is_authenticated:
-        username = current_user.username
-        pris = User().get_user(username).get("pris")
-    else:
-        pris = ""
-    # 结果
     search_id = request.args.get("search_id") or request.args.get("sid")
-    SearchHistories = []
+    history_page = max(1, request.args.get("page", default=1, type=int))
+    history_total = 0
+    history_pages = 1
+    histories = []
+    sites = {}
     if search_id:
         res = WebAction().get_search_result({"search_id": search_id})
         SearchResults = res.get("result")
         Count = res.get("total")
+        if SearchResults:
+            sites = Indexer().get_indexer_hash_dict()
     else:
-        res = WebAction().get_search_history()
-        SearchHistories = res.get("result")
+        res = WebAction().get_search_history({"page": history_page})
+        histories = res["result"]
+        history_page = res["page"]
+        history_total = res["total"]
+        history_pages = res["pages"]
         SearchResults = {}
         Count = 0
     return render_template("search.html",
-                           UserPris=str(pris).split(","),
                            Count=Count,
-                           SearchHistories=SearchHistories,
+                           SearchHistories=histories,
+                           HistoryPage=history_page,
+                           HistoryPages=history_pages,
+                           HistoryTotal=history_total,
                            SearchId=search_id,
                            Results=SearchResults,
-                           SiteDict=Indexer().get_indexer_hash_dict(),
+                           SiteDict=sites,
                            UPCHAR=chr(8593))
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 
+from app.search_audio import get_search_audio_tags
 from app.search_result_scope import (
     build_search_meta,
     build_search_history,
@@ -21,6 +22,30 @@ from app import search_result_scope
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+class SearchAudioTagsTest(TestCase):
+    def test_distinguishes_spatial_audio_formats_in_older_results(self):
+        cases = {
+            "Movie.UHD.TrueHD.7.1.Atmos.x265": ["TrueHD Atmos"],
+            "Movie.2160p.DDP5.1.Atmos.HEVC": ["DD+ Atmos"],
+            "Movie.2160p.DD+ 5.1 Atmos": ["DD+ Atmos"],
+            "Movie.UHD.DTS-X.7.1": ["DTS:X"],
+            "Movie.BluRay.DTS-HD.MA.5.1": ["DTS-HD MA"],
+            "Movie.2160p.TrueHD.7.1": ["TrueHD"],
+            "Movie.2160p.Atmos": ["Atmos（编码未标注）"],
+        }
+        for release, tags in cases.items():
+            with self.subTest(release=release):
+                self.assertEqual(get_search_audio_tags(release), tags)
+
+    def test_atmos_is_assigned_to_the_advertised_track(self):
+        self.assertEqual(get_search_audio_tags("Movie.TrueHD.7.1.DDP.5.1.Atmos"), ["DD+ Atmos", "TrueHD"])
+        self.assertEqual(get_search_audio_tags("Movie.TrueHD.7.1.Atmos.DDP.5.1"), ["TrueHD Atmos", "DD+"])
+
+    def test_uses_parsed_audio_when_title_lacks_format(self):
+        self.assertEqual(get_search_audio_tags("Movie.2160p", "E-AC-3 Atmos"), ["DD+ Atmos"])
+        self.assertEqual(get_search_audio_tags("Movie.2160p"), ["未标注"])
 
 
 class SearchResultScopeTest(TestCase):

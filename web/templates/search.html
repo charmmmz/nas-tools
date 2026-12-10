@@ -1,5 +1,22 @@
 {% import 'macro/svg.html' as SVG %}
 {% import 'macro/oops.html' as OOPS %}
+{% macro search_filters(item) %}
+  {% for key, title in [('season', '季'), ('site', '站点'), ('free', '促销'),
+                        ('video', '视频编码'), ('audio', '音轨')] %}
+    {% if item.filter[key] %}
+    <div class="subheader mb-2 mt-2"{% if key == 'audio' %} title="按资源发布标题识别"{% endif %}>{{ title }}</div>
+    <div class="form-selectgroup form-selectgroup-pills">
+      {% for option in item.filter[key] %}
+      <label class="form-selectgroup-item">
+        <input type="checkbox" name="filter_{{ key }}" value="{{ option.value if key == 'free' else option }}"
+               class="form-selectgroup-input" onchange="filter_medias(this, '{{ item.key }}')">
+        <span class="form-selectgroup-label">{{ option.name if key == 'free' else option }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endfor %}
+{% endmacro %}
 <style>
   .search-history-poster {
     width: 3.75rem;
@@ -120,7 +137,7 @@
 </style>
 <div class="container-xl search-page-header">
   <!-- Page title -->
-  <div class="page-header d-print-none d-none d-md-block">
+  <div class="page-header d-print-none">
     <div class="row align-items-center">
       <div class="col">
         <h2 class="page-title text-nowrap">
@@ -128,13 +145,13 @@
         </h2>
         {% if SearchId and Results|length > 0 %}
         <div class="text-muted mt-1">共搜索到 {{ Count }} 条记录</div>
-        {% elif not SearchId and SearchHistories|length > 0 %}
-        <div class="text-muted mt-1">共 {{ SearchHistories|length }} 次搜索</div>
+        {% elif not SearchId and HistoryTotal %}
+        <div class="text-muted mt-1">共 {{ HistoryTotal }} 次搜索</div>
         {% endif %}
       </div>
-      {% if SearchId %}
+      {% if SearchId and not Results %}
       <div class="col-auto">
-        <a href="javascript:navmenu('search')" class="btn">
+        <a href="javascript:navmenu('search?page={{ HistoryPage }}')" class="btn">
           返回搜索历史
         </a>
       </div>
@@ -150,12 +167,12 @@
       <div class="card">
         <div class="list-group list-group-flush">
           {% for History in SearchHistories %}
-          <a href="javascript:navmenu('search?search_id={{ History.search_id }}')" class="list-group-item list-group-item-action">
+          <a href="javascript:navmenu('search?search_id={{ History.search_id|urlencode }}&amp;page={{ HistoryPage }}')" class="list-group-item list-group-item-action">
             <div class="row align-items-center g-3">
               <div class="col-auto">
                 {% if History.poster %}
                 <span class="search-history-poster rounded">
-                  <img src="{{ History.poster }}" alt="">
+                  <img src="{{ History.poster }}" alt="" loading="lazy" decoding="async">
                 </span>
                 {% else %}
                 <span class="search-history-poster rounded">{{ SVG.search("text-muted") }}</span>
@@ -180,6 +197,17 @@
           {% endfor %}
         </div>
       </div>
+      {% if HistoryPages > 1 %}
+      <nav class="d-flex flex-wrap gap-2 justify-content-end align-items-center mt-3" aria-label="搜索历史分页">
+        {% if HistoryPage > 1 %}
+        <a class="btn" href="javascript:navmenu('search?page={{ HistoryPage - 1 }}')">上一页</a>
+        {% endif %}
+        <span class="text-muted px-1">第 {{ HistoryPage }} / {{ HistoryPages }} 页</span>
+        {% if HistoryPage < HistoryPages %}
+        <a class="btn" href="javascript:navmenu('search?page={{ HistoryPage + 1 }}')">下一页</a>
+        {% endif %}
+      </nav>
+      {% endif %}
     </div>
   </div>
   {% else %}
@@ -191,14 +219,14 @@
       {% for Title, Item in Results.items() %}
         {% if loop.first %}
         <div class="d-flex flex-wrap gap-2 mb-3">
-          <a href="javascript:navmenu('search')" class="btn">
+          <a href="javascript:navmenu('search?page={{ HistoryPage }}')" class="btn">
             返回搜索历史
           </a>
           <a href='javascript:rerun_search_result({{ Item.search_meta|tojson }}, {{ Title|tojson }}, {{ Item.tmdbid|tojson }}, {{ Item.type_key|tojson }})'
              class="btn btn-primary">
             重新搜索
           </a>
-          <a href="javascript:delete_search_history('{{ SearchId }}')" class="btn btn-outline-danger">
+          <a href='javascript:delete_search_history({{ SearchId|tojson }}, {{ HistoryPage }})' class="btn btn-outline-danger">
             删除记录
           </a>
           {% if Item.tmdbid and Item.tmdbid != '0' %}
@@ -213,7 +241,7 @@
       {% endfor %}
       <div class="d-grid gap-3" id="media_cards">
         {% for Title, Item in Results.items() %}
-          <div class="card bg-transparent border-0">
+          <div class="card bg-transparent border-0" id="search_result_media_{{ Item.key }}">
             <div class="ribbon g-cyan d-md-none">
               <a class="text-white" href="javascript:show_search_filter_modal('{{ Item.key }}')">
                 筛选
@@ -227,7 +255,7 @@
             {% endif %}
             <div class="card-body ps-1 pe-1">
               <div class="row">
-                <div class="col-2 ps-3 d-none d-md-block" id="search_results_filter_{{ Item.key }}">
+                <div class="col-2 ps-3 d-none d-md-block" data-search-filter-for="{{ Item.key }}">
                   <!-- 图片 -->
                   {% if Item.poster %}
                   <custom-img img-src="{{ Item.poster }}"
@@ -235,51 +263,7 @@
                               img-ratio="150%"
                   ></custom-img>
                   {% endif %}
-                  <!-- 过滤条件 -->
-                  {% if Item.filter.season %}
-                  <div class="subheader mb-2 mt-2">季</div>
-                  <div class="form-selectgroup form-selectgroup-pills">
-                    {% for filter_season in Item.filter.season %}
-                    <label class="form-selectgroup-item">
-                      <input type="checkbox" name="filter_season" value="{{ filter_season }}" class="form-selectgroup-input"
-                        onclick="filter_medias(this, '{{ Item.key }}')">
-                      <span class="form-selectgroup-label">{{ filter_season }}</span>
-                    </label>
-                    {% endfor %}
-                  </div>
-                  {% endif %}
-                  <div class="subheader mb-2 mt-3">站点</div>
-                  <div class="form-selectgroup form-selectgroup-pills">
-                    {% for filter_site in Item.filter.site %}
-                    <label class="form-selectgroup-item">
-                      <input type="checkbox" name="filter_site" value="{{ filter_site }}" class="form-selectgroup-input"
-                        onclick="filter_medias(this, '{{ Item.key }}')">
-                      <span class="form-selectgroup-label">{{ filter_site }}</span>
-                    </label>
-                    {% endfor %}
-                  </div>
-                  <div class="subheader mb-2 mt-2">促销</div>
-                  <div class="form-selectgroup form-selectgroup-pills">
-                    {% for filter_free in Item.filter.free %}
-                    <label class="form-selectgroup-item">
-                      <input type="checkbox" name="filter_free" value="{{ filter_free.value }}" class="form-selectgroup-input"
-                        onclick="filter_medias(this, '{{ Item.key }}')">
-                      <span class="form-selectgroup-label">{{ filter_free.name }}</span>
-                    </label>
-                    {% endfor %}
-                  </div>
-                  {% if Item.filter.video %}
-                  <div class="subheader mb-2 mt-2">视频编码</div>
-                  <div class="form-selectgroup form-selectgroup-pills">
-                    {% for filter_video in Item.filter.video %}
-                    <label class="form-selectgroup-item">
-                      <input type="checkbox" name="filter_video" value="{{ filter_video }}" class="form-selectgroup-input"
-                        onclick="filter_medias(this, '{{ Item.key }}')">
-                      <span class="form-selectgroup-label">{{ filter_video }}</span>
-                    </label>
-                    {% endfor %}
-                  </div>
-                  {% endif %}
+                  {{ search_filters(Item) }}
                   <div class="mt-3">
                     <button class="btn w-100" onclick="reset_filter(this, '{{ Item.key }}')">
                       重置
@@ -322,8 +306,10 @@
                     {{ Item.overview}}
                   </div>
                   {% endif %}
+                  <div class="text-muted mt-2 d-none" data-search-filter-summary role="status"></div>
                   <!-- 资源分组 -->
                   {% for SE_key, SE_dict in Item.torrent_dict %}
+                  <div data-search-season="{{ SE_key.split()[0] }}">
                   {% if SE_key != 'MOV' %}
                     <a href="javascript:$('#search_se_accordion_{{ SE_key.replace(' ', '') }}_{{ Item.key }}').slideToggle()"
                       class="search_results_season_{{ Item.key }}"
@@ -335,7 +321,7 @@
                       </div>
                     </a>
                   {% endif %}
-                  <div {% if SE_key != 'MOV' %} id="search_se_accordion_{{ SE_key.replace(' ', '') }}_{{ Item.key }}" {% endif %}>
+                  <div data-search-season-body {% if SE_key != 'MOV' %} id="search_se_accordion_{{ SE_key.replace(' ', '') }}_{{ Item.key }}" {% endif %}>
                     <div class="accordion mt-2" id="search_results_accordion_{{ Item.key }}_{{ SE_key.replace(' ', '') }}">
                       {% for group_key, group in SE_dict.items() %}
                       <div class="accordion-item" id="search_results_accordion_item_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}">
@@ -351,8 +337,7 @@
                               <span class="text-orange">{{ group.group_info.respix or "未知分辨率" }}</span>
                                 &nbsp;/&nbsp;
                               <span class="text">共 <span id="search_results_group_total_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}"
-                                                       class="search_results_group_total"
-                                                       data-total="{{ group.group_total }}">{{ group.group_total }}</span> 个种子 </span>
+                                                       class="search_results_group_total">{{ group.group_total }}</span> 个种子 </span>
                           </button>
                         </h3>
                         <div id="search_results_group_{{ group_key }}_{{ Item.key }}_{{ SE_key.replace(' ', '') }}"
@@ -367,8 +352,7 @@
                                   data-site="{{ torrent.site }}"
                                   data-free="{{ torrent.uploadvalue|string + ' ' + torrent.downloadvalue|string }}"
                                   data-video="{{ torrent.video_encode }}"
-                                  data-group="{{ group_key }}"
-                                  data-season="{{ SE_key.replace(' ', '') }}">
+                                  data-audio="{{ torrent.audio_tags|join('|') }}">
                                   <div class="row g-2 align-items-center">
                                     <div class="col-auto">
                                       <a  href="{{ torrent.pageurl }}" target="_blank">
@@ -393,6 +377,9 @@
                                         {% if torrent.video_encode %}
                                         <span class="badge text-white bg-orange mb-1">{{ torrent.video_encode }}</span>
                                         {% endif %}
+                                        {% for audio in torrent.audio_tags if audio != '未标注' %}
+                                        <span class="badge bg-teal-lt mb-1" title="发布标注音轨">{{ audio }}</span>
+                                        {% endfor %}
                                         {% if torrent.reseffect %}
                                           <span class="badge text-white bg-purple mb-1">{{ torrent.reseffect }}</span>
                                         {% endif %}
@@ -402,10 +389,10 @@
                                         {% if torrent.releasegroup %}
                                           <span class="badge text-white bg-cyan mb-1">{{ torrent.releasegroup }}</span>
                                         {% endif %}
-                                        {% if torrent.uploadvalue != 1.0 %}
+                                        {% if torrent.uploadvalue is not none and torrent.uploadvalue != 1.0 %}
                                         <span class="badge text-white bg-azure mb-1">{{ (torrent.uploadvalue * 100) | int }}%UL</span>
                                         {% endif %}
-                                        {% if torrent.downloadvalue != 1.0 %}
+                                        {% if torrent.downloadvalue is not none and torrent.downloadvalue != 1.0 %}
                                           {% if torrent.downloadvalue == 0.0 %}
                                             <span class="badge text-white bg-lime mb-1">FREE</span>
                                           {% else %}
@@ -450,6 +437,7 @@
                       {% endfor %}
                     </div>
                   </div>
+                  </div>
                   {% endfor %}
                 </div>
               </div>
@@ -467,64 +455,20 @@
 <div class="modal modal-blur fade search-filter-modal" id="search-filter-modal-{{ Item.key }}" tabindex="-1" role="dialog" aria-hidden="true"
      data-bs-backdrop="static" data-bs-keyboard="false">
   <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
-    <div class="modal-content">
+    <div class="modal-content" data-search-filter-for="{{ Item.key }}">
       <div class="modal-header">
         <h5 class="modal-title">过滤: {{ Title }}</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
         <div class="row">
-          <div class="col" id="search_results_filter_{{ Item.key }}_modal">
-            <!-- 过滤条件 -->
-            {% if Item.filter.season %}
-            <div class="subheader mb-2 mt-2">季</div>
-            <div class="form-selectgroup form-selectgroup-pills">
-              {% for filter_season in Item.filter.season %}
-              <label class="form-selectgroup-item">
-                <input type="checkbox" name="filter_season" value="{{ filter_season }}" class="form-selectgroup-input"
-                  onclick="filter_medias(this, '{{ Item.key }}', true)">
-                <span class="form-selectgroup-label">{{ filter_season }}</span>
-              </label>
-              {% endfor %}
-            </div>
-            {% endif %}
-            <div class="subheader mb-2 mt-3">站点</div>
-            <div class="form-selectgroup form-selectgroup-pills">
-              {% for filter_site in Item.filter.site %}
-              <label class="form-selectgroup-item">
-                <input type="checkbox" name="filter_site" value="{{ filter_site }}" class="form-selectgroup-input"
-                  onclick="filter_medias(this, '{{ Item.key }}', true)">
-                <span class="form-selectgroup-label">{{ filter_site }}</span>
-              </label>
-              {% endfor %}
-            </div>
-            <div class="subheader mb-2 mt-2">促销</div>
-            <div class="form-selectgroup form-selectgroup-pills">
-              {% for filter_free in Item.filter.free %}
-              <label class="form-selectgroup-item">
-                <input type="checkbox" name="filter_free" value="{{ filter_free.value }}" class="form-selectgroup-input"
-                  onclick="filter_medias(this, '{{ Item.key }}', true)">
-                <span class="form-selectgroup-label">{{ filter_free.name }}</span>
-              </label>
-              {% endfor %}
-            </div>
-            {% if Item.filter.video %}
-            <div class="subheader mb-2 mt-2">视频编码</div>
-            <div class="form-selectgroup form-selectgroup-pills">
-              {% for filter_video in Item.filter.video %}
-              <label class="form-selectgroup-item">
-                <input type="checkbox" name="filter_video" value="{{ filter_video }}" class="form-selectgroup-input"
-                  onclick="filter_medias(this, '{{ Item.key }}', true)">
-                <span class="form-selectgroup-label">{{ filter_video }}</span>
-              </label>
-              {% endfor %}
-            </div>
-            {% endif %}
+          <div class="col">
+            {{ search_filters(Item) }}
           </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn me-auto" onclick="reset_filter(this, '{{ Item.key }}', true)">重置</button>
+        <button type="button" class="btn me-auto" onclick="reset_filter(this, '{{ Item.key }}')">重置</button>
         <button type="button" class="btn btn-primary" data-bs-dismiss="modal">确定</button>
       </div>
     </div>
@@ -534,143 +478,83 @@
 
 <script type="text/javascript">
 
-  // 计算各分组的种子数量
-  function sub_group_total(group, key, se) {
-    let total_obj = $(`#search_results_group_total_${group}_${key}_${se}`)
-    let current_num = parseInt(total_obj.text());
-    if (current_num < 1) {
-      current_num = 1;
+  function filter_medias(input, key) {
+    const controls = input.closest("[data-search-filter-for]");
+    if (input.name !== "filter_audio") {
+      for (const option of controls.querySelectorAll('input[name="' + input.name + '"]')) {
+        if (option !== input) {
+          option.checked = false;
+        }
+      }
     }
-    total_obj.text(current_num-1);
-    if (current_num===1) {
-      $(`#search_results_accordion_item_${group}_${key}_${se}`).hide();
-    }
+    filter_do(controls, key);
   }
 
-  // 执行过滤
-  function filter_do(key, modal) {
-    let filter_obj;
-    if (modal) {
-      filter_obj = `#search_results_filter_${key}_modal`;
-    } else {
-      filter_obj = `#search_results_filter_${key}`;
+  function reset_filter(button, key) {
+    const controls = button.closest("[data-search-filter-for]");
+    for (const option of controls.querySelectorAll("input:checked")) {
+      option.checked = false;
     }
-    let torrent_obj = `#search_results_accordion_${key}`;
-    let season_obj = `.search_results_season_${key}`;
-    // 全部显示
-    $(`${torrent_obj} .accordion-item`).each(function () {
-      $(this).show();
-    });
-    $(`${torrent_obj} .search_results_torrent`).each(function () {
-      $(this).show();
-    });
-    $(season_obj).each(function () {
-      $(this).show();
-    });
-    // 恢复总条数
-    $(`${torrent_obj} .search_results_group_total`).each(function () {
-      $(this).text($(this).attr("data-total"));
-    });
-    // 过滤站点
-    let filter_site = select_GetSelectedVAL("filter_site")[0];
-    // 过滤促销
-    let filter_free = select_GetSelectedVAL("filter_free")[0];
-    // 过滤编码
-    let filter_video = select_GetSelectedVAL("filter_video")[0];
-    //过滤剧集
-    let filter_season = select_GetSelectedVAL("filter_season")[0];
-    // 有过滤则展开，无过滤则收起
-    if (filter_site || filter_free || filter_video) {
-      $(`${torrent_obj} .accordion-button`).each(function () {
-        $(this).removeClass("collapsed");
-      });
-      $(`${torrent_obj} .accordion-collapse`).each(function () {
-        $(this).addClass("show");
-      });
-    } else {
-      $(`${torrent_obj} .accordion-button`).each(function () {
-        $(this).addClass("collapsed");
-      });
-      $(`${torrent_obj} .accordion-collapse`).each(function () {
-        $(this).removeClass("show");
-      });
-    }
-    // 执行过滤
-    if (filter_site) {
-      $(`${torrent_obj} .search_results_torrent`).each(function () {
-        if ($(this).attr("data-site") !== filter_site) {
-          if($(this).is(":visible")){
-            sub_group_total($(this).attr("data-group"), key, $(this).attr("data-season"));
-            $(this).hide();
-          }
-        }
-      });
-    }
-    if (filter_free) {
-      $(`${torrent_obj} .search_results_torrent`).each(function () {
-        if ($(this).attr("data-free") !== filter_free) {
-          if($(this).is(":visible")){
-            $(this).hide();
-            sub_group_total($(this).attr("data-group"), key, $(this).attr("data-season"));
-          }
-        }
-      });
-    }
-    if (filter_video) {
-      $(`${torrent_obj} .search_results_torrent`).each(function () {
-        if ($(this).attr("data-video") !== filter_video) {
-          if($(this).is(":visible")) {
-            $(this).hide();
-            sub_group_total($(this).attr("data-group"), key, $(this).attr("data-season"));
-          }
-        }
-      });
-    }
-    if (filter_season) {
-      $(season_obj).each(function () {
-        let season = $(this).attr("data-season").split(" ")[0];
-        let se_key = $(this).attr("data-season").replace(" ", "");
-        if ( season !== filter_season) {
-          $(this).hide();
-          $(`#search_se_accordion_${se_key}_${key}`).hide();
-        }else{
-          $(this).show();
-          $(`#search_se_accordion_${se_key}_${key}`).show();
-        }
-      });
-    }
+    filter_do(controls, key);
   }
 
-  // 过滤媒体展示
-  function filter_medias(obj, key, modal) {
-    // 按钮状态
-    let btn_obj = $(obj);
-    let status = btn_obj.prop("checked");
-    // 当前项未选中则选中,已选中则取消选中
-    select_SelectALL(false, btn_obj.attr("name"));
-    btn_obj.prop("checked", status);
+  function filter_do(controls, key) {
+    const selections = new Map();
+    for (const input of controls.querySelectorAll("input:checked")) {
+      if (!selections.has(input.name)) {
+        selections.set(input.name, new Set());
+      }
+      selections.get(input.name).add(input.value);
+    }
 
-    // 开始过滤
-    filter_do(key, modal);
-  }
+    // 同一影片的桌面和手机筛选界面共用选中状态。
+    for (const other of document.querySelectorAll('[data-search-filter-for="' + key + '"]')) {
+      if (other !== controls) {
+        for (const input of other.querySelectorAll("input")) {
+          input.checked = selections.get(input.name)?.has(input.value) || false;
+        }
+      }
+    }
 
-  // 重置过滤条件
-  function filter_reset() {
-    // 过滤站点
-    select_SelectALL(false, "filter_site");
-    // 过滤促销
-    select_SelectALL(false, "filter_free");
-    // 过滤编码
-    select_SelectALL(false, "filter_video");
-    //过滤剧集
-    select_SelectALL(false, "filter_season");
-  }
-
-  // 重置过滤条件
-  function reset_filter(obj, key, modal) {
-    filter_reset()
-    // 开始过滤
-    filter_do(key, modal);
+    const media = document.getElementById("search_result_media_" + key);
+    const active = selections.size > 0;
+    const audio = selections.get("filter_audio");
+    const matches = (name, value) => !selections.has(name) || selections.get(name).has(value);
+    let matchingTorrents = 0;
+    for (const season of media.querySelectorAll("[data-search-season]")) {
+      const seasonMatches = matches("filter_season", season.dataset.searchSeason);
+      let seasonCount = 0;
+      for (const [index, group] of Array.from(season.querySelectorAll(".accordion-item")).entries()) {
+        let groupCount = 0;
+        for (const row of group.querySelectorAll(".search_results_torrent")) {
+          const show = seasonMatches
+            && matches("filter_site", row.dataset.site)
+            && matches("filter_free", row.dataset.free)
+            && matches("filter_video", row.dataset.video)
+            && (!audio || row.dataset.audio.split("|").some(label => audio.has(label)));
+          row.classList.toggle("d-none", !show);
+          groupCount += Number(show);
+        }
+        seasonCount += groupCount;
+        group.classList.toggle("d-none", groupCount === 0);
+        group.querySelector(".search_results_group_total").textContent = groupCount;
+        const expanded = groupCount > 0 && (active || index === 0);
+        const button = group.querySelector(".accordion-button");
+        button.classList.toggle("collapsed", !expanded);
+        button.setAttribute("aria-expanded", String(expanded));
+        group.querySelector(".accordion-collapse").classList.toggle("show", expanded);
+      }
+      matchingTorrents += seasonCount;
+      season.classList.toggle("d-none", seasonCount === 0);
+      if (active && seasonCount) {
+        season.querySelector("[data-search-season-body]").style.display = "";
+      }
+    }
+    const summary = media.querySelector("[data-search-filter-summary]");
+    summary.textContent = matchingTorrents
+      ? "筛选后 " + matchingTorrents + " 个种子"
+      : "没有符合筛选条件的资源";
+    summary.classList.toggle("d-none", !active);
   }
 
   // 显示过滤器弹窗
@@ -714,7 +598,7 @@
     }, true, false);
   }
 
-  function delete_search_history(search_id) {
+  function delete_search_history(search_id, historyPage) {
     if (!search_id) {
       show_fail_modal("搜索记录不存在");
       return;
@@ -723,7 +607,7 @@
       hide_confirm_modal();
       ajax_post("delete_search_history", {"search_id": search_id}, function (ret) {
         if (ret.code === 0) {
-          navmenu("search");
+          navmenu("search?page=" + historyPage);
         } else {
           show_fail_modal(ret.msg || "删除搜索历史失败");
         }

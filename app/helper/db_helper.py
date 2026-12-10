@@ -59,7 +59,8 @@ class DbHelper:
                         "respix": media_item.resource_pix,
                         "restype": media_item.resource_type,
                         "reseffect": media_item.resource_effect,
-                        "video_encode": media_item.video_encode
+                        "video_encode": media_item.video_encode,
+                        "audio_encode": media_item.get_audio_encode_string(),
                     }),
                     RES_ORDER=media_item.res_order,
                     SIZE=StringUtils.str_filesize(int(media_item.size)),
@@ -129,6 +130,28 @@ class DbHelper:
             .filter(SEARCHRESULTINFO.SEARCH_ID != "") \
             .order_by(SEARCHRESULTINFO.ID.desc()) \
             .all()
+
+    def get_search_history_page(self, page, page_size):
+        """Read the summary fields for one page of searches, including empty searches."""
+        record = SEARCHRESULTINFO
+        groups = self._db.query(record.SEARCH_ID).filter(
+            record.SEARCH_ID.isnot(None),
+            record.SEARCH_ID != "",
+        ).group_by(record.SEARCH_ID)
+        total = groups.count()
+        pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, pages)
+        page_ids = groups.order_by(
+            func.max(func.coalesce(record.SEARCH_TIME, "")).desc(),
+            func.max(record.ID).desc(),
+        ).offset((page - 1) * page_size).limit(page_size).subquery()
+
+        items = self._db.query(
+            record.ID, record.SEARCH_ID, record.SEARCH_TIME, record.SEARCH_KEY,
+            record.SEARCH_META, record.TORRENT_NAME, record.TITLE, record.YEAR,
+            record.TYPE, record.TMDBID, record.SITE, record.POSTER, record.IMAGE,
+        ).join(page_ids, record.SEARCH_ID == page_ids.c.SEARCH_ID).all()
+        return items, total, page, pages
 
     def is_torrent_rssd(self, enclosure):
         """

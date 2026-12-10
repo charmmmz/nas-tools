@@ -489,12 +489,16 @@ class SearchResult(ClientResource):
 
 @search.route('/history')
 class SearchHistory(ClientResource):
-    @staticmethod
-    def post():
+    parser = reqparse.RequestParser()
+    parser.add_argument('page', type=int, help='页码，省略时返回全部历史', location='form')
+    parser.add_argument('page_size', type=int, help='每页条数，默认30', location='form')
+
+    @search.doc(parser=parser)
+    def post(self):
         """
         查询资源搜索历史
         """
-        return WebAction().api_action(cmd='get_search_history')
+        return WebAction().api_action(cmd='get_search_history', data=self.parser.parse_args())
 
 
 @search.route('/history/delete')

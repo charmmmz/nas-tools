@@ -63,6 +63,7 @@ from app.utils.types import RmtMode, OsType, SearchType, DownloaderType, SyncTyp
 from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
 from app.download_media_identity import build_download_identity_index, build_download_media_identity_payload, \
     find_download_identity_for_torrent, merge_download_identity
+from app.search_audio import SEARCH_AUDIO_FILTER_ORDER, get_search_audio_tags
 from app.search_result_scope import build_search_history, finish_search_task, get_search_task, is_search_history_marker, new_search_id, \
     normalize_media_type, start_search_task
 from web.backend.download_feed import DownloadFeed
@@ -3954,21 +3955,18 @@ class WebAction:
                 except Exception as err:
                     ExceptionUtils.exception_traceback(err)
             # 质量(来源、效果)、分辨率
+            res_mix = {}
             if item.RES_TYPE:
                 try:
-                    res_mix = json.loads(item.RES_TYPE)
+                    res_mix = json.loads(item.RES_TYPE) or {}
                 except Exception as err:
                     ExceptionUtils.exception_traceback(err)
                     continue
-                respix = res_mix.get("respix") or ""
-                video_encode = res_mix.get("video_encode") or ""
-                restype = res_mix.get("restype") or ""
-                reseffect = res_mix.get("reseffect") or ""
-            else:
-                restype = ""
-                respix = ""
-                reseffect = ""
-                video_encode = ""
+            respix = res_mix.get("respix") or ""
+            video_encode = res_mix.get("video_encode") or ""
+            restype = res_mix.get("restype") or ""
+            reseffect = res_mix.get("reseffect") or ""
+            audio_tags = get_search_audio_tags(item.TORRENT_NAME, res_mix.get("audio_encode"))
             # 分组标识 (来源，分辨率)
             group_key = re.sub(r"[-.\s@|]", "", f"{respix}_{restype}").lower()
             # 分组信息
@@ -4000,7 +3998,7 @@ class WebAction:
                 "search_id": item.SEARCH_ID,
                 "seeders": item.SEEDERS,
                 "enclosure": item.ENCLOSURE,
-                "site": item.SITE,
+                "site": item.SITE or "",
                 "torrent_name": item.TORRENT_NAME,
                 "description": item.DESCRIPTION,
                 "pageurl": item.PAGEURL,
@@ -4011,7 +4009,8 @@ class WebAction:
                 "restype": restype,
                 "reseffect": reseffect,
                 "releasegroup": item.OTHERINFO,
-                "video_encode": video_encode
+                "video_encode": video_encode,
+                "audio_tags": audio_tags,
             }
             # 促销
             free_item = {
@@ -4068,11 +4067,12 @@ class WebAction:
                 torrent_filter = dict(result_item.get("filter"))
                 if free_item not in torrent_filter.get("free"):
                     torrent_filter["free"].append(free_item)
-                if item.SITE not in torrent_filter.get("site"):
+                if item.SITE and item.SITE not in torrent_filter.get("site"):
                     torrent_filter["site"].append(item.SITE)
                 if video_encode \
                         and video_encode not in torrent_filter.get("video"):
                     torrent_filter["video"].append(video_encode)
+                torrent_filter["audio"].update(audio_tags)
                 if filter_season \
                         and filter_season not in torrent_filter.get("season"):
                     torrent_filter["season"].append(filter_season)
@@ -4116,9 +4116,10 @@ class WebAction:
                         }
                     },
                     "filter": {
-                        "site": [item.SITE],
+                        "site": [item.SITE] if item.SITE else [],
                         "free": [free_item],
                         "video": [video_encode] if video_encode else [],
+                        "audio": set(audio_tags),
                         "season": [filter_season] if filter_season else []
                     }
                 }
@@ -4133,6 +4134,8 @@ class WebAction:
         for title, item in SearchResults.items():
             # 排序筛选器 季
             item["filter"]["season"].sort(reverse=True)
+            audio_tags = item["filter"]["audio"]
+            item["filter"]["audio"] = [label for label in SEARCH_AUDIO_FILTER_ORDER if label in audio_tags]
             # 排序种子列 集
             item["torrent_dict"] = sorted(item["torrent_dict"].items(),
                                           key=se_sort,
@@ -4167,8 +4170,21 @@ class WebAction:
         """
         查询按搜索结果集聚合的资源搜索历史。
         """
-        histories = build_search_history(self.dbhelper.get_search_history_items())
-        return {"code": 0, "total": len(histories), "result": histories}
+        if not data or data.get("page") is None:
+            histories = build_search_history(self.dbhelper.get_search_history_items())
+            return {"code": 0, "total": len(histories), "result": histories}
+
+        try:
+            page = max(1, int(data["page"]))
+        except (ValueError, TypeError, OverflowError):
+            page = 1
+        try:
+            page_size = min(50, max(1, int(data.get("page_size") or 30)))
+        except (ValueError, TypeError, OverflowError):
+            page_size = 30
+        items, total, page, pages = self.dbhelper.get_search_history_page(page, page_size)
+        return {"code": 0, "total": total, "page": page, "pages": pages,
+                "result": build_search_history(items)}
 
     def delete_search_history(self, data=None):
         """
