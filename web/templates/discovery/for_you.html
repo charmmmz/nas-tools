@@ -1,6 +1,5 @@
 {% import 'macro/svg.html' as SVG %}
 {% set LibraryHome = ForYouOrigin == "index" %}
-{% set FeaturedHeading = "h2" if LibraryHome else "h1" %}
 <link rel="stylesheet" href="../static/css/library-featured.css">
 <link rel="stylesheet" href="../static/css/for-you.css">
 
@@ -22,7 +21,7 @@
         </div>
         <div class="library-featured-content">
           <div class="library-featured-eyebrow">为你推荐</div>
-          <{{ FeaturedHeading }} class="library-featured-title" id="for-you-featured-title"></{{ FeaturedHeading }}>
+          <h1 class="library-featured-title" id="for-you-featured-title"></h1>
           <div class="library-featured-meta">
             <span class="library-featured-reason" id="for-you-featured-reason"></span>
             <span id="for-you-featured-facts"></span>

@@ -1,32 +1,22 @@
 {% import 'macro/svg.html' as SVG %}
 {% import 'macro/oops.html' as OOPS %}
-<div class="container-xl">
-  <!-- Page title -->
-  <div class="page-header d-print-none">
-    <div class="row align-items-center">
-      <div class="col">
-        <h1 class="page-title">
-          我的媒体库
-        </h1>
-      </div>
-      <div class="col-auto ms-auto d-print-none">
-        <div class="btn-list">
-          <a href="javascript:show_mediasync_modal()" class="btn btn-primary d-none d-sm-inline-block">
-            {{ SVG.refresh() }}
-            媒体库同步
-          </a>
-          <a href="javascript:show_mediasync_modal()" class="btn btn-primary d-sm-none btn-icon" aria-label="媒体库同步">
-            {{ SVG.refresh() }}
-          </a>
-        </div>
-      </div>
-    </div>
+<div class="library-home-intro">
+  <div class="library-home-tools d-print-none d-flex justify-content-end p-3">
+    <button type="button" class="btn btn-secondary" onclick="show_mediasync_modal()"
+            aria-label="媒体库同步" title="媒体库同步">
+      {{ SVG.refresh() }}
+      <span class="d-none d-sm-inline">媒体库同步</span>
+    </button>
   </div>
+  {% if ServerSucess %}
+    {% with ForYouOrigin = "index" %}
+      {% include "discovery/for_you.html" %}
+    {% endwith %}
+  {% else %}
+    {{ OOPS.systemerror('媒体服务器连接失败！', '当前无法连接媒体服务器获取数据，请确认Emby/Jellyfin/Plex配置是否正确。') }}
+  {% endif %}
 </div>
 {% if ServerSucess %}
-  {% with ForYouOrigin = "index" %}
-    {% include "discovery/for_you.html" %}
-  {% endwith %}
   <div class="page-body">
     <div class="container-xl">
       <div class="row row-deck row-cards">
@@ -156,8 +146,6 @@
       </div>
     </div>
   </div>
-{% else %}
-{{ OOPS.systemerror('媒体服务器连接失败！', '当前无法连接媒体服务器获取数据，请确认Emby/Jellyfin/Plex配置是否正确。') }}
 {% endif %}
 <div class="modal modal-blur fade" id="index-mediasync-modal" tabindex="-1" role="dialog" aria-hidden="true">
   <div class="modal-dialog modal-md modal-dialog-centered" role="document">

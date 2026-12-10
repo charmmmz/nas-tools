@@ -342,6 +342,10 @@ body {
     z-index: 1;
 }
 
+#page_content:has(> #index-mediasync-modal.show) {
+    z-index: auto;
+}
+
 #navbar-menu[hidden],
 layout-searchbar[hidden],
 .nastool-nav-submenu[hidden] {

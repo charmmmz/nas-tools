@@ -1,3 +1,13 @@
+.library-home-intro {
+  position: relative;
+}
+
+.library-home-intro:has(#for-you-featured-shell:not([hidden])) > .library-home-tools {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto auto;
+}
+
 .for-you-page {
   --for-you-gutter: clamp(1rem, 3vw, 3rem);
   padding-bottom: 1.5rem;
@@ -134,13 +144,15 @@
   fill: currentColor;
 }
 
-.for-you-page .btn-outline-light {
+.for-you-page .btn-outline-light,
+.library-home-tools .btn {
   border-color: rgba(255, 255, 255, 0.36);
   background: rgba(13, 13, 15, 0.55);
   color: #fff;
 }
 
-.for-you-page .btn-outline-light:hover {
+.for-you-page .btn-outline-light:hover,
+.library-home-tools .btn:hover {
   background: rgba(62, 62, 65, 0.8);
   color: #fff;
 }
@@ -615,6 +627,14 @@
 }
 
 @media (max-width: 575.98px) {
+  .library-home-tools .btn {
+    padding-inline: 0.65rem;
+  }
+
+  .library-home-tools .btn .icon {
+    margin: 0;
+  }
+
   .for-you-page .library-featured {
     min-height: 19.5rem;
   }
