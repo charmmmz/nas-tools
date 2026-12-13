@@ -24,6 +24,9 @@
 <!-- 业务页面代码 -->
 <div class="page-body">
   <div class="container-xl">
+    {% if InvalidPreview %}
+    <div class="alert alert-warning" role="alert">预览已失效或无法再次核对，请返回新版重新预览。</div>
+    {% endif %}
     <div class="row row-cards">
       <div class="col-md-12">
         <div class="card">
@@ -117,6 +120,16 @@
   function show_rename_modal(id, path, rmt_mode) {
     show_manual_transfer_modal(1, path, rmt_mode, '', id, '');
   }
+
+  {% if FocusItem %}
+  queueMicrotask(() => {
+    show_rename_modal({{ FocusItem.id|tojson }}, {{ FocusItem.name|tojson }}, {{ FocusItem.rmt_mode|tojson }});
+    {% if PreviewMovie %}
+    $("#rename_tmdb").val({{ PreviewMovie|tojson }});
+    {% endif %}
+    $("#rename_source").val("unidentification");
+  });
+  {% endif %}
 
   //显示自定义识别窗口
   function show_rename_udf_modal() {

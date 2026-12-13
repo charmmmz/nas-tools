@@ -668,6 +668,7 @@ export class LayoutSearchbar extends CustomElement {
                 <span class="nastool-user-name">${this.layout_username}</span>
               </button>
               <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
+                ${this.hasAttribute("ui-preview") ? html`<a class="dropdown-item" href="/ui/">体验新版界面</a>` : nothing}
                 <button type="button" class="dropdown-item" data-bs-toggle="modal"
                         data-bs-target="#nastool-theme-dialog">应用主题</button>
                 <a class="dropdown-item hide-theme-dark" href="?theme=dark" role="button">暗黑风格</a>

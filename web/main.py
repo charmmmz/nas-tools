@@ -14,7 +14,8 @@ from pathlib import Path
 from threading import Lock
 from urllib import parse
 
-from flask import Flask, request, json, render_template, make_response, session, send_from_directory, send_file
+from flask import (Flask, request, json, render_template, make_response, session,
+                   send_from_directory, send_file, redirect, url_for)
 from flask_compress import Compress
 from flask_login import LoginManager, login_user, login_required, current_user
 
@@ -46,6 +47,7 @@ from web.backend.wallpaper import get_login_wallpaper
 from web.backend.web_utils import WebUtils
 from web.mobile_ws import register_mobile_websocket
 from web.security import require_auth, login_required as api_login_required
+from web.ui import ui, can_preview, verify_movie_preview
 
 # 配置文件锁
 ConfigLock = Lock()
@@ -82,6 +84,7 @@ def session_or_api_login_required(func):
 
 # API注册
 App.register_blueprint(apiv1_bp, url_prefix="/api/v1")
+App.register_blueprint(ui)
 register_mobile_websocket(App)
 
 
@@ -241,6 +244,8 @@ def login():
         """
         跳转到导航页面
         """
+        if GoPage in ("ui", "ui/"):
+            return redirect(url_for("ui.index"))
         # 判断当前的运营环境
         SystemFlag = SystemUtils.get_system()
         SyncMod = Config().get_config('pt').get('rmt_mode')
@@ -257,6 +262,7 @@ def login():
         CustomScriptCfg = SystemConfig().get_system_config("CustomScript")
         return render_template('navigation.html',
                                GoPage=GoPage,
+                               UIPreview=can_preview(userinfo),
                                UserName=userinfo.username,
                                UserPris=str(userinfo.pris).split(","),
                                SystemFlag=SystemFlag.value,
@@ -1118,7 +1124,16 @@ def tmdbcache():
 @login_required
 def unidentification():
     Items = WebAction().get_unknown_list().get("items")
+    selected = request.args.get("focus", type=int)
+    focus = None
+    if selected and "媒体整理" in (current_user.pris or "").split(","):
+        focus = next((item for item in Items if item["id"] == selected), None)
+    ticket = request.args.get("preview")
+    movie_id = verify_movie_preview(focus, ticket) if ticket else None
     return render_template("rename/unidentification.html",
+                           FocusItem=focus if not ticket or movie_id else None,
+                           PreviewMovie=movie_id,
+                           InvalidPreview=bool(ticket and not movie_id),
                            TotalCount=len(Items),
                            Items=Items)
 

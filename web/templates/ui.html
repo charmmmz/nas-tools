@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>NAStool</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+  {% if entry %}
+  <script>
+    try {
+      const mode = localStorage.getItem('nastool-ui-mode') || localStorage.getItem('tabler-theme')
+      document.documentElement.dataset.theme = mode || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light')
+    } catch {}
+  </script>
+  {% for css in entry.css %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='ui/' ~ css) }}">
+  {% endfor %}
+  <script type="module" src="{{ url_for('static', filename='ui/' ~ entry.file) }}"></script>
+  {% endif %}
+</head>
+<body>
+  <div id="app" data-session="{{ bootstrap|tojson|forceescape }}">
+    <p>{{ error or '正在打开新版界面' }} · <a href="/">返回原版 NAStool</a></p>
+  </div>
+</body>
+</html>

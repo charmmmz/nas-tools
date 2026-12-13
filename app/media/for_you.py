@@ -352,6 +352,7 @@ class ForYouService:
             "title": item.get("original_title")
                      or item.get("title")
                      or "",
+            "display_title": item.get("title") or "",
             "year": item.get("year") or "",
             "overview": item.get("overview") or "",
             "genres": item.get("genres") or [],
@@ -413,6 +414,7 @@ class ForYouService:
                 "item_id": str(local.get("id")) if local else "",
                 "tmdbid": tmdbid,
                 "title": title,
+                "display_title": item.get("title") or "",
                 "year": item.get("year") or "",
                 "overview": item.get("overview") or "",
                 "genres": (local or {}).get("genres") or [],

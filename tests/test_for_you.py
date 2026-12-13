@@ -209,6 +209,7 @@ class ForYouServiceTest(TestCase):
             sections["top_picks"]["items"][0]["title"],
             "Original Movie 2"
         )
+        self.assertEqual(sections["top_picks"]["items"][0]["display_title"], "本地化电影2")
         self.assertEqual(
             sections["trending"]["items"][0]["title"],
             "Original Trending"

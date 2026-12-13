@@ -40,6 +40,7 @@
     layout-userpris='{{ UserPris|tojson|safe }}'>
   </layout-navbar>
   <layout-searchbar hidden
+      {% if UIPreview %}ui-preview{% endif %}
       layout-username="{{ UserName }}"
       layout-systemflag="{{ SystemFlag }}"
       layout-userpris='{{ UserPris|tojson|safe }}'>

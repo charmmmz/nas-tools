@@ -25,6 +25,10 @@ from config import RMT_SUBEXT, RMT_MEDIAEXT, RMT_FAVTYPE, RMT_MIN_FILESIZE, DEFA
 lock = Lock()
 
 
+class MoviePreviewError(ValueError):
+    """A file or identification issue safe to display in the review panel."""
+
+
 class FileTransfer:
     media = None
     message = None
@@ -432,6 +436,45 @@ class FileTransfer:
             return minimum > 0 and os.path.getsize(path) < minimum
         except FileNotFoundError:
             return False
+
+    def preview_movie_destination(self, path, target_dir, tmdb_id):
+        """Resolve a single manual movie match without saving a rename rule or touching files."""
+        ext = os.path.splitext(path)[1]
+        if (ext.lower() not in RMT_MEDIAEXT or os.path.islink(path)
+                or not os.path.isfile(path) or PathUtils.get_bluray_dir(path)):
+            raise MoviePreviewError("只支持预览单个电影文件，目录、原盘及失效路径请在原版核对")
+        if self.is_below_minimum_size(path) or not self.check_ignore([path])[0]:
+            raise MoviePreviewError("文件未达到最小大小或被整理规则排除")
+        source = os.stat(path)
+        info = self.media.get_tmdb_info(mtype=MediaType.MOVIE, tmdbid=tmdb_id)
+        if not info or str(info.get("id")) != str(tmdb_id):
+            raise MoviePreviewError("无法读取这部电影的 TMDB 资料")
+        # get_media_info_on_files() also persists a manual identification. A preview must not.
+        media = MetaInfo(title=os.path.basename(path), mtype=MediaType.MOVIE)
+        media.set_tmdb_info(info)
+        if media.type != MediaType.MOVIE or not media.title:
+            raise MoviePreviewError("无法确认电影信息")
+        media.size = source.st_size
+        root = target_dir or self.__get_best_target_path(media.type, path, media.size)
+        if not root or not os.path.isdir(root):
+            raise MoviePreviewError("找不到可用的电影库目录")
+        _, directory, exists, filename = self.__is_media_exists(root, media)
+        if not directory or not filename or not os.path.basename(filename):
+            raise MoviePreviewError("无法按现有命名规则生成文件名")
+        stem = os.path.splitext(filename)[0] if exists else filename
+        destination = stem + ext
+        parent = os.path.realpath(root)
+        if os.path.commonpath([parent, os.path.realpath(destination)]) != parent:
+            raise MoviePreviewError("目标超出电影库目录，请检查命名规则")
+        conflict = filename if exists else destination if os.path.lexists(destination) else ""
+        return {
+            "title": media.title,
+            "year": media.year,
+            "destination": destination,
+            "conflict": conflict,
+            "size": source.st_size,
+            "identity": (source.st_dev, source.st_ino, source.st_mtime_ns),
+        }
 
     def transfer_media(self,
                        in_from: Enum,

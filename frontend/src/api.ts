@@ -1,0 +1,137 @@
+export type Film = {
+  key: string
+  title: string
+  display_title?: string
+  original_title?: string
+  year?: string | number
+  type?: 'TV' | 'MOV'
+  item_id?: string
+  tmdbid?: string | number
+  local?: boolean
+  media_server?: string
+  media_server_url?: string
+  runtime_minutes?: number
+  progress_percent?: number
+  image?: string
+  backdrop?: string
+  genres?: string[]
+  reason?: string
+  overview?: string
+  rating?: { label: string; display: string }
+}
+
+export type Section = { id: string; title: string; subtitle: string; items: Film[] }
+export type Discovery = { personalized: boolean; sections: Section[] }
+export type Library = { server: string; total: number; pages: number; items: Film[] }
+export type Subscription = Film & { state: string; season?: string; total?: number; lack?: number }
+export type UnknownFile = { id: number; path: string; to: string; sync_mode: string }
+export type Download = {
+  id: string
+  name: string
+  state: string
+  progress?: number
+  noprogress?: boolean
+  nomenu?: boolean
+  download_speed?: string
+  upload_speed?: string
+  eta_text?: string
+}
+export type Feed = { cursor: string; reset: boolean; changed: Download[]; removed: string[] }
+
+export const session: { permissions: string[]; csrf: string; source: string } = JSON.parse(
+  document.getElementById('app')!.dataset.session!,
+)
+export const allowed = (permission: string) => session.permissions.includes(permission)
+
+export async function request<T>(
+  path: string,
+  signal?: AbortSignal,
+  body?: Record<string, unknown>,
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 35000)
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel)
+  if (signal?.aborted) cancel()
+  try {
+    const res = await fetch('/api/web/' + path, {
+      signal: controller.signal,
+      credentials: 'same-origin',
+      ...(body
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-UI-CSRF': session.csrf },
+            body: JSON.stringify(body),
+          }
+        : {}),
+    })
+    if (res.status === 401) {
+      window.location.replace('/?next=ui/')
+      throw new Error('登录已过期')
+    }
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data) throw new Error(data?.msg || '服务暂时不可用，请稍后再试')
+    return data
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('连接超时，请重试')
+    if (error instanceof TypeError) throw new Error('连接失败，请检查网络')
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
+export const classic = (route: string) => '/?next=' + encodeURIComponent(route)
+export function detailLink(film: Film) {
+  const id = String(film.tmdbid || '')
+  if (!/^(DB:)?\d+$/.test(id)) return ''
+  return classic('media_detail?type=' + (film.type === 'TV' ? 'TV' : 'MOV') + '&id=' + encodeURIComponent(id))
+}
+export function playLink(film: Film) {
+  const href = film.media_server_url || ''
+  return /^https?:\/\//i.test(href) ? href : ''
+}
+export function serverName(film: Film) {
+  return (
+    ({ jellyfin: 'Jellyfin', emby: 'Emby', plex: 'Plex' } as Record<string, string>)[
+      film.media_server || ''
+    ] || '媒体服务器'
+  )
+}
+export function imageUrl(url?: string) {
+  if (!url) return ''
+  if (/^\/(?:mediaserver|tmdb|douban)\/image\?/.test(url)) return url
+  if (/^https?:\/\/image\.tmdb\.org\//i.test(url)) return '/tmdb/image?url=' + encodeURIComponent(url)
+  if (/^https?:\/\/[\w.-]+\.doubanio\.com\//i.test(url)) return '/douban/image?url=' + encodeURIComponent(url)
+  return ''
+}
+export function backdrop(item: Film) {
+  if (item.backdrop) return imageUrl(item.backdrop)
+  if (item.local && ['jellyfin', 'emby'].includes(item.media_server || '') && item.item_id)
+    return '/mediaserver/image?item_id=' + encodeURIComponent(item.item_id) + '&image_type=Backdrop'
+  return ''
+}
+export const title = (item: Film) => item.display_title || item.title
+export function subtitle(item: Film) {
+  const original = item.original_title || item.title
+  return original !== title(item) ? original : ''
+}
+export function facts(item: Film) {
+  const minutes = item.runtime_minutes || 0
+  const length =
+    minutes >= 60
+      ? Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + (minutes % 60) + ' 分' : '')
+      : minutes
+        ? minutes + ' 分钟'
+        : ''
+  return [item.year, length, item.genres?.slice(0, 2).join(' / ')].filter(Boolean)
+}
+export const progress = (value?: number) => Math.round(Math.min(100, Math.max(0, Number(value) || 0)))
+export function badge(item: Film) {
+  return item.progress_percent
+    ? '已看 ' + progress(item.progress_percent) + '%'
+    : item.local
+      ? '已入库'
+      : 'TMDB'
+}

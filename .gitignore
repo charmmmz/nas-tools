@@ -5,6 +5,8 @@ __pycache__
 test.py
 .superpowers/
 output/
+frontend/node_modules/
+web/static/ui/
 docker/gorse/.env
 
 ### IntelliJ IDEA ###

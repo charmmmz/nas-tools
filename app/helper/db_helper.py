@@ -423,6 +423,11 @@ class DbHelper:
         """
         return self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.STATE == 'N').all()
 
+    def count_transfer_unknown_paths(self):
+        return self._db.query(TRANSFERUNKNOWN).filter(
+            TRANSFERUNKNOWN.STATE == 'N', TRANSFERUNKNOWN.PATH != ''
+        ).count()
+
     @DbPersist(_db)
     def update_transfer_unknown_state(self, path):
         """
