@@ -16,6 +16,7 @@ on:
       - db_scripts/**
       - dbscript_gen.py
       - docker/**
+      - frontend/**
       - log.py
       - package_list.txt
       - requirements.txt
@@ -40,6 +41,7 @@ on:
       - db_scripts/**
       - dbscript_gen.py
       - docker/**
+      - frontend/**
       - log.py
       - package_list.txt
       - requirements.txt

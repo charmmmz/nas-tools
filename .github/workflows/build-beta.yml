@@ -6,6 +6,8 @@ on:
     branches:
       - dev
     paths:
+      - frontend/**
+      - web/**
       - version.py
       - package_list.txt
       - requirements.txt

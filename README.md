@@ -87,6 +87,20 @@ export NASTOOL_CONFIG="/xxx/config/config.yaml"
 nohup python3 run.py & 
 ```
 
+#### 试用新版 Web 界面
+
+包含新版资源的镜像可从右上角用户菜单选择「体验新版界面」，或在原有站点打开 `/ui/`。登录和权限沿用原账号，根地址 `/` 保留原版。页面底部可以随时返回原版。
+
+使用源码时，可用 Node.js 22.12 以上的 22.x 版本在项目根目录构建新版资源。
+
+```sh
+cd frontend
+npm ci
+npm run build
+```
+
+刷新原版页面即可看到入口。未构建时原版可独立运行。更多说明见[新版 Web 界面](frontend/README.md)。
+
 ### 3、Windows
 
 当前独立维护版本尚未发布经过验证的 Windows 可执行文件。Windows 用户建议使用

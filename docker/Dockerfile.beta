@@ -1,3 +1,10 @@
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS ui
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.10-alpine3.17
 
 ENV LANG="C.UTF-8" \
@@ -31,6 +38,7 @@ RUN apk add --no-cache libffi-dev $(grep -Ev '^(python3-dev|py3-pip)$' package_l
     && rm -rf /tmp/* /root/.cache /var/cache/apk/*
 
 COPY . ${WORKDIR}
+COPY --from=ui /web/static/ui/ ${WORKDIR}/web/static/ui/
 
 RUN python3 -c "import os, pathlib, site; pathlib.Path(site.getsitepackages()[0], 'nas-tools.pth').write_text(os.environ['WORKDIR'] + '/\n')" \
     && echo 'fs.inotify.max_user_watches=524288' >> /etc/sysctl.conf \

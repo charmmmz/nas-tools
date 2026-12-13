@@ -1,6 +1,11 @@
 .git
 .github
 .DS_Store
+.local
+.venv
+output
+frontend/node_modules
+web/static/ui
 __pycache__
 *.py[cod]
 *.log
