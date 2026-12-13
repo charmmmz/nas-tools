@@ -4249,7 +4249,7 @@ class WebAction:
                         )
                     )
             except Exception as err:
-                log.warning("【SearchSuggestion】查询媒体库状态失败：%s" % err)
+                log.warn("【SearchSuggestion】查询媒体库状态失败：%s" % err)
                 for suggestion in suggestions:
                     suggestion["in_library"] = False
         return {"code": 0, "result": suggestions}
@@ -4282,7 +4282,7 @@ class WebAction:
             result = download_feed.read(cursor if isinstance(cursor, str) else None,
                                         Downloader().get_web_download_progress)
         except Exception as err:
-            log.warning(f"【下载进度】读取失败：{type(err).__name__}")
+            log.warn(f"【下载进度】读取失败：{type(err).__name__}")
             return {'code': 1, 'msg': '暂时无法读取下载进度'}
         return {'code': 0, **result}
 

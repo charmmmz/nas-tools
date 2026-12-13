@@ -336,6 +336,23 @@ class WebUiTest(TestCase):
         self.assertEqual(items[0]["lack"], 0)
         self.assertNotIn("save_path", items[1])
 
+    @patch("web.action.Downloader")
+    @patch("web.action.download_feed.read", side_effect=ConnectionError)
+    def test_offline_downloader_reports_a_recoverable_error(self, read, downloader):
+        self.login()
+        response = self.client.get("/api/web/downloads")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("暂时无法读取下载进度", response.json["msg"])
+
+    @patch("web.action.WebUtils.search_media_infos", return_value=[])
+    @patch("web.action.WebUtils.build_media_search_suggestions", return_value=[{"title": "Arrival"}])
+    @patch("web.action.MediaServer", side_effect=ConnectionError)
+    def test_search_keeps_suggestions_when_library_check_fails(self, media, suggestions, search):
+        self.login()
+        response = self.client.get("/api/web/suggestions?q=Arrival&source=tmdb")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["result"][0]["title"], "Arrival")
+
     @patch("web.ui.WebAction.get_download_progress")
     def test_queue_preserves_cursor_and_only_returns_display_data(self, read):
         self.login()
