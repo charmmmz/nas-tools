@@ -3947,7 +3947,7 @@ class WebAction:
             "sections": result.get("sections") or []
         }
 
-    def get_search_result(self, data=None):
+    def get_search_result(self, data=None, *, check_library=True):
         """
         查询所有搜索结果
         """
@@ -3966,22 +3966,30 @@ class WebAction:
             search_meta = {}
             if item.SEARCH_META:
                 try:
-                    search_meta = json.loads(item.SEARCH_META)
+                    parsed_meta = json.loads(item.SEARCH_META)
+                    if isinstance(parsed_meta, dict):
+                        search_meta = parsed_meta
                 except Exception as err:
                     ExceptionUtils.exception_traceback(err)
             # 质量(来源、效果)、分辨率
             res_mix = {}
             if item.RES_TYPE:
                 try:
-                    res_mix = json.loads(item.RES_TYPE) or {}
-                except Exception as err:
-                    ExceptionUtils.exception_traceback(err)
-                    continue
+                    parsed = json.loads(item.RES_TYPE)
+                    if isinstance(parsed, dict):
+                        res_mix = parsed
+                except (TypeError, ValueError):
+                    # Older records may have no usable metadata. Keep the original release.
+                    pass
             respix = res_mix.get("respix") or ""
             video_encode = res_mix.get("video_encode") or ""
             restype = res_mix.get("restype") or ""
             reseffect = res_mix.get("reseffect") or ""
             audio_tags = get_search_audio_tags(item.TORRENT_NAME, res_mix.get("audio_encode"))
+            spec = " ".join(part.strip() for part in (respix, restype)
+                            if isinstance(part, str) and part.strip())
+            if spec and item.OTHERINFO:
+                spec = f"{spec} {item.OTHERINFO}".strip()
             # 分组标识 (来源，分辨率)
             group_key = re.sub(r"[-.\s@|]", "", f"{respix}_{restype}").lower()
             # 分组信息
@@ -4014,7 +4022,8 @@ class WebAction:
                 "seeders": item.SEEDERS,
                 "enclosure": item.ENCLOSURE,
                 "site": item.SITE or "",
-                "torrent_name": item.TORRENT_NAME,
+                "torrent_name": item.TORRENT_NAME or "",
+                "spec_title": spec or item.TORRENT_NAME or "",
                 "description": item.DESCRIPTION,
                 "pageurl": item.PAGEURL,
                 "uploadvalue": item.UPLOAD_VOLUME_FACTOR,
@@ -4093,7 +4102,7 @@ class WebAction:
                     torrent_filter["season"].append(filter_season)
             else:
                 # 是否已存在
-                if item.TMDBID:
+                if check_library and item.TMDBID:
                     exist_flag = MediaServer().check_item_exists(
                         title=item.TITLE, year=item.YEAR, tmdbid=item.TMDBID)
                 else:

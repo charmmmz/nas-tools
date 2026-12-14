@@ -2,13 +2,16 @@ import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import App from './App.vue'
-import { pages } from './pages'
+import { destinations, pages, resourceHistory } from './pages'
 import './style.css'
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    ...pages.map(({ path, component }) => ({ path, component })),
+    ...destinations.map(({ path, component }) => ({ path, component })),
+    ...(resourceHistory.visible
+      ? [{ path: '/resources/:id([A-Za-z0-9_-]+)', component: () => import('./ResourceList.vue') }]
+      : []),
     { path: '/:pathMatch(.*)*', redirect: pages[0].path },
   ],
   scrollBehavior: (_to, _from, saved) => saved || { top: 0 },

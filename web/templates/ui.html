@@ -8,6 +8,8 @@
   <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
   {% if entry %}
   <script defer src="/static/js/account-session.js" data-version="{{ AccountVersion }}"></script>
+  <script defer src="/static/js/resource-titles.js" data-csrf="{{ session.get('_ui_csrf', '') }}"></script>
+  <link rel="stylesheet" href="/static/css/resource-titles.css">
   <script>
     try {
       const mode = localStorage.getItem('nastool-ui-mode') || localStorage.getItem('tabler-theme')

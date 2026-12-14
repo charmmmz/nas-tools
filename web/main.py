@@ -416,6 +416,7 @@ def search():
                            HistoryPages=history_pages,
                            HistoryTotal=history_total,
                            SearchId=search_id,
+                           PickId=request.args.get("pick", type=int),
                            Results=SearchResults,
                            SiteDict=sites,
                            UPCHAR=chr(8593))

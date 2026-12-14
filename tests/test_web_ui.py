@@ -90,10 +90,15 @@ class WebUiTest(TestCase):
             "unknown",
             "unknown/count",
             "suggestions",
+            "searches",
+            "searches/demo",
+            "resource-titles",
         ]:
             with self.subTest(name=name):
                 self.assertEqual(self.client.get("/api/web/" + name).status_code, 403)
         self.assertEqual(self.post("discover/hide", {"key": "local:7", "section": "recent"}).status_code, 403)
+        self.assertEqual(self.post("resource-titles", {"layout": "mobile", "mode": "release"}).status_code, 403)
+        self.assertEqual(self.post("searches", {}).status_code, 403)
         self.assertEqual(self.post("downloads/control", {"id": "1", "operation": "pause"}).status_code, 403)
         self.assertEqual(self.post("downloads/display", {"ids": ["1"]}).status_code, 403)
         self.assertEqual(self.post("unknown/preview", {}).status_code, 403)

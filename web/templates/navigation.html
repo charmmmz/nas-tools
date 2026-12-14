@@ -8,6 +8,8 @@
   <title>NAStool - 资源归集、整理自动化工具</title>
   <script src="../static/js/theme.js"></script>
   <script defer src="../static/js/account-session.js" data-version="{{ AccountVersion }}"></script>
+  <script defer src="/static/js/resource-titles.js" data-csrf="{{ session.get('_ui_csrf', '') }}"></script>
+  <link rel="stylesheet" href="/static/css/resource-titles.css">
   <!-- CSS files -->
   <link href="../static/vendor/tabler/1.4.0/tabler.min.css" rel="stylesheet"/>
   <link href="../static/css/fullcalendar.min.css" rel="stylesheet"/>
@@ -747,6 +749,7 @@
     <div class="modal-content">
       <div class="modal-body">
         <div class="modal-title">添加下载</div>
+        <div id="search_download_message" class="text-muted" style="overflow-wrap: anywhere"></div>
         <div class="row mt-3">
           <div class="col-md">
             <div class="form-floating mb-1">
@@ -1807,7 +1810,7 @@
     $("#search_download_id").val(id);
     $("#search_download_search_id").val(search_id || "");
     $("#search_download_name").val(name);
-    $("#search_download_message").text(`新增下载 ${name}`);
+    $("#search_download_message").text(search_id ? name : "");
     // 根据下载设置刷新下载目录选项
     // 正在下载页面新增下载添加默认而非站点设置
     if (show_type) {
@@ -1815,7 +1818,9 @@
       $("#search_download_setting").attr("onchange", "refresh_savepath_select('search_download_dir', true, $(this).val(), true)")
     } else if (site) {
       refresh_search_download_setting_dirs(false, site);
-      $("#search_download_setting").attr("onchange", `refresh_savepath_select('search_download_dir', true, $(this).val(), false, "${site}")`)
+      $("#search_download_setting").prop("onchange", function () {
+        refresh_savepath_select('search_download_dir', true, this.value, false, site);
+      });
     } else {
       refresh_search_download_setting_dirs(false);
       $("#search_download_setting").attr("onchange", "refresh_savepath_select('search_download_dir', true, $(this).val(), false)")

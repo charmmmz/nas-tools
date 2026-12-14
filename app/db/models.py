@@ -92,6 +92,14 @@ class ViewingProfile(Base):
     REVISION = Column(Text, nullable=False, default=lambda: uuid4().hex)
 
 
+class ResourceTitlePreference(Base):
+    __tablename__ = 'RESOURCE_TITLE_PREFERENCE'
+
+    ACCOUNT = Column(Text, primary_key=True)
+    LAYOUT = Column(Text, primary_key=True)
+    MODE = Column(Text, nullable=False)
+
+
 class CONFIGUSERRSS(Base):
     __tablename__ = 'CONFIG_USER_RSS'
 

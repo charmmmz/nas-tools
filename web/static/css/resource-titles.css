@@ -1,0 +1,11 @@
+/* Switch both the heading and its expanded counterpart without replacing the row. */
+[data-resource-list][data-title-mode="specs"] [data-title="release"],
+[data-resource-list]:not([data-title-mode="specs"]) [data-title="specs"] {
+  display: none;
+}
+
+[data-resource-list] [data-title] {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+}

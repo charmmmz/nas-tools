@@ -3,7 +3,7 @@ import { computed, ref, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight, Command, Search, ArrowUp, ArrowDown } from '@lucide/vue'
 import { allowed, classic, request, session, title, subtitle, detailLink, type Film } from './api'
-import { pages, shortcuts } from './pages'
+import { destinations, shortcuts } from './pages'
 import Poster from './Poster.vue'
 
 const props = defineProps<{ context?: Film }>()
@@ -61,7 +61,7 @@ const choices = computed(() => {
   const context = props.context
   const commands: Choice[] = [
     ...(context ? [{ name: '影片详情', sub: title(context), run: () => emit('details', context) }] : []),
-    ...pages.map((page) => ({
+    ...destinations.map((page) => ({
       name: page.name,
       sub: '前往页面',
       run: () => {

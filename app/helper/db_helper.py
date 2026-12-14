@@ -4,6 +4,7 @@ import time
 import json
 from enum import Enum
 from sqlalchemy import cast, func, or_
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import MainDb, DbPersist
 from app.db.models import *
@@ -1280,7 +1281,21 @@ class DbHelper:
         for user in users:
             if user.ACCOUNT_KEY:
                 self._db.query(ViewingProfile).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
+                self._db.query(ResourceTitlePreference).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
         users.delete()
+
+    def resource_titles(self, account):
+        rows = self._db.query(ResourceTitlePreference.LAYOUT, ResourceTitlePreference.MODE)
+        return dict(rows.filter_by(ACCOUNT=account).all())
+
+    @DbPersist(_db)
+    def set_resource_title(self, account, layout, mode):
+        # Two devices can change their layout at the same time.
+        table = ResourceTitlePreference
+        statement = sqlite_insert(table).values(ACCOUNT=account, LAYOUT=layout, MODE=mode)
+        self._db.session.execute(statement.on_conflict_do_update(
+            index_elements=[table.ACCOUNT, table.LAYOUT], set_={"MODE": mode}
+        ))
 
     def get_transfer_statistics(self, days=30):
         """

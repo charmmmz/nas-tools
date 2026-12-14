@@ -118,6 +118,86 @@ class AccountIsolation(TestCase):
         self.profiles.assign(self.a.account_key, "a")
         self.profiles.assign(self.b.account_key, "b")
 
+    def test_resource_titles_follow_account_and_layout_independently(self):
+        path = "/api/web/resource-titles"
+        defaults = {"desktop": "release", "mobile": "specs"}
+        self.assertEqual(self.admin.get(path).json, defaults)
+        self.assertEqual(self.viewer.get(path).json, defaults)
+        self.assertEqual(self.post(self.viewer, "resource-titles", layout="mobile", mode="release").status_code, 200)
+        other_session = self.client(self.b)
+        self.assertEqual(other_session.get(path).json, {"desktop": "release", "mobile": "release"})
+        self.assertEqual(self.post(other_session, "resource-titles", layout="desktop", mode="specs").status_code, 200)
+        self.bind()
+        self.profiles.set_enabled(self.b.account_key, False)
+        response = self.viewer.get(path)
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(response.json, {"desktop": "specs", "mobile": "release"})
+        self.assertEqual(self.admin.get(path).json, defaults)
+        self.assertEqual(self.post(self.viewer, "resource-titles", layout="mobile", mode="specs").status_code, 200)
+        self.assertEqual(other_session.get(path).json, {"desktop": "specs", "mobile": "specs"})
+        self.assertTrue(self.db.delete_user("viewer"))
+        self.assertEqual(self.db.resource_titles(self.b.account_key), {})
+        self.add_user("viewer")
+        self.assertEqual(self.client(User().get_user("viewer")).get(path).json, defaults)
+
+    def test_resource_title_writes_reject_bad_input_and_stale_sessions(self):
+        path = "/api/web/resource-titles"
+        body = {"layout": "desktop", "mode": "specs"}
+        self.assertEqual(App.test_client().get(path).status_code, 401)
+        self.assertEqual(self.viewer.post(path, json=body).status_code, 403)
+        for invalid in ({}, dict(body, layout=[]), dict(body, mode="A"), dict(body, layout="all"),
+                        dict(body, account=self.a.account_key)):
+            self.assertEqual(self.post(self.viewer, "resource-titles", **invalid).status_code, 400)
+        with patch.object(DbHelper, "set_resource_title", return_value=False):
+            self.assertEqual(self.post(self.viewer, "resource-titles", **body).status_code, 503)
+        self.assertFalse(self.db.resource_titles(self.b.account_key))
+
+    def test_resource_rows_keep_full_name_and_hide_download_credentials(self):
+        key = "title-test"
+        owner = self.b.account_key
+        name = 'Example.2026.2160p.WEB-DL.HDR10.DDP5.1-"Test"<group>'
+        self.sessions.add_all([
+            SEARCHRESULTINFO(OWNER_KEY=owner, SEARCH_ID=key, TITLE="Example", TYPE="TV", ES_STRING="S01 E03",
+                             TORRENT_NAME=name, SITE="One", ENCLOSURE="private-link", PAGEURL="private-site",
+                             RES_TYPE=json.dumps({"respix": "2160p", "restype": "WEB-DL", "reseffect": "HDR10"}),
+                             OTHERINFO='"Test"<group>', SEEDERS=18, SIZE="3 GB", TMDBID="456"),
+            SEARCHRESULTINFO(OWNER_KEY=owner, SEARCH_ID=key, TITLE="Example", TORRENT_NAME="No.Metadata",
+                             OTHERINFO="team", RES_TYPE="invalid json"),
+            SEARCHRESULTINFO(OWNER_KEY=self.a.account_key, SEARCH_ID=key, TITLE="Private", TORRENT_NAME="other"),
+        ])
+        self.sessions.commit()
+        history = self.viewer.get("/api/web/searches").json["items"]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["torrent_count"], 2)
+        result = self.viewer.get("/api/web/searches/" + key)
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn("private-", result.text)
+        self.assertNotIn("other", result.text)
+        rows = {row["torrent_name"]: row for row in result.json["items"]}
+        self.assertEqual(rows[name]["spec_title"], '2160p WEB-DL "Test"<group>')
+        self.assertEqual(rows[name]["episode"], "S01 E03")
+        self.assertEqual(rows["No.Metadata"]["spec_title"], "No.Metadata")
+        self.assertEqual(self.anonymous.get("/api/web/searches/" + key).json["items"], [])
+        with patch("web.main.Indexer"):
+            classic = self.viewer.get("/search?search_id=" + key + "&pick=" + str(rows[name]["id"]))
+        self.assertEqual(classic.status_code, 200)
+        self.assertIn("open_search_download(target)", classic.text)
+        self.assertIn("<resource-titles", classic.text)
+        self.assertIn("&lt;group&gt;", classic.text)
+        self.assertNotIn("<group>", classic.text)
+
+    @patch("web.action.ThreadHelper")
+    def test_resource_search_task_is_session_scoped(self, threads):
+        query = {"title": "Example", "type": "MOV", "id": "123"}
+        self.assertEqual(self.post(self.viewer, "searches", **dict(query, id="bad")).status_code, 400)
+        response = self.post(self.viewer, "searches", **query, owner=self.a.account_key, search_id="forged")
+        self.assertEqual(response.status_code, 200)
+        key = response.json["search_id"]
+        self.assertNotEqual(key, "forged")
+        self.assertEqual(threads.return_value.start_thread.call_args.args[1][-1], self.b.account_key)
+        self.assertTrue(self.viewer.get("/api/web/searches/" + key).json["running"])
+        self.assertFalse(self.admin.get("/api/web/searches/" + key).json["running"])
+
     def test_assign_permissions_conflict_old_setting_and_server_rotation(self):
         self.assertFalse(self.admin.get("/api/web/viewing").json["bound"])
         self.assertIn("Alice", self.admin.get("/users").text)
@@ -210,6 +290,7 @@ class AccountIsolation(TestCase):
         self.assertEqual(login.status_code, 302)
         self.assertNotEqual(previous, client.get("/api/web/account-version").json)
         self.assertEqual(self.post(client, "viewing", enabled=False).status_code, 403)
+        self.assertEqual(self.post(client, "resource-titles", layout="mobile", mode="release").status_code, 403)
         profile = client.get("/api/web/viewing").json
         self.assertTrue(profile["enabled"])
         self.assertEqual(profile["name"], "Bob")

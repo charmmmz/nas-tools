@@ -1,5 +1,13 @@
-import { CalendarDays, Compass, Inbox, LibraryBig } from '@lucide/vue'
+import { CalendarDays, Compass, History, Inbox, LibraryBig } from '@lucide/vue'
 import { allowed, session } from './api'
+
+export const resourceHistory = {
+  name: '搜索历史',
+  path: '/resources',
+  icon: History,
+  visible: allowed('资源搜索'),
+  component: () => import('./ResourceHistory.vue'),
+}
 
 export const pages = [
   {
@@ -32,8 +40,12 @@ export const pages = [
   },
 ].filter((item) => item.visible)
 
+// Search-only accounts still need a landing page.
+if (!pages.length && resourceHistory.visible) pages.push(resourceHistory)
+export const destinations =
+  resourceHistory.visible && !pages.includes(resourceHistory) ? [...pages, resourceHistory] : pages
+
 export const shortcuts = [
-  ['资源搜索', '搜索历史', 'search'],
   ['探索', '榜单推荐', 'ranking?tab=ranking'],
   ['订阅管理', '订阅日历', 'rss_calendar'],
   ['下载管理', '正在下载', 'downloading'],

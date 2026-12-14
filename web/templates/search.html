@@ -124,6 +124,7 @@
   }
 
   .search-result-torrent-description {
+    overflow-wrap: anywhere;
     font-size: 0.75rem;
     font-weight: 400;
     line-height: 1.35;
@@ -214,11 +215,12 @@
   {{ OOPS.empty('没有搜索历史', '提交搜索后会显示在这里。') }}
   {% endif %}
 {% elif Count > 0 and Results|length > 0 %}
-  <div class="page-body search-results-page">
+  <div class="page-body search-results-page" data-resource-list>
     <div class="container-xl">
       {% for Title, Item in Results.items() %}
         {% if loop.first %}
         <div class="d-flex flex-wrap gap-2 mb-3">
+          <resource-titles class="me-auto"></resource-titles>
           <a href="javascript:navmenu('search?page={{ HistoryPage }}')" class="btn">
             返回搜索历史
           </a>
@@ -349,6 +351,8 @@
                             {% for unique_key, unique in group.group_torrents.items() %}
                               {% for torrent in unique.torrent_list %}
                                 <div class="list-group-item p-1 search_results_torrent search-result-torrent"
+                                  data-torrent-id="{{ torrent.id }}" data-search-id="{{ torrent.search_id or '' }}"
+                                  data-release="{{ torrent.torrent_name }}"
                                   data-site="{{ torrent.site }}"
                                   data-free="{{ torrent.uploadvalue|string + ' ' + torrent.downloadvalue|string }}"
                                   data-video="{{ torrent.video_encode }}"
@@ -367,8 +371,16 @@
                                         </span>
                                       </a>
                                     </div>
-                                    <div class="col">
-                                      <a class="search-result-torrent-title" href='javascript:show_download_modal("{{ torrent.id }}","【{{ torrent.site }}】{{ torrent.torrent_name }}","{{ torrent.site }}", undefined, undefined, "{{ torrent.search_id or '' }}")'>{{ torrent.torrent_name }}</a>
+                                    <div class="col" style="min-width: 0">
+                                      <a class="search-result-torrent-title" href="#" onclick="open_search_download(this); return false">
+                                        <span data-title="release">{{ torrent.torrent_name }}</span>
+                                        <span data-title="specs">{{ torrent.spec_title }}</span>
+                                      </a>
+                                      {% if torrent.spec_title != torrent.torrent_name %}
+                                      <details data-title="specs" class="text-muted small">
+                                        <summary>完整发布名</summary>{{ torrent.torrent_name }}
+                                      </details>
+                                      {% endif %}
                                       <div class="search-result-torrent-description text-muted">
                                         {{ torrent.description or '' }}
                                       </div>
@@ -405,7 +417,7 @@
                                       </div>
                                     </div>
                                     <div class="col-auto ms-2 d-none d-md-inline-block">
-                                      <a href='javascript:show_download_modal("{{ torrent.id }}","【{{ torrent.site }}】{{ torrent.torrent_name }}","{{ torrent.site }}", undefined, undefined, "{{ torrent.search_id or '' }}")' class="link-secondary" title="下载">
+                                      <a href="#" onclick="open_search_download(this); return false" class="link-secondary" title="下载">
                                         {{ SVG.download() }}
                                       </a>
                                     </div>
@@ -477,6 +489,19 @@
 {% endfor %}
 
 <script type="text/javascript">
+
+  function open_search_download(element) {
+    const {torrentId, searchId, site, release} = element.closest("[data-torrent-id]").dataset;
+    show_download_modal(torrentId, "【" + site + "】" + release, site, undefined, undefined, searchId);
+  }
+
+  {% if SearchId and PickId %}
+  // Only open the confirmation for a row returned by this account's search.
+  (function () {
+    const target = document.querySelector('[data-torrent-id="{{ PickId }}"]');
+    if (target) open_search_download(target);
+  })();
+  {% endif %}
 
   function filter_medias(input, key) {
     const controls = input.closest("[data-search-filter-for]");

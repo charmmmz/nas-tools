@@ -28,7 +28,8 @@ FOLLOW = "订阅管理"
 DOWNLOAD = "下载管理"
 ORGANIZE = "媒体整理"
 SEARCH = "资源搜索"
-PAGE_PERMISSIONS = {DISCOVER, LIBRARY, FOLLOW, DOWNLOAD, ORGANIZE}
+PAGE_PERMISSIONS = {DISCOVER, LIBRARY, FOLLOW, DOWNLOAD, ORGANIZE, SEARCH}
+TITLE_DEFAULTS = {"desktop": "release", "mobile": "specs"}
 LIBRARY_TYPES = {
     "movie": ["Movie", "movie"],
     "series": ["Series", "series", "show"],
@@ -183,6 +184,85 @@ def hide():
 @access(DISCOVER)
 def undo():
     return result(WebAction.undo_for_you_feedback({"undo_token": request.json.get("token")}))
+
+
+@ui.route("/api/web/resource-titles", methods=["GET", "POST"])
+@access(SEARCH)
+def resource_titles():
+    owner = account_key()
+    if not owner:
+        return {"msg": "请重新登录"}, 401
+    db = DbHelper()
+    if request.method == "GET":
+        return {**TITLE_DEFAULTS, **db.resource_titles(owner)}
+    layout, mode = request.json.get("layout"), request.json.get("mode")
+    if (set(request.json) != {"layout", "mode"} or not isinstance(layout, str)
+            or layout not in TITLE_DEFAULTS or mode not in ("release", "specs")):
+        return {"msg": "无效的标题显示设置"}, 400
+    if not db.set_resource_title(owner, layout, mode):
+        return {"msg": "标题设置保存失败"}, 503
+    return {"layout": layout, "mode": mode}
+
+
+@ui.route("/api/web/searches", methods=["GET", "POST"])
+@access(SEARCH)
+def searches():
+    if not account_key():
+        return {"msg": "请重新登录"}, 401
+    if request.method == "POST":
+        name, media_id, kind = (request.json.get(key) for key in ("title", "id", "type"))
+        if (not isinstance(name, str) or not 0 < len(name.strip()) <= 250
+                or not isinstance(media_id, str) or not re.fullmatch(r"(DB:)?[1-9]\d{0,15}", media_id)
+                or kind not in ("MOV", "TV")):
+            return {"msg": "影片信息不完整"}, 400
+        task = WebAction().action("search", {
+            "async": True, "search_word": name.strip(), "tmdbid": media_id, "media_type": kind,
+        })
+        if task["code"] != 0:
+            return {"msg": "暂时无法开始搜索"}, 503
+        return {"search_id": task["search_id"]}
+    data = WebAction().get_search_history({"page": request.args.get("page", 1, type=int)})
+    fields = ("search_id", "title", "search_time", "torrent_count", "site_count")
+    return {"page": data["page"], "pages": data["pages"],
+            "items": [{key: row[key] for key in fields} for row in data["result"]]}
+
+
+@ui.get("/api/web/searches/<search_id>")
+@access(SEARCH)
+def search_results(search_id):
+    if not account_key():
+        return {"msg": "请重新登录"}, 401
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", search_id):
+        return {"msg": "搜索标识无效"}, 400
+    action = WebAction()
+    params = {"search_id": search_id}
+    state = action.action("search_state", params)
+    if state.get("state") == "running":
+        return {"running": True, "title": state.get("keyword"), "items": []}
+    results = action.get_search_result(params, check_library=False)["result"]
+    # Keep download URLs, tracker credentials and search parameters on the server.
+    fields = ("id", "site", "torrent_name", "spec_title", "respix", "size", "seeders",
+              "video_encode", "reseffect", "audio_tags", "downloadvalue")
+    rows = []
+    for title, media in results.items():
+        for episode, groups in media["torrent_dict"]:
+            for group in groups.values():
+                for version in group["group_torrents"].values():
+                    for torrent in version["torrent_list"]:
+                        row = {key: torrent[key] for key in fields}
+                        row["media"] = title if len(results) > 1 else ""
+                        row["episode"] = episode if episode not in ("MOV", "TV") else ""
+                        rows.append(row)
+    first = next(iter(results.values()), {})
+    single = len(results) == 1
+    keyword = state.get("keyword") or first.get("search_meta", {}).get("search_word")
+    return {
+        "running": False, "items": rows,
+        "title": first.get("title") if single else keyword,
+        "year": first.get("year") if single else None,
+        "backdrop": first.get("backdrop") if single else None,
+        "failed": not rows and state.get("retcode") == -1,
+    }
 
 
 @ui.get("/api/web/suggestions")

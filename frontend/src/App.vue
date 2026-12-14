@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   Search,
   Sun,
@@ -14,8 +14,19 @@ import {
   Check,
   RotateCcw,
 } from '@lucide/vue'
-import { allowed, classic, detailLink, facts, playLink, serverName, subtitle, title, type Film } from './api'
-import { pages, shortcuts } from './pages'
+import {
+  allowed,
+  classic,
+  detailLink,
+  facts,
+  playLink,
+  request,
+  serverName,
+  subtitle,
+  title,
+  type Film,
+} from './api'
+import { pages, resourceHistory, shortcuts } from './pages'
 import { useUnknownCount } from './data'
 import { useFeedback } from './feedback'
 import Art from './Art.vue'
@@ -23,6 +34,9 @@ import Palette from './Palette.vue'
 import Viewing from './Viewing.vue'
 
 const route = useRoute()
+const router = useRouter()
+const searching = ref(false)
+const searchError = ref('')
 const nav = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
 const mode = ref(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
@@ -30,6 +44,9 @@ const { data: unknown } = useUnknownCount()
 const { notice, undoToken, pending, hide, undo } = useFeedback()
 const panel = ref<'settings' | 'search' | 'detail'>()
 const selected = ref<Film>()
+const canSearch = computed(
+  () => resourceHistory.visible && /^(DB:)?[1-9]\d{0,15}$/.test(String(selected.value?.tmdbid)),
+)
 const origin = ref('')
 const context = ref<Film>()
 const active = computed(() => route.path)
@@ -37,7 +54,11 @@ const observer = new ResizeObserver(positionPill)
 function positionPill() {
   const el = nav.value
   const current = el?.querySelector<HTMLElement>('[aria-current="page"]')
-  if (!el || !current) return
+  if (!el) return
+  if (!current) {
+    el.style.setProperty('--pill-width', '0px')
+    return
+  }
   el.style.setProperty('--pill-x', current.offsetLeft + 'px')
   el.style.setProperty('--pill-width', current.offsetWidth + 'px')
 }
@@ -56,9 +77,29 @@ function show(type: 'settings' | 'search' | 'detail') {
   })
 }
 function openFilm(film: Film, section = '') {
+  searchError.value = ''
   selected.value = film
   origin.value = section
   show('detail')
+}
+async function findResources(film: Film) {
+  if (searching.value) return
+  searching.value = true
+  searchError.value = ''
+  try {
+    const { search_id } = await request<{ search_id: string }>('searches', undefined, {
+      title: title(film),
+      id: String(film.tmdbid),
+      type: film.type || 'MOV',
+    })
+    if (panel.value === 'detail' && selected.value === film) {
+      await router.push('/resources/' + search_id)
+    }
+  } catch (error) {
+    if (selected.value === film) searchError.value = (error as Error).message
+  } finally {
+    searching.value = false
+  }
 }
 function close() {
   dialog.value?.close()
@@ -180,6 +221,9 @@ onUnmounted(() => {
           </div>
           <p v-if="selected.overview">{{ selected.overview }}</p>
           <div class="actions">
+            <button v-if="canSearch" class="primary" :disabled="searching" @click="findResources(selected)">
+              <Search />{{ searching ? '正在提交…' : '查找资源' }}
+            </button>
             <a
               v-if="playLink(selected)"
               class="primary"
@@ -192,6 +236,7 @@ onUnmounted(() => {
               >完整资料 <ArrowUpRight
             /></a>
           </div>
+          <p role="alert" v-if="searchError">{{ searchError }}</p>
           <button v-if="origin && allowed('探索')" class="spec" :disabled="pending" @click="dismissFilm">
             <ThumbsDown /> 不感兴趣
           </button>
@@ -202,6 +247,9 @@ onUnmounted(() => {
         <div class="kicker">NAStool</div>
         <h2>管理与设置</h2>
         <Viewing />
+        <RouterLink v-if="resourceHistory.visible" class="spec" :to="resourceHistory.path" @click="close">
+          搜索历史<ChevronRight />
+        </RouterLink>
         <p>管理工具沿用原版页面。</p>
         <a v-for="[, name, path] in shortcuts" :key="path" :href="classic(path)" class="spec"
           >{{ name }}<ChevronRight
