@@ -8,7 +8,9 @@
 
 | 项目 | 值 |
 | --- | --- |
+| App Store Connect | [NASTool Companion](https://appstoreconnect.apple.com/apps/6847016643/distribution/info)（Apple ID `6847016643`） |
 | App Bundle ID | `com.charm.nastool.mobile` |
+| SKU | `com.charm.nastool.mobile` |
 | Widget Bundle ID | `com.charm.nastool.mobile.widgets` |
 | App 版本 | `0.1.0` |
 | 首个构建号 | `1` |
@@ -51,8 +53,8 @@ App 与 Widget 的签名来自同一 Team，并确认分发归档的 `aps-enviro
 
 1. 在 Apple Developer 中确认 App ID `com.charm.nastool.mobile` 已启用 Push
    Notifications，并为 Widget ID `com.charm.nastool.mobile.widgets` 建立对应标识。
-2. 在 App Store Connect 创建 iOS App 记录，选择已有的 App Bundle ID。Bundle ID
-   在首次上传后不可更换。
+2. 在 App Store Connect 选择已有的 `NASTool Companion` 记录，核对主 App 的
+   Bundle ID。该记录于 2026-12-14 创建，主要语言为简体中文，采用受限访问。
 3. 使用 Xcode Organizer 的 Distribute App → App Store Connect → Upload 上传归档。
    首次上传前不要手工把工程里的 `aps-environment` 改为 `production`；Xcode 会根据
    分发描述文件写入生产环境 entitlement。
@@ -98,8 +100,8 @@ Feedback Email、审核联系人电话和临时账号必须在 App Store Connect
   并包含 TestFlight 所需的 `beta-reports-active`。
 - 导出的 IPA 包含有效的 `PrivacyInfo.xcprivacy`，深度代码签名校验通过。
 
-尚未完成的是 App Store Connect 建档、在线 Validate/Upload、元数据填写，以及真实
-TestFlight 安装后的登录、推送和 Live Activity 验证。
+本次本地验证未包含在线 Validate/Upload、元数据填写，以及真实 TestFlight 安装后的
+登录、推送和 Live Activity 验证。
 
 ## 隐私与合规
 
