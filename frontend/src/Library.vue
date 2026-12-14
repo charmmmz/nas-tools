@@ -1,85 +1,667 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { Grid2X2, List, ChevronRight, ArrowLeft, ArrowRight, Search } from '@lucide/vue'
-import { type Film, type Library, request, title } from './api'
-import Poster from './Poster.vue'
+import { computed, ref, reactive, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import {
+  Grid2X2,
+  List,
+  ChevronDown,
+  ArrowLeft,
+  ArrowRight,
+  Search,
+  Shapes,
+  RefreshCw,
+  SlidersHorizontal,
+  ArrowDownWideNarrow,
+  ListFilter,
+  BookmarkPlus,
+  FolderOpen,
+  PanelsTopLeft,
+  X,
+  Check,
+  Layers,
+  Sparkles,
+} from '@lucide/vue'
+import { allowed, request, title, type Film } from './api'
+import {
+  types,
+  sorts,
+  effects,
+  fileChoices,
+  formats,
+  filterCount,
+  emptyFilters,
+  pick,
+  subset,
+  order,
+  canIdentify,
+  guideMarks,
+  type Shelf,
+  type ShelfItem,
+  type Choice,
+  type Kind,
+  type Filters,
+} from './library'
+import LibraryTile from './LibraryTile.vue'
+import LibraryDetail from './LibraryDetail.vue'
+import LibraryDialog from './LibraryDialog.vue'
+import LibrarySubscription from './LibrarySubscription.vue'
+import FormatMark from './FormatMark.vue'
 import Notice from './Notice.vue'
+import './library.css'
 
-defineEmits<{ details: [film: Film] }>()
-const types = { all: '全部', movie: '电影', series: '剧集' }
-const kind = ref('all'),
-  input = ref(''),
-  keyword = ref(''),
-  page = ref(1),
-  grid = ref(true)
-let timer: number
-watch(input, (v) => {
-  clearTimeout(timer)
-  timer = window.setTimeout(() => {
-    keyword.value = v.trim()
-    page.value = 1
-  }, 240)
+const emit = defineEmits<{ details: [film: Film]; select: [film: Film | undefined] }>()
+const client = useQueryClient(),
+  route = useRoute(),
+  router = useRouter()
+const media = matchMedia('(max-width:800px)')
+const mobile = ref(media.matches)
+const area = ref<HTMLElement>(),
+  rail = ref<HTMLElement>(),
+  field = ref<HTMLInputElement>()
+const settingsKey =
+  'nastool-library:' + document.querySelector<HTMLScriptElement>('script[data-version]')?.dataset.version
+const display = reactive({ list: false, tags: true, copies: true, motion: true, density: '标准' })
+try {
+  const saved = JSON.parse(sessionStorage.getItem(settingsKey) || '{}')
+  for (const k of ['list', 'tags', 'copies', 'motion'] as const)
+    if (typeof saved[k] === 'boolean') display[k] = saved[k]
+  if (['标准', '宽松', '紧凑'].includes(saved.density)) display.density = saved.density
+} catch {}
+watch(display, () => {
+  try {
+    sessionStorage.setItem(settingsKey, JSON.stringify(display))
+  } catch {}
 })
-onUnmounted(() => clearTimeout(timer))
-function selectKind(id: string) {
-  kind.value = id
-  page.value = 1
+const defaults = {
+  kind: 'all' as Kind,
+  query: '',
+  sort: 0,
+  page: 1,
+  filters: emptyFilters(),
+  key: '',
+  show: true,
+  files: false,
+  version: -1,
+  offset: 0,
+  part: undefined as Pick<Choice, 'season' | 'episode'> | undefined,
 }
-function move(n: number) {
-  page.value = n
+const ui = reactive({ ...defaults, ...client.getQueryData<typeof defaults>(['library-view']) })
+const { data, error, isLoading, refetch } = useQuery({
+  queryKey: ['library', 'shelf'],
+  queryFn: ({ signal }) => request<Shelf>('library/shelf', signal),
+  staleTime: 30000,
+  refetchOnWindowFocus: true,
+})
+const items = computed(() => data.value?.items || [])
+const matching = computed(() => subset(items.value, ui.query, ui.filters))
+const results = computed(() => order(matching.value, ui.kind, ui.sort))
+const count = (kind: Kind) =>
+  kind === 'all' ? matching.value.length : matching.value.filter((f) => f.type === kind).length
+const pageSize = 30
+const pages = computed(() => Math.max(1, Math.ceil(results.value.length / pageSize)))
+const visible = computed(() => results.value.slice((ui.page - 1) * pageSize, ui.page * pageSize))
+const phoneDetail = computed(() => mobile.value && typeof route.query.item === 'string')
+const selected = computed(() =>
+  phoneDetail.value
+    ? items.value.find((f) => f.key === route.query.item)
+    : visible.value.find((f) => f.key === ui.key) || visible.value[0],
+)
+const showing = computed(() => !!selected.value && (mobile.value ? phoneDetail.value : ui.show))
+const one = computed(() => mobile.value && showing.value)
+const live = ref<Choice>()
+const choice = (item: ShelfItem) =>
+  item.key === selected.value?.key && live.value ? live.value : pick(item, ui.filters)
+const activeMarks = computed(() =>
+  guideMarks(showing.value && selected.value ? choice(selected.value) : undefined),
+)
+const epoch = ref(0)
+function resetPick() {
+  live.value = undefined
+  ui.version = -1
+  ui.files = false
+  ui.part = undefined
+  epoch.value++
+}
+watch(
+  () => selected.value?.key,
+  (key, old) => {
+    if (old !== undefined && key !== old) resetPick()
+  },
+  { flush: 'sync' },
+)
+watch([selected, showing], () => emit('select', showing.value ? selected.value : undefined), {
+  immediate: true,
+})
+watch(pages, (n) => {
+  if (ui.page > n) ui.page = n
+})
+watch(
+  () => [ui.query, ui.kind, ui.sort, ui.filters],
+  () => {
+    ui.page = 1
+    resetPick()
+  },
+)
+function edition(value: Choice | undefined, index: number) {
+  live.value = value
+  ui.version = index
+  if (value) ui.part = { season: value.season, episode: value.episode }
+}
+function move(page: number) {
+  ui.page = page
   window.scrollTo({ top: 0 })
 }
-const params = computed(() =>
-  new URLSearchParams({ type: kind.value, q: keyword.value, page: String(page.value) }).toString(),
+const popup = ref<'筛选' | '排序' | '显示设置' | '影音规格图例' | '同步片库' | '快捷操作' | '订阅条件'>()
+const anchor = ref<{ x: number; y: number }>()
+const target = ref<ShelfItem>()
+const subSeason = ref(0)
+const draft = ref<Filters>(emptyFilters())
+const draftTotal = computed(
+  () =>
+    subset(items.value, ui.query, draft.value).filter((f) => ui.kind === 'all' || ui.kind === f.type).length,
 )
-const { data, error, isFetching, refetch } = useQuery({
-  queryKey: ['library', params],
-  queryFn: ({ signal }) => request<Library>('library?' + params.value, signal),
+const filtersActive = computed(() => filterCount(ui.filters))
+function filters() {
+  draft.value = { ...ui.filters }
+  popup.value = '筛选'
+}
+function apply() {
+  ui.filters = { ...draft.value }
+  popup.value = undefined
+}
+function quick(f: ShelfItem, el: HTMLElement, x: number, y: number) {
+  el.focus({ preventScroll: true })
+  target.value = f
+  anchor.value = { x, y }
+  popup.value = '快捷操作'
+}
+function subscribe(f: ShelfItem, season: number) {
+  target.value = f
+  subSeason.value = season
+  popup.value = '订阅条件'
+}
+function returnToItem() {
+  const el = area.value?.querySelector<HTMLButtonElement>('[data-film="' + selected.value?.key + '"]')
+  el?.focus({ preventScroll: true })
+}
+function open(f: ShelfItem, files = false) {
+  ui.key = f.key
+  ui.files = files
+  ui.show = true
+  popup.value = undefined
+  if (mobile.value && !phoneDetail.value) {
+    ui.offset = window.scrollY
+    router.push({ path: '/library', query: { item: f.key }, state: { fromShelf: true } })
+  } else if (files) {
+    nextTick(() => rail.value?.querySelector<HTMLElement>('.lib-path')?.scrollIntoView({ block: 'nearest' }))
+  }
+}
+function close() {
+  if (mobile.value) {
+    if (history.state?.fromShelf) router.back()
+    else router.replace('/library')
+  } else {
+    ui.show = false
+    nextTick(returnToItem)
+  }
+}
+watch(one, (now, was) => {
+  if (now)
+    nextTick(() => area.value?.querySelector<HTMLElement>('.lib-return')?.focus({ preventScroll: true }))
+  else if (was && mobile.value)
+    nextTick(() => {
+      window.scrollTo({ top: ui.offset })
+      returnToItem()
+    })
 })
+function resize() {
+  if (!media.matches && phoneDetail.value) {
+    ui.key = selected.value?.key || ''
+    ui.show = true
+    router.replace('/library')
+  }
+  mobile.value = media.matches
+}
+function focusSearch() {
+  if (one.value) close()
+  else field.value?.focus()
+}
+function keys(e: KeyboardEvent) {
+  if (e.defaultPrevented || e.isComposing || popup.value || document.querySelector('dialog[open]')) return
+  if (e.key === 'Escape') {
+    if (e.target === field.value) {
+      if (ui.query) ui.query = ''
+      else field.value.blur()
+    } else if (showing.value) close()
+    else return
+    e.preventDefault()
+    return
+  }
+  if ((e.target as HTMLElement).closest('input,select,textarea,[contenteditable]')) return
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault()
+    focusSearch()
+    return
+  }
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-film]')
+  const list = el?.parentElement?.parentElement
+  if (!list || !el) return
+  const columns = display.list ? 1 : getComputedStyle(list).gridTemplateColumns.split(' ').length
+  const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }
+  if (!step[e.key]) return
+  const index = visible.value.findIndex((f) => f.key === el.dataset.film) + step[e.key]
+  const next = visible.value[index]
+  if (!next) return
+  e.preventDefault()
+  if (!mobile.value) open(next)
+  nextTick(() => list.querySelectorAll<HTMLButtonElement>('[data-film]')[index]?.focus())
+}
+function switchView(list: boolean) {
+  if (display.list === list) return
+  const at = Array.from(area.value?.querySelectorAll<HTMLElement>('[data-film]') || []).find(
+    (el) => el.getBoundingClientRect().bottom > 110,
+  )
+  const before = at?.getBoundingClientRect().top
+  display.list = list
+  if (at && before != null && window.scrollY > 100)
+    nextTick(() => window.scrollBy(0, at.getBoundingClientRect().top - before))
+}
+function clearQuery() {
+  ui.query = ''
+  field.value?.focus()
+}
+function clearAll() {
+  ui.filters = emptyFilters()
+  ui.kind = 'all'
+  ui.query = ''
+}
+function sortBy(i: number) {
+  ui.sort = i
+  popup.value = undefined
+}
+function checkSync() {
+  syncError.value = ''
+  sync.refetch()
+}
+let disposed = false,
+  timer = 0
+onMounted(() => {
+  media.addEventListener('change', resize)
+  document.addEventListener('keydown', keys)
+})
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(timer)
+  media.removeEventListener('change', resize)
+  document.removeEventListener('keydown', keys)
+  client.setQueryData(['library-view'], {
+    ...ui,
+    part: ui.part ? { ...ui.part } : undefined,
+    filters: { ...ui.filters },
+  })
+})
+const busy = ref(false),
+  message = ref('')
+function announce(text: string) {
+  message.value = text
+  window.clearTimeout(timer)
+  timer = window.setTimeout(() => (message.value = ''), 4200)
+}
+async function find(f: ShelfItem, season = 0, episode = 0) {
+  if (busy.value || !allowed('资源搜索') || !canIdentify(f)) return
+  busy.value = true
+  popup.value = undefined
+  try {
+    const res = await request<{ search_id: string }>('searches', undefined, {
+      id: String(f.tmdbid),
+      title: title(f),
+      type: f.type,
+      ...(season ? { season, episode: episode || undefined } : {}),
+    })
+    if (!disposed) await router.push('/resources/' + res.search_id)
+  } catch (e) {
+    if (!disposed) announce((e as Error).message)
+  } finally {
+    busy.value = false
+  }
+}
+
+type Sync = { state: 'running' | 'done' | 'idle' | 'failed'; time?: string; percent: number }
+const starting = ref(false),
+  syncError = ref(''),
+  submitted = ref(false)
+const sync = useQuery({
+  queryKey: ['library-sync'],
+  queryFn: ({ signal }) => request<Sync>('library/sync', signal),
+  staleTime: 0,
+  refetchOnWindowFocus: true,
+  refetchInterval: (q) => (q.state.data?.state === 'running' && !q.state.error ? 1300 : false),
+})
+const status = sync.data
+const syncing = computed(() => starting.value || status.value?.state === 'running')
+watch(status, (value, old) => {
+  if (!value || value.state === 'running') return
+  if (submitted.value || old?.state === 'running' || (old && value.time !== old.time)) {
+    submitted.value = false
+    if (value.state === 'done') {
+      resetPick()
+      for (const k of ['library', 'film-library', 'films', 'discover', 'activity'])
+        client.invalidateQueries({ queryKey: [k] })
+      if (!popup.value) announce('片库已同步')
+    } else if (value.state === 'failed' && !popup.value) announce('同步失败，保留上次馆藏')
+  }
+})
+async function startSync() {
+  if (syncing.value) return
+  starting.value = true
+  syncError.value = ''
+  try {
+    await request('library/sync', undefined, {})
+    submitted.value = true
+    const res = await sync.refetch()
+    if (res.data?.state === 'done' && submitted.value) await refetch()
+  } catch (e) {
+    syncError.value = (e as Error).message
+  } finally {
+    starting.value = false
+  }
+}
+const panelTitle = computed(() =>
+  popup.value === '快捷操作' && target.value ? title(target.value) : popup.value || '',
+)
+const options = [
+  { key: 'tags', name: '影音规格图标', icon: Shapes },
+  { key: 'copies', name: '多版本标记', icon: Layers },
+  { key: 'motion', name: '交互动效', icon: Sparkles },
+] as const
 </script>
 <template>
-  <section class="inner">
-    <div class="kicker">同步馆藏 <span></span> {{ data?.server }} {{ data?.total ?? '' }}</div>
-    <h1>片库</h1>
-    <div class="bar">
-      <div class="tabs">
-        <button v-for="(name, id) in types" :key="id" :aria-pressed="kind === id" @click="selectKind(id)">
-          {{ name }}
-        </button>
+  <section
+    ref="area"
+    class="lib"
+    :class="{ 'lib-reduce': !display.motion, 'lib-single': one }"
+    :data-density="display.density"
+  >
+    <Teleport to="#library-tools">
+      <button
+        class="small lib-tool"
+        title="影音规格图例"
+        aria-label="影音规格图例"
+        @click="popup = '影音规格图例'"
+      >
+        <Shapes />
+      </button>
+      <button class="small lib-tool" title="显示设置" aria-label="显示设置" @click="popup = '显示设置'">
+        <SlidersHorizontal />
+      </button>
+    </Teleport>
+    <button v-if="one" class="lib-return" @click="close"><ArrowLeft />片库</button>
+    <template v-else>
+      <div class="lib-head lib-flex">
+        <h1>片库</h1>
+        <div class="lib-types lib-flex" role="group" aria-label="片库分类">
+          <button
+            v-for="(name, k) in types"
+            :key="k"
+            :aria-label="name"
+            :aria-pressed="ui.kind === k"
+            @click="ui.kind = k"
+          >
+            {{ name }}<small v-if="data">{{ count(k) }}</small>
+          </button>
+        </div>
+        <div class="lib-flex lib-sync">
+          <small
+            >{{ data?.server
+            }}<template v-if="data">
+              · {{ syncing ? (status?.percent || 0) + '%' : data.items.length + ' 部' }}</template
+            ></small
+          >
+          <button class="lib-icon" title="同步片库" aria-label="同步片库" @click="popup = '同步片库'">
+            <RefreshCw :class="{ 'lib-spinning': syncing }" />
+          </button>
+        </div>
       </div>
-      <label class="library-filter"
-        ><Search /><input type="search" v-model="input" placeholder="搜索片库" maxlength="120"
-      /></label>
-      <button class="small" :aria-label="grid ? '列表视图' : '海报视图'" @click="grid = !grid">
-        <List v-if="grid" /><Grid2X2 v-else />
+      <div class="lib-bar lib-flex">
+        <div class="lib-input lib-flex">
+          <Search /><input
+            v-model="ui.query"
+            ref="field"
+            :placeholder="mobile ? '搜索' : '在片库中搜索'"
+            aria-label="搜索片名"
+            maxlength="120"
+          />
+          <button v-if="ui.query" class="lib-icon" aria-label="清空搜索" @click="clearQuery">
+            <X />
+          </button>
+        </div>
+        <button aria-label="筛选" class="lib-filter" :class="{ applied: filtersActive }" @click="filters">
+          <ListFilter /><span v-if="!mobile">筛选</span><b v-if="filtersActive">{{ filtersActive }}</b>
+        </button>
+        <button aria-label="排序" class="lib-filter" @click="popup = '排序'">
+          <ArrowDownWideNarrow /><template v-if="!mobile">{{ sorts[ui.sort] }}<ChevronDown /></template>
+        </button>
+        <div class="lib-toggle lib-flex" role="group" aria-label="浏览方式">
+          <button aria-label="海报墙" :aria-pressed="!display.list" @click="switchView(false)">
+            <Grid2X2 />
+          </button>
+          <button aria-label="列表" :aria-pressed="display.list" @click="switchView(true)"><List /></button>
+        </div>
+      </div>
+      <button v-if="data?.needsIndex" class="lib-hint lib-index" @click="popup = '同步片库'">
+        <RefreshCw />{{ syncing ? '正在同步片库…' : '部分影音规格待补全，点此同步' }}
       </button>
+    </template>
+    <div class="lib-body" :class="{ 'lib-split': showing && !mobile }">
+      <div v-if="!one" class="lib-browser">
+        <div v-if="isLoading" class="lib-wall" role="status" aria-label="正在加载片库">
+          <div class="lib-skeleton lib-skeleton-poster" v-for="i in 6" :key="i"></div>
+        </div>
+        <Notice v-else-if="error" :error="error" @retry="refetch()" />
+        <div v-else-if="!visible.length" class="lib-empty">
+          <p>{{ items.length ? '没有符合条件的作品' : '暂无同步条目' }}</p>
+          <button v-if="items.length" @click="clearAll">清除筛选</button>
+          <button v-else @click="popup = '同步片库'">同步片库</button>
+        </div>
+        <template v-else>
+          <div :class="display.list ? 'lib-list' : 'lib-wall'" :data-view="display.list ? 'list' : 'wall'">
+            <LibraryTile
+              v-for="item in visible"
+              :key="item.key"
+              :film="item"
+              :choice="choice(item)"
+              :list="display.list"
+              :copies="display.copies"
+              :show-tags="display.tags"
+              :selected="showing && item.key === selected?.key"
+              @select="open(item)"
+              @more="(el, x, y) => quick(item, el, x, y)"
+            />
+          </div>
+          <div v-if="pages > 1" class="pager">
+            <button class="small" :disabled="ui.page <= 1" aria-label="上一页" @click="move(ui.page - 1)">
+              <ArrowLeft />
+            </button>
+            {{ ui.page }} / {{ pages }}
+            <button class="small" :disabled="ui.page >= pages" aria-label="下一页" @click="move(ui.page + 1)">
+              <ArrowRight />
+            </button>
+          </div>
+        </template>
+      </div>
+      <aside v-if="showing && selected" ref="rail" class="lib-railbox">
+        <LibraryDetail
+          :key="selected.key + ':' + epoch"
+          :item="selected"
+          :filters="ui.filters"
+          :mobile="mobile"
+          :busy="busy"
+          v-model:files="ui.files"
+          :version="ui.version"
+          :start="live"
+          :part="ui.part"
+          @close="close"
+          @overview="emit('details', selected)"
+          @more="(e) => quick(selected!, e.currentTarget as HTMLElement, e.clientX, e.clientY)"
+          @subscribe="(n) => subscribe(selected!, n)"
+          @find="(s, e) => find(selected!, s, e)"
+          @guide="popup = '影音规格图例'"
+          @change="edition"
+        />
+      </aside>
     </div>
-    <Notice
-      v-if="!data?.items.length"
-      :busy="isFetching"
-      :error="error"
-      :empty="keyword ? '没有找到匹配的影片' : '暂无同步条目'"
-      @retry="refetch()"
-    />
-    <div v-else :class="grid ? 'shelf' : 'rows'">
-      <button v-for="item in data.items" :key="item.key" class="tile" @click="$emit('details', item)">
-        <span class="cover"><Poster :src="item.image" /></span>
-        <span
-          ><strong>{{ title(item) }}</strong
-          ><small>{{ [item.year, item.reason].filter(Boolean).join(' · ') }}</small></span
+    <div v-if="message" class="toast" role="status">{{ message }}</div>
+    <LibraryDialog
+      v-if="popup"
+      :key="popup"
+      :title="panelTitle"
+      :motion="display.motion"
+      :anchor="popup === '快捷操作' ? anchor : undefined"
+      :class="{ 'lib-guide': popup === '影音规格图例' }"
+      @close="popup = undefined"
+    >
+      <template v-if="popup === '快捷操作' && target">
+        <button class="lib-action" @click="open(target)"><PanelsTopLeft />查看详情</button>
+        <button class="lib-action" @click="open(target, true)"><FolderOpen />查看文件</button>
+        <button
+          class="lib-action"
+          v-if="allowed('资源搜索') && canIdentify(target)"
+          :disabled="busy"
+          @click="find(target, choice(target)?.season)"
         >
-        <ChevronRight v-if="!grid" />
-      </button>
-    </div>
-    <div v-if="data && (data.pages > 1 || page > 1)" class="pager">
-      <button class="small" :disabled="page <= 1" aria-label="上一页" @click="move(page - 1)">
-        <ArrowLeft />
-      </button>
-      {{ page }} / {{ data.pages }}
-      <button class="small" :disabled="page >= data.pages" aria-label="下一页" @click="move(page + 1)">
-        <ArrowRight />
-      </button>
-    </div>
+          <Search />找资源
+        </button>
+        <button
+          class="lib-action"
+          v-if="allowed('订阅管理') && canIdentify(target)"
+          @click="subscribe(target, target.type === 'TV' ? choice(target)?.season || 1 : 0)"
+        >
+          <BookmarkPlus />{{ allowed('资源搜索') ? '订阅' : '订阅条件' }}
+        </button>
+      </template>
+      <template v-if="popup === '显示设置'">
+        <small>海报间距</small>
+        <div class="lib-options">
+          <button
+            v-for="v in ['宽松', '标准', '紧凑']"
+            :key="v"
+            :aria-pressed="v === display.density"
+            @click="display.density = v"
+          >
+            {{ v }}
+          </button>
+        </div>
+        <button
+          class="lib-action"
+          v-for="o of options"
+          :key="o.key"
+          :aria-pressed="display[o.key]"
+          @click="display[o.key] = !display[o.key]"
+        >
+          <component :is="o.icon" />{{ o.name }}<small>{{ display[o.key] ? '开启' : '关闭' }}</small
+          ><Check v-if="display[o.key]" />
+        </button>
+      </template>
+      <template v-if="popup === '排序'">
+        <button
+          class="lib-action"
+          v-for="(name, i) in sorts"
+          :key="i"
+          :aria-pressed="ui.sort === i"
+          @click="sortBy(i)"
+        >
+          {{ name }}<small></small><Check v-if="ui.sort === i" />
+        </button>
+      </template>
+      <template v-if="popup === '筛选'">
+        <small>分辨率</small>
+        <div class="lib-options">
+          <button
+            v-for="v in ['4K', '1080p']"
+            :key="v"
+            :aria-pressed="draft.resolution === v"
+            @click="draft.resolution = draft.resolution === v ? '' : v"
+          >
+            {{ v }}
+          </button>
+        </div>
+        <small>动态范围</small>
+        <div class="lib-options">
+          <button
+            v-for="(name, k) in effects"
+            :key="k"
+            :aria-pressed="draft.effect === k"
+            @click="draft.effect = draft.effect === k ? '' : k"
+          >
+            {{ name }}
+          </button>
+        </div>
+        <small>文件</small>
+        <div class="lib-options">
+          <button :aria-pressed="draft.copies" @click="draft.copies = !draft.copies">多版本</button>
+          <button
+            v-for="(name, k) in fileChoices"
+            :key="k"
+            :aria-pressed="draft.subtitles === k"
+            @click="draft.subtitles = draft.subtitles === k ? '' : k"
+          >
+            {{ name }}
+          </button>
+        </div>
+        <p v-if="draft.subtitles" class="lib-hint">字幕信息不明确的版本不参与筛选。</p>
+        <div class="lib-done lib-flex">
+          <button @click="draft = emptyFilters()">清空</button
+          ><button class="lib-primary" @click="apply">显示 {{ draftTotal }} 部</button>
+        </div>
+      </template>
+      <template v-if="popup === '同步片库'">
+        <p v-if="sync.error.value || syncError" role="alert">
+          {{ syncError || '无法读取同步进度' }}
+          <button @click="checkSync">重新核对</button>
+        </p>
+        <template v-else-if="syncing"
+          ><progress max="100" :value="status?.percent || 0" aria-label="片库同步进度"></progress>
+          <p role="status">正在同步 · {{ status?.percent || 0 }}%</p></template
+        >
+        <template v-else>
+          <p v-if="status?.state === 'failed'" role="alert">同步失败，请检查媒体服务器后重试。</p>
+          <p v-if="status?.time">上次同步 · {{ status.time }}</p>
+          <p>更新共享片库{{ data?.server === 'Plex' ? '' : '和影音规格' }}，不修改媒体文件。</p>
+          <div class="lib-done lib-flex">
+            <button @click="popup = undefined">关闭</button
+            ><button class="lib-primary" @click="startSync"><RefreshCw />开始同步</button>
+          </div>
+        </template>
+      </template>
+      <template v-if="popup === '影音规格图例'">
+        <div class="lib-key">
+          <small>画面</small><small>声音</small>
+          <div
+            v-for="([name, desc], k) in formats"
+            :key="k"
+            :title="name"
+            :class="{ marked: activeMarks.has(k) }"
+          >
+            <FormatMark :name="k" /><small>{{ desc }}</small>
+          </div>
+        </div>
+        <small v-if="activeMarks.size && selected" class="lib-key-title"
+          >{{ title(selected) }} · 当前版本</small
+        >
+      </template>
+      <LibrarySubscription
+        v-if="popup === '订阅条件' && target"
+        :film="target"
+        :season="subSeason"
+        @close="popup = undefined"
+        @done="
+          (msg) => {
+            popup = undefined
+            announce(msg)
+          }
+        "
+      />
+    </LibraryDialog>
   </section>
 </template>

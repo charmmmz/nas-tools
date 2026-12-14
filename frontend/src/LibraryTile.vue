@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount } from 'vue'
+import { Ellipsis, Layers } from '@lucide/vue'
+import { title } from './api'
+import { badges, markName, type Choice, type ShelfItem } from './library'
+import Poster from './Poster.vue'
+import FormatMark from './FormatMark.vue'
+
+const props = defineProps<{
+  film: ShelfItem
+  choice?: Choice
+  selected: boolean
+  list: boolean
+  showTags: boolean
+  copies: boolean
+}>()
+const emit = defineEmits<{ select: []; more: [el: HTMLElement, x: number, y: number] }>()
+const marks = computed(() => (props.showTags ? badges(props.choice) : []))
+const tags = computed(() => marks.value.map(markName).join(' · '))
+const multi = computed(() => props.copies && (props.choice?.count || 0) > 1)
+const secondary = computed(() => {
+  const season = props.choice?.season
+  const parts = [
+    props.film.year,
+    season ? '第 ' + season + ' 季' : props.choice?.resolution || (props.film.type === 'TV' ? '剧集' : ''),
+  ]
+  if (props.list && season && props.film.seasons[season]) parts.push(props.film.seasons[season] + ' 集')
+  if (props.list && multi.value) parts.push(props.choice!.count + ' 个版本')
+  return parts.filter(Boolean).join(' · ')
+})
+let timer = 0,
+  suppress = 0,
+  x = 0,
+  y = 0
+function cancel() {
+  clearTimeout(timer)
+  timer = 0
+}
+function menu(e: MouseEvent | KeyboardEvent) {
+  cancel()
+  const el = e.currentTarget as HTMLElement
+  if (Date.now() < suppress) return
+  const r = el.getBoundingClientRect()
+  const point = e instanceof MouseEvent && e.type === 'contextmenu' && e.clientX
+  emit('more', el, point ? (e as MouseEvent).clientX : r.right, point ? (e as MouseEvent).clientY : r.bottom)
+}
+function hold(e: PointerEvent) {
+  if (e.pointerType === 'mouse' || !e.isPrimary) return
+  cancel()
+  x = e.clientX
+  y = e.clientY
+  const el = e.currentTarget as HTMLElement
+  timer = window.setTimeout(() => {
+    suppress = Date.now() + 650
+    emit('more', el, x, y)
+  }, 460)
+}
+function move(e: PointerEvent) {
+  if (timer && Math.hypot(x - e.clientX, y - e.clientY) > 10) cancel()
+}
+function choose() {
+  if (Date.now() >= suppress) emit('select')
+}
+onBeforeUnmount(cancel)
+</script>
+<template>
+  <article class="lib-item" :class="{ chosen: selected }">
+    <button
+      type="button"
+      class="lib-choose"
+      :data-film="film.key"
+      :aria-pressed="selected"
+      :aria-label="'查看' + title(film)"
+      :aria-description="[secondary, tags].filter(Boolean).join(' · ')"
+      @click="choose"
+      @contextmenu.prevent="menu"
+      @keydown.shift.f10.prevent="menu"
+      @keydown.context-menu.prevent="menu"
+      @pointerdown="hold"
+      @pointermove="move"
+      @pointerup="cancel"
+      @pointerleave="cancel"
+      @pointercancel="cancel"
+    >
+      <span class="lib-cover">
+        <Poster :src="film.image" />
+        <span class="lib-count" v-if="!list && multi"><Layers />{{ choice?.count }}</span>
+        <span v-if="!list && marks.length" class="lib-stamps" :title="tags"
+          ><FormatMark v-for="m in marks" :name="m" :key="m"
+        /></span>
+      </span>
+      <span class="lib-caption"
+        ><strong :title="title(film)">{{ title(film) }}</strong
+        ><small>{{ secondary }}</small></span
+      >
+      <span v-if="list" class="lib-end">
+        <span v-if="marks.length" class="lib-stamps" :title="tags"
+          ><FormatMark v-for="m in marks" :name="m" :key="m"
+        /></span>
+        <small v-if="choice?.size">{{ choice.size }}</small>
+      </span>
+    </button>
+    <button
+      class="lib-icon lib-more"
+      :aria-label="title(film) + '的快捷操作'"
+      aria-haspopup="dialog"
+      @click="menu"
+    >
+      <Ellipsis />
+    </button>
+  </article>
+</template>
