@@ -8,6 +8,7 @@ from watchdog.observers.polling import PollingObserver
 
 import log
 from app.conf import ModuleConf
+from app.confirmed_download import managed_path
 from app.helper import DbHelper
 from config import RMT_MEDIAEXT, Config
 from app.filetransfer import FileTransfer
@@ -187,7 +188,7 @@ class Sync(object):
                 if self.filetransfer.is_target_dir_path(event_path):
                     return
                 # 回收站及隐藏的文件不处理
-                if PathUtils.is_invalid_path(event_path):
+                if PathUtils.is_invalid_path(event_path) or managed_path(event_path):
                     return
                 # 上级目录
                 from_dir = os.path.dirname(event_path)
@@ -363,6 +364,8 @@ class Sync(object):
             # 只做硬链接，不做识别重命名
             if onlylink:
                 for link_file in PathUtils.get_dir_files(monpath):
+                    if managed_path(link_file):
+                        continue
                     if self.dbhelper.is_sync_in_history(link_file, target_path):
                         continue
                     log.info("【Sync】开始同步 %s" % link_file)
@@ -377,7 +380,7 @@ class Sync(object):
                         log.info("【Sync】%s 同步完成" % link_file)
             else:
                 for path in PathUtils.get_dir_level1_medias(monpath, RMT_MEDIAEXT):
-                    if PathUtils.is_invalid_path(path):
+                    if PathUtils.is_invalid_path(path) or managed_path(path):
                         continue
                     ret, ret_msg = self.filetransfer.transfer_media(in_from=SyncType.MON,
                                                                     in_path=path,

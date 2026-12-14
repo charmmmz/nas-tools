@@ -42,6 +42,10 @@ def ensure_account_schema(db_location):
         conn.execute("UPDATE CONFIG_USERS SET ACCOUNT_KEY=lower(hex(randomblob(16))) "
                      "WHERE ACCOUNT_KEY IS NULL OR ACCOUNT_KEY=''")
         conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS ix_account_key ON CONFIG_USERS(ACCOUNT_KEY)')
+        for table in ("RSS_MOVIES", "RSS_TVS"):
+            columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+            if columns and "ACTIVITY_OWNER" not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN ACTIVITY_OWNER TEXT")
 
 
 def update_db():

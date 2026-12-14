@@ -176,6 +176,9 @@ class Searcher:
                                             filters=filters,
                                             in_from=in_from)
             # 择优下载
+            if in_from == SearchType.RSS:
+                for item in media_list:
+                    item._activity_subscription = getattr(media_info, "_activity_subscription", None)
             download_items, left_medias = self.downloader.batch_download(in_from=in_from,
                                                                          media_list=media_list,
                                                                          need_tvs=no_exists,

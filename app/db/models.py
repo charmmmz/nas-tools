@@ -100,6 +100,14 @@ class ResourceTitlePreference(Base):
     MODE = Column(Text, nullable=False)
 
 
+class ResourceScorePreference(Base):
+    __tablename__ = 'RESOURCE_SCORE_PREFERENCE'
+
+    ACCOUNT = Column(Text, primary_key=True)
+    SEED_WEIGHT = Column(Integer, nullable=False, default=15)
+    PROFILE = Column(Text)
+
+
 class CONFIGUSERRSS(Base):
     __tablename__ = 'CONFIG_USER_RSS'
 
@@ -311,6 +319,20 @@ class MOBILENOTIFICATIONEVENT(Base):
     NOTE = Column(Text)
 
 
+class SubscriptionEvent(Base):
+    """Shared subscription operations only. Personal tasks live in ActivityTask."""
+    __tablename__ = 'SUBSCRIPTION_EVENTS'
+    ID = Column(Integer, primary_key=True)
+    TYPE = Column(Text)
+    TMDBID = Column(Text)
+    SEASON = Column(Text)
+    NAME = Column(Text)
+    YEAR = Column(Text)
+    IMAGE = Column(Text)
+    ACTION = Column(Text)
+    CREATED = Column(Text)
+
+
 class RSSHISTORY(Base):
     __tablename__ = 'RSS_HISTORY'
 
@@ -332,9 +354,53 @@ class RSSHISTORY(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
+class ActivityTask(Base):
+    __tablename__ = "ACTIVITY_TASK"
+    __table_args__ = (Index("ix_activity_owner_latest", "owner", "latest"),
+                      Index("ix_activity_client_hash", "client", "digest"))
+
+    id = Column(Integer, primary_key=True)
+    owner = Column(Text, nullable=False)
+    client = Column(Text)
+    digest = Column(Text)
+    created = Column(Integer, nullable=False)
+    latest = Column(Integer)
+    state = Column(Text, index=True)
+    unread = Column(Integer, nullable=False, default=0)
+    read_batch = Column(Text)
+    media = Column(Text, nullable=False)
+    live = Column(Text)
+    source = Column(Text, index=True)
+    files = Column(Text)
+    conflict = Column(Text)
+
+
+class DownloadOrder(Base):
+    """Immutable instructions for a single confirmed search result."""
+    __tablename__ = "DOWNLOAD_ORDER"
+
+    reference = Column(Text, primary_key=True)
+    task_id = Column(Integer, nullable=False, unique=True)
+    directory = Column(Text, nullable=False)
+    root = Column(Text)
+    stem = Column(Text)
+    options = Column(Text, nullable=False)
+
+
+class ActivityEvent(Base):
+    __tablename__ = "ACTIVITY_EVENT"
+
+    id = Column(Integer, primary_key=True)
+    task = Column(Integer, index=True, nullable=False)
+    kind = Column(Text, nullable=False)
+    detail = Column(Text)
+    time = Column(Integer, nullable=False)
+
+
 class RSSMOVIES(Base):
     __tablename__ = 'RSS_MOVIES'
 
+    ACTIVITY_OWNER = Column(Text)
     ID = Column(Integer, Sequence('ID'), primary_key=True)
     NAME = Column(Text, index=True)
     YEAR = Column(Text)
@@ -347,6 +413,7 @@ class RSSMOVIES(Base):
     FILTER_ORDER = Column(Integer)
     FILTER_RESTYPE = Column(Text)
     FILTER_AUDIO = Column(Text)
+    FILTER_INCLUDE = Column(Text)
     FILTER_PIX = Column(Text)
     FILTER_RULE = Column(Integer)
     FILTER_TEAM = Column(Text)
@@ -358,7 +425,7 @@ class RSSMOVIES(Base):
     NOTE = Column(Text)
 
     def as_dict(self):
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns if c.name != "ACTIVITY_OWNER"}
 
 
 class RSSTORRENTS(Base):
@@ -380,6 +447,7 @@ class RSSTORRENTS(Base):
 class RSSTVS(Base):
     __tablename__ = 'RSS_TVS'
 
+    ACTIVITY_OWNER = Column(Text)
     ID = Column(Integer, Sequence('ID'), primary_key=True)
     NAME = Column(Text, index=True)
     YEAR = Column(Text)
@@ -393,6 +461,7 @@ class RSSTVS(Base):
     FILTER_ORDER = Column(Integer)
     FILTER_RESTYPE = Column(Text)
     FILTER_AUDIO = Column(Text)
+    FILTER_INCLUDE = Column(Text)
     FILTER_PIX = Column(Text)
     FILTER_RULE = Column(Integer)
     FILTER_TEAM = Column(Text)
@@ -408,7 +477,7 @@ class RSSTVS(Base):
     NOTE = Column(Text)
 
     def as_dict(self):
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns if c.name != "ACTIVITY_OWNER"}
 
 
 class RSSTVEPISODES(Base):
@@ -680,6 +749,7 @@ class MEDIASYNCITEMS(BaseMedia):
     IMDBID = Column(Text)
     PATH = Column(Text)
     DATE_CREATED = Column(Text, index=True)
+    SHELF_SPECS = Column(Text)
     NOTE = Column(Text)
     JSON = Column(Text)
 

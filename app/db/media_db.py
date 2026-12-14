@@ -53,6 +53,8 @@ class MediaDb:
                     row[1]
                     for row in connection.execute(text("PRAGMA table_info('MEDIASYNC_ITEMS')"))
                 }
+                if "SHELF_SPECS" not in columns:
+                    connection.execute(text('ALTER TABLE "MEDIASYNC_ITEMS" ADD COLUMN "SHELF_SPECS" TEXT'))
                 if "DATE_CREATED" not in columns:
                     MediaDb._date_created_backfill_required = connection.execute(
                         text('SELECT 1 FROM "MEDIASYNC_ITEMS" LIMIT 1')
@@ -89,6 +91,7 @@ class MediaDb:
                 TMDBID=iteminfo.get("tmdbid"),
                 IMDBID=iteminfo.get("imdbid"),
                 PATH=iteminfo.get("path"),
+                SHELF_SPECS=iteminfo.get("shelf_specs"),
                 DATE_CREATED=iteminfo.get("dateCreated")
             ))
             self.session.commit()
@@ -118,6 +121,8 @@ class MediaDb:
                 key: self.__text_value(item.get(source))
                 for key, source in self._SYNC_FIELDS.items()
             }
+            if "shelf_specs" in item:
+                snapshot[item_id]["SHELF_SPECS"] = item["shelf_specs"]
 
         with lock:
             session = self.session
@@ -142,6 +147,9 @@ class MediaDb:
                         added_count += 1
                         continue
 
+                    # Lightweight scheduled syncs retain the index for unchanged files.
+                    if any(getattr(current, k) != values[k] for k in ("ITEM_TYPE", "PATH", "TMDBID", "DATE_CREATED")):
+                        values.setdefault("SHELF_SPECS", None)
                     changed = False
                     for field, value in values.items():
                         if getattr(current, field) != value:
@@ -277,6 +285,33 @@ class MediaDb:
             )
         items = query.order_by(*order_by).offset((page - 1) * page_size).limit(page_size).all()
         return items, total
+
+    def shelf_rows(self, server_type, types):
+        row = MEDIASYNCITEMS
+        return self.session.query(row).filter(
+            row.SERVER == server_type, row.ITEM_TYPE.in_(types)
+        ).order_by(row.DATE_CREATED.desc(), row.ID.desc()).all()
+
+    def film_rows(self, server_type, types, tmdbid=None, item_id=None):
+        """Scope file metadata to a synced item or exact provider id on the active server."""
+        row = MEDIASYNCITEMS
+        if not tmdbid and not item_id:
+            return []
+        match = row.TMDBID == tmdbid if tmdbid else row.ITEM_ID == item_id
+        if tmdbid and item_id:
+            # A title/year match can point to a synced copy with no provider id.
+            match = or_(match, (row.ITEM_ID == item_id) & or_(row.TMDBID.is_(None), row.TMDBID == ""))
+        return self.session.query(row).filter(
+            row.SERVER == server_type, row.ITEM_TYPE.in_(types), match
+        ).order_by(row.DATE_CREATED.desc(), row.ID.desc()).all()
+
+    def search_candidates(self, server_type, tmdbids, titles):
+        """Fetch possible library matches for a whole search page in one query."""
+        item = MEDIASYNCITEMS
+        return self.session.query(item).filter(
+            item.SERVER == server_type,
+            or_(item.TMDBID.in_(tmdbids), item.TITLE.in_(titles), item.ORGIN_TITLE.in_(titles)),
+        ).order_by(item.DATE_CREATED.desc(), item.ID.desc()).all()
 
     def get_synced_item(self, item_id):
         if not item_id:

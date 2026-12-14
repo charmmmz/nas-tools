@@ -1,7 +1,9 @@
 import json
+import re
 from threading import Lock
 
 import log
+from app.activity import SHARED
 from app.downloader import Downloader
 from app.filter import Filter
 from app.helper import DbHelper, MetaHelper
@@ -11,7 +13,7 @@ from app.message import Message
 from app.searcher import Searcher
 from app.sites import Sites
 from app.indexer import Indexer
-from app.subscription_filters import normalize_filter_values
+from app.subscription_filters import normalize_filter_values, subscription_revision
 from app.utils import Torrent
 from app.utils.types import MediaType, SearchType
 from web.backend.web_utils import WebUtils
@@ -60,7 +62,7 @@ class Subscribe:
                           total_ep=None,
                           current_ep=None,
                           state="D",
-                          rssid=None):
+                          rssid=None, filter_include=None):
         """
         添加电影、电视剧订阅
         :param mtype: 类型，电影、电视剧、动漫
@@ -88,6 +90,14 @@ class Subscribe:
         """
         if not name:
             return -1, "标题或类型有误", None
+        # Classic edits replace the row. Keep its notification owner, not the editor.
+        activity_owner = None
+        if rssid:
+            lookup = self.dbhelper.get_rss_movies if mtype == MediaType.MOVIE else self.dbhelper.get_rss_tvs
+            existing = lookup(rssid=rssid)
+            if existing:
+                activity_owner = existing[0].ACTIVITY_OWNER or SHARED
+                filter_include = existing[0].FILTER_INCLUDE
         year = int(year) if str(year).isdigit() else ""
         rss_sites = rss_sites or []
         search_sites = search_sites or []
@@ -149,6 +159,8 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_tv(rssid=rssid)
                 code = self.dbhelper.insert_rss_tv(media_info=media_info,
+                                                   activity_owner=activity_owner,
+                                                   filter_include=filter_include,
                                                    total=total,
                                                    lack=lack,
                                                    state=state,
@@ -173,6 +185,8 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_movie(rssid=rssid)
                 code = self.dbhelper.insert_rss_movie(media_info=media_info,
+                                                      activity_owner=activity_owner,
+                                                      filter_include=filter_include,
                                                       state=state,
                                                       rss_sites=rss_sites,
                                                       search_sites=search_sites,
@@ -199,6 +213,8 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_movie(rssid=rssid)
                 code = self.dbhelper.insert_rss_movie(media_info=media_info,
+                                                      activity_owner=activity_owner,
+                                                      filter_include=filter_include,
                                                       state="R",
                                                       rss_sites=rss_sites,
                                                       search_sites=search_sites,
@@ -216,6 +232,8 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_tv(rssid=rssid)
                 code = self.dbhelper.insert_rss_tv(media_info=media_info,
+                                                   activity_owner=activity_owner,
+                                                   filter_include=filter_include,
                                                    total=0,
                                                    lack=0,
                                                    state="R",
@@ -232,7 +250,7 @@ class Subscribe:
                                                    fuzzy_match=1,
                                                    keyword=keyword)
 
-        if code == 0:
+        if code is not False and code == 0:
             return code, "添加订阅成功", media_info
         elif code == 9:
             return code, "订阅已存在", media_info
@@ -295,7 +313,7 @@ class Subscribe:
         ))
         self.message.send_rss_finished_message(media_info=media)
 
-    def get_subscribe_movies(self, rid=None, state=None):
+    def get_subscribe_movies(self, rid=None, state=None, *, with_owner=False):
         """
         获取电影订阅
         """
@@ -342,6 +360,9 @@ class Subscribe:
             rss_sites = [site for site in rss_sites if site in rss_sites_valid]
             search_sites = [site for site in search_sites if site in search_sites_valid]
             ret_dict[str(rss_movie.ID)] = {
+                **({"_owner": rss_movie.ACTIVITY_OWNER,
+                    "_revision": subscription_revision(rss_movie)} if with_owner else {}),
+                "filter_include": rss_movie.FILTER_INCLUDE,
                 "id": rss_movie.ID,
                 "name": rss_movie.NAME,
                 "year": rss_movie.YEAR,
@@ -368,7 +389,7 @@ class Subscribe:
             }
         return ret_dict
 
-    def get_subscribe_tvs(self, rid=None, state=None):
+    def get_subscribe_tvs(self, rid=None, state=None, *, with_owner=False):
         ret_dict = {}
         rss_tvs = self.dbhelper.get_rss_tvs(rssid=rid, state=state)
         rss_sites_valid = self.sites.get_site_names(rss=True)
@@ -416,6 +437,9 @@ class Subscribe:
             rss_sites = [site for site in rss_sites if site in rss_sites_valid]
             search_sites = [site for site in search_sites if site in search_sites_valid]
             ret_dict[str(rss_tv.ID)] = {
+                **({"_owner": rss_tv.ACTIVITY_OWNER,
+                    "_revision": subscription_revision(rss_tv)} if with_owner else {}),
+                "filter_include": rss_tv.FILTER_INCLUDE,
                 "id": rss_tv.ID,
                 "name": rss_tv.NAME,
                 "year": rss_tv.YEAR,
@@ -565,6 +589,15 @@ class Subscribe:
             media_info = self.media.get_media_info(title="%s %s" % (name, year), mtype=mtype, strict=True, cache=cache)
         return media_info
 
+    def current_rss_matches(self, items):
+        current = {}
+        for movie, lookup in ((True, self.dbhelper.get_rss_movies), (False, self.dbhelper.get_rss_tvs)):
+            if any((item.type == MediaType.MOVIE) == movie for item in items):
+                for row in lookup(state="R"):
+                    current[movie, str(row.ID)] = subscription_revision(row)
+        return [item for item in items if getattr(item, "_rss_revision", None)
+                and current.get((item.type == MediaType.MOVIE, str(item.rssid))) == item._rss_revision]
+
     def subscribe_search_all(self):
         """
         搜索R状态的所有订阅，由定时服务调用
@@ -591,9 +624,9 @@ class Subscribe:
         :param state: 检索的状态，默认为队列中才检索
         """
         if rssid:
-            rss_movies = self.get_subscribe_movies(rid=rssid)
+            rss_movies = self.get_subscribe_movies(rid=rssid, with_owner=True)
         else:
-            rss_movies = self.get_subscribe_movies(state=state)
+            rss_movies = self.get_subscribe_movies(state=state, with_owner=True)
         if rss_movies:
             log.info("【Subscribe】共有 %s 个电影订阅需要检索" % len(rss_movies))
         for rid, rss_info in rss_movies.items():
@@ -609,7 +642,8 @@ class Subscribe:
             keyword = rss_info.get("keyword")
 
             # 开始搜索
-            self.dbhelper.update_rss_movie_state(rssid=rssid, state='S')
+            if not self.dbhelper.claim_rss_search("MOV", rssid, rss_info.get("_revision")):
+                continue
             # 识别
             media_info = self.__get_media_info(tmdbid, name, year, MediaType.MOVIE)
             # 未识别到媒体信息
@@ -643,9 +677,11 @@ class Subscribe:
                 "audio": rss_info.get('filter_audio'),
                 "pix": rss_info.get('filter_pix'),
                 "team": rss_info.get('filter_team'),
+                "include": re.escape(rss_info.get("filter_include") or ""),
                 "rule": rss_info.get('filter_rule'),
                 "site": rss_info.get("search_sites")
             }
+            media_info._activity_subscription = rss_info.get("_owner")
             search_result, _, _, _ = self.searcher.search_one_media(
                 media_info=media_info,
                 in_from=SearchType.RSS,
@@ -670,9 +706,9 @@ class Subscribe:
         :param state: 检索的状态，默认为队列中才检索
         """
         if rssid:
-            rss_tvs = self.get_subscribe_tvs(rid=rssid)
+            rss_tvs = self.get_subscribe_tvs(rid=rssid, with_owner=True)
         else:
-            rss_tvs = self.get_subscribe_tvs(state=state)
+            rss_tvs = self.get_subscribe_tvs(state=state, with_owner=True)
         if rss_tvs:
             log.info("【Subscribe】共有 %s 个电视剧订阅需要检索" % len(rss_tvs))
         rss_no_exists = {}
@@ -687,7 +723,8 @@ class Subscribe:
             over_edition = rss_info.get("over_edition")
             keyword = rss_info.get("keyword")
             # 开始搜索
-            self.dbhelper.update_rss_tv_state(rssid=rssid, state='S')
+            if not self.dbhelper.claim_rss_search("TV", rssid, rss_info.get("_revision")):
+                continue
             # 识别
             media_info = self.__get_media_info(tmdbid, name, year, MediaType.TV)
             # 未识别到媒体信息
@@ -769,9 +806,11 @@ class Subscribe:
                 "audio": rss_info.get('filter_audio'),
                 "pix": rss_info.get('filter_pix'),
                 "team": rss_info.get('filter_team'),
+                "include": re.escape(rss_info.get("filter_include") or ""),
                 "rule": rss_info.get('filter_rule'),
                 "site": rss_info.get("search_sites")
             }
+            media_info._activity_subscription = rss_info.get("_owner")
             search_result, no_exists, _, _ = self.searcher.search_one_media(
                 media_info=media_info,
                 in_from=SearchType.RSS,

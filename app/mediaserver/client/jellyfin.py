@@ -396,6 +396,30 @@ class Jellyfin(_IMediaClient):
             raise RuntimeError(f"Jellyfin同步查询失败，HTTP状态：{status}")
         return res.json()
 
+    def library_tracks(self, params):
+        return self.__get_sync_data(f"Users/{self._user}/Items", params=params)
+
+    def film_episodes(self, series_id, season):
+        """Read the selected series by id. Failed lookups must not imply an empty season."""
+        if not re.fullmatch(r"[a-zA-Z0-9-]+", str(series_id)):
+            raise ValueError("无效的剧集编号")
+        return self.__get_sync_data(f"Shows/{series_id}/Episodes", params={
+            "UserId": self._user, "Season": season, "IsMissing": False, "EnableImages": False,
+            "EnableUserData": False, "Fields": "Path,MediaSources,MediaStreams",
+        })
+
+    def activity_episodes(self, series_id, episode):
+        """A series record alone does not confirm that a downloaded episode was indexed."""
+        if not re.fullmatch(r"[a-zA-Z0-9-]+", str(series_id)):
+            return []
+        params = {"UserId": self._user, "IsMissing": False, "Fields": "Path",
+                  "EnableImages": False, "EnableUserData": False}
+        season = re.match(r"S(\d+)", episode or "")
+        if season:
+            params["Season"] = int(season[1])
+        data = self.__get_sync_data(f"Shows/{series_id}/Episodes", params=params)
+        return [item["Path"] for item in data.get("Items", []) if item.get("Path")]
+
     def get_iteminfo(self, itemid):
         """
         获取单个项目详情

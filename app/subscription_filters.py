@@ -1,7 +1,15 @@
 # -*- coding: utf-8 -*-
 
+import hashlib
 import json
 import re
+
+
+def subscription_revision(row):
+    """Bind stale forms and pending scheduler work to the exact shared rules."""
+    fields = {field.name: getattr(row, field.name) for field in row.__table__.columns
+              if field.name not in ("LACK", "IMAGE", "NOTE")}
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
 def normalize_filter_values(value):

@@ -1,0 +1,299 @@
+"""Durable personal activity. A disappearing queue entry is never proof of completion."""
+import base64
+import hashlib
+import json
+import os
+import re
+import time
+from contextlib import contextmanager
+from functools import wraps
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from sqlalchemy import func, or_, text
+from sqlalchemy.orm import Session
+
+import log
+from app.db.main_db import _Engine
+from app.db.models import ActivityEvent as Event, ActivityTask as Task
+from app.utils.types import DownloaderType, MediaType
+
+
+SHARED = "shared-subscription"
+ACTIVE = ("submitted", "running", "queued", "paused", "awaiting")
+WORKING = ACTIVE + ("complete", "sorted")
+ISSUES = ("awaiting", "download_error", "missing", "unlinked", "transfer_error", "conflict")
+ALERTS = ("match", "complete", "ready") + ISSUES
+
+
+def optional(fn):
+    """An unavailable inbox must not turn a successful submission into a retry."""
+    @wraps(fn)
+    def attempt(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            log.warn(f"【动态】{fn.__name__} 未完成：{type(exc).__name__}")
+    return attempt
+
+
+def request_account():
+    from web.security import account_key
+    return account_key()
+
+
+def torrent_digest(content):
+    """Use the actual info hash, never a name, media ID or reusable queue number."""
+    if isinstance(content, str):
+        for xt in parse_qs(urlsplit(content).query).get("xt", []):
+            if not xt.lower().startswith("urn:btih:"):
+                continue
+            value = xt[9:]
+            if re.fullmatch("[A-Fa-f0-9]{40}", value):
+                return value.lower()
+            if re.fullmatch("[A-Za-z2-7]{32}", value):
+                return base64.b32decode(value.upper()).hex()
+    elif isinstance(content, bytes):
+        from bencode import bdecode, bencode
+        data = bdecode(content)
+        info = data.get("info") or data.get(b"info")
+        if info:
+            encoded = bencode(info)
+            if b"4:info" + encoded in content:
+                return hashlib.sha1(encoded).hexdigest()
+    return None
+
+
+def _image(value):
+    if not isinstance(value, str):
+        return ""
+    # No arbitrary origins, query parameters, client credentials or signed image URLs.
+    if re.fullmatch(r"https?://image\.tmdb\.org/t/p/[\w./-]+", value):
+        return value
+    if re.fullmatch(r"/[\w-]+\.(jpg|png|webp)", value):
+        return "https://image.tmdb.org/t/p/w780" + value
+    return ""
+
+
+def display_media_size(size):
+    if not size:
+        return ""
+    return f"{size / 1024**3:.1f} GB" if size >= 1024**3 else f"{max(1, round(size / 1024**2))} MB"
+
+
+def media_fields(media, subscription):
+    def value(name):
+        item = getattr(media, name, None)
+        return str(item)[:250] if isinstance(item, (str, int, float)) else ""
+
+    title = value("title") or value("cn_name") or value("en_name")
+    episode = media.get_season_episode_string() if hasattr(media, "get_season_episode_string") else ""
+    size = value("size")
+    if size.isdigit() and int(size):
+        size = display_media_size(int(size))
+    elif not re.fullmatch(r"[\d.]+ ?[KMGT]i?B", size, re.I):
+        size = ""
+    resolution = value("resource_pix")
+    return {
+        "title": title or "未识别影片", "original_title": value("original_title"),
+        "year": value("year"), "tmdbid": value("tmdb_id"),
+        "type": "MOV" if getattr(media, "type", None) == MediaType.MOVIE else "TV",
+        "episode": episode.replace(" ", "") if isinstance(episode, str) else "",
+        "resolution": "4K" if resolution.lower() in ("4k", "2160p") else resolution,
+        "effect": value("resource_effect"), "size": size, "subscription": subscription,
+        "image": _image(value("poster_path")), "backdrop": _image(value("backdrop_path")),
+    }
+
+
+class ActivityLog:
+    def __init__(self, engine=None):
+        self.engine = engine or _Engine
+
+    @contextmanager
+    def writer(self):
+        # Serialize read-modify-write transitions across the web and scheduler processes.
+        with Session(self.engine, expire_on_commit=False) as db, db.begin():
+            db.execute(text("BEGIN IMMEDIATE"))
+            yield db
+
+    @staticmethod
+    def append(db, task, kind, detail=""):
+        if task.state == kind or task.state == "ready":
+            return
+        event = Event(task=task.id, kind=kind, detail=detail, time=int(time.time()))
+        db.add(event)
+        db.flush()
+        task.state, task.latest = kind, event.id
+        if kind in ALERTS:
+            task.unread, task.read_batch = 1, None
+
+    def create(self, owner, media):
+        if not owner:
+            return None
+        with self.writer() as db:
+            row = Task(owner=owner, created=int(time.time()), media=json.dumps(media, ensure_ascii=False))
+            db.add(row)
+            db.flush()
+            if media["subscription"]:
+                self.append(db, row, "match", " · ".join(filter(None, [media.get("resolution"), media.get("effect")])))
+            else:
+                self.append(db, row, "manual")
+            return row.id
+
+    def bind(self, task_id, client, digest):
+        with self.writer() as db:
+            task = db.get(Task, task_id)
+            # A downloader may return success for an already queued hash. It does
+            # not transfer ownership or allow another account to control that job.
+            if digest and db.query(Task.id).filter(
+                Task.client == client, Task.digest == digest,
+                Task.state.in_(ACTIVE + ("manual", "match", "complete", "conflict", "transfer_error")),
+            ).first():
+                digest = None
+            task.client, task.digest = client, digest
+
+    def submitted(self, task_id, success):
+        with self.writer() as db:
+            task = db.get(Task, task_id)
+            if task.state not in ("match", "manual"):
+                return
+            status = "download_error"
+            if success:
+                supported = task.client in (DownloaderType.QB.value, DownloaderType.TR.value)
+                status = "submitted" if task.digest and supported else "unlinked"
+            self.append(db, task, status, task.client or "")
+
+    def observe(self, task_id, state, source=None, live=None):
+        with self.writer() as db:
+            task = db.get(Task, task_id)
+            if not task or task.state not in ACTIVE + ("missing", "download_error", "manual", "match"):
+                return
+            if source:
+                task.source = os.path.normpath(source)
+            task.live = json.dumps(live) if live else None
+            if (state == "paused" and task.state in ("submitted", "awaiting")
+                    and json.loads(task.media)["subscription"] and live and live["progress"] == 0):
+                state = "awaiting"
+            if state == "complete":
+                detail = json.loads(task.media).get("size")
+            else:
+                detail = task.client
+            self.append(db, task, state, detail)
+
+    def transfer(self, task_id, files=None, failure=None, conflict=None):
+        with self.writer() as db:
+            task = db.get(Task, task_id)
+            if not task or task.state not in ("complete", "conflict", "transfer_error"):
+                return
+            if files:
+                task.files = json.dumps(files, ensure_ascii=False)
+            if conflict:
+                task.conflict = json.dumps(conflict, ensure_ascii=False)
+                self.append(db, task, "conflict", "目标文件已存在")
+            elif failure:
+                self.append(db, task, "transfer_error", failure)
+            elif files:
+                task.conflict = None
+                self.append(db, task, "sorted", f"{len(files)} 个文件")
+
+    def ready(self, task_id, version, server):
+        with self.writer() as db:
+            task = db.get(Task, task_id)
+            if task and task.state == "sorted" and task.latest == version:
+                self.append(db, task, "ready", server)
+
+    @staticmethod
+    def scope(db, owner, admin):
+        owners = [owner] if owner and owner != SHARED else []
+        if admin and owner:
+            owners.append(SHARED)
+        return db.query(Task).filter(Task.owner.in_(owners))
+
+    def inbox(self, owner, admin, *, count_only=False, tab="all", query="", limit=50, before=None,
+              files=False, item_id=None, film=None):
+        with Session(self.engine) as db:
+            # SQLite otherwise starts the read transaction only after the first write.
+            db.execute(text("BEGIN"))
+            tasks = self.scope(db, owner, admin)
+            result = {"unread": tasks.filter(Task.unread == 1).count()}
+            if count_only:
+                return result
+            result["issues"] = tasks.filter(Task.state.in_(ISSUES)).count()
+            result["revision"] = tasks.with_entities(func.max(Task.latest)).scalar() or 0
+            if item_id:
+                tasks = tasks.filter(Task.id == item_id)
+            if film:
+                kind, mid = film
+                tasks = tasks.filter(func.json_extract(Task.media, "$.type") == kind,
+                                     func.json_extract(Task.media, "$.tmdbid") == mid)
+            if tab == "unread":
+                tasks = tasks.filter(Task.unread == 1)
+            elif tab == "active":
+                tasks = tasks.filter(Task.state.in_(WORKING))
+            elif tab == "issues":
+                tasks = tasks.filter(Task.state.in_(ISSUES))
+            if before:
+                tasks = tasks.filter(Task.latest < before)
+            if query:
+                fields = [func.json_extract(Task.media, "$." + key)
+                          for key in ("title", "original_title", "year", "episode", "resolution")]
+                tasks = tasks.filter(or_(*(field.contains(query, autoescape=True) for field in fields)))
+            rows = tasks.order_by(Task.latest.desc()).limit(limit + 1).all()
+            result["more"] = len(rows) > limit
+            rows = rows[:limit]
+            timelines = {r.id: [] for r in rows}
+            for event in db.query(Event).filter(Event.task.in_(timelines)).order_by(Event.id.desc()):
+                timelines[event.task].append({"kind": event.kind, "time": event.time, "detail": event.detail})
+            items = []
+            for r in rows:
+                item = {**json.loads(r.media), "id": r.id, "revision": r.latest,
+                        "unread": bool(r.unread), "shared": r.owner == SHARED,
+                        "state": r.state, "events": timelines[r.id], "client": r.client,
+                        "live": json.loads(r.live) if r.live and r.state in ACTIVE else None}
+                if files:
+                    item["files"] = [os.path.basename(p) for p in json.loads(r.files or "[]")]
+                    if r.state == "conflict" and r.conflict:
+                        info = json.loads(r.conflict)
+                        item["conflict"] = {key: os.path.basename(info[key]) for key in ("old", "new")}
+                        item["conflict"].update(oldSize=info["oldSize"], newSize=info["newSize"])
+                items.append(item)
+            return {**result, "items": items}
+
+    def mark(self, owner, admin, operation, revision=None, task_id=None, batch=None):
+        with self.writer() as db:
+            tasks = self.scope(db, owner, admin)
+            if operation == "all":
+                token = uuid4().hex
+                tasks.filter(Task.unread == 1, Task.latest <= revision).update(
+                    {Task.unread: 0, Task.read_batch: token}, synchronize_session=False)
+                return {"batch": token}
+            if operation == "undo":
+                tasks.filter(Task.read_batch == batch).update(
+                    {Task.unread: 1, Task.read_batch: None}, synchronize_session=False)
+            else:
+                updated = tasks.filter(Task.id == task_id, Task.latest == revision).update(
+                    {Task.unread: int(operation == "unread"), Task.read_batch: None}, synchronize_session=False)
+                if not updated:
+                    return None
+            return {"saved": True}
+
+
+@optional
+def begin_download(media):
+    subscription = hasattr(media, "_activity_subscription")
+    owner = (media._activity_subscription or SHARED) if subscription else request_account()
+    if owner and isinstance(owner, str):
+        return ActivityLog().create(owner, media_fields(media, subscription))
+
+
+@optional
+def bind_download(task_id, client, content):
+    if task_id:
+        digest = torrent_digest(content) if client in (DownloaderType.QB, DownloaderType.TR) else None
+        ActivityLog().bind(task_id, client.value, digest)
+
+
+@optional
+def finish_download(task_id, success):
+    if task_id:
+        ActivityLog().submitted(task_id, success)

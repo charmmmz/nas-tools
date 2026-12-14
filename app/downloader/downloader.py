@@ -2,6 +2,8 @@ import os
 from threading import Lock
 
 import log
+from app.activity import begin_download, bind_download, finish_download
+from app.activity_monitor import completed
 from app.conf import ModuleConf
 from app.filetransfer import FileTransfer
 from app.helper import DbHelper, ThreadHelper, SubmoduleHelper
@@ -111,6 +113,9 @@ class Downloader:
     def default_client(self):
         return self.__get_client(self._default_client_type)
 
+    def activity_client(self, name):
+        return self.__get_client(DownloaderType(name))
+
     def __get_client(self, ctype: DownloaderType, conf: dict = None):
         if not ctype:
             return None
@@ -125,7 +130,7 @@ class Downloader:
                  tag=None,
                  download_dir=None,
                  download_setting=None,
-                 torrent_file=None):
+                 torrent_file=None, *, confirmation=None):
         """
         添加下载任务，根据当前使用的下载器分别调用不同的客户端处理
         :param media_info: 需下载的媒体信息，含URL地址
@@ -136,6 +141,23 @@ class Downloader:
         :param torrent_file: 种子文件路径
         :return: 种子或状态，错误信息
         """
+        if confirmation is not None:
+            # Confirmed requests reserve their activity and exact hash together,
+            # after decoding the torrent and before contacting the add endpoint.
+            return self._submit_download(media_info, is_paused, tag, download_dir,
+                                         download_setting, torrent_file, None, confirmation)
+        activity_id = begin_download(media_info)
+        success = False
+        try:
+            result, message = self._submit_download(media_info, is_paused, tag, download_dir,
+                                                    download_setting, torrent_file, activity_id)
+            success = bool(result)
+            return result, message
+        finally:
+            finish_download(activity_id, success)
+
+    def _submit_download(self, media_info, is_paused, tag, download_dir, download_setting,
+                         torrent_file, activity_id, confirmation=None):
         # 标题
         title = media_info.org_string
         # 详情页面
@@ -206,8 +228,14 @@ class Downloader:
             download_attr = self.get_download_setting(self.get_default_download_setting())
         # 下载器类型
         dl_type = self.__get_client_type(download_attr.get("downloader")) or self._default_client_type
+        if confirmation is not None:
+            dl_type = confirmation.kind
+        else:
+            bind_download(activity_id, dl_type, content)
         # 下载器客户端
         downloader = self.__get_client(dl_type)
+        if confirmation is not None:
+            confirmation.reserve(downloader, content, download_attr, download_dir)
 
         # 开始添加下载
         try:
@@ -253,7 +281,7 @@ class Downloader:
                 if not category:
                     category = download_label
             # 添加下载
-            print_url = content if isinstance(content, str) else url
+            print_url = "[已隐藏]" if confirmation is not None else content if isinstance(content, str) else url
             if is_paused:
                 log.info("【Downloader】添加下载任务并暂停：%s，目录：%s，Url：%s" % (title, download_dir, print_url))
             else:
@@ -290,6 +318,8 @@ class Downloader:
                                              category=category)
             # 添加下载成功
             if ret:
+                if confirmation is not None:
+                    confirmation.accepted()
                 # 登记下载历史
                 self.dbhelper.insert_download_history(media_info)
                 # 下载站点字幕文件
@@ -317,7 +347,7 @@ class Downloader:
             log.error("【Downloader】添加下载任务出错：%s" % str(e))
             return None, str(e)
 
-    def transfer(self):
+    def transfer(self, *, activity=None):
         """
         转移下载完成的文件，进行文件识别重命名到媒体库目录
         """
@@ -332,6 +362,18 @@ class Downloader:
                 else:
                     tag = None
                 trans_tasks = self.default_client.get_transfer_task(tag=tag)
+                if activity is not None:
+                    if self._pt_rmt_mode not in (RmtMode.LINK, RmtMode.COPY, RmtMode.SOFTLINK):
+                        return False
+                    trans_tasks = [t for t in trans_tasks or []
+                                   if activity.client == self._default_client_type.value
+                                   and str(t.get("digest") or t.get("id")).lower() == activity.digest
+                                   and os.path.normpath(t["path"]) == activity.source]
+                # Confirmed tasks have their own completion policy, including
+                # download-only. Never let the global move/overwrite rules run.
+                from app.confirmed_download import ordinary_jobs
+                trans_tasks = ordinary_jobs(self._default_client_type.value, trans_tasks)
+                completed(self._default_client_type, trans_tasks)
                 monitor_paths = Config().get_config("pt").get("pt_monitor_paths")
                 if monitor_paths:
                     if isinstance(monitor_paths, str):
@@ -347,7 +389,8 @@ class Downloader:
                 for task in trans_tasks:
                     done_flag, done_msg = self.filetransfer.transfer_media(in_from=self._default_client_type,
                                                                            in_path=task.get("path"),
-                                                                           rmt_mode=self._pt_rmt_mode)
+                                                                           rmt_mode=self._pt_rmt_mode,
+                                                                           prevent_overwrite=activity is not None)
                     if not done_flag:
                         log.warn("【Downloader】%s 转移失败：%s" % (task.get("path"), done_msg))
                         self.default_client.set_torrents_status(ids=task.get("id"),
@@ -360,6 +403,7 @@ class Downloader:
                             self.default_client.set_torrents_status(ids=task.get("id"),
                                                                     tags=task.get("tags"))
                 log.info("【Downloader】下载文件转移结束")
+                return True
             finally:
                 lock.release()
 

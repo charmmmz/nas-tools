@@ -437,6 +437,16 @@ class FileTransfer:
         except FileNotFoundError:
             return False
 
+    def download_destination(self, media, directory):
+        """Use the same target selection and templates as normal organization."""
+        root = self.__get_best_target_path(media.type, directory, media.size)
+        if not root or not os.path.isdir(root):
+            raise MoviePreviewError("没有可用的片库目录")
+        _, _, exists, name = self.__is_media_exists(root, media)
+        if not name:
+            raise MoviePreviewError("暂时无法确认入库文件名")
+        return root, os.path.splitext(name)[0] if exists else name
+
     def preview_movie_destination(self, path, target_dir, tmdb_id):
         """Resolve a single manual movie match without saving a rename rule or touching files."""
         ext = os.path.splitext(path)[1]
@@ -489,7 +499,8 @@ class FileTransfer:
                        episode: (EpisodeFormat, bool) = None,
                        min_filesize=None,
                        udf_flag=False,
-                       root_path=False):
+                       root_path=False,
+                       prevent_overwrite=False):
         """
         识别并转移一个文件、多个文件或者目录
         :param in_from: 来源，即调用该功能的渠道
@@ -508,7 +519,16 @@ class FileTransfer:
         :return: 处理状态，错误信息
         """
 
+        if in_from == SyncType.MON:
+            from app.confirmed_download import managed_path
+            if managed_path(in_path):
+                return True, "由下载任务单独处理"
+        outputs, duplicates = [], []
+
         def __finish_transfer(status, message):
+            from app.activity_monitor import transferred
+            if in_path:
+                transferred(in_path, outputs, duplicates, not status or failed_count > len(duplicates))
             if status:
                 self.progress.update(ptype="filetransfer",
                                      value=100,
@@ -521,6 +541,7 @@ class FileTransfer:
             return status, message
 
         # 开始进度
+        failed_count = 0
         self.progress.start('filetransfer')
 
         episode = (None, False) if not episode else episode
@@ -581,6 +602,10 @@ class FileTransfer:
             # 传入的是in_path下的文件列表
             file_list = list(files)
 
+        if in_from == SyncType.MON:
+            file_list = [path for path in file_list if not managed_path(path)]
+            if not file_list:
+                return __finish_transfer(True, "由下载任务单独处理")
         if not bluray_disk_dir:
             file_list = [path for path in file_list
                          if os.path.isfile(path) and not self.is_below_minimum_size(path, min_filesize)]
@@ -611,7 +636,6 @@ class FileTransfer:
         self.progress.update(ptype="filetransfer", text=f"共 {len(Medias)} 个文件需要处理...")
 
         # 统计总的文件数、失败文件数、需要提醒的失败数
-        failed_count = 0
         alert_count = 0
         alert_messages = []
         total_count = 0
@@ -713,7 +737,7 @@ class FileTransfer:
                     if file_exist_flag:
                         exist_filenum = exist_filenum + 1
                         if rmt_mode != RmtMode.SOFTLINK:
-                            if media.size > os.path.getsize(ret_file_path) and self._filesize_cover or udf_flag:
+                            if not prevent_overwrite and (media.size > os.path.getsize(ret_file_path) and self._filesize_cover or udf_flag):
                                 ret_file_path, ret_file_ext = os.path.splitext(ret_file_path)
                                 new_file = "%s%s" % (ret_file_path, file_ext)
                                 old_file = "%s%s" % (ret_file_path, ret_file_ext)
@@ -736,10 +760,12 @@ class FileTransfer:
                                 handler_flag = True
                             else:
                                 log.warn("【Rmt】文件 %s 已存在" % ret_file_path)
+                                duplicates.append((file_item, ret_file_path))
                                 failed_count += 1
                                 continue
                         else:
                             log.warn("【Rmt】文件 %s 已存在" % ret_file_path)
+                            duplicates.append((file_item, ret_file_path))
                             failed_count += 1
                             continue
                 # 路径不存在
@@ -838,6 +864,8 @@ class FileTransfer:
                 if subtitle_item not in download_subtitle_items:
                     download_subtitle_items.append(subtitle_item)
                 # 转移历史记录
+                if new_file and not bluray_disk_dir:
+                    outputs.append(new_file)
                 self.dbhelper.insert_transfer_history(
                     in_from=in_from,
                     rmt_mode=rmt_mode,

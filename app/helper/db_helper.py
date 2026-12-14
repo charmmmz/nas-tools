@@ -7,11 +7,23 @@ from sqlalchemy import cast, func, or_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import MainDb, DbPersist
+from app.activity import request_account
 from app.db.models import *
 from app.search_result_scope import normalize_media_type
-from app.subscription_filters import serialize_filter_values
+from app.subscription_filters import serialize_filter_values, subscription_revision
 from app.utils import StringUtils
 from app.utils.types import MediaType, RmtMode
+
+
+# Remember whether paused subscriptions were queued (D) or watching RSS (R).
+PAUSED = {"P": "R", "Q": "D"}
+
+
+def record_subscription(db, row, action):
+    db.add(SubscriptionEvent(TYPE="TV" if isinstance(row, RSSTVS) else "MOV",
+                             NAME=row.NAME, YEAR=row.YEAR, TMDBID=row.TMDBID,
+                             SEASON=getattr(row, "SEASON", None), IMAGE=row.IMAGE,
+                             ACTION=action, CREATED=time.strftime("%Y-%m-%d %H:%M:%S")))
 
 
 class DbHelper:
@@ -718,6 +730,26 @@ class DbHelper:
                                                                      cast(CONFIGFILTERRULES.PRIORITY,
                                                                           Integer)).all()
 
+    def search_subscriptions(self, kind, tmdbids):
+        """Only exact subscriptions can be managed directly from a search result."""
+        model = RSSMOVIES if kind == "MOV" else RSSTVS
+        query = self._db.query(model).filter(model.TMDBID.in_(tmdbids), model.FUZZY_MATCH.isnot(1))
+        return query.order_by(model.ID.desc()).all()
+
+    @DbPersist(_db)
+    def claim_rss_search(self, kind, rid, revision):
+        """Discard work invalidated by pause, cancellation or a competing search."""
+        model = RSSTVS if kind == "TV" else RSSMOVIES
+        query = self._db.query(model).filter(model.ID == rid, model.STATE.in_(("D", "R")))
+        row = query.populate_existing().first()
+        if not row or subscription_revision(row) != revision:
+            return False
+        if not query.filter_by(**row.as_dict()).update({"STATE": "S"}, synchronize_session=False):
+            return False
+        record_subscription(self._db.session, row, "search")
+        self._db.session.expire(row)
+        return True
+
     def get_rss_movies(self, state=None, rssid=None):
         """
         查询订阅电影信息
@@ -847,7 +879,8 @@ class DbHelper:
                          fuzzy_match=0,
                          desc=None,
                          note=None,
-                         keyword=None):
+                         keyword=None,
+                         activity_owner=None, filter_include=None):
         """
         新增RSS电影
         """
@@ -861,7 +894,8 @@ class DbHelper:
             return -1
         if self.is_exists_rss_movie(media_info.title, media_info.year):
             return 9
-        self._db.insert(RSSMOVIES(
+        row = RSSMOVIES(
+            ACTIVITY_OWNER=activity_owner or request_account(),
             NAME=media_info.title,
             YEAR=media_info.year,
             TMDBID=media_info.tmdb_id,
@@ -874,6 +908,7 @@ class DbHelper:
             FILTER_PIX=filter_pix,
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
+            FILTER_INCLUDE=filter_include,
             SAVE_PATH=save_path,
             DOWNLOAD_SETTING=download_setting,
             FUZZY_MATCH=fuzzy_match,
@@ -881,7 +916,9 @@ class DbHelper:
             DESC=desc,
             NOTE=note,
             KEYWORD=keyword
-        ))
+        )
+        self._db.insert(row)
+        record_subscription(self._db.session, row, 'added')
         return 0
 
     @DbPersist(_db)
@@ -899,6 +936,13 @@ class DbHelper:
             self._db.query(RSSMOVIES).filter(RSSMOVIES.NAME == title,
                                              RSSMOVIES.YEAR == str(year)).delete()
 
+    def _transition_rss(self, model, criteria, state):
+        query = self._db.query(model).filter_by(**criteria).filter(model.STATE.notin_(PAUSED))
+        searching = query.filter_by(STATE="S").all() if state == "R" else []
+        if query.update({"STATE": state}):
+            for row in searching:
+                record_subscription(self._db.session, row, "watching")
+
     @DbPersist(_db)
     def update_rss_movie_state(self, title=None, year=None, rssid=None, state='R'):
         """
@@ -906,17 +950,8 @@ class DbHelper:
         """
         if not title and not rssid:
             return
-        if rssid:
-            self._db.query(RSSMOVIES).filter(RSSMOVIES.ID == int(rssid)).update(
-                {
-                    "STATE": state
-                })
-        else:
-            self._db.query(RSSMOVIES).filter(RSSMOVIES.NAME == title,
-                                             RSSMOVIES.YEAR == str(year)).update(
-                {
-                    "STATE": state
-                })
+        criteria = {"ID": int(rssid)} if rssid else {"NAME": title, "YEAR": str(year)}
+        self._transition_rss(RSSMOVIES, criteria, state)
 
     def get_rss_tvs(self, state=None, rssid=None):
         """
@@ -1047,7 +1082,8 @@ class DbHelper:
                       fuzzy_match=0,
                       desc=None,
                       note=None,
-                      keyword=None):
+                      keyword=None,
+                      activity_owner=None, filter_include=None):
         """
         新增RSS电视剧
         """
@@ -1065,7 +1101,8 @@ class DbHelper:
             season_str = media_info.get_season_string()
         if self.is_exists_rss_tv(media_info.title, media_info.year, season_str):
             return 9
-        self._db.insert(RSSTVS(
+        row = RSSTVS(
+            ACTIVITY_OWNER=activity_owner or request_account(),
             NAME=media_info.title,
             YEAR=media_info.year,
             SEASON=season_str,
@@ -1079,6 +1116,7 @@ class DbHelper:
             FILTER_PIX=filter_pix,
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
+            FILTER_INCLUDE=filter_include,
             SAVE_PATH=save_path,
             DOWNLOAD_SETTING=download_setting,
             FUZZY_MATCH=fuzzy_match,
@@ -1090,7 +1128,9 @@ class DbHelper:
             DESC=desc,
             NOTE=note,
             KEYWORD=keyword
-        ))
+        )
+        self._db.insert(row)
+        record_subscription(self._db.session, row, 'added')
         return 0
 
     @DbPersist(_db)
@@ -1196,18 +1236,8 @@ class DbHelper:
         """
         if not title and not rssid:
             return
-        if rssid:
-            self._db.query(RSSTVS).filter(RSSTVS.ID == int(rssid)).update(
-                {
-                    "STATE": state
-                })
-        else:
-            self._db.query(RSSTVS).filter(RSSTVS.NAME == title,
-                                          RSSTVS.YEAR == str(year),
-                                          RSSTVS.SEASON == season).update(
-                {
-                    "STATE": state
-                })
+        criteria = {"ID": int(rssid)} if rssid else {"NAME": title, "YEAR": str(year), "SEASON": season}
+        self._transition_rss(RSSTVS, criteria, state)
 
     def is_sync_in_history(self, path, dest):
         """
@@ -1282,6 +1312,7 @@ class DbHelper:
             if user.ACCOUNT_KEY:
                 self._db.query(ViewingProfile).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
                 self._db.query(ResourceTitlePreference).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
+                self._db.query(ResourceScorePreference).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
         users.delete()
 
     def resource_titles(self, account):
@@ -1296,6 +1327,20 @@ class DbHelper:
         self._db.session.execute(statement.on_conflict_do_update(
             index_elements=[table.ACCOUNT, table.LAYOUT], set_={"MODE": mode}
         ))
+
+    def resource_preferences(self, account):
+        row = self._db.query(ResourceScorePreference).filter_by(ACCOUNT=account).first()
+        return {"weight": row.SEED_WEIGHT if row else 15,
+                "profile": json.loads(row.PROFILE) if row and row.PROFILE else None}
+
+    @DbPersist(_db)
+    def set_resource_preferences(self, account, changes):
+        # Updating the weight must not overwrite a profile changed on another device.
+        table = ResourceScorePreference
+        values = ({"SEED_WEIGHT": changes["weight"]} if "weight" in changes else
+                  {"PROFILE": json.dumps(changes["profile"])})
+        statement = sqlite_insert(table).values(ACCOUNT=account, **values)
+        self._db.session.execute(statement.on_conflict_do_update(index_elements=[table.ACCOUNT], set_=values))
 
     def get_transfer_statistics(self, days=30):
         """
@@ -1783,6 +1828,13 @@ class DbHelper:
             .filter(or_(*conditions)) \
             .order_by(DOWNLOADMEDIAIDENTITY.ID.desc()) \
             .all()
+
+    def search_task_history(self, names):
+        """Resolve automation-created tasks by exact release name, without returning site URLs."""
+        history = DOWNLOADHISTORY
+        return self._db.query(history.TORRENT, history.TYPE, history.TMDBID).filter(
+            history.TORRENT.in_(names)
+        ).distinct().all()
 
     def get_download_history(self, date=None, hid=None, num=30, page=1):
         """
@@ -2319,7 +2371,10 @@ class DbHelper:
         """
         登记RSS历史
         """
-        if not self.is_exists_rss_history(rssid):
+        # Movie and TV tables allocate IDs independently. SQLite also reuses
+        # deleted IDs, so another title or season must not suppress a completion.
+        if not self._db.query(RSSHISTORY).filter_by(
+                TYPE=rtype, RSSID=str(rssid), TMDBID=tmdbid, NAME=name, YEAR=year, SEASON=season).first():
             self._db.insert(RSSHISTORY(
                 TYPE=rtype,
                 RSSID=rssid,

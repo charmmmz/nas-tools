@@ -209,13 +209,17 @@ class MediaServer:
             return []
         return self.server.get_items(parent)
 
-    def sync_mediaserver(self, expected_type=None):
+    def sync_mediaserver(self, expected_type=None, include_specs=False):
         """
         同步媒体库所有数据到本地数据库
         """
         with lock:
             server = self.server
             if not server or (expected_type and server.server_type != expected_type.value):
+                if include_specs:
+                    self.progress.start("mediasync")
+                    self.progress.update(ptype="mediasync", text="媒体服务器暂不可用")
+                    self.progress.end("mediasync")
                 return
             log.info("【MediaServer】开始同步媒体库数据...")
             self.progress.start("mediasync")
@@ -231,6 +235,8 @@ class MediaServer:
                     raise RuntimeError("媒体库列表为空，取消本次同步")
 
                 snapshot = {}
+                with_specs = include_specs and hasattr(server, "library_tracks")
+                limit = 60 if with_specs else 99
                 for library in libraries:
                     self.progress.update(
                         ptype="mediasync",
@@ -243,7 +249,7 @@ class MediaServer:
                         if total_media_count:
                             self.progress.update(
                                 ptype="mediasync",
-                                value=min(99, round(100 * len(snapshot) / total_media_count, 1)),
+                                value=min(limit, round(limit * len(snapshot) / total_media_count, 1)),
                                 text="正在获取 %s，已获取：%s / %s ..." % (
                                     library.get("name"), len(snapshot), total_media_count
                                 )
@@ -252,10 +258,17 @@ class MediaServer:
                 if total_media_count and not snapshot:
                     raise RuntimeError("媒体库快照为空，取消本次同步")
 
+                if with_specs:
+                    from app.library_specs import index_tracks
+                    self.progress.update(ptype="mediasync", value=60, text="正在核对影音规格")
+                    index_tracks(snapshot, server.library_tracks, self.progress)
+
                 sync_result = self.mediadb.sync_snapshot(
                     server_type=server.server_type,
                     items=snapshot.values()
                 )
+                from app.activity_monitor import library_synced
+                library_synced(server, snapshot.values())
                 total_count = sync_result.get("total_count")
                 self.progress.update(
                     ptype="mediasync",

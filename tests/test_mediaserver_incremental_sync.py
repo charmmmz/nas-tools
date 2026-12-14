@@ -44,6 +44,20 @@ class EmbyBatchItemsTest(TestCase):
         client._apikey = "api-key"
         return client
 
+    def test_emby_film_episodes_only_requests_the_selected_season(self):
+        client = self.build_client()
+        request = FakeRequest(FakeResponse({"Items": []}))
+        with patch("app.mediaserver.client.emby.RequestUtils", return_value=request):
+            self.assertEqual(client.film_episodes("show-1", 3), {"Items": []})
+            url, params = request.calls[0]
+            self.assertTrue(url.endswith("/emby/Shows/show-1/Episodes"))
+            self.assertEqual(params["Season"], 3)
+            self.assertFalse(params["EnableUserData"])
+            self.assertIn("MediaSources", params["Fields"])
+            request.response = FakeResponse(status_code=500)
+            with self.assertRaises(RuntimeError):
+                client.film_episodes("show-1", 3)
+
     def test_get_items_uses_one_recursive_batch_request_with_required_fields(self):
         request = FakeRequest(FakeResponse({
             "Items": [
@@ -119,6 +133,20 @@ class JellyfinBatchItemsTest(TestCase):
         client._apikey = "api-key"
         client._user = "admin-1"
         return client
+
+    def test_jellyfin_film_episodes_does_not_turn_an_error_into_an_empty_list(self):
+        client = self.build_client()
+        request = FakeRequest(FakeResponse({"Items": []}))
+        with patch.object(client, "_request", return_value=request):
+            self.assertEqual(client.film_episodes("show-1", 2), {"Items": []})
+            url, params = request.calls[0]
+            self.assertTrue(url.endswith("/Shows/show-1/Episodes"))
+            self.assertEqual(params["Season"], 2)
+            self.assertFalse(params["EnableUserData"])
+            self.assertIn("MediaStreams", params["Fields"])
+            request.response = None
+            with self.assertRaises(RuntimeError):
+                client.film_episodes("show-1", 2)
 
     def test_get_items_batches_details_and_preserves_series_in_separate_folders(self):
         movie = {
@@ -319,6 +347,24 @@ class MediaDbSnapshotTest(TestCase):
         self.assertTrue(self.db.exists("Jellyfin", "Title Only", 2024, 3))
         self.assertFalse(self.db.exists("Jellyfin", "Title Only", 2026, None))
 
+    def test_film_rows_are_scoped_to_server_type_and_provider(self):
+        self.db.sync_snapshot("Emby", [self.item("other", "Movie", "A", 2024, "1")])
+        self.db.sync_snapshot("Jellyfin", [
+            self.item("low", "Movie", "A", 2024, "1"),
+            self.item("high", "Movie", "A", 2024, "1"),
+            self.item("series", "Series", "A", 2024, "1"),
+            self.item("remake", "Movie", "A", 2024, "2"),
+            self.item("legacy", "Movie", "A", 2024),
+        ])
+        def ids(mid, item):
+            return {r.ITEM_ID for r in self.db.film_rows("Jellyfin", ["Movie"], mid, item)}
+
+        self.assertEqual(ids("1", "remake"), {"low", "high"})
+        self.assertEqual(ids("1", "legacy"), {"low", "high", "legacy"})
+        self.assertEqual(ids(None, "legacy"), {"legacy"})
+        self.assertEqual(ids(None, "series"), set())
+        self.assertEqual(ids(None, None), set())
+
     def test_list_synced_items_sorts_by_date_created_before_pagination(self):
         self.db.sync_snapshot("Emby", [
             self.item("movie-old", "Movie", "Zulu", 2024, date_created="2024-01-01T00:00:00Z"),
@@ -377,9 +423,21 @@ class MediaDbSnapshotTest(TestCase):
             legacy_engine.dispose()
 
         self.assertIn("DATE_CREATED", columns)
+        self.assertIn("SHELF_SPECS", columns)
         self.assertIn("ix_MEDIASYNC_ITEMS_DATE_CREATED", indexes)
         self.assertTrue(MediaDb.consume_date_created_backfill_required())
         self.assertFalse(MediaDb.consume_date_created_backfill_required())
+
+    def test_lightweight_sync_preserves_specs_only_for_unchanged_media(self):
+        item = self.item("abc", "Movie", "Demo", 2026, "2")
+        self.db.sync_snapshot("Jellyfin", [{**item, "shelf_specs": '[{"sound":"ma"}]'}])
+        self.db.sync_snapshot("Emby", [item])
+        result = self.db.sync_snapshot("Jellyfin", [item])
+        self.assertEqual(result["updated_count"], 0)
+        rows = self.db.shelf_rows("Jellyfin", ["Movie"])
+        self.assertEqual([row.SHELF_SPECS for row in rows], ['[{"sound":"ma"}]'])
+        self.db.sync_snapshot("Jellyfin", [{**item, "path": "/changed/movie.mkv"}])
+        self.assertIsNone(self.db.shelf_rows("Jellyfin", ["Movie"])[0].SHELF_SPECS)
 
     def test_sync_snapshot_does_not_rewrite_unchanged_rows(self):
         item = self.item("movie-1", "Movie", "Movie", 2026, "1")

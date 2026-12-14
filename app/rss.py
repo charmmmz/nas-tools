@@ -49,14 +49,14 @@ class Rss:
             log.info("【Rss】开始RSS订阅...")
 
             # 读取电影订阅
-            rss_movies = self.subscribe.get_subscribe_movies(state='R')
+            rss_movies = self.subscribe.get_subscribe_movies(state='R', with_owner=True)
             if not rss_movies:
                 log.warn("【Rss】没有正在订阅的电影")
             else:
                 log.info("【Rss】电影订阅清单：%s"
                          % " ".join('%s' % info.get("name") for _, info in rss_movies.items()))
             # 读取电视剧订阅
-            rss_tvs = self.subscribe.get_subscribe_tvs(state='R')
+            rss_tvs = self.subscribe.get_subscribe_tvs(state='R', with_owner=True)
             if not rss_tvs:
                 log.warn("【Rss】没有正在订阅的电视剧")
             else:
@@ -272,6 +272,8 @@ class Rss:
                             pass
 
                         # 设置种子信息
+                        media_info._activity_subscription = match_info.get("_owner")
+                        media_info._rss_revision = match_info.get("_revision")
                         media_info.set_torrent_info(res_order=match_info.get("res_order"),
                                                     filter_rule=match_info.get("filter_rule"),
                                                     over_edition=match_info.get("over_edition"),
@@ -526,6 +528,7 @@ class Rss:
                 "audio": match_rss_info.get('filter_audio'),
                 "pix": match_rss_info.get('filter_pix'),
                 "team": match_rss_info.get('filter_team'),
+                "include": re.escape(match_rss_info.get("filter_include") or ""),
                 "rule": filter_rule
             }
             match_filter_flag, res_order, match_filter_msg = self.filter.check_torrent_filter(meta_info=media_info,
@@ -607,6 +610,10 @@ class Rss:
                                                          media=download_item)
 
         # 去重择优后开始添加下载
+        # RSS polling may take minutes. Discard matches whose rules changed meanwhile.
+        rss_download_torrents = self.subscribe.current_rss_matches(rss_download_torrents)
+        if not rss_download_torrents:
+            return
         download_items, left_medias = self.downloader.batch_download(SearchType.RSS,
                                                                      rss_download_torrents,
                                                                      rss_no_exists)

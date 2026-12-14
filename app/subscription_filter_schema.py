@@ -13,9 +13,11 @@ def ensure_subscription_filter_schema(db_location):
     conn = sqlite3.connect(db_location)
     try:
         _ensure_columns(conn, "RSS_MOVIES", {
+            "FILTER_INCLUDE": 'ALTER TABLE "RSS_MOVIES" ADD COLUMN "FILTER_INCLUDE" TEXT',
             "FILTER_AUDIO": 'ALTER TABLE "RSS_MOVIES" ADD COLUMN "FILTER_AUDIO" TEXT',
         })
         _ensure_columns(conn, "RSS_TVS", {
+            "FILTER_INCLUDE": 'ALTER TABLE "RSS_TVS" ADD COLUMN "FILTER_INCLUDE" TEXT',
             "FILTER_AUDIO": 'ALTER TABLE "RSS_TVS" ADD COLUMN "FILTER_AUDIO" TEXT',
         })
         conn.commit()
