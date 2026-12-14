@@ -20,6 +20,27 @@
 
 部署包含此改动的镜像后，登录并在用户菜单选择「体验新版界面」。旧版仍在 `/`。如果自行挂载整个 `web/` 或静态资源目录，请确保构建产物和后端来自同一版本，避免覆盖镜像内的新版资源。
 
+### 通过反向代理直接打开新版（可选）
+
+如果 Nginx Proxy Manager 已为 NAStool 配好 HTTPS，且对外端口为 8443，可在该代理主机的「Settings → Custom Nginx Configuration」中追加以下规则。先确认登录后能访问 `/ui/`，并将示例里的 `tool.example.com`、正则中的 `tool[.]example[.]com` 和端口换成实际值。
+
+```nginx
+# 浏览器误用 HTTP 访问 TLS 端口时，保留原路径和查询参数。
+error_page 497 =307 https://tool.example.com:8443$request_uri;
+
+# 登录表单也提交到 /，仅跳转不带查询参数的 GET 和 HEAD。
+set $nastool_entry "$http_host|$request_method|$request_uri";
+set $nastool_home /ui/;
+if ($http_referer ~* "^https://tool[.]example[.]com:8443/ui/") {
+    set $nastool_home /?next=index;
+}
+if ($nastool_entry ~* "^tool[.]example[.]com:8443[|](GET|HEAD)[|]/$") {
+    return 302 https://tool.example.com:8443$nastool_home;
+}
+```
+
+保存后访问 `tool.example.com:8443`，登录后应进入新版。「返回原版」通过同站来源识别，浏览器隐藏来源时可直接访问 `https://tool.example.com:8443/?next=index`。移除上述规则即可恢复默认入口。
+
 ## 创建
 
 **注意**
