@@ -5,6 +5,52 @@ import XCTest
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
+    func testCinemaLineupKeepsSourceOrderAndTitlesThroughHideAndUndo() async throws {
+        let api = ForYouAPISpy()
+        api.response = makeForYouResponse()
+        let store = ForYouStore(api: api)
+        await store.loadIfNeeded()
+        XCTAssertEqual(store.lineupTitle, "馆内精选")
+        XCTAssertEqual(store.lineup.map(\.title), ["大红灯笼高高挂", "霸王别姬"])
+        let last = try XCTUnwrap(store.lineup.last)
+        store.select(last)
+        await store.hideCurrent()
+        XCTAssertEqual(store.lineup.map(\.title), ["大红灯笼高高挂"])
+        XCTAssertFalse(store.localPicks.contains(last))
+        await store.undoLastFeedback()
+        XCTAssertEqual(store.lineup.last, last)
+        XCTAssertEqual(store.localPicks.count, 2)
+    }
+
+    func testCinemaTitleArtworkAndLinksSupportOldAndNewServers() throws {
+        let data = Data(#"{"key":"k","title":"Arrival","display_title":"降临","media_server":"jellyfin","local":true,"item_id":"42","media_server_url":"javascript:void(0)"}"#.utf8)
+        let film = try JSONDecoder().decode(ForYouItem.self, from: data)
+        XCTAssertEqual(film.headline, "降临")
+        XCTAssertEqual(film.secondTitle, "Arrival")
+        XCTAssertEqual(film.heroPath, "/mediaserver/image?item_id=42&image_type=Backdrop")
+        XCTAssertNil(film.playbackLink)
+        let old = makeForYouItem(id: "7", title: "Arrival")
+        XCTAssertEqual(old.headline, "Arrival")
+        XCTAssertNil(old.secondTitle)
+    }
+
+    func testSubscriptionsFallbackToServerArtworkAndEpisodeTotal() throws {
+        let data = Data(#"{"id":"7","name":"Show","total":10,"lack":3,"image":"/poster.jpg"}"#.utf8)
+        let subscription = try JSONDecoder().decode(SubscriptionItem.self, from: data)
+        XCTAssertEqual(subscription.posterPath, "/poster.jpg")
+        XCTAssertEqual(subscription.totalEpisodes, 10)
+        XCTAssertEqual(subscription.missingEpisodes, 3)
+    }
+
+    func testPendingFileDecodesDisplayModeAndKeepsOriginalPath() throws {
+        let data = Data(#"{"code":0,"data":{"items":[{"id":5,"path":"/in/a.mkv","to":"/movies","sync_mode":"硬链接"}]}}"#.utf8)
+        let response = try JSONDecoder().decode(ReviewResponse.self, from: data)
+        let file = try XCTUnwrap(response.data?.items.first)
+        XCTAssertEqual(file.filename, "a.mkv")
+        XCTAssertEqual(file.syncMode, "硬链接")
+        XCTAssertEqual(file.path, "/in/a.mkv")
+    }
+
     func testForYouDeckBuilderKeepsUniqueLocalNonContinueCards() {
         let duplicate = makeForYouItem(id: "movie-1", title: "馆内电影")
         let sections = [

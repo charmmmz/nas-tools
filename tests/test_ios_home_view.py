@@ -40,7 +40,7 @@ class IOSHomeViewSourceTest(TestCase):
         ).read_text(encoding="utf-8")
 
         loader = home_view.split(
-            "private struct HomeAuthenticatedRemoteImage: View",
+            "struct HomeAuthenticatedRemoteImage: View",
             1,
         )[1].split(
             "private struct HomeRegionOption",
@@ -58,9 +58,10 @@ class IOSHomeViewSourceTest(TestCase):
             / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("errorMessage: forYouStore.errorMessage", home_view)
+        self.assertIn('forYouStore.errorMessage != nil && forYouStore.cards.isEmpty ? "重新加载馆内推荐"', home_view)
         self.assertIn("await forYouStore.reload()", home_view)
-        self.assertIn('Text("点击重试")', home_view)
+        self.assertIn('.disabled(forYouStore.isLoading)', home_view)
+        self.assertIn('isShowingForYouDeck = true', home_view)
         self.assertNotIn(
             "if !forYouStore.cards.isEmpty || forYouStore.isLoading",
             home_view,
@@ -115,12 +116,15 @@ class IOSHomeViewSourceTest(TestCase):
             / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("UIApplication.shared.open(url, options: [:])", home_view)
-        self.assertIn("[HomeDetailRating] tap", home_view)
-        self.assertIn(".contentShape(Capsule())", home_view)
-        self.assertIn(".accessibilityAddTraits(.isButton)", home_view)
-        self.assertNotIn("Link(destination: url)", home_view)
-        self.assertNotIn("openURL(url)", home_view)
+        badge = home_view.split("struct HomeDetailRatingBadgeView: View", 1)[1].split(
+            "struct HomeRatingFlowLayout", 1
+        )[0]
+        self.assertIn("UIApplication.shared.open(url, options: [:])", badge)
+        self.assertIn("[HomeDetailRating] tap", badge)
+        self.assertIn(".contentShape(Capsule())", badge)
+        self.assertIn(".accessibilityAddTraits(.isButton)", badge)
+        self.assertNotIn("Link(destination: url)", badge)
+        self.assertNotIn("openURL(url)", badge)
 
     def test_detail_rating_badges_do_not_use_horizontal_scroll(self):
         home_view = (
@@ -138,18 +142,19 @@ class IOSHomeViewSourceTest(TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("isLoadingDetail, hydratedItem == nil", home_view)
-        self.assertIn("HomeDetailRating.badges(for: hydratedItem)", home_view)
+        self.assertIn("HomeDetailRating.badges(for: displayItem)", home_view)
 
-    def test_detail_rating_badges_use_hydrated_detail_only(self):
+    def test_detail_rating_badges_prefer_loaded_detail_and_keep_fallback_on_failure(self):
         home_view = (
             ROOT_DIR
             / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("guard let hydratedItem else", home_view)
-        self.assertIn("HomeDetailRating.badges(for: hydratedItem)", home_view)
-        self.assertIn("Ratings unavailable", home_view)
-        self.assertIn("No ratings available", home_view)
+        self.assertIn("hydratedItem ?? item", home_view)
+        self.assertIn("hydratedItem = item.merged(with: detail)", home_view)
+        self.assertIn("let detailLoadErrorMessage, !didLoadDetail, detailRatingBadges.isEmpty", home_view)
+        self.assertIn("暂时无法获取影片资料", home_view)
+        self.assertIn("暂无评分", home_view)
         self.assertIn("@MainActor\n    private func loadMediaDetailIfNeeded()", home_view)
         self.assertIn("loadMediaDetailIfNeeded()", home_view)
         self.assertIn("[HomeDetail] appear", home_view)

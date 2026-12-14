@@ -5,9 +5,11 @@ typealias HomeViewAPI = HomeAPI & HomeFeaturedAPI & HomeDetailAPI
     & PlaybackAPI & ForYouAPI & AuthenticatedImageAPI
 
 struct HomeView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     @State private var store: HomeStore
     @State private var featuredStore: HomeFeaturedStore
-    @State private var forYouStore: ForYouStore
+    let forYouStore: ForYouStore
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
     @State private var isShowingForYouDeck = false
@@ -18,35 +20,39 @@ struct HomeView: View {
     private let detailAPI: any HomeDetailAPI
     private let authenticatedImageAPI: any AuthenticatedImageAPI
     private let imageBaseURL: URL?
-    let onAmbientPosterPathsChange: ([String]) -> Void
 
     init(
         api: any HomeViewAPI,
         imageBaseURL: URL? = nil,
-        onAmbientPosterPathsChange: @escaping ([String]) -> Void = { _ in }
+        recommendations: ForYouStore? = nil
     ) {
         _store = State(initialValue: HomeStore(api: api))
         _featuredStore = State(initialValue: HomeFeaturedStore(api: api))
-        _forYouStore = State(initialValue: ForYouStore(api: api))
+        forYouStore = recommendations ?? ForYouStore(api: api)
         _playbackStore = State(initialValue: PlaybackStore(api: api))
         self.detailAPI = api
         self.authenticatedImageAPI = api
         self.imageBaseURL = imageBaseURL
-        self.onAmbientPosterPathsChange = onAmbientPosterPathsChange
     }
 
     var body: some View {
+        ScrollViewReader { reader in feed(reader) }
+    }
+
+    private func feed(_ reader: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if !playbackStore.sessions.isEmpty {
-                    CurrentPlaybackSection(
-                        sessions: playbackStore.sessions,
-                        imageBaseURL: imageBaseURL
-                    )
-                    .padding(.horizontal)
-                }
-
-                if featuredStore.movie != nil || featuredStore.isLoading {
+                if !forYouStore.lineup.isEmpty || forYouStore.canUndoFeedback {
+                    CinemaLineup(store: forYouStore, api: authenticatedImageAPI, baseURL: imageBaseURL,
+                                 returnToHero: {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                            reader.scrollTo("cinema.hero", anchor: .top)
+                        }
+                    }, show: openFilm)
+                    .padding(.horizontal, 18)
+                } else if forYouStore.isLoading {
+                    HomeFeaturedSkeleton().padding(.horizontal, 18)
+                } else if featuredStore.movie != nil || featuredStore.isLoading {
                     HomeFeaturedSection(
                         movie: featuredStore.movie,
                         personalized: featuredStore.personalized,
@@ -80,23 +86,40 @@ struct HomeView: View {
                     .padding(.horizontal)
                 }
 
-                ForYouDeckTeaser(
-                    cardCount: forYouStore.cards.count,
-                    personalized: forYouStore.personalized,
-                    isLoading: forYouStore.isLoading,
-                    errorMessage: forYouStore.errorMessage,
-                    onActivate: {
-                        if forYouStore.cards.isEmpty {
-                            Task {
-                                await forYouStore.reload()
-                            }
-                        } else {
-                            isShowingForYouDeck = true
-                        }
+                if !forYouStore.inProgress.isEmpty {
+                    ContinueRail(items: forYouStore.inProgress, api: authenticatedImageAPI, baseURL: imageBaseURL) { film in
+                        if let url = film.playbackLink { openURL(url) } else { openFilm(film) }
                     }
-                )
-                .padding(.horizontal)
+                }
+                if !playbackStore.sessions.isEmpty {
+                    CurrentPlaybackSection(
+                        sessions: playbackStore.sessions,
+                        imageBaseURL: imageBaseURL
+                    )
+                    .padding(.horizontal)
+                }
 
+                Button {
+                    if forYouStore.cards.isEmpty {
+                        Task { await forYouStore.reload() }
+                    } else {
+                        isShowingForYouDeck = true
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "rectangle.stack").foregroundStyle(Cinema.accent)
+                        Text(forYouStore.errorMessage != nil && forYouStore.cards.isEmpty ? "重新加载馆内推荐" : "今晚看什么")
+                            .font(Cinema.heading(21))
+                        Spacer()
+                        Text(forYouStore.cards.isEmpty ? "刷新" : "按偏好抽片").font(.subheadline)
+                        Image(systemName: "arrow.up.right").font(.caption)
+                    }
+                    .padding(16).background(Cinema.wash, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain).padding(.horizontal, 18)
+                .disabled(forYouStore.isLoading)
+                SectionHeading(title: "探索", eyebrow: "DISCOVER")
+                    .padding(.horizontal, 18).padding(.top, 12)
                 HomeHeader(
                     groupSelection: groupSelection,
                     filterSelection: filterSelection,
@@ -160,42 +183,19 @@ struct HomeView: View {
         }
         .scrollContentBackground(.hidden)
         .background(.clear)
-        .navigationTitle("Home")
-        .toolbar {
-            if store.selectedGroup == .popular {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isShowingRegionSheet = true
-                    } label: {
-                        Image(systemName: "globe")
-                    }
-                    .accessibilityLabel("Region")
-                }
-            }
-        }
+        .background(Cinema.paper)
+        .foregroundStyle(Cinema.ink)
         .refreshable {
+            await forYouStore.reload()
+            if forYouStore.lineup.isEmpty { await featuredStore.reloadCurrent() }
             await store.loadInitial()
             await playbackStore.load()
-            await featuredStore.reloadCurrent()
-            await forYouStore.reload()
         }
-        .task {
-            await store.loadIfNeeded()
-            reportAmbientPosterPaths()
-            await playbackStore.load()
-        }
-        .task {
-            await featuredStore.loadIfNeeded()
-            reportAmbientPosterPaths()
-        }
+        .task { await store.loadIfNeeded() }
+        .task { await playbackStore.load() }
         .task {
             await forYouStore.loadIfNeeded()
-        }
-        .onChange(of: store.items) { _, _ in
-            reportAmbientPosterPaths()
-        }
-        .onChange(of: featuredStore.movie) { _, _ in
-            reportAmbientPosterPaths()
+            if forYouStore.lineup.isEmpty { await featuredStore.loadIfNeeded() }
         }
         .sheet(isPresented: $isShowingRegionSheet) {
             HomeRegionSelectionSheet(
@@ -222,6 +222,15 @@ struct HomeView: View {
                 imageAPI: authenticatedImageAPI,
                 imageBaseURL: imageBaseURL
             )
+        }
+    }
+
+    private func openFilm(_ film: ForYouItem) {
+        if let item = film.mediaDetailItem {
+            selectedDetailDetent = .medium
+            selectedItem = item
+        } else if let url = film.playbackLink {
+            openURL(url)
         }
     }
 
@@ -274,46 +283,6 @@ struct HomeView: View {
         }
     }
 
-    private func reportAmbientPosterPaths() {
-        var paths: [String] = []
-        if let backdropPath = featuredStore.movie?.backdropPath {
-            paths.append(backdropPath)
-        }
-        if let posterPath = featuredStore.movie?.posterPath {
-            paths.append(posterPath)
-        }
-        paths.append(contentsOf: HomeAmbientPosterPaths.paths(from: store.items))
-        onAmbientPosterPathsChange(paths)
-    }
-}
-
-enum HomeAmbientPosterPaths {
-    static func paths(from items: [HomePosterItem], limit: Int = 48) -> [String] {
-        var seenPaths = Set<String>()
-        var posterPaths: [String] = []
-        var backdropPaths: [String] = []
-
-        for item in items {
-            append(item.posterPath, to: &posterPaths, seenPaths: &seenPaths)
-            append(item.backdropPath, to: &backdropPaths, seenPaths: &seenPaths)
-            if posterPaths.count + backdropPaths.count >= limit {
-                break
-            }
-        }
-
-        return Array((backdropPaths + posterPaths).prefix(limit))
-    }
-
-    private static func append(_ path: String?, to paths: inout [String], seenPaths: inout Set<String>) {
-        guard let path else {
-            return
-        }
-        let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedPath.isEmpty, seenPaths.insert(normalizedPath).inserted else {
-            return
-        }
-        paths.append(normalizedPath)
-    }
 }
 
 private struct CurrentPlaybackSection: View {
@@ -323,7 +292,7 @@ private struct CurrentPlaybackSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("正在播放")
-                .font(.headline)
+                .font(Cinema.heading(23))
 
             VStack(spacing: 0) {
                 ForEach(sessions) { session in
@@ -761,139 +730,6 @@ enum ForYouDeckLayout {
     }
 }
 
-private struct ForYouDeckTeaser: View {
-    let cardCount: Int
-    let personalized: Bool
-    let isLoading: Bool
-    let errorMessage: String?
-    let onActivate: () -> Void
-
-    var body: some View {
-        Button(action: onActivate) {
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color.indigo.opacity(0.96),
-                        Color.purple.opacity(0.88),
-                        Color.black.opacity(0.92)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                Circle()
-                    .fill(.white.opacity(0.10))
-                    .frame(width: 180, height: 180)
-                    .blur(radius: 1)
-                    .offset(x: 150, y: -72)
-
-                FilmContactSheetGrid(prominence: 0.38)
-
-                HStack(spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(
-                            personalized ? "为你推荐" : "馆内精选",
-                            systemImage: "sparkles"
-                        )
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.76))
-
-                        Text("今晚抽一部")
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(.white)
-
-                        Text(
-                            errorMessage == nil
-                                ? "选好口味，再从三张未知电影卡里挑一张"
-                                : "卡组暂时没有准备好"
-                        )
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.74))
-                            .lineLimit(2)
-
-                        HStack(spacing: 7) {
-                            if isLoading {
-                                ProgressView()
-                                    .tint(.white)
-                                    .controlSize(.small)
-                                Text("正在装入卡组")
-                            } else if cardCount > 0 {
-                                Text("\(cardCount) 张")
-                                Image(systemName: "arrow.right")
-                            } else {
-                                Text("点击重试")
-                                Image(systemName: "arrow.clockwise")
-                            }
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    ZStack {
-                        ForYouMiniCard(rotation: -9, offset: -16)
-                        ForYouMiniCard(rotation: 8, offset: 15)
-                        ForYouMiniCard(rotation: 0, offset: 0)
-                            .overlay {
-                                VStack(spacing: 8) {
-                                    Image(systemName: "sparkles")
-                                        .font(.title2.weight(.bold))
-                                    Text("?")
-                                        .font(.largeTitle.weight(.black))
-                                }
-                                .foregroundStyle(.white)
-                            }
-                    }
-                    .frame(width: 104, height: 126)
-                }
-                .padding(.horizontal, 20)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: ForYouDeckLayout.teaserHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(.white.opacity(0.14), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.22), radius: 16, y: 8)
-        }
-        .buttonStyle(.plain)
-        .disabled(isLoading)
-        .accessibilityLabel(
-            cardCount > 0
-                ? "今晚抽一部，\(cardCount) 张馆内电影卡"
-                : "今晚抽一部暂不可用，点击重试"
-        )
-    }
-}
-
-private struct ForYouMiniCard: View {
-    let rotation: Double
-    let offset: CGFloat
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [
-                        .white.opacity(0.24),
-                        .white.opacity(0.08)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .frame(width: 78, height: 112)
-            .overlay {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(.white.opacity(0.34), lineWidth: 1)
-            }
-            .rotationEffect(.degrees(rotation))
-            .offset(x: offset)
-    }
-}
-
 private enum ForYouDrawStage {
     case setup
     case choosing
@@ -1264,8 +1100,8 @@ private struct ForYouDeckBackground: View {
 
             LinearGradient(
                 colors: [
-                    Color.indigo.opacity(0.56),
-                    Color.purple.opacity(0.22),
+                    Cinema.vermilion.opacity(0.22),
+                    Cinema.wash,
                     Color.black
                 ],
                 startPoint: .topLeading,
@@ -1273,7 +1109,7 @@ private struct ForYouDeckBackground: View {
             )
 
             Circle()
-                .fill(Color.purple.opacity(0.22))
+                .fill(Cinema.wash)
                 .frame(width: 360, height: 360)
                 .blur(radius: 90)
                 .offset(x: 140, y: -230)
@@ -1321,8 +1157,8 @@ private struct ForYouCardBack: View {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color.indigo,
-                            Color.purple.opacity(0.88),
+                            Cinema.vermilion,
+                            Cinema.accent.opacity(0.50),
                             Color.black.opacity(0.96)
                         ],
                         startPoint: .topLeading,
@@ -1390,11 +1226,11 @@ private struct ForYouCardFront: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(.purple.opacity(0.74), in: Capsule())
+                    .background(Cinema.vermilion.opacity(0.85), in: Capsule())
                     .lineLimit(1)
 
-                Text(card.item.title)
-                    .font(.title2.weight(.bold))
+                Text(card.item.headline)
+                    .font(Cinema.heading(26))
                     .foregroundStyle(.white)
                     .lineLimit(2)
 
@@ -1439,22 +1275,19 @@ private struct HomeHeader: View {
     let regionTitle: String
     let isRegionScoped: Bool
     let onRegionTap: () -> Void
+    private let labels: [HomeFeedFilter: String] = [.trakt:"Trakt", .today:"今天", .week:"本周", .streaming:"流媒体", .theaters:"院线"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Feed", selection: $groupSelection) {
-                ForEach(HomeFeedGroup.allCases) { group in
-                    Text(group.title).tag(group)
-                }
-            }
-            .pickerStyle(.segmented)
+            CinemaFilter(items: [(.trending, "趋势"), (.popular, "热门"), (.recommend, "推荐")],
+                         selection: $groupSelection)
 
             if !filters.isEmpty || isRegionScoped {
                 HStack(spacing: 10) {
                     if !filters.isEmpty {
                         Picker("Filter", selection: $filterSelection) {
                             ForEach(filters) { filter in
-                                Text(filter.title).tag(filter)
+                                Text(labels[filter] ?? filter.title).tag(filter)
                             }
                         }
                         .pickerStyle(.segmented)
@@ -1972,13 +1805,13 @@ private struct HomeDetailRatingBadgeView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Cinema.ink)
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(.white.opacity(0.12), in: Capsule())
+        .background(Cinema.surface, in: Capsule())
         .overlay(
             Capsule()
-                .stroke(.white.opacity(0.16), lineWidth: 1)
+                .stroke(Cinema.line, lineWidth: 1)
         )
         .contentShape(Capsule())
     }
@@ -2106,7 +1939,7 @@ enum HomeDetailSearchActionPresentation {
     static func tintColor(for state: HomeDetailSearchSubmissionState) -> Color {
         switch tintRole(for: state) {
         case .normal:
-            return .blue
+            return Cinema.ink
         case .success:
             return .green
         }
@@ -2294,10 +2127,10 @@ private struct HomeDetailInfoChips: View {
                 ForEach(chips, id: \.self) { chip in
                     Text(chip)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.86))
+                        .foregroundStyle(Cinema.ink)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(.white.opacity(0.12), in: Capsule())
+                        .background(Cinema.wash, in: Capsule())
                 }
             }
             .accessibilityLabel("Media information")
@@ -2311,7 +2144,7 @@ private struct HomeDetailFactsSection: View {
     var body: some View {
         if !facts.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Details")
+                Text("影片资料")
                     .font(.headline)
 
                 VStack(spacing: 8) {
@@ -2319,18 +2152,18 @@ private struct HomeDetailFactsSection: View {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(fact.title)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.58))
+                                .foregroundStyle(Cinema.quiet)
                                 .frame(width: 86, alignment: .leading)
 
                             Text(fact.value)
                                 .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.82))
+                                .foregroundStyle(Cinema.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Cinema.ink)
         }
     }
 }
@@ -2341,7 +2174,7 @@ private struct HomeDetailCrewSection: View {
     var body: some View {
         if !crews.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Creators")
+                Text("主创")
                     .font(.headline)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], alignment: .leading, spacing: 10) {
@@ -2349,20 +2182,20 @@ private struct HomeDetailCrewSection: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(crew.title)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Cinema.ink)
                                 .lineLimit(2)
                             Text(crew.name)
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.62))
+                                .foregroundStyle(Cinema.quiet)
                                 .lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
-                        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Cinema.wash, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Cinema.ink)
         }
     }
 }
@@ -2374,7 +2207,7 @@ private struct HomeDetailActorsSection: View {
     var body: some View {
         if !actors.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Cast")
+                Text("演员")
                     .font(.headline)
 
                 ScrollView(.horizontal) {
@@ -2391,13 +2224,13 @@ private struct HomeDetailActorsSection: View {
 
                                 Text(actor.name)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Cinema.ink)
                                     .lineLimit(2)
 
                                 if let role = actor.role {
                                     Text(role)
                                         .font(.caption2)
-                                        .foregroundStyle(.white.opacity(0.58))
+                                        .foregroundStyle(Cinema.quiet)
                                         .lineLimit(2)
                                 }
                             }
@@ -2408,7 +2241,7 @@ private struct HomeDetailActorsSection: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Cinema.ink)
         }
     }
 }
@@ -2428,7 +2261,7 @@ private struct HomeDetailExternalLinksSection: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .tint(.white)
+                    .tint(Cinema.accent)
                 }
             }
         }
@@ -2509,11 +2342,16 @@ struct HomeMediaDetailView: View {
 
         return VStack(alignment: .leading, spacing: 18) {
             ZStack(alignment: .bottomLeading) {
-                HomeRemoteImage(
-                    path: heroSelection.path,
-                    baseURL: imageBaseURL,
-                    contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: heroSelection.hasBackdrop)
-                )
+                Group {
+                    if let artAPI = api as? any AuthenticatedImageAPI,
+                       heroSelection.path?.hasPrefix("/mediaserver/image") == true {
+                        HomeAuthenticatedRemoteImage(path: heroSelection.path, baseURL: imageBaseURL, api: artAPI,
+                                                     fallbackPath: item.posterPath)
+                    } else {
+                        HomeRemoteImage(path: heroSelection.path, baseURL: imageBaseURL,
+                                        contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: heroSelection.hasBackdrop))
+                    }
+                }
                     .frame(maxWidth: .infinity)
                     .frame(height: HomeDetailLayout.heroHeight(for: contentWidth, hasBackdrop: heroSelection.hasBackdrop))
                     .clipped()
@@ -2526,7 +2364,7 @@ struct HomeMediaDetailView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(item.title)
-                        .font(.largeTitle.weight(.bold))
+                        .font(Cinema.heading(34))
                         .foregroundStyle(.white)
                         .lineLimit(3)
                         .minimumScaleFactor(0.72)
@@ -2549,14 +2387,14 @@ struct HomeMediaDetailView: View {
 
             if let overview = item.overview, !overview.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Overview")
+                    Text("简介")
                         .font(.headline)
                     Text(overview)
                         .font(.body)
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(Cinema.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Cinema.ink)
                 .frame(width: contentWidth, alignment: .leading)
                 .padding(.horizontal, HomeDetailLayout.horizontalInset)
             }
@@ -2622,19 +2460,19 @@ struct HomeMediaDetailView: View {
     private func ratingBadges(contentWidth: CGFloat) -> some View {
         if isLoadingDetail, hydratedItem == nil {
             ProgressView()
-                .tint(.white)
+                .tint(Cinema.accent)
                 .frame(width: contentWidth, alignment: .leading)
                 .padding(.horizontal, HomeDetailLayout.horizontalInset)
-        } else if let detailLoadErrorMessage, !didLoadDetail {
+        } else if let detailLoadErrorMessage, !didLoadDetail, detailRatingBadges.isEmpty {
             Text(detailLoadErrorMessage)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.68))
+                .foregroundStyle(Cinema.quiet)
                 .frame(width: contentWidth, alignment: .leading)
                 .padding(.horizontal, HomeDetailLayout.horizontalInset)
         } else if didLoadDetail, detailRatingBadges.isEmpty {
-            Text("No ratings available")
+            Text("暂无评分")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.68))
+                .foregroundStyle(Cinema.quiet)
                 .frame(width: contentWidth, alignment: .leading)
                 .padding(.horizontal, HomeDetailLayout.horizontalInset)
         } else if !detailRatingBadges.isEmpty {
@@ -2655,7 +2493,8 @@ struct HomeMediaDetailView: View {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-        .overlay(.black.opacity(0.28))
+        .opacity(0.065)
+        .background(Cinema.paper)
     }
 
     private var displayItem: MediaDetailItem {
@@ -2663,10 +2502,7 @@ struct HomeMediaDetailView: View {
     }
 
     private var detailRatingBadges: [HomeDetailRatingBadge] {
-        guard let hydratedItem else {
-            return []
-        }
-        return HomeDetailRating.badges(for: hydratedItem)
+        HomeDetailRating.badges(for: displayItem)
     }
 
     private var themeImageKey: String {
@@ -2687,7 +2523,12 @@ struct HomeMediaDetailView: View {
         }
 
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let data: Data
+            if let artAPI = api as? any AuthenticatedImageAPI {
+                data = try await artAPI.fetchAuthenticatedImage(from: url)
+            } else {
+                data = try await URLSession.shared.data(from: url).0
+            }
             guard let colors = HomeDetailTheme.gradientColors(from: data) else {
                 return
             }
@@ -2730,7 +2571,7 @@ struct HomeMediaDetailView: View {
             )
             guard response.code == 0, let detail = response.data else {
                 print("[HomeDetail] detail response missing data code=\(response.code) message=\(response.message ?? response.msg ?? "nil") tmdbID=\(item.tmdbID)")
-                detailLoadErrorMessage = "Ratings unavailable"
+                detailLoadErrorMessage = "暂时无法获取影片资料"
                 return
             }
             let ratingSummary = detail.ratings
@@ -2744,7 +2585,7 @@ struct HomeMediaDetailView: View {
             detailLoadErrorMessage = nil
         } catch {
             print("[HomeDetail] detail load failed tmdbID=\(item.tmdbID) type=\(item.mediaType) error=\(error.localizedDescription)")
-            detailLoadErrorMessage = "Ratings unavailable"
+            detailLoadErrorMessage = "暂时无法获取影片资料"
             return
         }
     }
@@ -2789,8 +2630,11 @@ struct HomeMediaDetailView: View {
         } label: {
             searchButtonLabel
         }
-        .buttonStyle(.borderedProminent)
-        .tint(HomeDetailSearchActionPresentation.tintColor(for: searchSubmissionState))
+        .buttonStyle(.plain)
+        .font(.subheadline.weight(.semibold))
+        .frame(minHeight: 44)
+        .foregroundStyle(Cinema.paper)
+        .background(HomeDetailSearchActionPresentation.tintColor(for: searchSubmissionState), in: RoundedRectangle(cornerRadius: 11))
         .frame(maxWidth: .infinity)
         .disabled(HomeDetailSearchActionPresentation.isDisabled(state: searchSubmissionState))
     }
@@ -2803,8 +2647,12 @@ struct HomeMediaDetailView: View {
         } label: {
             subscriptionButtonLabel
         }
-        .buttonStyle(.bordered)
-        .frame(maxWidth: .infinity)
+        .buttonStyle(.plain)
+        .font(.subheadline.weight(.semibold))
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .foregroundStyle(Cinema.ink)
+        .background(Cinema.surface, in: RoundedRectangle(cornerRadius: 11))
+        .overlay { RoundedRectangle(cornerRadius: 11).stroke(Cinema.line) }
         .disabled(isSubscribing || displayItem.rssID != nil)
     }
 
@@ -3110,7 +2958,7 @@ struct HomeRemoteImage: View {
     }
 }
 
-private struct MediaServerBrandLabel: View {
+struct MediaServerBrandLabel: View {
     let mediaServer: String?
     var title: String? = nil
 
@@ -3139,10 +2987,11 @@ private struct MediaServerBrandLabel: View {
     }
 }
 
-private struct HomeAuthenticatedRemoteImage: View {
+struct HomeAuthenticatedRemoteImage: View {
     let path: String?
     let baseURL: URL?
     let api: any AuthenticatedImageAPI
+    var fallbackPath: String? = nil
 
     @State private var image: UIImage?
     @State private var isLoading = false
@@ -3187,21 +3036,15 @@ private struct HomeAuthenticatedRemoteImage: View {
             defer {
                 isLoading = false
             }
-            do {
-                let data = try await api.fetchAuthenticatedImage(
-                    from: resolvedURL
-                )
-                guard !Task.isCancelled, let loadedImage = UIImage(data: data) else {
-                    didFail = true
-                    return
-                }
-                image = loadedImage
-            } catch {
-                if error is CancellationError {
-                    return
-                }
-                didFail = true
+            let fallback = HomeImageURLResolver.resolvedURL(path: fallbackPath, baseURL: baseURL)
+            for url in [resolvedURL, fallback].compactMap({ $0 }) {
+                if Task.isCancelled { return }
+                guard let data = try? await api.fetchAuthenticatedImage(from: url),
+                      let loaded = UIImage(data: data), !Task.isCancelled else { continue }
+                image = loaded
+                return
             }
+            if !Task.isCancelled { didFail = true }
         }
     }
 

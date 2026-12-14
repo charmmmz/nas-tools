@@ -3,7 +3,7 @@ import XCTest
 
 final class ScaffoldTests: XCTestCase {
     func testAppTabContainsExpectedPrimaryTabs() {
-        XCTAssertEqual(AppTab.allCases.map(\.title), ["Home", "Downloads", "Query", "Subscriptions", "Settings"])
+        XCTAssertEqual(AppTab.allCases.map(\.title), ["发现", "追更", "搜索", "片库", "动态"])
     }
 
     func testSearchHistoryRowsUseSwipeIconActionsWithoutTopSearchButton() throws {
@@ -104,7 +104,7 @@ final class ScaffoldTests: XCTestCase {
     func testDownloadsViewShowsRecentCompletedSection() throws {
         let source = try appSource("Features/Downloads/DownloadsView.swift")
 
-        XCTAssertTrue(source.contains("\"Recently Completed\""))
+        XCTAssertTrue(source.contains("\"最近完成\""))
         XCTAssertTrue(source.contains("CompletedDownloadTaskRow"))
         XCTAssertTrue(source.contains("store.completedTasks"))
     }

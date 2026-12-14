@@ -4,79 +4,68 @@ struct SubscriptionsView: View {
     @State private var store: SubscriptionsStore
     @State private var isShowingAddSheet = false
 
-    init(api: SubscriptionsAPI) {
+    private let imageBaseURL: URL?
+    @State private var filter = "all"
+
+    init(api: SubscriptionsAPI, imageBaseURL: URL? = nil) {
         _store = State(initialValue: SubscriptionsStore(api: api))
+        self.imageBaseURL = imageBaseURL
     }
 
     var body: some View {
-        List {
-            if let errorMessage = store.errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeading(title: "追更", eyebrow: "我的订阅", detail: "\(store.movies.count + store.tvShows.count) 部")
+                Button { isShowingAddSheet = true } label: {
+                    Image(systemName: "plus").frame(width: 44, height: 44)
+                        .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Circle())
+                }.accessibilityLabel("添加订阅")
+            }.padding(18)
+            CinemaFilter(items: [("all","全部"), ("missing","缺集"), ("tv","剧集"), ("movies","电影")],
+                         selection: $filter)
+                .padding(.horizontal, 18)
+            List {
+                if let message = store.errorMessage {
+                    Text(message).foregroundStyle(Cinema.accent)
                 }
+                if store.isLoading && shows.isEmpty && movies.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if shows.isEmpty && movies.isEmpty {
+                    ContentUnavailableView(filter == "missing" ? "没有缺集" : "暂无订阅", systemImage: "bookmark")
+                }
+                if !shows.isEmpty { rows(shows, kind: .tv) }
+                if !movies.isEmpty { rows(movies, kind: .movie) }
             }
-
-            if store.isLoading && store.movies.isEmpty && store.tvShows.isEmpty {
-                ProgressView()
-            } else if store.movies.isEmpty && store.tvShows.isEmpty {
-                ContentUnavailableView("No Subscriptions", systemImage: "bookmark")
-            } else {
-                if !store.movies.isEmpty {
-                    Section("Movies") {
-                        ForEach(store.movies) { item in
-                            SubscriptionRow(item: item)
-                                .swipeActions {
-                                    Button("Delete", role: .destructive) {
-                                        Task {
-                                            await store.remove(item, mediaType: .movie)
-                                        }
-                                    }
-                                }
-                        }
-                    }
-                }
-
-                if !store.tvShows.isEmpty {
-                    Section("TV Shows") {
-                        ForEach(store.tvShows) { item in
-                            SubscriptionRow(item: item)
-                                .swipeActions {
-                                    Button("Delete", role: .destructive) {
-                                        Task {
-                                            await store.remove(item, mediaType: .tv)
-                                        }
-                                    }
-                                }
-                        }
-                    }
-                }
-            }
+            .listStyle(.plain).scrollContentBackground(.hidden)
+            .refreshable { await store.load() }
+            .task { await store.load() }
         }
-        .scrollContentBackground(.hidden)
-        .background(.clear)
-        .navigationTitle("Subscriptions")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isShowingAddSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Add Subscription")
-            }
-        }
-        .refreshable {
-            await store.load()
-        }
-        .task {
-            await store.load()
-        }
+        .background(Cinema.paper)
         .sheet(isPresented: $isShowingAddSheet) {
-            AddSubscriptionSheet { request in
-                Task {
-                    await store.add(request)
-                }
+            AddSubscriptionSheet { request in Task { await store.add(request) } }
+        }
+    }
+
+    private var shows: [SubscriptionItem] {
+        if filter == "movies" { return [] }
+        if filter == "missing" { return store.tvShows.filter { ($0.missingEpisodes ?? 0) > 0 } }
+        return store.tvShows
+    }
+
+    private var movies: [SubscriptionItem] {
+        filter == "all" || filter == "movies" ? store.movies : []
+    }
+
+    private func rows(_ items: [SubscriptionItem], kind: AddSubscriptionRequest.MediaType) -> some View {
+        Section(kind == .movie ? "电影" : "剧集") {
+            ForEach(items) { item in
+                SubscriptionRow(item: item, imageBaseURL: imageBaseURL)
+                    .listRowBackground(Color.clear)
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("取消订阅", role: .destructive) {
+                            Task { await store.remove(item, mediaType: kind) }
+                        }
+                    }
             }
         }
     }
@@ -84,38 +73,35 @@ struct SubscriptionsView: View {
 
 private struct SubscriptionRow: View {
     let item: SubscriptionItem
+    let imageBaseURL: URL?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(item.name)
-                .font(.headline)
-                .lineLimit(2)
-
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if let total = item.totalEpisodes, let current = item.currentEpisode {
-                ProgressView(value: Double(current), total: Double(max(total, 1)))
+        HStack(spacing: 14) {
+            HomeRemoteImage(path: item.posterPath, baseURL: imageBaseURL)
+                .frame(width: 56, height: 79).clipShape(RoundedRectangle(cornerRadius: 7))
+            VStack(alignment: .leading, spacing: 7) {
+                Text(item.name).font(.headline).lineLimit(2)
+                Text(subtitle).font(.subheadline).foregroundStyle(Cinema.quiet)
+                if let total = item.totalEpisodes, total > 0,
+                   let count = item.currentEpisode ?? item.missingEpisodes.map({ total - $0 }) {
+                    HStack {
+                        ProgressView(value: Double(min(total, max(0,count))), total: Double(total))
+                        Text("\(min(total, max(0,count))) / \(total)").font(.caption.monospacedDigit())
+                    }
+                }
             }
-        }
-        .padding(.vertical, 5)
+        }.padding(.vertical, 6)
     }
 
     private var subtitle: String {
-        var parts: [String] = []
-        if let year = item.year {
-            parts.append(year)
+        var parts = [item.year].compactMap { $0?.nilIfEmpty }
+        if let season = item.season?.nilIfEmpty {
+            parts.append(season.uppercased().hasPrefix("S") ? season : "S" + season)
         }
-        if let season = item.season {
-            parts.append("S\(season)")
-        }
-        if let missingEpisodes = item.missingEpisodes {
-            parts.append("Missing \(missingEpisodes)")
-        } else if let state = item.state {
-            parts.append(state)
-        }
-        return parts.joined(separator: " / ")
+        if let missing = item.missingEpisodes {
+            parts.append(missing > 0 ? "缺 \(missing) 集" : "已收齐")
+        } else if let state = item.state?.nilIfEmpty, state.count > 1 { parts.append(state) }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -134,34 +120,34 @@ private struct AddSubscriptionSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Type", selection: $mediaType) {
-                        Text("Movie").tag(AddSubscriptionRequest.MediaType.movie)
-                        Text("TV").tag(AddSubscriptionRequest.MediaType.tv)
+                    Picker("类型", selection: $mediaType) {
+                        Text("电影").tag(AddSubscriptionRequest.MediaType.movie)
+                        Text("剧集").tag(AddSubscriptionRequest.MediaType.tv)
                     }
                     .pickerStyle(.segmented)
 
-                    TextField("Name", text: $name)
-                    TextField("Year", text: $year)
+                    TextField("片名", text: $name)
+                    TextField("年份", text: $year)
                         .keyboardType(.numberPad)
-                    TextField("Keyword", text: $keyword)
+                    TextField("关键词", text: $keyword)
 
                     if mediaType == .tv {
-                        Stepper("Season \(season)", value: $season, in: 1...99)
+                        Stepper("第 \(season) 季", value: $season, in: 1...99)
                     }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(.clear)
-            .navigationTitle("Add Subscription")
+            .navigationTitle("添加订阅")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button("取消") {
                         dismiss()
                     }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button("保存") {
                         onSave(
                             AddSubscriptionRequest(
                                 name: name.trimmingCharacters(in: .whitespacesAndNewlines),

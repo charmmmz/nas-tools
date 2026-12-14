@@ -1321,6 +1321,9 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
     let itemID: String
     let tmdbID: String
     let title: String
+    let displayTitle: String?
+    var headline: String { displayTitle?.nilIfEmpty ?? title }
+    var secondTitle: String? { headline == title ? nil : title.nilIfEmpty }
     let year: String?
     let overview: String?
     let genres: [String]
@@ -1342,6 +1345,7 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         case itemID = "item_id"
         case tmdbID = "tmdbid"
         case title
+        case displayTitle = "display_title"
         case year
         case overview
         case genres
@@ -1362,6 +1366,7 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         itemID: String,
         tmdbID: String,
         title: String,
+        displayTitle: String? = nil,
         year: String? = nil,
         overview: String? = nil,
         genres: [String] = [],
@@ -1380,6 +1385,7 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         self.itemID = itemID
         self.tmdbID = tmdbID
         self.title = title
+        self.displayTitle = displayTitle
         self.year = year
         self.overview = overview
         self.genres = genres
@@ -1401,6 +1407,7 @@ struct ForYouItem: Decodable, Equatable, Hashable, Identifiable {
         itemID = try container.decodeFlexibleStringIfPresent(forKey: .itemID) ?? ""
         tmdbID = try container.decodeFlexibleStringIfPresent(forKey: .tmdbID) ?? ""
         title = try container.decodeIfPresent(String.self, forKey: .title) ?? key
+        displayTitle = try container.decodeIfPresent(String.self, forKey: .displayTitle)
         year = try container.decodeFlexibleStringIfPresent(forKey: .year)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         genres = try container.decodeIfPresent(
@@ -2423,6 +2430,8 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
         case season
         case state
         case posterPath = "poster"
+        case image
+        case total
         case overview
         case totalEpisodes = "total_ep"
         case currentEpisode = "current_ep"
@@ -2436,9 +2445,11 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
         year = try container.decodeFlexibleStringIfPresent(forKey: .year)
         season = try container.decodeFlexibleStringIfPresent(forKey: .season)
         state = try container.decodeIfPresent(String.self, forKey: .state)
-        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)?.nilIfEmpty
+            ?? container.decodeIfPresent(String.self, forKey: .image)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         totalEpisodes = try container.decodeFlexibleIntIfPresent(forKey: .totalEpisodes)
+            ?? container.decodeFlexibleIntIfPresent(forKey: .total)
         currentEpisode = try container.decodeFlexibleIntIfPresent(forKey: .currentEpisode)
         missingEpisodes = try container.decodeFlexibleIntIfPresent(forKey: .missingEpisodes)
     }

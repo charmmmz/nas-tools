@@ -1,325 +1,202 @@
 import SwiftUI
-import UIKit
-import Observation
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case home
-    case downloads
-    case search
-    case subscriptions
-    case settings
-
+    case home, subscriptions, search, library, downloads
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .home:
-            "Home"
-        case .downloads:
-            "Downloads"
-        case .search:
-            "Query"
-        case .subscriptions:
-            "Subscriptions"
-        case .settings:
-            "Settings"
-        }
-    }
-
-    var tabTitle: String {
-        switch self {
-        case .home:
-            "Home"
-        case .downloads:
-            "Down"
-        case .search:
-            "Query"
-        case .subscriptions:
-            "Subs"
-        case .settings:
-            "Settings"
+        case .home: "发现"
+        case .subscriptions: "追更"
+        case .search: "搜索"
+        case .library: "片库"
+        case .downloads: "动态"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .home:
-            "square.grid.2x2"
-        case .downloads:
-            "arrow.down.circle"
-        case .search:
-            "magnifyingglass"
-        case .subscriptions:
-            "bookmark"
-        case .settings:
-            "gearshape"
+        case .home: "safari"
+        case .subscriptions: "calendar"
+        case .search: "magnifyingglass"
+        case .library: "books.vertical"
+        case .downloads: "tray"
         }
     }
 }
 
 struct AppRootView: View {
     @Environment(SessionStore.self) private var sessionStore
-    @State private var selectedTab: AppTab = .home
-    @State private var ambientBackdropState = AmbientPosterBackdropState()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewingVersion: String?
+    @AppStorage("nastool.appearance") private var appearance = "system"
 
     var body: some View {
         Group {
-            if sessionStore.isAuthenticated {
-                TabView(selection: $selectedTab) {
-                    ForEach(AppTab.allCases) { tab in
-                        NavigationStack {
-                            AmbientTabContentRoot(state: ambientBackdropState) {
-                                AppTabContentView(
-                                    tab: tab,
-                                    onAmbientPosterPathsChange: updateAmbientPosterPaths
-                                )
-                            }
-                            .toolbarBackground(.hidden, for: .navigationBar)
+            if let api = sessionStore.apiClient, let user = sessionStore.credentials?.username {
+                CinemaWorkspace(api: api, username: user)
+                    .id(sessionStore.workspaceID)
+                    .task(id: scenePhase) {
+                        guard scenePhase == .active else { return }
+                        let previous = sessionStore.workspaceID
+                        let result: ViewingStatus? = try? await api.postForm(path: "/api/v1/mobile/viewing")
+                        guard !Task.isCancelled, previous == sessionStore.workspaceID else { return }
+                        let version = result?.data.version
+                        if let old = viewingVersion, old != version {
+                            sessionStore.refreshWorkspace()
                         }
-                        .background(.clear)
-                        .tabItem {
-                            Label(tab.tabTitle, systemImage: tab.systemImage)
-                        }
-                        .tag(tab)
+                        viewingVersion = version
                     }
-                }
-                .background(.clear)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-                .preferredColorScheme(.dark)
             } else {
                 LoginView()
             }
         }
+        .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
+        .tint(Cinema.accent)
     }
 
-    private func updateAmbientPosterPaths(_ paths: [String]) {
-        var seenPaths = Set<String>()
-        let deduplicatedPaths = paths.compactMap { path -> String? in
-            let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !normalizedPath.isEmpty, seenPaths.insert(normalizedPath).inserted else {
-                return nil
-            }
-            return normalizedPath
-        }
-        guard !deduplicatedPaths.isEmpty else {
-            return
-        }
-        ambientBackdropState.update(paths: deduplicatedPaths, baseURL: sessionStore.apiClient?.baseURL)
+    private struct ViewingStatus: Decodable {
+        struct Profile: Decodable { let version: String }
+        let data: Profile
     }
 }
 
-private struct AppTabContentView: View {
-    @Environment(SessionStore.self) private var sessionStore
+private struct CinemaWorkspace: View {
+    let api: NastoolAPIClient
+    @State private var selected: AppTab = .home
+    @State private var settings = false
+    @State private var recommendations: ForYouStore
+    @State private var inbox: ReviewInbox
+    @Environment(\.scenePhase) private var scenePhase
 
-    let tab: AppTab
-    let onAmbientPosterPathsChange: ([String]) -> Void
+    init(api: NastoolAPIClient, username: String) {
+        self.api = api
+        _recommendations = State(initialValue: ForYouStore(api: api))
+        _inbox = State(initialValue: ReviewInbox(api: api, username: username))
+    }
 
-    @ViewBuilder
     var body: some View {
+        VStack(spacing: 0) {
+            MagazineMasthead { settings = true }
+            TabView(selection: $selected) {
+                ForEach(AppTab.allCases) { tab in
+                    NavigationStack {
+                        page(tab)
+                            .background(Cinema.paper)
+                            .toolbar(.hidden, for: .navigationBar, .tabBar)
+                    }
+                    .tag(tab)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                CinemaDock(selected: $selected, pending: inbox.files.count)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        LinearGradient(colors: [Cinema.paper.opacity(0), Cinema.paper.opacity(0.92), Cinema.paper],
+                                       startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+                    }
+            }
+        }
+        .background(Cinema.paper.ignoresSafeArea())
+        .sheet(isPresented: $settings) {
+            NavigationStack {
+                SettingsView()
+                    .background(Cinema.paper)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { settings = false }
+                        }
+                    }
+            }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await inbox.load() }
+        }
+    }
+
+    @ViewBuilder private func page(_ tab: AppTab) -> some View {
         switch tab {
         case .home:
-            if let apiClient = sessionStore.apiClient {
-                HomeView(
-                    api: apiClient,
-                    imageBaseURL: apiClient.baseURL,
-                    onAmbientPosterPathsChange: onAmbientPosterPathsChange
-                )
-            } else {
-                ContentUnavailableView(tab.title, systemImage: tab.systemImage)
-                    .navigationTitle(tab.title)
-            }
-        case .downloads:
-            if let apiClient = sessionStore.apiClient {
-                DownloadsView(api: apiClient, imageBaseURL: apiClient.baseURL)
-            } else {
-                ContentUnavailableView(tab.title, systemImage: tab.systemImage)
-                    .navigationTitle(tab.title)
-            }
-        case .search:
-            if let apiClient = sessionStore.apiClient {
-                SearchView(api: apiClient, imageBaseURL: apiClient.baseURL)
-            } else {
-                ContentUnavailableView(tab.title, systemImage: tab.systemImage)
-                    .navigationTitle(tab.title)
-            }
+            HomeView(api: api, imageBaseURL: api.baseURL, recommendations: recommendations)
         case .subscriptions:
-            if let apiClient = sessionStore.apiClient {
-                SubscriptionsView(api: apiClient)
-            } else {
-                ContentUnavailableView(tab.title, systemImage: tab.systemImage)
-                    .navigationTitle(tab.title)
+            SubscriptionsView(api: api, imageBaseURL: api.baseURL)
+        case .search:
+            SearchView(api: api, imageBaseURL: api.baseURL, isActive: selected == .search) { destination in
+                selected = destination
             }
-        case .settings:
-            SettingsView()
+        case .library:
+            LibraryShelf(api: api, store: recommendations)
+        case .downloads:
+            DownloadsView(api: api, imageBaseURL: api.baseURL, inbox: inbox)
         }
     }
 }
 
-private struct AmbientTabContentRoot<Content: View>: View {
-    let state: AmbientPosterBackdropState
-    @ViewBuilder let content: Content
-
-    init(state: AmbientPosterBackdropState, @ViewBuilder content: () -> Content) {
-        self.state = state
-        self.content = content()
-    }
+private struct CinemaDock: View {
+    @Binding var selected: AppTab
+    let pending: Int
+    @Namespace private var indicator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ZStack {
-            AmbientPosterBackdrop(state: state)
-
-            content
-                .background(.clear)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(.clear)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-@MainActor
-@Observable
-private final class AmbientPosterBackdropState {
-    var visibleImage: UIImage?
-    var visibleImageVersion = 0
-
-    private var visibleURL: URL?
-    private var currentSignature = ""
-    private var rotationTask: Task<Void, Never>?
-
-    func update(paths: [String], baseURL: URL?) {
-        let urls = Self.resolvedURLs(paths: paths, baseURL: baseURL)
-        let signature = urls.map(\.absoluteString).joined(separator: "|")
-        guard signature != currentSignature else {
-            return
-        }
-
-        currentSignature = signature
-        rotationTask?.cancel()
-
-        guard !urls.isEmpty else {
-            return
-        }
-
-        rotationTask = Task { [weak self] in
-            await self?.rotateBackdrop(urls: urls)
-        }
-    }
-
-    private func rotateBackdrop(urls: [URL]) async {
-        await loadNextImage(from: urls)
-
-        guard urls.count > 1 else {
-            return
-        }
-
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            guard !Task.isCancelled else {
-                return
-            }
-            await loadNextImage(from: urls)
-        }
-    }
-
-    private func loadNextImage(from urls: [URL]) async {
-        guard let url = Self.nextURL(from: urls, avoiding: visibleURL) else {
-            return
-        }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            if let httpResponse = response as? HTTPURLResponse,
-               !(200..<300).contains(httpResponse.statusCode) {
-                return
-            }
-            guard let image = UIImage(data: data), !Task.isCancelled else {
-                return
-            }
-            visibleURL = url
-            visibleImage = image
-            visibleImageVersion += 1
-        } catch {
-            return
-        }
-    }
-
-    private static func resolvedURLs(paths: [String], baseURL: URL?) -> [URL] {
-        var seenURLs = Set<URL>()
-        return paths.compactMap { path -> URL? in
-            guard let url = HomeImageURLResolver.resolvedURL(path: path, baseURL: baseURL),
-                  seenURLs.insert(url).inserted else {
-                return nil
-            }
-            return url
-        }
-    }
-
-    private static func nextURL(from urls: [URL], avoiding currentURL: URL?) -> URL? {
-        guard !urls.isEmpty else {
-            return nil
-        }
-        guard urls.count > 1 else {
-            return urls.first
-        }
-        let candidates = urls.filter { $0 != currentURL }
-        return candidates.randomElement() ?? urls.randomElement()
-    }
-}
-
-private struct AmbientPosterBackdrop: View {
-    let state: AmbientPosterBackdropState
-
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                fallbackGradient
-
-                if let visibleImage = state.visibleImage {
-                    Image(uiImage: visibleImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .scaleEffect(1.18)
-                        .blur(radius: 34)
-                        .saturation(1.18)
-                        .opacity(0.82)
-                        .clipped()
-                        .transition(.opacity)
+        HStack(spacing: 2) {
+            ForEach(AppTab.allCases) { tab in
+                let active = selected == tab
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                        selected = tab
+                    }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: tab == .search ? 19 : 16, weight: .medium))
+                            .overlay(alignment: .topTrailing) {
+                                if tab == .downloads && pending > 0 {
+                                    Text(pending > 99 ? "99+" : String(pending))
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4)
+                                        .frame(minWidth: 16, minHeight: 16)
+                                        .background(Color(red: 0.76, green: 0.23, blue: 0.09), in: Capsule())
+                                        .fixedSize()
+                                        .offset(x: 14, y: -6)
+                                }
+                            }
+                        if tab != .search && !typeSize.isAccessibilitySize {
+                            Text(tab.title).font(.caption2.weight(.medium))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(active ? Cinema.paper : tab == .search ? Cinema.accent : Cinema.quiet)
+                    .background {
+                        if active {
+                            Capsule().fill(Cinema.ink).matchedGeometryEffect(id: "selected", in: indicator)
+                        } else if tab == .search {
+                            Circle().fill(Cinema.accent.opacity(0.11)).padding(2)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
-
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.24),
-                        .black.opacity(0.44),
-                        .black.opacity(0.68)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                .buttonStyle(.plain)
+                .keyboardShortcut(tab == .search ? KeyboardShortcut("k", modifiers: .command) : nil)
+                .accessibilityLabel(tab.title)
+                .accessibilityValue(tab == .downloads && pending > 0 ? "\(pending) 项待确认" : "")
+                .accessibilityIdentifier("tab." + tab.rawValue)
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeInOut(duration: 1.8), value: state.visibleImageVersion)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        .padding(5)
+        .frame(maxWidth: 358)
+        .background(Cinema.surface, in: Capsule())
+        .overlay { Capsule().stroke(Cinema.line, lineWidth: 0.7) }
+        .shadow(color: .black.opacity(0.12), radius: 14, y: 5)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 5)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
-
-    private var fallbackGradient: some View {
-        LinearGradient(
-            colors: [
-                Color(red: 0.07, green: 0.08, blue: 0.10),
-                Color(red: 0.03, green: 0.04, blue: 0.06),
-                .black
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
 }
 
 struct FilmContactSheetGrid: View {

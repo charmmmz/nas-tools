@@ -136,10 +136,10 @@ extension ForYouItem {
         return MediaDetailItem(
             tmdbID: tmdbID,
             mediaType: "MOV",
-            title: title,
+            title: headline,
             year: year,
             posterPath: imagePath,
-            backdropPath: backdropPath,
+            backdropPath: heroPath,
             overview: overview,
             voteText: rating?.displayText.nilIfEmpty,
             ratings: rating.map { [$0] } ?? [],
@@ -473,7 +473,50 @@ final class ForYouStore {
     private var hiddenCard: HiddenCard?
     private var continueWatchingItemIDs = Set<String>()
 
+    private(set) var sections: [ForYouSection] = []
     private(set) var cards: [ForYouDeckCard] = []
+    private var loadingFeed = false
+
+    // Preserve the server's curation order. Only the separate draw uses the daily shuffle.
+    private var lineupSection: ForYouSection? {
+        let available = Set(cards.map { $0.item.key })
+        let candidates = sections.filter { section in
+            section.id != "continue" && section.items.contains { available.contains($0.key) }
+        }
+        return candidates.first { $0.id == "top_picks" } ?? candidates.first
+    }
+
+    var lineupTitle: String {
+        lineupSection?.title.nilIfEmpty ?? "为你推荐"
+    }
+
+    var lineup: [ForYouItem] {
+        var available = Set(cards.map { $0.item.key })
+        let items = lineupSection?.items ?? []
+        return Array(items.filter { available.remove($0.key) != nil }.prefix(10))
+    }
+
+    var inProgress: [ForYouItem] {
+        sections.first { $0.id == "continue" }?.items ?? []
+    }
+
+    var localPicks: [ForYouItem] {
+        var seen = Set<String>()
+        let available = Set(cards.map { $0.item.key })
+        return sections.flatMap(\.items).filter {
+            $0.local && !$0.itemID.isEmpty &&
+                (available.contains($0.key) || $0.playbackPositionTicks > 0 || $0.progressPercent > 0) &&
+                seen.insert($0.itemID).inserted
+        }
+    }
+
+    func select(_ item: ForYouItem) {
+        guard !isSendingFeedback, !isAddingToContinue,
+              let index = cards.firstIndex(where: { $0.item.key == item.key }) else { return }
+        currentIndex = index
+        statusMessage = nil
+    }
+
     private(set) var currentIndex = 0
     private(set) var personalized = false
     private(set) var isLoading = true
@@ -531,7 +574,7 @@ final class ForYouStore {
     }
 
     func hideCurrent() async {
-        guard let card = currentCard, !isSendingFeedback else {
+        guard let card = currentCard, !isSendingFeedback, !loadingFeed else {
             return
         }
         isSendingFeedback = true
@@ -549,7 +592,7 @@ final class ForYouStore {
                 return
             }
 
-            let removedIndex = currentIndex
+            guard let removedIndex = cards.firstIndex(where: { $0.id == card.id }) else { return }
             hiddenCard = HiddenCard(
                 card: card,
                 index: removedIndex,
@@ -572,7 +615,7 @@ final class ForYouStore {
     }
 
     func undoLastFeedback() async {
-        guard let hiddenCard, !isSendingFeedback else {
+        guard let hiddenCard, !isSendingFeedback, !loadingFeed else {
             return
         }
         isSendingFeedback = true
@@ -639,11 +682,14 @@ final class ForYouStore {
     }
 
     private func load() async {
-        guard !isLoading || cards.isEmpty else {
+        guard !loadingFeed, !isSendingFeedback, !isAddingToContinue else {
             return
         }
+        loadingFeed = true
         isLoading = true
         defer {
+            loadingFeed = false
+            if Task.isCancelled && sections.isEmpty { didAttemptInitialLoad = false }
             isLoading = false
         }
         do {
@@ -653,6 +699,7 @@ final class ForYouStore {
                 return
             }
             personalized = response.data.personalized
+            sections = response.data.sections
             cards = ForYouDeckBuilder.cards(from: response.data.sections)
             currentIndex = 0
             hiddenCard = nil

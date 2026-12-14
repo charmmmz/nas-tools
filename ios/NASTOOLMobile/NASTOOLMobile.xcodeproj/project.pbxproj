@@ -20,11 +20,14 @@
 		5A8C054A17D41BF1C5D93FD8 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25688A95E00AF7AE8BAA6D2 /* KeychainStore.swift */; };
 		5C6036784FE10641E5C6BFAC /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A911F95D69B3082F7E5C1B /* SessionStore.swift */; };
 		621274D7F0F49F643E1D2EE5 /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E5144EAA4BFCD2F5FE336E /* DownloadsView.swift */; };
+		629799F3DBA8AA49C9A51ABF /* CinemaLineup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81B21141E998825540A16DE /* CinemaLineup.swift */; };
 		6396C200BF284C1DD43B4C44 /* MobilePushRegistrar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DA3EC22F71EADB972E5258 /* MobilePushRegistrar.swift */; };
 		69D31642D048ACBEE382BB80 /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21F6ED4386E1BB9560888792 /* SettingsStoreTests.swift */; };
 		6F35ED91F56E5F079E3DA3B9 /* ScaffoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3F2DE5CDDFA365EA4AF9721 /* ScaffoldTests.swift */; };
+		74B4959237C325309AED6EAC /* ReviewInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE6CA525390645C4C3157BED /* ReviewInbox.swift */; };
 		7C805F0D034D4BC6668BF70E /* PlaybackStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08ACF639ADA4BBF18067568B /* PlaybackStoreTests.swift */; };
 		7F21B052E877FF1BA2865CD3 /* AppRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7038493AC0B5EFFBD6FD102D /* AppRootView.swift */; };
+		8266BA6BC3E657EED2A45E3A /* Cinema.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20B9015DEA418617679A7F8 /* Cinema.swift */; };
 		82ED801BC5A5906DD600FDC0 /* NASTOOLMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B96AFCA786D01BBF2032F86A /* NASTOOLMobileApp.swift */; };
 		8804B6E093EFDA2FCA177B0D /* HomeStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5514F8963029DF51DC3A6ABD /* HomeStoreTests.swift */; };
 		907E78C08CED4C47D287B702 /* LiveActivityPayloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD57D98FFDAA7E10DA29F71D /* LiveActivityPayloadTests.swift */; };
@@ -37,6 +40,7 @@
 		B076AC59DC49439810652964 /* SearchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B2C33575E718307B9599EFF /* SearchStore.swift */; };
 		B3B734E2527020194789B068 /* MobilePushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE4B54E641B18A84C3C85633 /* MobilePushTests.swift */; };
 		B4032AD0B022040886C70667 /* DownloadsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 229E42934EE41C678272F481 /* DownloadsStoreTests.swift */; };
+		BF61BBC675809AF6345A2AEE /* LibraryShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32ABE13D2414C3EF7135FA7 /* LibraryShelf.swift */; };
 		C4B3DBC4329E651980AA6F06 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A355F7CC2D1350640C8502D /* SearchView.swift */; };
 		C9CF4ADD6A35F020889ED5AC /* LaunchPlaceholderUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AF5EE6272AD7ECA5C6D4E32 /* LaunchPlaceholderUITests.swift */; };
 		D22A62FD3C2AD006B19B1D8A /* PlaybackStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134AF8B51E66F0CFED022E1D /* PlaybackStore.swift */; };
@@ -124,10 +128,14 @@
 		A9878F2645E49654790E9F64 /* NASTOOLMobileWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NASTOOLMobileWidgets.swift; sourceTree = "<group>"; };
 		AD57D98FFDAA7E10DA29F71D /* LiveActivityPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityPayloadTests.swift; sourceTree = "<group>"; };
 		AF21458EDC9F2E7FE5327C6B /* HomeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeStore.swift; sourceTree = "<group>"; };
+		B81B21141E998825540A16DE /* CinemaLineup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaLineup.swift; sourceTree = "<group>"; };
 		B96AFCA786D01BBF2032F86A /* NASTOOLMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NASTOOLMobileApp.swift; sourceTree = "<group>"; };
 		BC06B01B0A280F4FBC232C41 /* NastoolAPIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NastoolAPIClientTests.swift; sourceTree = "<group>"; };
+		BE6CA525390645C4C3157BED /* ReviewInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewInbox.swift; sourceTree = "<group>"; };
 		C36F695F4721B798D01BC3FE /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		C8B676DE78B32253CB2B0E6E /* SessionStoreFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreFactory.swift; sourceTree = "<group>"; };
+		D20B9015DEA418617679A7F8 /* Cinema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cinema.swift; sourceTree = "<group>"; };
+		D32ABE13D2414C3EF7135FA7 /* LibraryShelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryShelf.swift; sourceTree = "<group>"; };
 		D5A911F95D69B3082F7E5C1B /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
 		E25688A95E00AF7AE8BAA6D2 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		E3F2DE5CDDFA365EA4AF9721 /* ScaffoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScaffoldTests.swift; sourceTree = "<group>"; };
@@ -199,8 +207,10 @@
 		50DF2A4D708403CA6F843B55 /* Home */ = {
 			isa = PBXGroup;
 			children = (
+				B81B21141E998825540A16DE /* CinemaLineup.swift */,
 				AF21458EDC9F2E7FE5327C6B /* HomeStore.swift */,
 				C36F695F4721B798D01BC3FE /* HomeView.swift */,
+				D32ABE13D2414C3EF7135FA7 /* LibraryShelf.swift */,
 			);
 			path = Home;
 			sourceTree = "<group>";
@@ -246,6 +256,7 @@
 			children = (
 				9302BC81096F58068EBCAC0E /* DownloadsStore.swift */,
 				79E5144EAA4BFCD2F5FE336E /* DownloadsView.swift */,
+				BE6CA525390645C4C3157BED /* ReviewInbox.swift */,
 			);
 			path = Downloads;
 			sourceTree = "<group>";
@@ -255,6 +266,7 @@
 			children = (
 				7038493AC0B5EFFBD6FD102D /* AppRootView.swift */,
 				5FB7CF798DB6F6584662178F /* Assets.xcassets */,
+				D20B9015DEA418617679A7F8 /* Cinema.swift */,
 				5B129D1C2FF0E10BF07BB8D2 /* Info.plist */,
 				07B7FCA1C3BD6CDA7A17CCDF /* LoginView.swift */,
 				B96AFCA786D01BBF2032F86A /* NASTOOLMobileApp.swift */,
@@ -467,12 +479,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				7F21B052E877FF1BA2865CD3 /* AppRootView.swift in Sources */,
+				8266BA6BC3E657EED2A45E3A /* Cinema.swift in Sources */,
+				629799F3DBA8AA49C9A51ABF /* CinemaLineup.swift in Sources */,
 				E190D1655FAB8214BD511241 /* DownloadActivityAttributes.swift in Sources */,
 				25F2E103DC00E7B228A90A09 /* DownloadsStore.swift in Sources */,
 				621274D7F0F49F643E1D2EE5 /* DownloadsView.swift in Sources */,
 				0A3B70E54AB06C82381557BD /* HomeStore.swift in Sources */,
 				00E475CEF387E92B14D95D06 /* HomeView.swift in Sources */,
 				5A8C054A17D41BF1C5D93FD8 /* KeychainStore.swift in Sources */,
+				BF61BBC675809AF6345A2AEE /* LibraryShelf.swift in Sources */,
 				E709CB01A3474F80AA7519EE /* LiveActivityController.swift in Sources */,
 				18209EFB0024841BE90BFB66 /* LoginView.swift in Sources */,
 				6396C200BF284C1DD43B4C44 /* MobilePushRegistrar.swift in Sources */,
@@ -480,6 +495,7 @@
 				FF6F596D63B32E4585394EF4 /* NastoolAPIClient.swift in Sources */,
 				AF00680C272C34C25254C370 /* NastoolModels.swift in Sources */,
 				D22A62FD3C2AD006B19B1D8A /* PlaybackStore.swift in Sources */,
+				74B4959237C325309AED6EAC /* ReviewInbox.swift in Sources */,
 				B076AC59DC49439810652964 /* SearchStore.swift in Sources */,
 				C4B3DBC4329E651980AA6F06 /* SearchView.swift in Sources */,
 				5C6036784FE10641E5C6BFAC /* SessionStore.swift in Sources */,

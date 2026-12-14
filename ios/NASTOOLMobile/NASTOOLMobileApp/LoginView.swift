@@ -14,49 +14,72 @@ struct LoginView: View {
         !password.isEmpty
     }
 
+    private enum Field { case server, account, secret }
+    @FocusState private var field: Field?
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Server URL", text: $serverURL)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        .autocorrectionDisabled()
-
-                    TextField("Username", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                    SecureField("Password", text: $password)
-                }
-
-                Section {
+        VStack(spacing: 0) {
+            MagazineMasthead()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        SectionHeading(title: "连接媒体库", eyebrow: "NAS TOOL", detail: "SIGN IN")
+                        OrbitMark()
+                    }
+                    VStack(spacing: 0) {
+                        TextField("服务器地址", text: $serverURL)
+                            .accessibilityIdentifier("Server URL")
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL).autocorrectionDisabled()
+                            .focused($field, equals: .server)
+                            .submitLabel(.next).onSubmit { field = .account }
+                            .padding(17)
+                        Divider()
+                        TextField("用户名", text: $username)
+                            .accessibilityIdentifier("Username")
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .textContentType(.username).focused($field, equals: .account)
+                            .submitLabel(.next).onSubmit { field = .secret }
+                            .padding(17)
+                        Divider()
+                        SecureField("密码", text: $password)
+                            .accessibilityIdentifier("Password")
+                            .textContentType(.password).focused($field, equals: .secret)
+                            .submitLabel(.go).onSubmit(signIn)
+                            .padding(17)
+                    }
+                    .background(Cinema.surface, in: RoundedRectangle(cornerRadius: 15))
+                    .overlay { RoundedRectangle(cornerRadius: 15).stroke(Cinema.line) }
+                    if let message = validationMessage ?? sessionStore.errorMessage {
+                        Text(message).font(.subheadline).foregroundStyle(Cinema.accent)
+                    }
                     Button(action: signIn) {
-                        if sessionStore.isLoading {
-                            ProgressView()
-                        } else {
-                            Label("Sign In", systemImage: "person.crop.circle.badge.checkmark")
+                        HStack {
+                            if sessionStore.isLoading { ProgressView().tint(Cinema.paper) }
+                            else { Text("登录"); Image(systemName: "arrow.right") }
                         }
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(Cinema.paper)
+                        .background(Cinema.ink, in: RoundedRectangle(cornerRadius: 12))
                     }
+                    .accessibilityIdentifier("Sign In")
                     .disabled(!canSubmit || sessionStore.isLoading)
+                    .opacity(canSubmit ? 1 : 0.52)
                 }
-
-                if let message = validationMessage ?? sessionStore.errorMessage {
-                    Section {
-                        Text(message)
-                            .foregroundStyle(.red)
-                    }
-                }
+                .frame(maxWidth: 440).padding(.horizontal, 24).padding(.top, 54)
             }
-            .navigationTitle("NASTOOL")
+            .scrollDismissesKeyboard(.interactively)
         }
+        .background(Cinema.paper.ignoresSafeArea())
     }
 
     private func signIn() {
+        guard canSubmit, !sessionStore.isLoading else { return }
         validationMessage = nil
+        field = nil
 
         guard let url = normalizedServerURL() else {
-            validationMessage = "Enter a valid server URL."
+            validationMessage = "请输入有效的服务器地址。"
             return
         }
 

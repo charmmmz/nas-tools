@@ -15,7 +15,14 @@ struct DownloadsView: View {
     private let detailAPI: (any HomeDetailAPI)?
     private let matchAPI: (any DownloadMediaMatchAPI)?
 
-    init(api: DownloadsAPI, imageBaseURL: URL? = nil) {
+    let inbox: ReviewInbox?
+    @State private var tab = "queue"
+    @State private var review: ReviewFile?
+    @State private var pendingRemoval: DownloadTask?
+    @State private var filter = ""
+
+    init(api: DownloadsAPI, imageBaseURL: URL? = nil, inbox: ReviewInbox? = nil) {
+        self.inbox = inbox
         _store = State(initialValue: DownloadsStore(api: api))
         _liveActivityController = State(initialValue: LiveActivityController(mobilePushAPI: api as? MobilePushAPI))
         self.imageBaseURL = imageBaseURL
@@ -24,84 +31,42 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        List {
-            if let errorMessage = store.errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            if store.tasks.isEmpty && store.completedTasks.isEmpty {
-                if store.isLoading {
-                    ProgressView()
-                } else {
-                    ContentUnavailableView("No Downloads", systemImage: "tray")
-                }
-            } else {
-                if !store.tasks.isEmpty {
-                    Section("Active Downloads") {
-                        ForEach(store.tasks) { task in
-                            DownloadTaskRow(
-                                task: task,
-                                imageBaseURL: imageBaseURL,
-                                onSelect: {
-                                    selectedTask = task
-                                },
-                                onTrack: {
-                                    trackLiveActivity(for: task)
-                                },
-                                onToggle: {
-                                    toggle(task)
-                                },
-                                onRemove: {
-                                    remove(task)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if !store.completedTasks.isEmpty {
-                    Section("Recently Completed") {
-                        ForEach(store.completedTasks) { task in
-                            CompletedDownloadTaskRow(
-                                task: task,
-                                imageBaseURL: imageBaseURL,
-                                onOpen: task.mediaDetailItem == nil ? nil : {
-                                    openCompletedTask(task)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(.clear)
-        .navigationTitle("Downloads")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeading(title: "动态", eyebrow: "任务与文件", detail: "\(store.tasks.count) 项下载")
                 Button {
                     Task {
-                        await store.load()
+                        if tab == "review" { await inbox?.load() } else { await store.load() }
                     }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .accessibilityLabel("Refresh Downloads")
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                        .background(Cinema.wash, in: Circle())
+                }.accessibilityLabel("刷新")
+            }.padding(18)
+            CinemaFilter(items: [("queue", "下载队列"), ("review", "待确认 \(inbox?.files.count ?? 0)"),
+                                 ("recent", "最近完成")], selection: $tab)
+                .padding(.horizontal, 14)
+            if tab == "review" {
+                pendingFiles
+            } else {
+                transfers
             }
         }
-        .refreshable {
-            await store.load()
+        .background(Cinema.paper)
+        .task { await store.load() }
+        .task(id: tab) {
+            if tab == "queue" { store.connectEvents() } else { store.disconnectEvents() }
         }
-        .task {
-            await store.load()
-            store.connectEvents()
+        .onDisappear { store.disconnectEvents() }
+        .sheet(item: $review) { file in
+            ReviewFileSheet(file: file, baseURL: imageBaseURL)
+                .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
         }
-        .onDisappear {
-            store.disconnectEvents()
-        }
+        .alert("移除下载任务？", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+               presenting: pendingRemoval) { task in
+            Button("取消", role: .cancel) {}
+            Button("移除", role: .destructive) { Task { await store.remove(task.id) } }
+        } message: { Text($0.displayTitle) }
         .alert(
             liveActivityMessageIsError ? "Live Activity Failed" : "Live Activity",
             isPresented: $isShowingLiveActivityMessage
@@ -146,6 +111,87 @@ struct DownloadsView: View {
         }
     }
 
+    private var transfers: some View {
+        List {
+            if let message = store.errorMessage { Text(message).foregroundStyle(Cinema.accent).listRowBackground(Color.clear) }
+            if store.isLoading && store.tasks.isEmpty && store.completedTasks.isEmpty {
+                ProgressView()
+            } else if tab == "queue" {
+                if store.tasks.isEmpty { ContentUnavailableView("下载队列为空", systemImage: "tray") }
+                ForEach(store.tasks) { task in
+                    DownloadTaskRow(
+                        task: task,
+                        imageBaseURL: imageBaseURL,
+                        onSelect: {
+                            selectedTask = task
+                        },
+                        onTrack: {
+                            trackLiveActivity(for: task)
+                        },
+                        onToggle: {
+                            toggle(task)
+                        },
+                        onRemove: {
+                            remove(task)
+                        }
+                    )
+                    .listRowBackground(Color.clear)
+                }
+            } else {
+                if store.completedTasks.isEmpty { ContentUnavailableView("暂无已完成任务", systemImage: "checkmark.circle") }
+                Section("最近完成") {
+                    ForEach(store.completedTasks) { task in
+                        CompletedDownloadTaskRow(
+                            task: task,
+                            imageBaseURL: imageBaseURL,
+                            onOpen: task.mediaDetailItem == nil ? nil : {
+                                openCompletedTask(task)
+                            }
+                        )
+                        .listRowBackground(Color.clear)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .refreshable { await store.load() }
+    }
+
+    private var pendingFiles: some View {
+        let files = inbox?.files.filter { filter.isEmpty || $0.path.localizedCaseInsensitiveContains(filter) } ?? []
+        return List {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(Cinema.quiet)
+                TextField("筛选文件名或路径", text: $filter)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !filter.isEmpty { Button("清空") { filter = "" } }
+            }.padding(11).background(Cinema.wash, in: RoundedRectangle(cornerRadius: 10))
+                .listRowSeparator(.hidden).listRowBackground(Color.clear)
+            if let error = inbox?.error {
+                Text(error).foregroundStyle(Cinema.accent)
+            } else if files.isEmpty {
+                if inbox?.loading == true { ProgressView() }
+                else { ContentUnavailableView(filter.isEmpty ? "没有待确认的文件" : "没有匹配文件", systemImage: "tray") }
+            }
+            ForEach(files) { file in
+                Button { review = file } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "questionmark.circle").foregroundStyle(Cinema.accent)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(file.filename).font(.subheadline.weight(.semibold)).lineLimit(2)
+                            Text(file.syncMode ?? "待确认").font(.caption).foregroundStyle(Cinema.quiet)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Cinema.quiet)
+                    }.padding(.vertical, 6).contentShape(Rectangle())
+                }.buttonStyle(.plain).listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await inbox?.load() }
+    }
+
     private func trackLiveActivity(for task: DownloadTask) {
         Task {
             let result = await liveActivityController.startOrUpdate(task: task, imageBaseURL: imageBaseURL)
@@ -166,9 +212,8 @@ struct DownloadsView: View {
     }
 
     private func remove(_ task: DownloadTask) {
-        Task {
-            await store.remove(task.id)
-        }
+        selectedTask = nil
+        pendingRemoval = task
     }
 
     private func openMediaDetail(_ item: MediaDetailItem) {

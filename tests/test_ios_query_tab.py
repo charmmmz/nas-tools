@@ -8,7 +8,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 class IOSQueryTabSourceTest(TestCase):
-    def test_search_tab_is_named_query(self):
+    def test_search_tab_supports_commands_and_history(self):
         app_root = (
             ROOT_DIR
             / "ios/NASTOOLMobile/NASTOOLMobileApp/AppRootView.swift"
@@ -18,8 +18,12 @@ class IOSQueryTabSourceTest(TestCase):
             / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Search/SearchView.swift"
         ).read_text(encoding="utf-8")
 
-        self.assertIn('case .search:\n            "Query"', app_root)
-        self.assertIn(".navigationTitle(\"Query\")", search_view)
+        self.assertIn('case .search: "搜索"', app_root)
+        self.assertIn('case .search: "magnifyingglass"', app_root)
+        self.assertIn('KeyboardShortcut("k", modifiers: .command)', app_root)
+        self.assertIn('SectionHeading(title: "搜索"', search_view)
+        self.assertIn('store.query = ">"', search_view)
+        self.assertIn("navigate(destination)", search_view)
+        self.assertIn("store.showHistory()", search_view)
         self.assertIn('Image(systemName: "clock.arrow.circlepath")', search_view)
-        self.assertIn('.accessibilityLabel("History")', search_view)
-        self.assertIn('return "No History"', search_view)
+        self.assertIn('return "暂无搜索记录"', search_view)

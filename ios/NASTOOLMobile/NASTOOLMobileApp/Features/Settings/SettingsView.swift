@@ -234,6 +234,7 @@ struct SettingsServiceStatusGroup: Equatable {
 struct SettingsView: View {
     @Environment(SessionStore.self) private var sessionStore
     private let injectedAPI: (any SettingsAPI)?
+    @AppStorage("nastool.appearance") private var appearance = "system"
     @State private var selectedTab = SettingsTab.defaultTab
     @State private var store: SettingsStore?
 
@@ -279,7 +280,7 @@ struct SettingsView: View {
             }
         }
         .background(.clear)
-        .navigationTitle("Settings")
+        .navigationTitle("设置")
         .task {
             await configureStoreIfNeeded()
         }
@@ -315,8 +316,8 @@ struct SettingsView: View {
     private func statusSections(_ settings: MobileSettings, store: SettingsStore) -> some View {
         let sections = SettingsStatusSection.sections(for: settings)
         if sections.isEmpty {
-            Section("Connection Status") {
-                Text("No service or API connections configured.")
+            Section("连接状态") {
+                Text("暂无已配置的服务。")
                     .foregroundStyle(.secondary)
             }
         } else {
@@ -341,25 +342,96 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var accountSection: some View {
+        Section("外观") {
+            Picker("主题", selection: $appearance) {
+                Text("跟随系统").tag("system")
+                Text("浅色").tag("light")
+                Text("深色").tag("dark")
+            }
+            .pickerStyle(.segmented)
+        }
         if let credentials = sessionStore.credentials {
-            Section("Account") {
-                LabeledContent("Server", value: credentials.serverURL.absoluteString)
-                LabeledContent("Username", value: credentials.username)
+            Section("账号") {
+                LabeledContent("服务器", value: credentials.serverURL.absoluteString)
+                LabeledContent("用户名", value: credentials.username)
+            }
+            if let api = sessionStore.apiClient {
+                ViewingPreferences(api: api)
             }
         }
 
         Section {
-            Button("Log Out", role: .destructive) {
+            Button("退出登录", role: .destructive) {
                 try? sessionStore.logout()
+            }
+        }
+    }
+
+    private struct ViewingPreferences: View {
+        struct Response: Decodable {
+            struct Profile: Decodable {
+                let server: String
+                let name: String
+                let bound: Bool
+                let enabled: Bool
+            }
+            let data: Profile
+        }
+
+        let api: NastoolAPIClient
+        @Environment(SessionStore.self) private var session
+        @State private var profile: Response.Profile?
+        @State private var busy = false
+        @State private var failure: String?
+
+        var body: some View {
+            Section("观看与推荐") {
+                if let profile {
+                    LabeledContent(profile.server.capitalized, value: profile.name.isEmpty
+                                   ? (profile.bound ? "账号不可用" : "未绑定") : profile.name)
+                    if profile.bound {
+                        Toggle("使用我的观看历史", isOn: Binding(
+                            get: { profile.enabled },
+                            set: { value in Task { await update(value) } }
+                        ))
+                        .disabled(busy || (!profile.enabled && profile.name.isEmpty))
+                    } else {
+                        Text("由管理员在用户管理中分配观看账号。").foregroundStyle(.secondary)
+                    }
+                }
+                if let failure {
+                    Text(failure).foregroundStyle(.secondary)
+                    Button("重试") { Task { await update() } }.disabled(busy)
+                } else if profile == nil {
+                    ProgressView()
+                }
+            }
+            .task { await update() }
+        }
+
+        private func update(_ enabled: Bool? = nil) async {
+            guard !busy else { return }
+            busy = true
+            failure = nil
+            defer { busy = false }
+            do {
+                let response: Response = try await api.postForm(
+                    path: "/api/v1/mobile/viewing",
+                    fields: enabled.map { ["enabled": $0 ? "1" : "0"] } ?? [:]
+                )
+                profile = response.data
+                if enabled != nil { session.refreshWorkspace() }
+            } catch {
+                failure = "无法读取个人设置，请检查连接或重新登录。"
             }
         }
     }
 
     @ViewBuilder
     private func downloadSettingsSection(_ settings: [MobileDownloadSetting], store: SettingsStore) -> some View {
-        Section("Download Configuration") {
+        Section("下载设置") {
             if settings.isEmpty {
-                Text("No download settings.")
+                Text("暂无下载设置。")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(settings) { setting in
@@ -371,9 +443,9 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func notificationsSection(_ clients: [MobileNotificationClient], store: SettingsStore) -> some View {
-        Section("Notifications") {
+        Section("通知") {
             if clients.isEmpty {
-                Text("No notification clients.")
+                Text("暂无通知客户端。")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(clients) { client in
@@ -385,9 +457,9 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func mobilePushSection(_ settings: MobilePushSettings, store: SettingsStore) -> some View {
-        Section("Mobile Push") {
+        Section("移动推送") {
             LabeledContent {
-                Text(settings.pushAvailable ? "Available" : (settings.enabled ? "Missing credentials" : "Disabled"))
+                Text(settings.pushAvailable ? "可用" : (settings.enabled ? "缺少凭据" : "未启用"))
                     .foregroundStyle(settings.pushAvailable ? Color.green : Color.secondary)
             } label: {
                 Text("APNs")
@@ -589,11 +661,11 @@ private struct DownloadSettingRow: View {
             }
             Spacer()
             if setting.isDefault {
-                Text("Default")
+                Text("默认")
                     .font(.caption)
                     .foregroundStyle(.green)
             } else {
-                Button("Use") {
+                Button("使用") {
                     Task {
                         await store.setDefaultDownloadSetting(setting.id)
                     }
