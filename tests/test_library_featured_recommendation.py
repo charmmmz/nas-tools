@@ -747,6 +747,10 @@ class LibraryFeaturedUiContractTest(TestCase):
         self.assertIn("/api/web/viewing/assign", users)
         self.assertIn("X-UI-CSRF", users)
 
+    def test_page_dialogs_are_not_trapped_below_the_body_backdrop(self):
+        styles = (self.root / "web/static/css/ui-modern.css").read_text()
+        self.assertRegex(styles, r"#page_content:has\(> \.modal\.show\)\s*\{\s*z-index:\s*auto;")
+
     def test_emby_settings_expose_browser_reachable_web_host(self):
         from app.conf import ModuleConf
 

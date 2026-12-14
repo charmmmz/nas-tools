@@ -342,7 +342,8 @@ body {
     z-index: 1;
 }
 
-#page_content:has(> #index-mediasync-modal.show) {
+/* Bootstrap places the backdrop on body. Keep page dialogs in that stacking context. */
+#page_content:has(> .modal.show) {
     z-index: auto;
 }
 
