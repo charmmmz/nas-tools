@@ -462,6 +462,10 @@ main {
   color: var(--quiet);
   margin-top: 3px;
 }
+.entry-name em.metadata {
+  font: 13px/1.45 'Helvetica Neue', Arial, 'PingFang SC', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
 .entry.active .number,
 .entry.active strong,
 .entry.active .state,
@@ -489,6 +493,17 @@ main {
 .block-title {
   justify-content: space-between;
   margin-bottom: 21px;
+}
+.related-title {
+  color: var(--quiet);
+  margin: 0 auto 0 10px;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.block-title:has(.related-title) :is(h2, .shelf-tools) {
+  flex-shrink: 0;
 }
 .link {
   font-size: 14px;
@@ -1658,13 +1673,24 @@ nav:before {
   grid-auto-flow: column;
   gap: 18px;
   overflow-x: auto;
-  scroll-snap-type: x proximity;
-  padding: 4px 0 16px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding: 4px 0;
+  scrollbar-width: none;
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+.shelf-tools button:disabled {
+  opacity: 0.3;
+  background: transparent;
+  transform: none;
 }
 .rail .tile {
   scroll-snap-align: start;
+}
+.rail .tile:last-child {
+  scroll-snap-align: end;
 }
 .rail button:focus-visible {
   outline-offset: -2px;

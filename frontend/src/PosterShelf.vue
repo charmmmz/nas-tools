@@ -1,0 +1,97 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { ArrowLeft, ArrowRight } from '@lucide/vue'
+import { badge, progress, title, type Film, type Section } from './api'
+import Poster from './Poster.vue'
+
+const props = defineProps<{ section: Section }>()
+const emit = defineEmits<{ details: [film: Film] }>()
+const rail = ref<HTMLElement>()
+const canBack = ref(false)
+const canForward = ref(false)
+// Scroll offsets can be fractional even when the viewport width is an integer.
+const tolerance = 1
+
+function updateEdges() {
+  const el = rail.value
+  if (!el) return
+  canBack.value = el.scrollLeft > tolerance
+  canForward.value = el.scrollWidth - el.clientWidth - el.scrollLeft > tolerance
+}
+
+const resize = new ResizeObserver(updateEdges)
+onMounted(() => {
+  resize.observe(rail.value!)
+  updateEdges()
+})
+onUnmounted(() => resize.disconnect())
+watch(() => props.section.items.length, updateEdges, { flush: 'post' })
+
+function turnPage(direction: -1 | 1) {
+  const el = rail.value
+  if (!el || el.children.length < 2) return
+  const cards = Array.from(el.children, (card) => card.getBoundingClientRect())
+  const start = cards[0].left
+  const end = el.scrollWidth - el.clientWidth
+  // Count full posters only. On phones the next cover peeks into view.
+  const pageSize = Math.max(
+    1,
+    cards.filter((card) => card.right - start <= el.clientWidth + tolerance).length,
+  )
+  const stops = [0]
+  for (let i = pageSize; i < cards.length; i += pageSize) {
+    const left = cards[i].left - start
+    if (left >= end - tolerance) break
+    stops.push(left)
+  }
+  stops.push(end)
+  if (direction < 0) stops.reverse()
+  const left = stops.find((offset) => (offset - el.scrollLeft) * direction > tolerance)
+  if (left !== undefined) el.scrollTo({ left })
+}
+
+function focusPoster(index: number) {
+  const card = rail.value?.children[index]
+  if (card instanceof HTMLButtonElement) card.focus()
+}
+</script>
+
+<template>
+  <section class="recents" :aria-label="section.title">
+    <div class="block-title">
+      <h2>{{ section.title }}</h2>
+      <small v-if="section.id === 'because_watched'" class="related-title" :title="section.subtitle">
+        {{ section.subtitle }}
+      </small>
+      <span class="shelf-tools" v-if="canBack || canForward">
+        <button class="small" aria-label="向前浏览" :disabled="!canBack" @click="turnPage(-1)">
+          <ArrowLeft />
+        </button>
+        <button class="small" aria-label="向后浏览" :disabled="!canForward" @click="turnPage(1)">
+          <ArrowRight />
+        </button>
+      </span>
+    </div>
+    <div ref="rail" class="rail" :class="{ resume: section.id === 'continue' }" @scroll.passive="updateEdges">
+      <button
+        class="tile"
+        v-for="(film, i) in section.items"
+        :key="film.key"
+        @click="emit('details', film)"
+        @keydown.left.exact.prevent="focusPoster(i - 1)"
+        @keydown.right.exact.prevent="focusPoster(i + 1)"
+      >
+        <span class="cover">
+          <Poster :src="film.image" />
+          <span v-if="film.progress_percent" class="progress">
+            <i :style="{ width: progress(film.progress_percent) + '%' }"></i>
+          </span>
+        </span>
+        <span>
+          <strong>{{ title(film) }}</strong>
+          <small>{{ [film.year, badge(film)].filter(Boolean).join(' · ') }}</small>
+        </span>
+      </button>
+    </div>
+  </section>
+</template>

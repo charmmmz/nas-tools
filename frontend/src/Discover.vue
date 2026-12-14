@@ -6,7 +6,6 @@ import {
   badge,
   facts,
   playLink,
-  progress,
   request,
   serverName,
   subtitle,
@@ -15,6 +14,7 @@ import {
   type Discovery,
 } from './api'
 import Poster from './Poster.vue'
+import PosterShelf from './PosterShelf.vue'
 import Art from './Art.vue'
 import Notice from './Notice.vue'
 
@@ -45,6 +45,14 @@ const count = computed(() => main.value?.items.length || 0)
 const current = computed(() => main.value?.items[pick.value])
 const first = computed(() => Math.floor(pick.value / 5) * 5)
 const lineup = computed(() => main.value?.items.slice(first.value, first.value + 5) ?? [])
+function lineupNote(film: Film) {
+  return (
+    subtitle(film) ||
+    [film.runtime_minutes ? film.runtime_minutes + ' 分钟' : '', film.rating?.display]
+      .filter(Boolean)
+      .join(' · ')
+  )
+}
 const focusContainer = ref<HTMLElement>()
 const hero = ref<HTMLElement>()
 const compact = matchMedia('(max-width:800px)')
@@ -99,13 +107,6 @@ function swipe(e: TouchEvent) {
   const dy = e.changedTouches[0].clientY - start.clientY
   if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) choose(pick.value + (dx < 0 ? 1 : -1))
 }
-function scrollShelf(e: MouseEvent, direction: number) {
-  const shelf = (e.currentTarget as HTMLElement).closest('section')?.querySelector('.rail')
-  shelf?.scrollBy({
-    left: direction * shelf.clientWidth * 0.9,
-    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-  })
-}
 onMounted(() => document.addEventListener('keydown', keys))
 onUnmounted(() => document.removeEventListener('keydown', keys))
 </script>
@@ -119,7 +120,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
       @retry="refetch()"
     />
     <template v-else>
-      <section class="spread" aria-label="为你推荐">
+      <section class="spread" :aria-label="main.title">
         <article
           ref="hero"
           class="hero"
@@ -169,11 +170,8 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         <aside class="index">
           <div class="edition">
             <div>
-              <div class="kicker">
-                {{ main.id === 'top_picks' ? '馆内精选' : main.title }} <span></span> {{ pick + 1 }} /
-                {{ count }}
-              </div>
-              <h2>为你推荐</h2>
+              <div class="kicker">电影 <span></span> {{ pick + 1 }} / {{ count }}</div>
+              <h2>{{ main.title }}</h2>
             </div>
             <svg
               class="orbit"
@@ -204,7 +202,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
               <Poster :src="film.image" />
               <span class="entry-name"
                 ><strong :title="title(film)">{{ title(film) }}</strong
-                ><em>{{ subtitle(film) || film.reason || film.year }}</em></span
+                ><em v-if="lineupNote(film)" :class="{ metadata: !subtitle(film) }">{{ lineupNote(film) }}</em></span
               >
               <span class="state">{{ film.progress_percent ? badge(film) : film.year || badge(film) }}</span>
               <span v-if="film.key === current.key" class="pointer"><ArrowLeft /></span
@@ -213,38 +211,12 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           </div>
         </aside>
       </section>
-      <section class="recents" v-for="section in shelves" :key="section.id">
-        <div class="block-title">
-          <h2>{{ section.id === 'recent' ? '最近入库' : section.title }}</h2>
-          <span class="shelf-tools" v-if="section.items.length > 2">
-            <button class="small" aria-label="向前浏览" @click="scrollShelf($event, -1)">
-              <ArrowLeft />
-            </button>
-            <button class="small" aria-label="向后浏览" @click="scrollShelf($event, 1)">
-              <ArrowRight />
-            </button>
-          </span>
-        </div>
-        <div class="rail" :class="{ resume: section.id === 'continue' }">
-          <button
-            class="tile"
-            v-for="film in section.items"
-            :key="film.key"
-            @click="emit('details', film, section.id)"
-          >
-            <span class="cover"
-              ><Poster :src="film.image" />
-              <span v-if="film.progress_percent" class="progress"
-                ><i :style="{ width: progress(film.progress_percent) + '%' }"></i
-              ></span>
-            </span>
-            <span
-              ><strong>{{ title(film) }}</strong
-              ><small>{{ [film.year, badge(film)].filter(Boolean).join(' · ') }}</small></span
-            >
-          </button>
-        </div>
-      </section>
+      <PosterShelf
+        v-for="section in shelves"
+        :key="section.id"
+        :section="section"
+        @details="emit('details', $event, section.id)"
+      />
     </template>
   </div>
 </template>
