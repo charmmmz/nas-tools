@@ -121,13 +121,13 @@ class _IDownloadClient(metaclass=ABCMeta):
             return ""
         downloaddir = Config().get_config('downloaddir') or []
         path = os.path.normpath(path)
-        for attr in downloaddir:
+        for attr in sorted(downloaddir, key=lambda d: len(d.get("save_path") or ""), reverse=True):
             if not attr.get("save_path") or not attr.get("container_path"):
                 continue
             save_path = os.path.normpath(attr.get("save_path"))
             container_path = os.path.normpath(attr.get("container_path"))
-            if path.startswith(save_path):
-                return path.replace(save_path, container_path)
+            if path == save_path or path.startswith(save_path.rstrip(os.sep) + os.sep):
+                return os.path.normpath(os.path.join(container_path, os.path.relpath(path, save_path)))
         return path
 
     @abstractmethod

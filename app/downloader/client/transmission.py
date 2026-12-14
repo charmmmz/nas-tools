@@ -249,6 +249,8 @@ class Transmission(_IDownloadClient):
             trans_tasks.append({
                 'path': os.path.join(true_path, torrent.name).replace("\\", "/"),
                 'id': torrent.id,
+                'digest': torrent.hashString,
+                'added': torrent.get("addedDate"),
                 'tags': torrent.labels
             })
         return trans_tasks

@@ -188,7 +188,8 @@ class Qbittorrent(_IDownloadClient):
                 trans_name = torrent.get('name')
             true_path = self.get_replace_path(path)
             trans_tasks.append(
-                {'path': os.path.join(true_path, trans_name).replace("\\", "/"), 'id': torrent.get('hash')})
+                {'path': os.path.join(true_path, trans_name).replace("\\", "/"), 'id': torrent.get('hash'),
+                 'added': torrent.get('added_on')})
         return trans_tasks
 
     @staticmethod
@@ -383,23 +384,30 @@ class Qbittorrent(_IDownloadClient):
             ExceptionUtils.exception_traceback(err)
             return False
 
-    def start_torrents(self, ids):
-        if not self.qbc:
+    def _set_running(self, ids, running):
+        if not self.qbc or not ids:
             return False
         try:
-            return self.qbc.torrents_resume(torrent_hashes=ids)
+            if self.ver and v(self.ver) >= v("5.0"):
+                # The bundled API client still calls the removed pause/resume routes.
+                # Keep its authenticated session and only send the requested hashes.
+                hashes = ids if isinstance(ids, str) else "|".join(ids)
+                if not hashes.strip():
+                    return False
+                response = self.qbc._post(_name="torrents", _method="start" if running else "stop",
+                                          data={"hashes": hashes})
+                return response.ok
+            action = self.qbc.torrents_resume if running else self.qbc.torrents_pause
+            return action(torrent_hashes=ids)
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
             return False
 
+    def start_torrents(self, ids):
+        return self._set_running(ids, True)
+
     def stop_torrents(self, ids):
-        if not self.qbc:
-            return False
-        try:
-            return self.qbc.torrents_pause(torrent_hashes=ids)
-        except Exception as err:
-            ExceptionUtils.exception_traceback(err)
-            return False
+        return self._set_running(ids, False)
 
     def delete_torrents(self, delete_file, ids):
         if not self.qbc:
