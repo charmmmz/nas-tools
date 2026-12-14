@@ -1,70 +1,553 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { ChevronRight, ArrowUpRight } from '@lucide/vue'
-import { classic, request, type Subscription } from './api'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import {
+  ArrowLeft,
+  BookmarkCheck,
+  CalendarDays,
+  ChevronRight,
+  CircleCheck,
+  Pause,
+  Plus,
+  RefreshCw,
+  X,
+} from '@lucide/vue'
+import { allowed, request, type Film } from './api'
+import DownloadConfirm from './DownloadConfirm.vue'
+import FollowBadge from './FollowBadge.vue'
+import FollowCalendar from './FollowCalendar.vue'
+import FollowDetail from './FollowDetail.vue'
+import FollowPicker from './FollowPicker.vue'
 import Notice from './Notice.vue'
 import Poster from './Poster.vue'
+import { useComparisonLibrary } from './resourceData'
+import type { Candidate } from './resourceScore'
+import { useSeasonData } from './followData'
+import {
+  code,
+  dayName,
+  key,
+  logs,
+  ruleLabel,
+  seasonLabel,
+  shortDay,
+  type Board,
+  type Part,
+  type RecordItem,
+  type Rules,
+  type Sub,
+  type Work,
+} from './following'
+import './following.css'
 
-defineEmits<{ details: [film: Subscription] }>()
-const { data, error, isFetching, refetch } = useQuery({
-  queryKey: ['following'],
-  queryFn: ({ signal }) => request<{ items: Subscription[] }>('following', signal),
+defineEmits<{ details: [film: Film] }>()
+const cache = useQueryClient()
+const router = useRouter(),
+  route = useRoute()
+const {
+  data: board,
+  error,
+  isFetching,
+  refetch,
+} = useQuery({
+  queryKey: ['following', 'board'],
+  queryFn: ({ signal }) => request<Board>('following/board', signal),
+  staleTime: 15000,
+  refetchOnWindowFocus: true,
+  refetchInterval: 60000,
 })
-const groups = computed(() =>
-  ['TV', 'MOV']
-    .map((type) => ({
-      kind: type,
-      items: (data.value?.items || []).filter((x) => x.type === type),
-    }))
-    .filter((g) => g.items.length),
+const tabs = ['日程', '缺集', '全部订阅', '历史']
+const tab = ref(0),
+  date = ref(''),
+  keyword = ref('')
+const today = computed(() => board.value?.today || '')
+const day = computed(() => date.value || today.value)
+const items = computed(() => board.value?.items || [])
+const picked = shallowRef<Work>()
+const draft = shallowRef<Sub>()
+const pane = ref('main'),
+  previous = ref('main')
+const ep = ref<number>(),
+  origin = ref<number>(),
+  pack = ref(false)
+const adding = ref(false),
+  busy = ref(false),
+  warning = ref(''),
+  notice = ref('')
+const page = ref<HTMLElement>(),
+  sheet = ref<HTMLElement>()
+const phone = ref(false)
+const focused = computed(() => !!route.query.detail || pane.value !== 'main')
+const reviewItem = shallowRef<Candidate>(),
+  search = ref('')
+const reviewing = computed(() => !!route.query.review && !!reviewItem.value)
+const { shelf } = useComparisonLibrary(reviewItem)
+const works = computed(() => {
+  const all = new Map(items.value.map((s) => [key(s), s as Work]))
+  if (picked.value && !all.has(key(picked.value))) all.set(key(picked.value), picked.value)
+  return Array.from(all.values())
+})
+const seasonData = useSeasonData(works, today)
+const { entries, feed } = seasonData
+const loading = computed(() => [...entries.value.values()].some((info) => info.loading))
+const failed = computed(() => !!feed.failure.value || [...entries.value.values()].some((info) => info.failed))
+const episodes = (w: Work) => entries.value.get(key(w))?.list || []
+const events = computed(() =>
+  items.value
+    .flatMap((work) =>
+      episodes(work)
+        .filter((ep) => ep.date)
+        .map((ep) => ({ work, ep })),
+    )
+    .sort((a, b) => a.ep.date.localeCompare(b.ep.date)),
 )
-const states: Record<string, string> = { D: '队列中', S: '正在搜索', R: '正在订阅', F: '已完成' }
-function state(item: Subscription) {
-  return [item.season === 'S00' ? '' : item.season, states[item.state] || '订阅记录']
+const counts = computed(() => {
+  const days = new Map<string, number>()
+  for (const { ep } of events.value) days.set(ep.date, (days.get(ep.date) || 0) + 1)
+  return days
+})
+const gaps = computed(() => events.value.filter(({ work, ep }) => work.type === 'TV' && ep.state === 'miss'))
+type Group = { name: string; sub?: string; empty?: string; mode: string; rows: Part[] }
+const groups = computed<Group[]>(() => {
+  if (tab.value === 1)
+    return [
+      {
+        name: '已播缺集',
+        sub: gaps.value.length
+          ? new Set(gaps.value.map((row) => key(row.work))).size + ' 部 · ' + gaps.value.length + ' 集'
+          : '',
+        mode: 'gap',
+        rows: gaps.value,
+        empty: '暂无已确认的缺集',
+      },
+    ]
+  if (tab.value === 2)
+    return ['TV', 'MOV']
+      .map((type) => {
+        const rows = items.value.filter((s) => s.type === type).map((work) => ({ work }))
+        return { name: type === 'TV' ? '剧集' : '电影', sub: rows.length + ' 部', rows, mode: 'all' }
+      })
+      .filter((group) => group.rows.length)
+  if (tab.value === 3) {
+    const history = board.value?.history || []
+    return [
+      {
+        name: '执行历史',
+        mode: 'log',
+        sub: history.length ? '最近 ' + history.length + ' 条' : '',
+        rows: history.map((work) => ({ work })),
+        empty: '暂无执行记录',
+      },
+    ]
+  }
+  const current = events.value.filter(({ ep }) => ep.date === day.value)
+  const later = events.value.filter(({ ep }) => ep.date > day.value)
+  const out: Group[] = [
+    {
+      name: day.value === today.value ? '今天' : shortDay(day.value),
+      sub: (day.value === today.value ? shortDay(day.value) + ' · ' : '') + '周' + dayName(day.value),
+      rows: current,
+      mode: 'day',
+      empty: '这天没有更新',
+    },
+  ]
+  if (later.length) out.push({ name: '接下来', rows: later.slice(0, 20), mode: 'later' })
+  if (!later.length && !current.length && items.value.length)
+    out.push({ name: '正在追更', rows: items.value.map((work) => ({ work })), mode: 'all' })
+  return out
+})
+const rows = computed(() => groups.value.flatMap((g) => g.rows))
+const first = computed(() => rows.value[0])
+const current = computed(() => picked.value || first.value?.work)
+const work = computed(
+  () => current.value && (items.value.find((s) => key(s) === key(current.value!)) || current.value),
+)
+const number = computed(() => (picked.value ? ep.value : first.value?.ep?.n))
+const partial = computed(() => items.value.some((w) => w.type === 'TV' && entries.value.get(key(w))?.partial))
+const selected = (r: Part) =>
+  !phone.value &&
+  pane.value !== 'pick' &&
+  current.value?.key === r.work.key &&
+  (tab.value >= 2 || (picked.value ? origin.value : first.value?.ep?.n) === r.ep?.n)
+function subtitle({ work: w, ep: e }: Part, mode: string) {
+  const prefix = seasonLabel(w)
+  if (mode === 'all') return prefix + ' · ' + ruleLabel((w as Sub).rules)
+  if (mode === 'log') return prefix + ' · ' + logs[(w as RecordItem).action]
+  if (!e || !w.season) return ['电影', e?.name].filter(Boolean).join(' · ')
+  return [
+    code(w, e.n),
+    mode === 'later' ? '周' + dayName(e.date) : mode === 'gap' ? shortDay(e.date) + '播出' : e.name,
+  ]
     .filter(Boolean)
     .join(' · ')
 }
-function episodes(item: Subscription) {
-  if (item.lack == null || !item.total || +item.lack < 0 || +item.lack > +item.total) return ''
-  return +item.total - item.lack + ' / ' + item.total + ' 集'
+function stamp(r: Work) {
+  const time = (r as RecordItem).time
+  return time.slice(0, 10) === today.value ? time.slice(11, 16) : time.slice(5, 10)
 }
+function count(w: Work) {
+  const list = episodes(w)
+  return w.type === 'TV' && list.length && entries.value.get(key(w))?.stock?.complete
+    ? list.filter((e) => e.state === 'have').length + ' / ' + list.length + ' 集'
+    : ''
+}
+function reset() {
+  picked.value = undefined
+  adding.value = false
+  ep.value = origin.value = undefined
+  pane.value = previous.value = 'main'
+  warning.value = ''
+}
+function switchTab(n: number) {
+  if (!busy.value) {
+    reset()
+    tab.value = n
+    if (n === 3 && first.value && !phone.value) choose(first.value, true)
+  }
+}
+function chooseDate(d: string) {
+  if (!busy.value) {
+    reset()
+    date.value = d
+  }
+}
+function focusPane() {
+  nextTick(() => {
+    const el = sheet.value
+    if (!el) return
+    if (phone.value) window.scrollTo(0, 0)
+    else if (el.getBoundingClientRect().top < 80) el.scrollIntoView({ block: 'start' })
+    const input = el.querySelector<HTMLInputElement>('input[type=search]')
+    if (input) input.focus({ preventScroll: true })
+    else el.focus({ preventScroll: true })
+  })
+}
+function enter() {
+  if (phone.value && !route.query.detail) router.push({ query: { detail: '1' } })
+  focusPane()
+}
+function choose(r: Part, keyboard = false) {
+  if (busy.value) return
+  reset()
+  picked.value = r.work
+  ep.value = origin.value = r.ep?.n
+  if (tab.value === 3) pane.value = 'log'
+  if (!keyboard) enter()
+}
+function open(name: string) {
+  if (busy.value) return
+  warning.value = ''
+  if (!picked.value && name !== 'pick') {
+    picked.value = first.value?.work
+    ep.value = origin.value = first.value?.ep?.n
+  }
+  if (name === 'pick') {
+    reset()
+    keyword.value = ''
+    adding.value = true
+  }
+  previous.value = ['pick', 'menu'].includes(pane.value) ? pane.value : 'main'
+  pane.value = name
+  draft.value = work.value && items.value.find((s) => key(s) === key(work.value!))
+  if (name === 'pick') enter()
+  else focusPane()
+}
+function pick(w: Work) {
+  picked.value = w
+  ep.value = undefined
+  open('edit')
+}
+function season(n: number) {
+  if (!work.value || busy.value) return
+  const target = {
+    ...work.value,
+    season: n,
+    total: undefined,
+    start: 1,
+    key: work.value.type + ':' + work.value.tmdbid + ':' + n,
+  }
+  const sub = items.value.find((s) => key(s) === key(target))
+  picked.value = sub || target
+  draft.value = sub
+  ep.value = origin.value = undefined
+  warning.value = ''
+}
+function find(n: number) {
+  open('find')
+  pack.value = !n && work.value?.type === 'TV'
+  ep.value = n || undefined
+}
+function selectEpisode(n: number) {
+  if (!picked.value) {
+    picked.value = first.value?.work
+    origin.value = first.value?.ep?.n
+  }
+  ep.value = n
+}
+function home() {
+  if (busy.value) return
+  if (route.query.detail) router.back()
+  else reset()
+}
+function back() {
+  if (busy.value) return
+  if (reviewing.value) {
+    router.back()
+    return
+  }
+  if (pane.value === 'pick' || pane.value === 'main') {
+    home()
+    return
+  }
+  if (previous.value === 'pick') {
+    picked.value = undefined
+    pane.value = 'pick'
+  } else pane.value = previous.value
+  previous.value = 'main'
+  warning.value = ''
+  focusPane()
+}
+function review(id: string, c: Candidate) {
+  search.value = id
+  reviewItem.value = c
+  router.push({ query: { ...route.query, review: '1' } })
+}
+watch(
+  () => route.query.review,
+  (value, old) => {
+    if (!value && old) {
+      reviewItem.value = undefined
+      cache.invalidateQueries({ queryKey: ['film-library'] })
+      focusPane()
+    }
+  },
+)
+watch(
+  () => route.query.detail,
+  (value, old) => {
+    if (!value && old) reset()
+  },
+)
+async function change(rules?: Rules) {
+  if (busy.value || !work.value) return
+  const w = work.value
+  const operation = pane.value === 'edit' ? (draft.value ? 'edit' : 'add') : pane.value
+  const body = draft.value
+    ? { rid: draft.value.rid, revision: draft.value.revision }
+    : { tmdbid: w.tmdbid, title: w.title, season: w.season }
+  busy.value = true
+  warning.value = notice.value = ''
+  try {
+    await request('following/change', undefined, { operation, type: w.type, ...body, rules })
+    await Promise.all(
+      ['following', 'films', 'film-subscriptions'].map((name) =>
+        cache.invalidateQueries({ queryKey: [name] }),
+      ),
+    )
+    notice.value = (
+      {
+        edit: '订阅条件已保存',
+        pause: '订阅已暂停',
+        resume: '订阅已恢复',
+        cancel: '已取消订阅',
+        add: '已添加订阅',
+      } as Record<string, string>
+    )[operation]
+    adding.value = false
+    if (operation === 'cancel') {
+      reset()
+      if (route.query.detail) router.back()
+    } else {
+      picked.value = items.value.find((s) => key(w) === key(s)) || w
+      if (operation === 'add') tab.value = 2
+      pane.value = 'main'
+    }
+  } catch (e) {
+    warning.value = (e as Error).message
+    if ((e as { status?: number }).status === 409) await refetch()
+  } finally {
+    busy.value = false
+  }
+}
+function keyboard(e: KeyboardEvent) {
+  if (
+    e.isComposing ||
+    e.defaultPrevented ||
+    document.querySelector('dialog[open]') ||
+    (e.target as HTMLElement).matches('select')
+  )
+    return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    back()
+    return
+  }
+  if (
+    phone.value ||
+    reviewing.value ||
+    !['main', 'log'].includes(pane.value) ||
+    !['ArrowUp', 'ArrowDown'].includes(e.key) ||
+    !rows.value.length
+  )
+    return
+  e.preventDefault()
+  const index =
+    (rows.value.findIndex(selected) + (e.key === 'ArrowUp' ? -1 : 1) + rows.value.length) % rows.value.length
+  choose(rows.value[index], true)
+  nextTick(() => page.value?.querySelectorAll<HTMLButtonElement>('.agenda .f-row')[index]?.focus())
+}
+const resize = new ResizeObserver(([entry]) => (phone.value = entry.contentRect.width <= 700))
+onMounted(() => {
+  if (route.query.detail || route.query.review) router.replace({ query: {} })
+  if (page.value) resize.observe(page.value)
+  document.addEventListener('keydown', keyboard)
+})
+onUnmounted(() => {
+  resize.disconnect()
+  document.removeEventListener('keydown', keyboard)
+})
 </script>
 <template>
-  <section class="inner">
-    <div class="kicker">我的订阅 <span></span> {{ data?.items.length ?? 0 }} 部</div>
-    <h1>追更</h1>
-    <div class="bar">
-      <a class="link" :href="classic('rss_calendar')">订阅日历 <ArrowUpRight /></a>
-      <a class="link" :href="classic('movie_rss')">电影订阅 <ArrowUpRight /></a>
-      <a class="link" :href="classic('tv_rss')">剧集订阅 <ArrowUpRight /></a>
-    </div>
-    <Notice
-      v-if="!groups.length"
-      :busy="isFetching"
-      :error="error"
-      empty="还没有正在追踪的影片"
-      @retry="refetch()"
+  <section ref="page" class="follow-page">
+    <DownloadConfirm
+      v-if="reviewing && reviewItem"
+      :item="reviewItem"
+      :search="search"
+      :shelf="shelf"
+      :from-comparison="false"
+      :title="work?.title"
+      :year="String(work?.year || '')"
+      :backdrop="work?.backdrop"
+      @back="back"
     />
-    <div v-else class="timeline">
-      <div v-for="group in groups" :key="group.kind" class="cluster">
-        <h3>{{ group.kind === 'TV' ? '剧集' : '电影' }}</h3>
-        <div class="schedules">
-          <button
-            v-for="item of group.items"
-            :key="item.key"
-            class="schedule"
-            @click="
-              $emit('details', { ...item, reason: [state(item), episodes(item)].filter(Boolean).join(' · ') })
-            "
-          >
-            <Poster :src="item.image" /><span
-              ><strong>{{ item.title }}</strong
-              ><em>{{ [item.year, episodes(item)].filter(Boolean).join(' · ') }}</em></span
+    <Notice v-if="!board" :busy="isFetching" :error="error" @retry="refetch()" />
+    <div v-else v-show="!reviewing" class="follow-body" :class="{ focused }">
+      <div class="f-page">
+        <div class="f-mast">
+          <h1>追更</h1>
+          <div class="sections" role="group" aria-label="追更视图">
+            <button
+              v-for="(label, i) in tabs"
+              :key="label"
+              :aria-pressed="tab === i"
+              :disabled="busy"
+              @click="switchTab(i)"
             >
-            <small>{{ state(item) }}</small
-            ><ChevronRight />
+              {{ label }}<span v-if="i === 1 && gaps.length" class="f-count">{{ gaps.length }}</span>
+            </button>
+          </div>
+          <button class="f-primary" v-if="allowed('资源搜索')" :disabled="busy" @click="open('pick')">
+            <Plus />订阅
           </button>
+        </div>
+        <div class="f-line alert ok" role="status" v-if="notice">
+          <CircleCheck />{{ notice
+          }}<button class="ico" aria-label="关闭提示" @click="notice = ''"><X /></button>
+        </div>
+        <button class="list-link" v-if="error" @click="refetch()"><RefreshCw />订阅刷新失败，重试</button>
+        <div class="cols">
+          <section class="agenda" aria-label="追更列表">
+            <FollowCalendar
+              v-if="tab === 0"
+              :day="day"
+              :today="today"
+              :counts="counts"
+              @select="chooseDate"
+            />
+            <template v-for="group in groups" :key="group.name">
+              <div class="f-line f-group" :class="{ start: tab !== 0 && group === groups[0] }">
+                <h3>{{ group.name }}</h3>
+                <span class="grow"></span><span class="sub">{{ group.sub }}</span>
+              </div>
+              <button
+                v-for="r in group.rows"
+                :key="r.work.key + '-' + r.ep?.n"
+                class="f-row"
+                :aria-pressed="selected(r)"
+                :disabled="busy"
+                @click="choose(r)"
+              >
+                <Poster class="f-art" :src="r.work.image" />
+                <span class="grow"
+                  ><strong>{{ r.work.title }}</strong
+                  ><small>{{ subtitle(r, group.mode) }}</small></span
+                >
+                <span v-if="group.mode === 'later'" class="later">{{ shortDay(r.ep!.date) }}</span>
+                <span v-else-if="group.mode === 'gap'" class="f-line trail hot"
+                  >补第 {{ r.ep?.n }} 集<ChevronRight
+                /></span>
+                <span v-else-if="group.mode === 'log'" class="later">{{ stamp(r.work) }}</span>
+                <FollowBadge v-else-if="r.ep" :ep="r.ep" />
+                <span v-else-if="(r.work as Sub).state === 'P'" class="f-line trail muted"
+                  ><Pause />已暂停</span
+                >
+                <span v-else-if="count(r.work)" class="later">{{ count(r.work) }}</span>
+                <BookmarkCheck v-else class="muted" />
+              </button>
+              <p class="blank" v-if="!group.rows.length && group.empty">
+                {{ loading && tab < 2 ? '正在核对…' : group.empty }}
+              </p>
+            </template>
+            <p class="blank" v-if="!groups.length">暂无订阅</p>
+            <template v-if="tab < 2">
+              <button class="list-link" v-if="failed" @click="seasonData.retry">
+                <RefreshCw />部分数据读取失败，重试
+              </button>
+              <p class="footnote" v-else-if="partial && !loading">
+                日期、馆藏或下载任务不全的分集，暂不计入缺集。
+              </p>
+            </template>
+          </section>
+          <section class="f-sheet" aria-label="追更详情" ref="sheet" tabindex="-1">
+            <p v-if="warning" class="note" role="alert">{{ warning }}</p>
+            <div v-if="pane === 'pick'" class="subpage rise">
+              <div class="backbar">
+                <button class="ico" aria-label="返回" @click="home"><ArrowLeft /></button>
+                <h3>新增订阅</h3>
+              </div>
+              <FollowPicker v-model="keyword" @pick="pick" />
+            </div>
+            <FollowDetail
+              v-else-if="work"
+              :work="work"
+              :board="board"
+              :data="seasonData"
+              :pane="pane"
+              :ep="number"
+              :pack="pack"
+              :adding="adding"
+              :busy="busy"
+              :draft="draft"
+              @home="home"
+              @open="open"
+              @back="back"
+              @select="selectEpisode"
+              @season="season"
+              @find="find"
+              @change="change"
+              @review="review"
+              @details="$emit('details', $event)"
+            />
+            <div v-else class="f-line empty">
+              <CalendarDays />
+              <h3>
+                {{
+                  loading
+                    ? '正在核对日程…'
+                    : tab === 1
+                      ? '没有待补集数'
+                      : tab === 3
+                        ? '暂无执行记录'
+                        : '还没有订阅'
+                }}
+              </h3>
+              <button v-if="items.length" class="f-soft" @click="switchTab(2)">全部订阅</button>
+              <button v-else-if="allowed('资源搜索')" class="f-primary" @click="open('pick')">
+                <Plus />新增订阅
+              </button>
+            </div>
+          </section>
         </div>
       </div>
     </div>

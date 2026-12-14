@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { calendarDays, dayName, episodes, key, matchesPart, moveDay, pickEpisode } from '../src/following.ts'
+
+const show = { type: 'TV', tmdbid: '11', season: 2, total: 7 }
+const dates = ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06', ''].map(
+  (date, i) => ({ n: i + 1, date, name: '' }),
+)
+const today = '2026-01-05'
+const library = { episodes: { 1: [{ file: 'local' }] }, local: true, complete: true }
+const downloading = { film_key: 'TV:11', season: 2, target: 'E02–03', state: 'Stoped' }
+const statuses = (s = show, l = library, t = [downloading], checking = []) =>
+  episodes(s, dates, l, t, today, checking).map((e) => e.state)
+
+test('calendar has whole Monday weeks and clamps month movement in leap years', () => {
+  assert.equal(moveDay('2024-01-31', 1, true), '2024-02-29')
+  assert.equal(moveDay('2026-12-31', 1), '2027-01-01')
+  assert.deepEqual(calendarDays('2026-12-31', false), [
+    '2026-12-28',
+    '2026-12-29',
+    '2026-12-30',
+    '2026-12-31',
+    '2027-01-01',
+    '2027-01-02',
+    '2027-01-03',
+  ])
+  const month = calendarDays('2026-08-14', true)
+  assert.equal(month.length, 42)
+  assert.equal(dayName(month[0]), '一')
+  assert.equal(dayName(month.at(-1)), '日')
+})
+test('dates, verified episodes and paused range tasks win over stored lack counts', () => {
+  assert.deepEqual(statuses({ ...show, lack: 7 }), ['have', 'job', 'job', 'miss', 'miss', 'later', 'unknown'])
+  assert.equal(pickEpisode(episodes(show, dates, library, [downloading], today), today).n, 5)
+  assert.equal(statuses({ ...show, start: 5 })[3], 'unknown')
+  assert.equal(statuses(show, library, [], [downloading])[1], 'unknown')
+  assert.equal(statuses(show, library, [], [downloading])[3], 'miss')
+})
+test('uncertain library, task feed and ambiguous pack never manufacture gaps', () => {
+  assert.ok(!statuses(show, { ...library, complete: false }).includes('miss'))
+  assert.ok(!episodes(show, dates, library, undefined, today).some((e) => e.state === 'miss'))
+  assert.ok(!statuses(show, library, [{ ...downloading, target: '4K' }]).includes('miss'))
+  assert.ok(!statuses(show, library, [{ ...downloading, season: undefined }]).includes('miss'))
+  assert.equal(statuses(show, library, [{ ...downloading, season: 3 }])[1], 'miss')
+  assert.equal(statuses(show, library, [{ ...downloading, film_key: 'MOV:11' }])[1], 'miss')
+})
+test('scope requires the exact film, season and single episode or full-season range', () => {
+  const matches = (episode, n = 0, extra = {}) =>
+    matchesPart({ kind: 'TV', tmdbid: '11', episode, ...extra }, show, n, 7)
+  assert.ok(matches('S02'))
+  assert.ok(matches('S02 E01-E07'))
+  assert.ok(matches('S02E04', 4, { kind: 'ANI' }))
+  for (const part of ['S02E01-E06', 'S01', 'S01-S02', 'E01', 'S02E05', '']) assert.ok(!matches(part))
+  assert.ok(!matches('S02 E01-E07', 1))
+  assert.ok(!matches('S02E04', 4, { tmdbid: '12' }))
+  assert.ok(!matches('S02E04', 4, { kind: 'MOV' }))
+  assert.notEqual(key(show), key({ ...show, season: 1 }))
+})
+test('film is a single dated row even without a schedule or library match', () => {
+  const film = { ...show, type: 'MOV', season: 0 }
+  assert.equal(episodes(film, [], undefined, [], today)[0].state, 'unknown')
+  assert.equal(episodes(film, [{ n: 0, date: today, name: '数字发行' }], library, [], today)[0].state, 'have')
+})
