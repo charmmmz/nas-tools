@@ -21,7 +21,8 @@ class WebUiTest(TestCase):
     def setUp(self):
         self.client = App.test_client()
         self.user = User(
-            {"id": 17, "name": "viewer", "pris": "我的媒体库,探索,下载管理,订阅管理,媒体整理,资源搜索"}
+            {"id": 17, "name": "viewer", "account_key": "test-viewer",
+             "pris": "我的媒体库,探索,下载管理,订阅管理,媒体整理,资源搜索"}
         )
         users = patch("web.main.User")
         self.users = users.start().return_value
@@ -32,6 +33,7 @@ class WebUiTest(TestCase):
     def login(self):
         with self.client.session_transaction() as session:
             session["_user_id"] = self.user.id
+            session["account_key"] = self.user.account_key
             session["_ui_csrf"] = "csrf"
 
     def post(self, path, body, csrf="csrf"):
@@ -45,7 +47,8 @@ class WebUiTest(TestCase):
         with patch.object(self.user, "verify_password", return_value=True):
             response = self.client.post("/", data={"username": "viewer", "password": "test", "next": "ui/"})
         self.assertEqual(response.location, "/ui/")
-        with patch("web.ui.ui_assets", return_value={"file": "main.js", "css": ["main.css"]}):
+        with (patch("web.ui.ui_assets", return_value={"file": "main.js", "css": ["main.css"]}),
+              patch("web.ui.ViewingProfiles.revision", return_value="test-version")):
             response = self.client.get(response.location)
         self.assertIn("/static/ui/main.js", response.text)
         self.assertIn("/static/ui/main.css", response.text)

@@ -46,8 +46,9 @@ from web.backend.user import User
 from web.backend.wallpaper import get_login_wallpaper
 from web.backend.web_utils import WebUtils
 from web.mobile_ws import register_mobile_websocket
-from web.security import require_auth, login_required as api_login_required
-from web.ui import ui, can_preview, verify_movie_preview
+from web.security import require_auth, login_required as api_login_required, is_admin
+from web.ui import ui, can_preview, verify_movie_preview, browser_identity
+from app.viewing_profiles import ViewingProfiles
 
 # 配置文件锁
 ConfigLock = Lock()
@@ -96,6 +97,9 @@ def add_header(r):
     r.headers["Pragma"] = "no-cache"
     r.headers["Expires"] = "0"
     """
+    if request.endpoint not in ("static", "mediaserver_image") and (
+            r.is_json or r.mimetype == "text/html"):
+        r.headers["Cache-Control"] = "private, no-store"
     return r
 
 
@@ -208,7 +212,10 @@ def __is_tmdb_image_url(url):
 # 定义获取登录用户的方法
 @LoginManager.user_loader
 def load_user(user_id):
-    return User().get(user_id)
+    user = User().get(user_id)
+    if user and user.account_key and session.get("account_key") == user.account_key:
+        return user
+    return None
 
 
 # 页面不存在
@@ -261,6 +268,7 @@ def login():
         SearchSource = "douban" if Config().get_config("laboratory").get("use_douban_titles") else "tmdb"
         CustomScriptCfg = SystemConfig().get_system_config("CustomScript")
         return render_template('navigation.html',
+                               AccountVersion=browser_identity(),
                                GoPage=GoPage,
                                UIPreview=can_preview(userinfo),
                                UserName=userinfo.username,
@@ -318,7 +326,9 @@ def login():
         # 校验密码
         if user_info.verify_password(password):
             # 创建用户 Session
+            session.clear()
             login_user(user_info)
+            session["account_key"] = user_info.account_key
             session.permanent = True if remember else False
             # 登录成功
             return redirect_to_navigation(user_info)
@@ -340,7 +350,7 @@ def index():
         ServerSucess = False
 
     # 获得活动日志
-    Activity = WebAction().get_library_playhistory().get("result")
+    Activity = WebAction().get_library_playhistory().get("result") if is_admin() else []
 
     # 磁盘空间
     LibrarySpaces = WebAction().get_library_spacesize()
@@ -1160,6 +1170,8 @@ def mediafile():
 @App.route('/basic', methods=['POST', 'GET'])
 @login_required
 def basic():
+    if not is_admin():
+        return "仅管理员可访问", 403
     proxy = Config().get_config('app').get("proxies", {}).get("http")
     if proxy:
         proxy = proxy.replace("http://", "")
@@ -1216,6 +1228,8 @@ def douban():
 @App.route('/trakt', methods=['POST', 'GET'])
 @login_required
 def trakt():
+    if not is_admin():
+        return "仅管理员可访问", 403
     return render_template("setting/trakt.html",
                            Config=Config().get_config())
 
@@ -1285,6 +1299,8 @@ def library_subtitles():
 @App.route('/mediaserver', methods=['POST', 'GET'])
 @login_required
 def mediaserver():
+    if not is_admin():
+        return "仅管理员可访问", 403
     return render_template("setting/mediaserver.html",
                            Config=Config().get_config(),
                            MediaServerConf=ModuleConf.MEDIASERVER_CONF)
@@ -1318,8 +1334,23 @@ def subtitle():
 @App.route('/users', methods=['POST', 'GET'])
 @login_required
 def users():
-    Users = WebAction().get_users().get("result")
-    return render_template("setting/users.html", Users=Users, UserCount=len(Users))
+    if not is_admin():
+        return "仅管理员可访问", 403
+    profiles = ViewingProfiles()
+    accounts = [dict(name=current_user.username, key=current_user.account_key,
+                     admin=True, pris=["管理员"])]
+    accounts.extend(dict(name=u.NAME, key=u.ACCOUNT_KEY, admin=False,
+                         pris=(u.PRIS or "").split(",")) for u in WebAction().dbhelper.get_users())
+    return render_template("setting/users.html", Users=accounts, UserCount=len(accounts),
+                           Server=profiles.kind, ServerKey=profiles.server,
+                           MediaUsers=profiles.users(), Assignments=profiles.assignments())
+
+
+@App.route('/viewing', methods=['GET', 'POST'])
+@login_required
+def viewing_settings():
+    return render_template("setting/viewing.html", IsAdmin=is_admin(),
+                           Profile=ViewingProfiles().resolve(current_user.account_key, show_name=True))
 
 
 # 过滤规则设置页面
@@ -1881,6 +1912,8 @@ def subscribe():
 @App.route('/backup', methods=['POST'])
 @login_required
 def backup():
+    if not is_admin():
+        return "仅管理员可访问", 403
     """
     备份用户设置文件
     :return: 备份文件.zip_file

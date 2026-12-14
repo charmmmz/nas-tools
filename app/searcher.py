@@ -214,11 +214,11 @@ class Searcher:
                                         search_key=search_key,
                                         source=getattr(in_from, "value", str(in_from or "")),
                                         media_info=media_info)
-        self.dbhelper.delete_search_torrents_by_search_key(search_key=search_key,
+        self.dbhelper.delete_search_torrents_by_search_key(owner="background", search_key=search_key,
                                                            tmdbid=identity_tmdbid,
                                                            media_type=identity_type,
                                                            exclude_search_id=search_id)
-        self.dbhelper.insert_search_results(media_items=media_list,
+        self.dbhelper.insert_search_results(owner="background", media_items=media_list,
                                             ident_flag=True,
                                             title=content,
                                             search_id=search_id,

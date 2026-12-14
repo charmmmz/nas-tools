@@ -10,11 +10,12 @@ from app.mobile_push_store import MobilePushStore
 from app.rsschecker import RssChecker
 from app.sites import Sites
 from app.utils import TokenCache
+from app.viewing_profiles import ViewingProfiles
 from config import Config
 from web.action import WebAction
 from web.backend.user import User
-from web.security import require_auth, login_required, generate_access_token, extract_authorization_value, identify, \
-    is_api_key_authorized
+from web.security import require_auth, login_required, generate_access_token, extract_authorization_value, \
+    account_key, is_admin, request_user
 
 apiv1_bp = Blueprint("apiv1",
                      __name__,
@@ -83,15 +84,7 @@ def _mobile_push_config():
 
 
 def _mobile_username():
-    token = request.headers.get("Authorization", default=None)
-    if is_api_key_authorized(token):
-        return ""
-    token = extract_authorization_value(token)
-    if not token:
-        return ""
-    latest_token = TokenCache.get(token) or token
-    _, username = identify(latest_token)
-    return username or ""
+    return getattr(request_user(), "username", "")
 
 
 @user.route('/login')
@@ -117,14 +110,14 @@ class UserLogin(Resource):
         if not user_info.verify_password(password):
             return {"code": 1, "success": False, "message": "用户名或密码错误"}
         # 缓存Token
-        token = generate_access_token(username)
+        token = generate_access_token(username, account=user_info.account_key)
         TokenCache.set(token, token)
         return {
             "code": 0,
             "success": True,
             "data": {
                 "token": token,
-                "apikey": Config().get_config("security").get("api_key"),
+                "apikey": Config().get_config("security").get("api_key") if user_info.id == 0 else "",
                 "userinfo": {
                     "userid": user_info.id,
                     "username": user_info.username,
@@ -146,6 +139,8 @@ class UserInfo(ClientResource):
         """
         args = self.parser.parse_args()
         username = args.get('username')
+        if not is_admin() and (not account_key() or username != _mobile_username()):
+            return {"code": 403, "success": False, "message": "只能查看当前登录用户"}
         user_info = User().get_user(username)
         if not user_info:
             return {"code": 1, "success": False, "message": "用户名不正确"}
@@ -974,7 +969,7 @@ class SystemUpdate(ClientResource):
         """
         注销
         """
-        token = request.headers.get("Authorization", default=None)
+        token = extract_authorization_value(request.headers.get("Authorization"))
         if token:
             TokenCache.delete(token)
         return {
@@ -1055,6 +1050,8 @@ class ConfigInfo(ClientResource):
         """
         获取所有配置信息
         """
+        if not is_admin():
+            return {"code": 403, "success": False, "message": "仅管理员可读取全站配置"}
         return {
             "code": 0,
             "success": True,
@@ -1284,6 +1281,26 @@ class MobileHome(ClientResource):
         移动端首页海报墙
         """
         return WebAction().api_action(cmd='get_mobile_home', data=self.parser.parse_args())
+
+
+@mobile.route('/viewing')
+class MobileViewing(ClientResource):
+    def post(self):
+        """查看本人的绑定状态，或修改本人的观看历史开关。"""
+        owner = account_key()
+        if not owner:
+            return {"code": 403, "success": False, "message": "请使用个人账号登录"}
+        profiles = ViewingProfiles()
+        if "enabled" in request.form:
+            enabled = request.form.get("enabled")
+            if enabled not in ("0", "1"):
+                return {"code": 1, "success": False, "message": "无效的开关值"}
+            try:
+                profiles.set_enabled(owner, enabled == "1")
+            except ValueError as error:
+                return {"code": 1, "success": False, "message": str(error)}
+        viewer = profiles.resolve(owner, show_name=True)
+        return {"code": 0, "success": True, "data": {**viewer.public(), "version": viewer.scope}}
 
 
 @mobile.route('/home/featured')
@@ -1590,7 +1607,8 @@ class MobilePlaybackNow(ClientResource):
         """
         查询当前媒体服务器播放进度
         """
-        return build_mobile_playback()
+        viewer = ViewingProfiles().resolve(account_key())
+        return build_mobile_playback(user_id=viewer.media_user)
 
 
 @rss.route('/info')

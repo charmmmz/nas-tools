@@ -669,12 +669,13 @@ export class LayoutSearchbar extends CustomElement {
               </button>
               <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
                 ${this.hasAttribute("ui-preview") ? html`<a class="dropdown-item" href="/ui/">体验新版界面</a>` : nothing}
+                <a class="dropdown-item" href="/?next=viewing">观看与推荐</a>
                 <button type="button" class="dropdown-item" data-bs-toggle="modal"
                         data-bs-target="#nastool-theme-dialog">应用主题</button>
                 <a class="dropdown-item hide-theme-dark" href="?theme=dark" role="button">暗黑风格</a>
                 <a class="dropdown-item hide-theme-light" href="?theme=light" role="button">明亮风格</a>
                 <div class="dropdown-divider"></div>
-                ${this.layout_userpris.includes("系统设置")
+                ${this.hasAttribute("data-admin")
                 ? html`
                     <a class="dropdown-item" data-bs-toggle="offcanvas" href="#offcanvasEnd" role="button"
                       aria-controls="offcanvasEnd">消息中心</a>

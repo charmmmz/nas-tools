@@ -4,6 +4,7 @@ import re
 import log
 from app.downloader import Downloader
 from app.helper import DbHelper, ProgressHelper
+from app.helper.progress_helper import search_progress_for
 from app.indexer import Indexer
 from app.media import Media, DouBan
 from app.media.meta import MetaInfo
@@ -21,7 +22,12 @@ SEARCH_MEDIA_CACHE = {}
 SEARCH_MEDIA_TYPE = {}
 
 
-def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, media_type=None, search_id=None):
+def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, media_type=None, search_id=None, *, owner=None):
+    with search_progress_for(owner):
+        return _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, search_id, owner)
+
+
+def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, search_id, owner):
     """
     WEB资源搜索
     :param content: 关键字文本，可以包括 类型、标题、季、集、年份等信息，使用 空格分隔，也支持种子的命名格式
@@ -151,7 +157,7 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
                                               in_from=SearchType.WEB)
     # 清空缓存结果
     dbhepler = DbHelper()
-    dbhepler.delete_all_search_torrents(search_id=search_id)
+    dbhepler.delete_all_search_torrents(owner=owner, search_id=search_id)
     # 结束进度
     search_process.end('search')
     identity_tmdbid, identity_type = _get_search_identity(
@@ -181,13 +187,13 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
                                     search_key=search_key,
                                     media_info=display_media_info,
                                     result_status=result_status)
-    dbhepler.delete_search_torrents_by_search_key(search_key=search_key,
+    dbhepler.delete_search_torrents_by_search_key(owner=owner, search_key=search_key,
                                                   tmdbid=identity_tmdbid,
                                                   media_type=identity_type,
                                                   exclude_search_id=search_id)
     if len(media_list) == 0:
         log.info("【Web】%s 未检索到任何资源" % content)
-        dbhepler.insert_search_history_marker(title=content,
+        dbhepler.insert_search_history_marker(owner=owner, title=content,
                                               search_id=search_id,
                                               search_key=search_key,
                                               search_meta=search_meta,
@@ -199,7 +205,7 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
         media_list = sorted(media_list, key=lambda x: "%s%s%s" % (str(x.res_order).rjust(3, '0'),
                                                                   str(x.site_order).rjust(3, '0'),
                                                                   str(x.seeders).rjust(10, '0')), reverse=True)
-        dbhepler.insert_search_results(media_items=media_list,
+        dbhepler.insert_search_results(owner=owner, media_items=media_list,
                                        ident_flag=ident_flag,
                                        title=content,
                                        search_id=search_id,

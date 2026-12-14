@@ -1,5 +1,7 @@
 # coding: utf-8
-from sqlalchemy import Column, Float, Index, Integer, Text, text, Sequence
+from uuid import uuid4
+
+from sqlalchemy import Column, Float, Index, Integer, Text, text, Sequence, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 
 Base = declarative_base()
@@ -75,6 +77,19 @@ class CONFIGUSERS(Base):
     NAME = Column(Text, index=True)
     PASSWORD = Column(Text)
     PRIS = Column(Text)
+    # SQLite may reuse the numeric ID of a deleted account.
+    ACCOUNT_KEY = Column(Text, default=lambda: uuid4().hex)
+
+
+class ViewingProfile(Base):
+    __tablename__ = 'VIEWING_PROFILE'
+    __table_args__ = (UniqueConstraint('SERVER', 'MEDIA_USER'),)
+
+    ACCOUNT = Column(Text, primary_key=True)
+    SERVER = Column(Text, primary_key=True)
+    MEDIA_USER = Column(Text, nullable=False)
+    ENABLED = Column(Integer, nullable=False, default=1)
+    REVISION = Column(Text, nullable=False, default=lambda: uuid4().hex)
 
 
 class CONFIGUSERRSS(Base):
@@ -414,6 +429,7 @@ class TORRENTREMOVETASK(Base):
 class SEARCHRESULTINFO(Base):
     __tablename__ = 'SEARCH_RESULT_INFO'
 
+    OWNER_KEY = Column(Text, index=True)
     ID = Column(Integer, Sequence('ID'), primary_key=True)
     SEARCH_ID = Column(Text, index=True)
     SEARCH_TIME = Column(Text, index=True)

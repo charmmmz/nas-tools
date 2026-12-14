@@ -1,0 +1,40 @@
+<div class="container-xl">
+  <div class="page-header"><h2 class="page-title">观看与推荐</h2></div>
+  <div class="page-body">
+    <div class="card" style="max-width: 38rem">
+      <div class="card-body">
+        <h3 class="card-title">{{ Profile.server_type|capitalize }} · {{ Profile.name or ('账号不可用' if Profile.bound else '未绑定') }}</h3>
+        <label class="form-check form-switch">
+          <input id="use-viewing-history" class="form-check-input" type="checkbox"
+                 {% if Profile.enabled %}checked{% endif %}
+                 {% if not Profile.bound or (not Profile.name and not Profile.enabled) %}disabled{% endif %}>
+          <span class="form-check-label">使用我的观看历史</span>
+        </label>
+        <p class="text-muted" role="status" id="viewing-status">
+          {% if not Profile.bound %}尚未分配媒体账号，当前仅显示片库精选。请联系管理员绑定账号。
+          {% elif not Profile.name %}暂时无法确认绑定，当前仅显示片库精选。
+          {% else %}开启后会显示续播进度，按你的观看记录推荐影片并过滤已看电影。关闭不会删除观看记录。{% endif %}
+        </p>
+        {% if IsAdmin %}<a href="/?next=users">管理观看账号</a>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  document.getElementById("use-viewing-history").onchange = async function () {
+    this.disabled = true;
+    try {
+      const response = await fetch("/api/web/viewing", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-UI-CSRF": {{ session.get('_ui_csrf')|tojson }}},
+        body: JSON.stringify({enabled: this.checked})
+      });
+      if (!response.ok) throw new Error((await response.json()).msg);
+      location.replace("/?next=viewing");
+    } catch (error) {
+      this.checked = !this.checked;
+      this.disabled = false;
+      document.getElementById("viewing-status").textContent = error.message || "保存失败，请重试";
+    }
+  };
+</script>

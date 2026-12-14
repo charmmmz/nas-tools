@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import log
 from config import Config
 from .main_db import MainDb
@@ -31,6 +32,18 @@ def init_data():
     log.console('数据初始化完成')
 
 
+def ensure_account_schema(db_location):
+    """Keep legacy searches unowned. Give each existing login a stable identity once."""
+    with sqlite3.connect(db_location) as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(CONFIG_USERS)')}
+        if 'ACCOUNT_KEY' not in columns:
+            conn.execute('ALTER TABLE CONFIG_USERS ADD COLUMN ACCOUNT_KEY TEXT')
+        conn.execute("UPDATE CONFIG_USERS SET ACCOUNT_KEY=lower(hex(randomblob(16))) "
+                     "WHERE ACCOUNT_KEY IS NULL OR ACCOUNT_KEY=''")
+        conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS ix_account_key ON CONFIG_USERS(ACCOUNT_KEY)')
+
+
 def update_db():
     """
     更新数据库
@@ -45,10 +58,9 @@ def update_db():
         alembic_upgrade(alembic_cfg, 'head')
     except Exception as e:
         print(str(e))
-    try:
-        ensure_search_result_scope_schema(db_location)
-    except Exception as e:
-        print(str(e))
+    # A missing ownership column must not silently downgrade to unscoped reads.
+    ensure_account_schema(db_location)
+    ensure_search_result_scope_schema(db_location)
     try:
         ensure_download_media_identity_schema(db_location)
     except Exception as e:

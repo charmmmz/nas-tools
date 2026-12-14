@@ -141,7 +141,8 @@
   };
   var for_you_undo_token = "";
   var for_you_snackbar_timer = null;
-  const FOR_YOU_FEATURED_OFFSET_KEY = "nastoolLibraryFeaturedOffset";
+  const FOR_YOU_FEATURED_OFFSET_KEY = "nastoolLibraryFeaturedOffset:" +
+    (document.querySelector("script[data-version]")?.dataset.version || "");
 
   function is_active_for_you_instance() {
     return (
@@ -362,7 +363,7 @@
       update_nastool_ambient_context(origin);
     }
     $("#for-you-featured-title").text(data.title);
-    $("#for-you-featured-reason").text(data.reason || "馆内精选");
+    $("#for-you-featured-reason").text(data.reason || "片库精选");
     $("#for-you-featured-overview").text(data.overview || "").prop("hidden", !data.overview);
     const facts = [
       data.original_title !== data.title ? data.original_title : "",
@@ -669,7 +670,7 @@
     const root = for_you_sections_root;
     const sections = Array.isArray(ret.sections) ? ret.sections : [];
     if (!sections.length) {
-      root.innerHTML = libraryHome ? "" : '<div class="for-you-empty mt-4">目前没有足够的推荐数据。完成媒体库同步或选择推荐用户后再试试。</div>';
+      root.innerHTML = libraryHome ? "" : '<div class="for-you-empty mt-4">目前没有足够的推荐数据。请检查媒体服务器连接或同步片库。</div>';
       return;
     }
     const orderedSections = [

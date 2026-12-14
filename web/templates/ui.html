@@ -7,6 +7,7 @@
   <title>NAStool</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
   {% if entry %}
+  <script defer src="/static/js/account-session.js" data-version="{{ AccountVersion }}"></script>
   <script>
     try {
       const mode = localStorage.getItem('nastool-ui-mode') || localStorage.getItem('tabler-theme')

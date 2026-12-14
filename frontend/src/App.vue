@@ -20,6 +20,7 @@ import { useUnknownCount } from './data'
 import { useFeedback } from './feedback'
 import Art from './Art.vue'
 import Palette from './Palette.vue'
+import Viewing from './Viewing.vue'
 
 const route = useRoute()
 const nav = ref<HTMLElement>()
@@ -200,6 +201,7 @@ onUnmounted(() => {
       <div v-else class="sheet-content">
         <div class="kicker">NAStool</div>
         <h2>管理与设置</h2>
+        <Viewing />
         <p>管理工具沿用原版页面。</p>
         <a v-for="[, name, path] in shortcuts" :key="path" :href="classic(path)" class="spec"
           >{{ name }}<ChevronRight

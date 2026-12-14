@@ -168,10 +168,10 @@ class LibraryRecommendationServiceTest(TestCase):
             {item["id"] for item in ranked},
             {"progress", "science", "drama"}
         )
-        self.assertEqual(ranked[0]["reason"], "继续看完")
+        self.assertEqual(ranked[0]["reason"], "继续观看")
         self.assertEqual(
             next(item for item in ranked if item["id"] == "science")["reason"],
-            "因为你常看科幻片"
+            "科幻片"
         )
 
     def test_reason_prefers_specific_genre_over_generic_drama(self):
@@ -189,7 +189,7 @@ class LibraryRecommendationServiceTest(TestCase):
             seed="test"
         )
 
-        self.assertEqual(ranked[0]["reason"], "因为你常看犯罪片")
+        self.assertEqual(ranked[0]["reason"], "犯罪片")
         self.assertNotIn("Drama", ranked[0]["reason"])
 
     def test_daily_pool_is_reused_and_offset_changes_movie(self):
@@ -252,7 +252,7 @@ class LibraryRecommendationServiceTest(TestCase):
             for item_id in ids[:3]
         ))
         self.assertTrue(ids[3].startswith("progress-"))
-        self.assertEqual(results[3]["data"]["reason"], "继续看完")
+        self.assertEqual(results[3]["data"]["reason"], "继续观看")
 
     def test_previous_featured_skips_missing_art_in_reverse_order(self):
         cache = FakeCache()
@@ -739,14 +739,13 @@ class LibraryFeaturedUiContractTest(TestCase):
         self.assertIn("cmd='add_library_featured_to_continue'", api)
         self.assertIn('"get_mobile_library_featured": self.get_mobile_library_featured', action)
 
-    def test_media_server_settings_explicitly_select_recommendation_user(self):
-        source = (
-            self.root / "web/templates/setting/mediaserver.html"
-        ).read_text()
-
-        self.assertIn("电影推荐用户", source)
-        self.assertIn('ajax_post("get_mediaserver_users"', source)
-        self.assertIn("不会合并多个用户", source)
+    def test_media_server_settings_link_to_per_account_assignments(self):
+        source = (self.root / "web/templates/setting/mediaserver.html").read_text()
+        self.assertNotIn("recommendation_user_id", source)
+        self.assertIn("/?next=users", source)
+        users = (self.root / "web/templates/setting/users.html").read_text()
+        self.assertIn("/api/web/viewing/assign", users)
+        self.assertIn("X-UI-CSRF", users)
 
     def test_emby_settings_expose_browser_reachable_web_host(self):
         from app.conf import ModuleConf

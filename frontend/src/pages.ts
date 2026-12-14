@@ -1,5 +1,5 @@
 import { CalendarDays, Compass, Inbox, LibraryBig } from '@lucide/vue'
-import { allowed } from './api'
+import { allowed, session } from './api'
 
 export const pages = [
   {
@@ -43,5 +43,10 @@ export const shortcuts = [
   ['站点管理', '站点维护', 'site'],
   ['服务', '服务', 'service'],
   ['系统设置', '系统设置', 'basic'],
+  ['系统设置', '用户管理', 'users'],
+  ['系统设置', '媒体服务器', 'mediaserver'],
   ['系统设置', '下载盘设置', 'downloader'],
-].filter(([permission]) => allowed(permission))
+].filter(
+  ([permission, , path]) =>
+    allowed(permission) && (session.admin || !['users', 'basic', 'mediaserver'].includes(path)),
+)

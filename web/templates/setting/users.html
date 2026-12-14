@@ -33,7 +33,14 @@
           <div class="card-body border-bottom py-3">
             <div class="d-flex">
               <div class="text-muted">
-                共 {{ UserCount }} 条记录
+                共 {{ UserCount }} 个账号。每个媒体账号只能绑定一位用户，未绑定时不读取观看历史。
+                {% if not MediaUsers %}
+                  {% if Server in ('emby', 'jellyfin') %}
+                    暂未读取到媒体账号。请检查媒体服务器连接后刷新。
+                  {% else %}
+                    目前仅支持绑定 Jellyfin 和 Emby。
+                  {% endif %}
+                {% endif %}
               </div>
             </div>
           </div>
@@ -42,6 +49,7 @@
               <thead>
               <tr>
                 <th>用户名</th>
+                <th>{{ Server|capitalize }} 观看账号</th>
                 <th>权限</th>
                 <th class="w-3"></th>
               </tr>
@@ -52,6 +60,22 @@
                   <tr>
                     <td>{{ User.name or '' }}</td>
                     <td>
+                      {% set current = Assignments.get(User.key, '') %}
+                      <form data-viewer="{{ User.key }}" class="d-flex gap-2 align-items-center" style="min-width: 15rem">
+                        <select aria-label="{{ User.name }} 的观看账号" class="form-select" name="media_user">
+                          <option value="">不绑定</option>
+                          {% if current and current not in MediaUsers %}
+                            <option value="{{ current }}" selected>已绑定的账号不可用</option>
+                          {% endif %}
+                          {% for id, name in MediaUsers.items() %}
+                            <option value="{{ id }}" {% if current == id %}selected{% elif id in Assignments.values() %}disabled{% endif %}>{{ name }}{% if current != id and id in Assignments.values() %}（已分配）{% endif %}</option>
+                          {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-outline-primary" disabled>保存</button>
+                      </form>
+                      <small class="text-muted" role="status"></small>
+                    </td>
+                    <td>
                       <div class="form-selectgroup">
                         {% for pri in User.pris %}
                           <span class="form-selectgroup-label form-selectgroup-item">{{ pri }}</span>
@@ -59,10 +83,12 @@
                       </div>
                     </td>
                     <td>
+                      {% if not User.admin %}
                       <a href="#" title="删除用户" data-nastool-action="delete-user"
                          data-user-name="{{ User.name }}">
                         {{ SVG.x() }}
                       </a>
+                      {% endif %}
                     </td>
                   </tr>
                 {% endfor %}
@@ -155,6 +181,34 @@
   </div>
 </div>
 <script type="text/javascript">
+  document.querySelectorAll("form[data-viewer]").forEach(form => {
+    const button = form.querySelector("button");
+    const select = form.elements.media_user;
+    const status = form.nextElementSibling;
+    const original = select.value;
+    select.onchange = () => {
+      button.disabled = select.value === original;
+      status.textContent = "";
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled = select.disabled = true;
+      try {
+        const response = await fetch("/api/web/viewing/assign", {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-UI-CSRF": {{ session.get('_ui_csrf')|tojson }}},
+          body: JSON.stringify({account: form.dataset.viewer, media_user: select.value, server: {{ ServerKey|tojson }}})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.msg);
+        location.replace("/?next=users");
+      } catch (error) {
+        status.textContent = error.message || "保存失败，请重试";
+        button.disabled = select.disabled = false;
+      }
+    };
+  });
   // 打开新增窗口
   function show_user_modal() {
     NastoolUI.showModal("#modal-user");

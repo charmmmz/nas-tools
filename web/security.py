@@ -2,7 +2,8 @@ import datetime
 from functools import wraps
 
 import jwt
-from flask import request
+from flask import g, has_request_context, request
+from flask_login import current_user
 
 from app.utils import TokenCache
 from config import Config
@@ -46,7 +47,25 @@ def require_auth(func):
     return wrapper
 
 
-def generate_access_token(username: str, algorithm: str = 'HS256', exp: float = 2):
+def request_user():
+    """Use the credential authenticated by this route, never a caller-supplied user ID."""
+    if not has_request_context():
+        return None
+    if request.blueprint == 'apiv1' or hasattr(g, 'api_user'):
+        return getattr(g, 'api_user', None)
+    return current_user if current_user.is_authenticated else None
+
+
+def is_admin():
+    user = request_user()
+    return user is not None and user.id == 0
+
+
+def account_key():
+    return getattr(request_user(), 'account_key', None)
+
+
+def generate_access_token(username: str, algorithm: str = 'HS256', exp: float = 2, *, account=None):
     """
     生成access_token
     :param username: 用户名(自定义部分)
@@ -60,7 +79,8 @@ def generate_access_token(username: str, algorithm: str = 'HS256', exp: float = 
     access_payload = {
         'exp': exp_datetime,
         'iat': now,
-        'username': username
+        'username': username,
+        'account': account
     }
     access_token = jwt.encode(access_payload,
                               Config().get_config("security").get("api_key"),
@@ -102,6 +122,25 @@ def identify(auth_header: str):
     return flag, ""
 
 
+def token_user(token):
+    """Only a registered session for the same account generation can be renewed."""
+    from web.backend.user import User
+
+    latest = TokenCache.get(token) if token else None
+    if not latest:
+        return None
+    valid, payload = __decode_auth_token(latest)
+    if not payload.get('account') or not payload.get('username'):
+        return None
+    user = User().get_user(payload['username'])
+    if not user or user.account_key != payload['account']:
+        TokenCache.delete(token)
+        return None
+    if not valid:
+        TokenCache.set(token, generate_access_token(user.username, account=user.account_key))
+    return user
+
+
 def login_required(func):
     """
     登录保护，验证用户是否登录
@@ -120,19 +159,12 @@ def login_required(func):
             }
 
         token = request.headers.get("Authorization", default=None)
+        g.api_user = None
         if is_api_key_authorized(token):
             return func(*args, **kwargs)
-        token = extract_authorization_value(token)
-        if not token:
+        g.api_user = token_user(extract_authorization_value(token))
+        if g.api_user is None:
             return auth_failed()
-        latest_token = TokenCache.get(token)
-        if not latest_token:
-            return auth_failed()
-        flag, username = identify(latest_token)
-        if not username:
-            return auth_failed()
-        if not flag and username:
-            TokenCache.set(token, generate_access_token(username))
         return func(*args, **kwargs)
 
     return wrapper

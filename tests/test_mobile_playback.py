@@ -49,24 +49,28 @@ class MobilePlaybackTest(TestCase):
         self.assertEqual(result["progress"], 0)
 
     def test_build_mobile_playback_returns_empty_result_without_sessions(self):
-        response = build_mobile_playback(media_server=FakeMediaServer([]))
+        response = build_mobile_playback(media_server=FakeMediaServer([]), user_id="viewer")
 
         self.assertEqual(response["code"], 0)
         self.assertEqual(response["result"], [])
 
     def test_build_mobile_playback_normalizes_media_server_sessions(self):
         response = build_mobile_playback(media_server=FakeMediaServer([
+            {"UserId": "other", "NowPlayingItem": {"Name": "Other"}},
+            {"NowPlayingItem": {"Name": "Unknown"}},
             {
                 "Id": "session-1",
+                "UserId": "viewer",
                 "UserName": "Charm",
                 "DeviceName": "Apple TV",
                 "Client": "Emby",
                 "PlayState": {"PositionTicks": 10000000, "IsPaused": False},
                 "NowPlayingItem": {"Id": "item-1", "Name": "Movie", "RunTimeTicks": 20000000}
             }
-        ]))
+        ]), user_id="viewer")
 
         self.assertEqual(response["code"], 0)
+        self.assertEqual(len(response["result"]), 1)
         self.assertEqual(response["result"][0]["title"], "Movie")
         self.assertEqual(response["result"][0]["progress"], 50)
 

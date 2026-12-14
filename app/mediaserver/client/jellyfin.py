@@ -500,7 +500,7 @@ class Jellyfin(_IMediaClient):
             status_code = res.status_code if res is not None else "无响应"
             raise RuntimeError("Jellyfin推荐数据查询失败，HTTP状态：%s" % status_code)
         return [
-            self.__normalize_recommendation_item(item)
+            self.__normalize_recommendation_item(item if params["EnableUserData"] else dict(item, UserData={}))
             for item in res.json().get("Items") or []
             if item and item.get("Id")
         ]

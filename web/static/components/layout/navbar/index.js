@@ -833,6 +833,9 @@ export class LayoutNavbar extends CustomElement {
   }
 
   _render_page_item(item, child = false) {
+    if (!this.hasAttribute("data-admin") &&
+        (["users", "mediaserver", "basic", "trakt"].includes(item.page) ||
+         item.page?.startsWith("recommend?type=TRAKT"))) return null;
     const label = item.also ?? item.name;
     const active = this._is_current_page(item.page);
     return html`

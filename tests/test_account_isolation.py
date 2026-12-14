@@ -1,0 +1,328 @@
+"""Account boundaries exercised through the actual Flask routes and a temporary SQLite DB."""
+import json
+import sqlite3
+import tempfile
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import scoped_session, sessionmaker
+from werkzeug.security import generate_password_hash
+
+from app.db import ensure_account_schema
+from app.db.models import Base, SEARCHRESULTINFO
+from app.helper import DbHelper
+from app.helper.progress_helper import ProgressHelper, search_progress_for
+from app.media.for_you import ForYouService, ForYouStore
+from app.search_result_scope import ensure_search_result_scope_schema, start_search_task
+from app.utils import TokenCache
+from app.utils.types import MediaServerType
+from app.viewing_profiles import ViewingProfiles
+from config import Config
+from tests.test_for_you import FakeMedia, FakeRanker, MemoryDict, movie
+from web.backend.user import User
+from web.main import App
+
+
+class AccountIsolation(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.engine = create_engine("sqlite:///" + str(self.root / "user.db"))
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(self.engine)
+        self.sessions = scoped_session(sessionmaker(bind=self.engine, expire_on_commit=False))
+        self.addCleanup(self.sessions.remove)
+        self.replace(patch("app.db.main_db._Session", self.sessions))
+        self.replace(patch("app.viewing_profiles._Engine", self.engine))
+        self.password = generate_password_hash("demo")
+        self.shared = "demo-service-key" * 3
+        self.config = {
+            "app": {"login_user": "admin", "login_password": "{HASH}" + self.password},
+            "security": {"api_key": self.shared},
+            "media": {"media_server": "jellyfin"},
+            "jellyfin": {"host": "http://media.invalid", "api_key": "demo", "recommendation_user_id": "a"},
+        }
+        self.replace(patch.object(Config(), "_config", self.config))
+        self.db = DbHelper()
+        for name in ("viewer", "guest"):
+            self.add_user(name)
+        self.a = User().get(0)
+        self.b = User().get_user("viewer")
+        self.guest = User().get_user("guest")
+        self.server = Mock()
+        self.server.get_type.return_value = MediaServerType.JELLYFIN
+        self.server.get_users.return_value = [{"id": "a", "name": "Alice"}, {"id": "b", "name": "Bob"}]
+        self.server.get_library_recommendation_data.side_effect = self.library
+        self.server.get_web_item_url.return_value = ""
+        self.replace(patch("app.viewing_profiles.MediaServer", return_value=self.server))
+        self.replace(patch("web.action.MediaServer", return_value=self.server))
+        service = ForYouService(media_server=self.server, media=FakeMedia(), ranker=FakeRanker(),
+                                store=ForYouStore(dict_helper=MemoryDict()), max_workers=1)
+        self.replace(patch("web.action.ForYouService", return_value=service))
+        self.profiles = ViewingProfiles()
+        self.admin = self.client(self.a)
+        self.viewer = self.client(self.b)
+        self.anonymous = self.client(self.guest)
+
+    def replace(self, mock):
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def add_user(self, name):
+        self.assertTrue(self.db.insert_user(name, self.password, "我的媒体库,探索,资源搜索,系统设置"))
+
+    @staticmethod
+    def library(user_id=None, history_limit=50):
+        film = movie(900, played=user_id == "a", playback_position_ticks=36000000000 if user_id == "b" else 0)
+        return {"candidates": [film, movie(1), movie(2)], "history": []}
+
+    @staticmethod
+    def client(user):
+        client = App.test_client()
+        with client.session_transaction() as session:
+            session["_user_id"] = user.id
+            session["account_key"] = user.account_key
+            session["_ui_csrf"] = "csrf"
+        return client
+
+    def token(self, username):
+        response = self.admin.post("/api/v1/user/login", data={"username": username, "password": "demo"})
+        self.assertEqual(response.json["code"], 0)
+        data = response.json["data"]
+        if username != "admin":
+            self.assertFalse(data["apikey"])
+        self.addCleanup(TokenCache.delete, data["token"])
+        return data["token"]
+
+    def mobile(self, path, token, **data):
+        # Even if an admin cookie accompanies the request, only the API credential counts.
+        response = self.admin.post("/api/v1/" + path, data=data,
+                                   headers={"Authorization": "Bearer " + token})
+        self.assertEqual(response.status_code, 200)
+        return response.json
+
+    @staticmethod
+    def classic(client, cmd, **data):
+        response = client.post("/do", data={"cmd": cmd, "data": json.dumps(data)})
+        assert response.status_code == 200, response.status_code
+        return response.json
+
+    @staticmethod
+    def post(client, path, **data):
+        return client.post("/api/web/" + path, json=data, headers={"X-UI-CSRF": "csrf"})
+
+    def bind(self):
+        self.profiles.assign(self.a.account_key, "a")
+        self.profiles.assign(self.b.account_key, "b")
+
+    def test_assign_permissions_conflict_old_setting_and_server_rotation(self):
+        self.assertFalse(self.admin.get("/api/web/viewing").json["bound"])
+        self.assertIn("Alice", self.admin.get("/users").text)
+        data = dict(server=self.profiles.server, account=self.a.account_key, media_user="a")
+        self.assertEqual(self.admin.post("/api/web/viewing/assign", json=data).status_code, 403)
+        self.assertEqual(self.post(self.viewer, "viewing/assign", **data).status_code, 403)
+        self.assertEqual(self.post(self.admin, "viewing/assign", **data).status_code, 200)
+        data["account"] = self.b.account_key
+        self.assertEqual(self.post(self.admin, "viewing/assign", **data).status_code, 409)
+        self.assertFalse(self.viewer.get("/api/web/viewing").json["bound"])
+        self.assertNotIn("Alice", self.viewer.get("/viewing").text)
+        self.assertIn("Alice", self.admin.get("/viewing").text)
+        self.config["jellyfin"]["host"] = "http://another.invalid"
+        self.assertEqual(self.post(self.admin, "viewing/assign", **data).status_code, 409)
+        self.assertFalse(self.admin.get("/api/web/viewing").json["bound"])
+
+    def test_all_clients_resolve_only_their_own_viewer(self):
+        self.bind()
+        for user, client, kind in [(self.a, self.admin, "a"), (self.b, self.viewer, "b"),
+                                   (self.guest, self.anonymous, None)]:
+            token = self.token(user.username)
+            for page in (self.classic(client, "get_for_you", user_id="a"),
+                         client.get("/api/web/discover?user_id=a").json,
+                         self.mobile("mobile/for-you", token, user_id="a")["data"]):
+                self.check_page(page, kind)
+        self.check_page(self.mobile("mobile/for-you", self.shared, user_id="a")["data"], None)
+        self.assertEqual(self.mobile("mobile/viewing", self.shared, enabled="0")["code"], 403)
+        self.assertEqual(self.mobile("mobile/for-you/hide", self.shared, section="recent",
+                                     item_key="local:1")["code"], 403)
+
+    def check_page(self, page, kind):
+        self.assertNotIn("scope", page)
+        self.assertEqual(page["personalized"], bool(kind))
+        sections = {s["id"]: s["items"] for s in page["sections"]}
+        self.assertEqual("continue" in sections, kind == "b")
+        if kind == "b":
+            self.assertEqual(sections["continue"][0]["progress_percent"], 50)
+        if kind == "a":
+            self.assertNotIn("900", [str(i["tmdbid"]) for items in sections.values() for i in items])
+        if not kind:
+            self.assertIn("900", [str(i["tmdbid"]) for items in sections.values() for i in items])
+
+    def test_toggle_revoke_and_feedback(self):
+        self.bind()
+        before = self.viewer.get("/api/web/account-version").json
+        hide = self.post(self.viewer, "discover/hide", key="local:1", section="recent")
+        token = hide.json["undo_token"]
+        self.assertNotEqual(self.post(self.admin, "discover/undo", token=token).status_code, 200)
+        self.assertEqual(self.post(self.viewer, "discover/undo", token=token).status_code, 200)
+        self.assertFalse(self.post(self.viewer, "viewing", enabled=False, account=self.a.account_key).json["personalized"])
+        self.assertTrue(self.admin.get("/api/web/viewing").json["personalized"])
+        self.assertNotEqual(before, self.viewer.get("/api/web/account-version").json)
+        self.check_page(self.viewer.get("/api/web/discover").json, None)
+        self.assertEqual(self.post(self.anonymous, "viewing", enabled=True).status_code, 400)
+        self.assertTrue(self.mobile("mobile/viewing", self.token("viewer"), enabled="1")["data"]["personalized"])
+        self.server.get_users.return_value = []
+        self.check_page(self.viewer.get("/api/web/discover").json, None)
+        self.profiles.assign(self.b.account_key, "")
+        self.assertFalse(self.viewer.get("/api/web/viewing").json["bound"])
+
+    def test_featured_cache_scope_and_undo_change_on_rebinding(self):
+        self.bind()
+        with patch("web.action.LibraryRecommendationService") as factory:
+            featured = factory.return_value.get_featured_movie
+            featured.return_value = {"code": 0, "personalized": True, "data": {}}
+            self.classic(self.admin, "get_library_featured_movie", user_id="b")
+            admin_scope = featured.call_args.kwargs["scope"]
+            self.assertEqual(featured.call_args.kwargs["user_id"], "a")
+            self.mobile("mobile/home/featured", self.token("viewer"))
+            viewer_scope = featured.call_args.kwargs["scope"]
+            self.assertNotEqual(admin_scope, viewer_scope)
+            self.assertEqual(featured.call_args.kwargs["user_id"], "b")
+            token = self.post(self.viewer, "discover/hide", key="local:1", section="recent").json["undo_token"]
+            self.profiles.assign(self.b.account_key, "")
+            self.profiles.assign(self.b.account_key, "b")
+            self.classic(self.viewer, "get_library_featured_movie")
+            self.assertNotEqual(viewer_scope, featured.call_args.kwargs["scope"])
+            self.assertNotEqual(self.post(self.viewer, "discover/undo", token=token).status_code, 200)
+            self.classic(self.anonymous, "get_library_featured_movie", user_id="a")
+            self.assertFalse(featured.call_args.kwargs["user_id"])
+            self.assertNotIn(featured.call_args.kwargs["scope"], {admin_scope, viewer_scope})
+
+    def test_form_login_rotates_session_and_old_tab_cannot_update_new_user(self):
+        self.bind()
+        client = self.admin
+        previous = client.get("/api/web/account-version").json
+        self.classic(client, "logout")
+        self.assertEqual(client.get("/api/web/viewing").status_code, 401)
+        login = client.post("/", data={"username": "viewer", "password": "demo", "next": "ui/"})
+        self.assertEqual(login.status_code, 302)
+        self.assertNotEqual(previous, client.get("/api/web/account-version").json)
+        self.assertEqual(self.post(client, "viewing", enabled=False).status_code, 403)
+        profile = client.get("/api/web/viewing").json
+        self.assertTrue(profile["enabled"])
+        self.assertEqual(profile["name"], "Bob")
+
+    def test_new_account_with_reused_name_and_id_has_no_old_session_or_binding(self):
+        self.bind()
+        old = self.token("viewer")
+        self.db.insert_search_history_marker("mine", "old", owner=self.b.account_key)
+        self.db.delete_user("viewer")
+        self.add_user("viewer")
+        recreated = User().get_user("viewer")
+        self.assertNotEqual(recreated.account_key, self.b.account_key)
+        self.assertEqual(self.viewer.get("/api/web/viewing").status_code, 401)
+        self.assertEqual(self.mobile("mobile/viewing", old)["code"], 403)
+        self.assertFalse(self.profiles.resolve(recreated.account_key).bound)
+        self.assertFalse(self.db.get_search_history_items(owner=recreated.account_key))
+        self.assertNotIn(self.b.account_key, self.profiles.assignments())
+
+    def test_history_same_id_dedup_and_delete(self):
+        for owner, title in [(None, "legacy"), (self.a.account_key, "first"), (self.b.account_key, "second")]:
+            self.assertTrue(self.db.insert_search_history_marker(title, "same", search_key="q", owner=owner))
+        for client, title, other in [(self.admin, "first", "second"), (self.viewer, "second", "first")]:
+            for args in ({}, {"page": 1}):
+                history = self.classic(client, "get_search_history", **args)
+                self.assertEqual(history["total"], 1)
+                self.assertIn(title, str(history))
+                self.assertNotIn(other, str(history))
+                self.assertNotIn("legacy", str(history))
+        self.assertEqual(self.mobile("search/history", self.shared)["data"]["total"], 0)
+        self.assertEqual(self.db.delete_search_torrents_by_search_key("q", owner=self.b.account_key), 1)
+        self.assertNotEqual(self.classic(self.viewer, "delete_search_history", search_id="same")["code"], 0)
+        self.assertEqual(self.classic(self.admin, "delete_search_history", search_id="same")["code"], 0)
+        self.db.delete_all_search_torrents()
+        self.assertEqual(len(self.db.get_search_history_items(owner=None)), 1)
+
+    def test_async_and_direct_result_access(self):
+        with search_progress_for(self.a.account_key):
+            ProgressHelper().start()
+            ProgressHelper().update(value=40, text="sample search")
+        self.assertEqual(self.classic(self.admin, "refresh_process", type="search")["text"], "sample search")
+        self.assertNotIn("sample search", str(self.classic(self.viewer, "refresh_process", type="search")))
+        start_search_task("private", "sample", owner=self.a.account_key)
+        self.assertEqual(self.classic(self.admin, "search_state", search_id="private")["code"], 0)
+        self.assertNotEqual(self.classic(self.viewer, "search_state", search_id="private")["code"], 0)
+        row = SEARCHRESULTINFO(OWNER_KEY=self.a.account_key, SEARCH_ID="private", TITLE="sample")
+        self.sessions.add(row)
+        self.sessions.commit()
+        self.assertTrue(self.db.get_search_result_by_id(row.ID, owner=self.a.account_key))
+        self.assertEqual(self.classic(self.viewer, "get_search_result", search_id="private")["total"], 0)
+        self.assertNotEqual(self.classic(self.viewer, "download", id=row.ID, search_id="private")["retcode"], 0)
+
+    def test_personal_progress_writes_and_admin_only_logs(self):
+        self.config["media"]["media_server"] = "emby"
+        self.server.get_type.return_value = MediaServerType.EMBY
+        ViewingProfiles().assign(self.b.account_key, "b")
+        self.server.add_to_continue_watching.return_value = {"code": 0}
+        for client in (self.viewer, self.anonymous):
+            for path in ("users", "mediaserver", "basic", "trakt"):
+                self.assertEqual(client.get("/" + path).status_code, 403)
+            for cmd in ("logging", "get_library_playhistory", "user_manager", "get_mediaserver_users",
+                        "get_users", "update_config"):
+                self.assertEqual(self.classic(client, cmd)["code"], 403)
+        url = "mobile/home/featured/continue"
+        for token in (self.shared, self.token("guest")):
+            self.assertNotEqual(self.mobile(url, token, item_id="12", user_id="a")["code"], 0)
+            self.assertEqual(self.mobile("config/info", token)["code"], 403)
+        self.server.add_to_continue_watching.assert_not_called()
+        self.assertEqual(self.mobile(url, self.token("viewer"), item_id="12", user_id="a")["code"], 0)
+        self.server.add_to_continue_watching.assert_called_once_with(user_id="b", item_id="12")
+
+    def test_mobile_now_playing_never_includes_other_sessions(self):
+        self.config["media"]["media_server"] = "emby"
+        self.server.get_type.return_value = MediaServerType.EMBY
+        ViewingProfiles().assign(self.b.account_key, "b")
+        self.server.get_playing_sessions.return_value = [
+            {"UserId": uid, "NowPlayingItem": {"Id": uid, "Name": title}}
+            for uid, title in (("a", "Private"), ("b", "Mine"))
+        ]
+        self.server.get_image_by_id.return_value = ""
+        with patch("app.mediaserver.MediaServer", return_value=self.server):
+            for token in (self.shared, self.token("guest")):
+                self.assertEqual(self.mobile("mobile/playback/now", token)["result"], [])
+            result = self.mobile("mobile/playback/now", self.token("viewer"))["result"]
+            self.assertEqual([item["title"] for item in result], ["Mine"])
+
+    def test_webhook_login_and_playback_messages_are_admin_only(self):
+        with patch("web.action.MessageCenter") as center:
+            queue = center.return_value.get_system_messages
+            queue.return_value = [{"time": "2026-01-01", "title": "Playback", "content": "Private"}]
+            for client in (self.viewer, self.anonymous):
+                self.assertEqual(self.classic(client, "refresh_message")["code"], 403)
+            for token in (self.shared, self.token("viewer")):
+                self.assertEqual(self.mobile("system/message", token)["code"], 403)
+            queue.assert_not_called()
+            self.assertIn("Private", str(self.classic(self.admin, "refresh_message")))
+            self.assertIn("Private", str(self.mobile("system/message", self.token("admin"))))
+
+    def test_upgrade_twice_keeps_identity_without_assigning_legacy_data(self):
+        path = self.root / "legacy.db"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE CONFIG_USERS (ID INTEGER PRIMARY KEY)")
+            db.execute("INSERT INTO CONFIG_USERS VALUES (1), (2)")
+            db.execute("CREATE TABLE SEARCH_RESULT_INFO (ID INTEGER PRIMARY KEY)")
+            db.execute("INSERT INTO SEARCH_RESULT_INFO VALUES (1)")
+        previous = None
+        for _ in range(2):
+            ensure_account_schema(path)
+            ensure_search_result_scope_schema(path)
+            with sqlite3.connect(path) as db:
+                keys = db.execute("SELECT ACCOUNT_KEY FROM CONFIG_USERS ORDER BY ID").fetchall()
+                self.assertIsNone(db.execute("SELECT OWNER_KEY FROM SEARCH_RESULT_INFO").fetchone()[0])
+                self.assertTrue(all(k[0] for k in keys))
+                self.assertEqual(len(set(keys)), 2)
+                if previous:
+                    self.assertEqual(previous, keys)
+                previous = keys

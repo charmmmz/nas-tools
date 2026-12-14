@@ -18,7 +18,7 @@ class DbHelper:
 
     @DbPersist(_db)
     def insert_search_results(self, media_items: list, title=None, ident_flag=True,
-                              search_id=None, search_key=None, search_meta=None):
+                              search_id=None, search_key=None, search_meta=None, owner=None):
         """
         将返回信息插入数据库
         """
@@ -37,6 +37,7 @@ class DbHelper:
                 mtype = "ANI"
             data_list.append(
                 SEARCHRESULTINFO(
+                    OWNER_KEY=owner,
                     SEARCH_ID=search_id,
                     SEARCH_TIME=search_time,
                     SEARCH_KEY=search_key,
@@ -77,7 +78,7 @@ class DbHelper:
 
     @DbPersist(_db)
     def insert_search_history_marker(self, title, search_id, search_key=None,
-                                     search_meta=None, media_info=None):
+                                     search_meta=None, media_info=None, owner=None):
         """
         写入不代表资源的搜索历史标记，供零结果搜索保留历史。
         """
@@ -89,6 +90,7 @@ class DbHelper:
             or (search_meta or {}).get("media_type")
         )
         self._db.insert(SEARCHRESULTINFO(
+            OWNER_KEY=owner,
             SEARCH_ID=search_id,
             SEARCH_TIME=search_time,
             SEARCH_KEY=search_key,
@@ -103,38 +105,39 @@ class DbHelper:
             IMAGE=(search_meta or {}).get("backdrop", ""),
         ))
 
-    def get_search_result_by_id(self, dl_id, search_id=None):
+    def get_search_result_by_id(self, dl_id, search_id=None, *, owner):
         """
         根据ID从数据库中查询检索结果的一条记录
         """
-        query = self._db.query(SEARCHRESULTINFO).filter(SEARCHRESULTINFO.ID == dl_id)
+        query = self._db.query(SEARCHRESULTINFO).filter_by(OWNER_KEY=owner).filter(SEARCHRESULTINFO.ID == dl_id)
         if search_id:
             query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
         return query.all()
 
-    def get_search_results(self, search_id=None):
+    def get_search_results(self, search_id=None, *, owner):
         """
         查询检索结果的所有记录
         """
-        query = self._db.query(SEARCHRESULTINFO)
+        query = self._db.query(SEARCHRESULTINFO).filter_by(OWNER_KEY=owner)
         if search_id:
             query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
         return query.all()
 
-    def get_search_history_items(self):
+    def get_search_history_items(self, *, owner):
         """
         查询有结果集标识的检索结果记录，用于聚合搜索历史。
         """
-        return self._db.query(SEARCHRESULTINFO) \
+        return self._db.query(SEARCHRESULTINFO).filter_by(OWNER_KEY=owner) \
             .filter(SEARCHRESULTINFO.SEARCH_ID.isnot(None)) \
             .filter(SEARCHRESULTINFO.SEARCH_ID != "") \
             .order_by(SEARCHRESULTINFO.ID.desc()) \
             .all()
 
-    def get_search_history_page(self, page, page_size):
+    def get_search_history_page(self, page, page_size, *, owner):
         """Read the summary fields for one page of searches, including empty searches."""
         record = SEARCHRESULTINFO
         groups = self._db.query(record.SEARCH_ID).filter(
+            record.OWNER_KEY == owner,
             record.SEARCH_ID.isnot(None),
             record.SEARCH_ID != "",
         ).group_by(record.SEARCH_ID)
@@ -150,7 +153,7 @@ class DbHelper:
             record.ID, record.SEARCH_ID, record.SEARCH_TIME, record.SEARCH_KEY,
             record.SEARCH_META, record.TORRENT_NAME, record.TITLE, record.YEAR,
             record.TYPE, record.TMDBID, record.SITE, record.POSTER, record.IMAGE,
-        ).join(page_ids, record.SEARCH_ID == page_ids.c.SEARCH_ID).all()
+        ).join(page_ids, record.SEARCH_ID == page_ids.c.SEARCH_ID).filter(record.OWNER_KEY == owner).all()
         return items, total, page, pages
 
     def is_torrent_rssd(self, enclosure):
@@ -177,18 +180,20 @@ class DbHelper:
         return True if ret > 0 else False
 
     @DbPersist(_db)
-    def delete_all_search_torrents(self, search_id=None):
+    def delete_all_search_torrents(self, search_id=None, *, owner=None):
         """
-        删除所有搜索的记录
+        仅删除指定账号的记录。未传账号时只处理无主的后台搜索。
         """
-        query = self._db.query(SEARCHRESULTINFO)
+        query = self._db.query(SEARCHRESULTINFO).filter_by(OWNER_KEY=owner)
         if search_id:
             query = query.filter(SEARCHRESULTINFO.SEARCH_ID == search_id)
-        query.delete()
+        elif owner is None:
+            query = query.filter(SEARCHRESULTINFO.SEARCH_ID.is_(None))
+        return query.delete()
 
     @DbPersist(_db)
     def delete_search_torrents_by_search_key(self, search_key=None, tmdbid=None,
-                                             media_type=None, exclude_search_id=None):
+                                             media_type=None, exclude_search_id=None, *, owner=None):
         """
         删除同一搜索对象的旧记录。
         """
@@ -206,7 +211,7 @@ class DbHelper:
         if not conditions:
             return 0
 
-        query = self._db.query(SEARCHRESULTINFO).filter(or_(*conditions))
+        query = self._db.query(SEARCHRESULTINFO).filter_by(OWNER_KEY=owner).filter(or_(*conditions))
         if exclude_search_id:
             query = query.filter(SEARCHRESULTINFO.SEARCH_ID != exclude_search_id)
         return query.delete(synchronize_session=False)
@@ -1271,7 +1276,11 @@ class DbHelper:
         """
         删除用户
         """
-        self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name).delete()
+        users = self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name)
+        for user in users:
+            if user.ACCOUNT_KEY:
+                self._db.query(ViewingProfile).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
+        users.delete()
 
     def get_transfer_statistics(self, days=30):
         """

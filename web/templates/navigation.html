@@ -7,6 +7,7 @@
   {{ HEAD.meta_link() }}
   <title>NAStool - 资源归集、整理自动化工具</title>
   <script src="../static/js/theme.js"></script>
+  <script defer src="../static/js/account-session.js" data-version="{{ AccountVersion }}"></script>
   <!-- CSS files -->
   <link href="../static/vendor/tabler/1.4.0/tabler.min.css" rel="stylesheet"/>
   <link href="../static/css/fullcalendar.min.css" rel="stylesheet"/>
@@ -35,11 +36,13 @@
   <!-- 解决密码填充问题 -->
   <span hidden><input type="text"><input type="password"></span>
   <layout-navbar id="navbar-menu" hidden
+    {% if current_user.id == 0 %}data-admin{% endif %}
     layout-gopage="{{ GoPage }}"
     layout-appversion="{{ AppVersion }}"
     layout-userpris='{{ UserPris|tojson|safe }}'>
   </layout-navbar>
   <layout-searchbar hidden
+      {% if current_user.id == 0 %}data-admin{% endif %}
       {% if UIPreview %}ui-preview{% endif %}
       layout-username="{{ UserName }}"
       layout-systemflag="{{ SystemFlag }}"
@@ -2298,6 +2301,7 @@
     const focused = document.activeElement?.closest("#page_content [data-history-focus]");
     const state = {
       title: document.title,
+      accountVersion: {{ AccountVersion|default('')|tojson }},
       html: $("#page_content").html(),         // 页面内容
       scroll: window.scrollY,                  // 页面滚动位置
       focusId: focused?.id,
@@ -2479,6 +2483,11 @@
   //注销
   function logout() {
     ajax_post("logout", {}, function (ret) {
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel("nastool-account");
+        channel.postMessage("check");
+        channel.close();
+      }
       window.location.href = "/";
     });
   }
@@ -2511,7 +2520,7 @@
     });
   }
 
-  const NASTOOL_AMBIENT_STORAGE_KEY = "nastoolAmbientBackdrop";
+  const NASTOOL_AMBIENT_STORAGE_KEY = "nastoolAmbientBackdrop:" + {{ AccountVersion|default('')|tojson }};
 
   function normalize_nastool_ambient_url(value) {
     const raw = String(value || "").trim();
@@ -2644,6 +2653,10 @@
   $(document).ready(function () {
     window.addEventListener('popstate', function(e) {
         if (e.state) {
+          if (e.state.accountVersion !== {{ AccountVersion|default('')|tojson }}) {
+            window.location.replace("/");
+            return;
+          }
           // 开始还原页面
           if (e.state.CurrentPage) {
             sessionStorage.CurrentPage = e.state.CurrentPage;
@@ -2687,7 +2700,7 @@
     });
 
 
-    {% if "系统设置" in UserPris %}
+    {% if current_user.id == 0 %}
       // 刷新消息
       refresh_message("");
     {% endif %}

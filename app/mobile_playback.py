@@ -44,7 +44,9 @@ def normalize_emby_session(session, image_resolver=None):
     }
 
 
-def build_mobile_playback(media_server=None):
+def build_mobile_playback(media_server=None, *, user_id=None):
+    if not user_id:
+        return {"code": 0, "result": []}
     if media_server is None:
         from app.mediaserver import MediaServer
         media_server = MediaServer()
@@ -63,7 +65,7 @@ def build_mobile_playback(media_server=None):
                     image_resolver=lambda item_id: media_server.get_image_by_id(item_id, "Primary") or ""
                 )
                 for session in sessions
-                if session and session.get("NowPlayingItem")
+                if session and session.get("UserId") == user_id and session.get("NowPlayingItem")
             ]
         }
     except Exception:

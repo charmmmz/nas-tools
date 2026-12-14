@@ -18,6 +18,8 @@ from app.helper import DbHelper
 from app.mediaserver import MediaServer
 from config import Config
 from web.action import WebAction, download_feed
+from app.viewing_profiles import ViewingProfiles
+from web.security import account_key, is_admin
 
 ui = Blueprint("ui", __name__)
 DISCOVER = "探索"
@@ -56,6 +58,13 @@ def can_preview(user):
     return bool(permissions(user) & PAGE_PERMISSIONS and ui_assets())
 
 
+def browser_identity():
+    if "_ui_csrf" not in session:
+        session["_ui_csrf"] = secrets.token_urlsafe(32)
+    revision = ViewingProfiles().revision(account_key())
+    return hashlib.sha256((session["_ui_csrf"] + revision).encode()).hexdigest()
+
+
 @ui.after_request
 def no_store(response):
     response.headers["Cache-Control"] = "private, no-store"
@@ -71,13 +80,14 @@ def index():
     entry = ui_assets()
     if not entry:
         return render_template("ui.html", bootstrap={}, error="新版界面的资源尚未构建，请先使用原版"), 503
-    if "_ui_csrf" not in session:
-        session["_ui_csrf"] = secrets.token_urlsafe(32)
+    identity = browser_identity()
     source = "douban" if (Config().get_config("laboratory") or {}).get("use_douban_titles") else "tmdb"
     return render_template(
         "ui.html",
         entry=entry,
+        AccountVersion=identity,
         bootstrap={
+            "admin": is_admin(),
             "permissions": sorted(allowed),
             "csrf": session["_ui_csrf"],
             "source": source,
@@ -91,7 +101,7 @@ def access(*required):
         def check(*args, **kwargs):
             if not current_user.is_authenticated:
                 return {"msg": "登录已过期，请重新登录"}, 401
-            if not permissions(current_user).intersection(required):
+            if required and not permissions(current_user).intersection(required):
                 return {"msg": "没有访问权限"}, 403
             if request.method == "POST":
                 token = session.get("_ui_csrf")
@@ -111,6 +121,45 @@ def result(payload, *keys):
     if payload.get("code") != 0:
         return {"msg": payload.get("msg") or "数据暂时不可用"}, 503
     return {key: payload[key] for key in keys}
+
+
+@ui.get("/api/web/account-version")
+@access()
+def account_version():
+    return {"version": browser_identity()}
+
+
+@ui.route("/api/web/viewing", methods=["GET", "POST"])
+@access()
+def viewing():
+    profiles = ViewingProfiles()
+    owner = account_key()
+    if request.method == "POST":
+        try:
+            profiles.set_enabled(owner, request.json.get("enabled"))
+        except ValueError as error:
+            return {"msg": str(error)}, 400
+    return profiles.resolve(owner, show_name=True).public()
+
+
+@ui.post("/api/web/viewing/assign")
+@access()
+def assign_viewing():
+    if not is_admin():
+        return {"msg": "仅管理员可分配观看账号"}, 403
+    profiles = ViewingProfiles()
+    if request.json.get("server") != profiles.server:
+        return {"msg": "媒体服务器已变更，请刷新页面"}, 409
+    target = request.json.get("account")
+    if target != account_key() and not any(
+        target == row.ACCOUNT_KEY for row in DbHelper().get_users()
+    ):
+        return {"msg": "用户已变更，请刷新页面"}, 409
+    try:
+        profiles.assign(target, request.json.get("media_user"))
+    except ValueError as error:
+        return {"msg": str(error)}, 409
+    return {"saved": True}
 
 
 @ui.get("/api/web/discover")

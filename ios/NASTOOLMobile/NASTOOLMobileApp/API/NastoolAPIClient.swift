@@ -96,7 +96,13 @@ final class NastoolAPIClient: @unchecked Sendable {
                 acceptSuccessfulCommandBodyOnHTTPError: acceptSuccessfulCommandBodyOnHTTPError
             )
         } catch let error as NastoolAPIError {
-            guard includeAuth, case .authorizationFailure = error, let fallbackAuthorization else {
+            // Do not retry a personal operation as the server-wide API key.
+            let personal = path.hasPrefix("/api/v1/mobile/for-you")
+                || path.hasPrefix("/api/v1/mobile/home/featured")
+                || path.hasPrefix("/api/v1/mobile/playback/")
+                || path.hasPrefix("/api/v1/search/")
+                || path == "/api/v1/download/search" || path == "/api/v1/mobile/viewing"
+            guard includeAuth, !personal, case .authorizationFailure = error, let fallbackAuthorization else {
                 throw error
             }
             let fallbackRequest = try makeFormRequest(

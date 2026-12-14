@@ -108,9 +108,9 @@ class FakeRanker:
             value = dict(item)
             value["score"] = 1 - index / 100
             value["reason"] = (
-                "继续看完"
+                "继续观看"
                 if item.get("playback_position_ticks")
-                else "因为你常看科幻片"
+                else "科幻片"
             )
             ranked.append(value)
         return ranked
@@ -214,10 +214,8 @@ class ForYouServiceTest(TestCase):
             sections["trending"]["items"][0]["title"],
             "Original Trending"
         )
-        self.assertIn(
-            "Anchor Original",
-            sections["because_watched"]["title"]
-        )
+        self.assertEqual(sections["because_watched"]["title"], "同类影片")
+        self.assertEqual(sections["because_watched"]["subtitle"], "《本地化锚点》")
         self.assertEqual(
             sections["top_picks"]["items"][0]["image"],
             "/mediaserver/image?item_id=2&image_type=Primary"
@@ -230,6 +228,63 @@ class ForYouServiceTest(TestCase):
             sections["top_picks"]["items"][0]["runtime_minutes"],
             120
         )
+
+    def test_global_recommendations_do_not_imply_a_viewing_history(self):
+        service, server = self.service()
+        server.candidates = [movie(i) for i in range(1, 32)]
+        server.history = [movie(900, played=True)]
+        service._ranker = None
+
+        result = service.get_page(limit=6)
+
+        self.assertFalse(result["personalized"])
+        self.assertEqual(server.calls, [(None, 100)])
+        sections = {s["id"]: s for s in result["sections"]}
+        self.assertEqual({k: s["title"] for k, s in sections.items()}, {
+            "top_picks": "片库精选", "recent": "最近入库",
+            "high_rated": "高分电影", "trending": "本周热门"
+        })
+        self.assertEqual(sections["trending"]["items"][0]["key"], "tmdb:900")
+        for section in sections.values():
+            for item in section["items"]:
+                self.assertNotRegex(item["reason"], "未看|没看|你常看")
+
+    def test_trending_excludes_history_even_if_movie_is_missing_from_candidates(self):
+        service, server = self.service()
+        server.history = [movie(900, played=True)]
+        result = service.get_page(user_id="user-1")
+        self.assertNotIn("trending", [s["id"] for s in result["sections"]])
+
+    def test_a_second_copy_does_not_override_a_watched_movie(self):
+        service, server = self.service()
+        server.candidates[:0] = [
+            movie(921, tmdbid="900", played=True), movie(922, tmdbid=900)
+        ]
+        result = service.get_page(user_id="user-1")
+        keys = {i["key"] for s in result["sections"] for i in s["items"]}
+        self.assertIn("local:2", keys)
+        self.assertTrue(keys.isdisjoint({"local:921", "local:922", "tmdb:900"}))
+
+    def test_starting_a_movie_is_not_the_same_as_finishing_it(self):
+        service, server = self.service()
+        server.candidates.append(movie(900, play_count=1, playback_position_ticks=18000000000))
+        result = service.get_page(user_id="user-1")
+        sections = {s["id"]: s for s in result["sections"]}
+        card = sections["trending"]["items"][0]
+        self.assertEqual(card["key"], "local:900")
+        self.assertEqual(card["progress_percent"], 25.0)
+
+    def test_seven_digit_jellyfin_dates_sort_by_creation_and_last_played(self):
+        service, server = self.service()
+        server.history = []
+        server.candidates.extend([
+            movie(81, date_created="2026-12-08T01:00:00.1234567Z"),
+            movie(82, playback_position_ticks=20, last_played_date="2026-12-08T01:00:00.1234567Z")
+        ])
+        result = service.get_page(user_id="user-1", limit=4)
+        sections = {s["id"]: s for s in result["sections"]}
+        self.assertEqual(sections["recent"]["items"][0]["key"], "local:81")
+        self.assertEqual(sections["continue"]["items"][0]["key"], "local:82")
 
     def test_library_home_loads_only_resume_and_recent_shelves(self):
         service, _ = self.service()
@@ -279,7 +334,7 @@ class ForYouWebContractTest(TestCase):
             "scope": "emby:user-1",
             "sections": [{
                 "id": "top_picks",
-                "title": "馆内精选",
+                "title": "片库精选",
                 "subtitle": "优先从你的媒体库中挑选",
                 "items": []
             }]

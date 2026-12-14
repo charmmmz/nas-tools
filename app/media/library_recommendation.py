@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import json
 import math
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -23,7 +24,7 @@ LIBRARY_RECOMMENDATION_HISTORY_DAYS = 14
 LIBRARY_RECOMMENDATION_DETAIL_TTL = 7 * 24 * 60 * 60
 LIBRARY_RECOMMENDATION_DETAIL_CACHE_SIZE = 256
 LIBRARY_RECOMMENDATION_DETAIL_VERSION = 3
-LIBRARY_RECOMMENDATION_ALGORITHM_VERSION = 3
+LIBRARY_RECOMMENDATION_ALGORITHM_VERSION = 4
 
 GENERIC_TASTE_GENRES = {
     "drama",
@@ -69,6 +70,17 @@ GENRE_REASON_LABELS = {
     "战争": "战争片",
     "西部": "西部片"
 }
+
+
+def media_timestamp(value):
+    """Jellyfin and Emby can send seven fractional digits. Python 3.10 accepts six."""
+    if not value:
+        return None
+    try:
+        stamp = re.sub(r"(\.\d{6})\d+", r"\1", str(value).strip())
+        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 class LibraryRecommendationCache:
@@ -188,14 +200,15 @@ class LibraryRecommendationService:
         self._cache = cache or LibraryRecommendationCache(now=self._now)
         self._pool_size = max(1, int(pool_size or LIBRARY_RECOMMENDATION_POOL_SIZE))
 
-    def get_featured_movie(self, user_id=None, offset=0, direction=1):
+    def get_featured_movie(self, user_id=None, offset=0, direction=1, *, scope=None):
         server_type = self.__server_type()
         if server_type not in ("Emby", "Jellyfin"):
             return {"code": 1, "msg": "当前媒体服务器暂不支持馆内电影推荐"}
 
         user_id = str(user_id or "").strip()
         personalized = bool(user_id)
-        scope = "%s:%s" % (server_type.lower(), user_id or "global")
+        cache_namespace = scope or server_type
+        scope = scope or "%s:%s" % (server_type.lower(), user_id or "global")
         day = datetime.datetime.fromtimestamp(self._now()).strftime("%Y-%m-%d")
         daily = self._cache.get_daily(scope, day)
         library_version = self.__library_version()
@@ -232,7 +245,7 @@ class LibraryRecommendationService:
                 self._pool_size
             )
             if not pool:
-                return {"code": 1, "msg": "媒体库中暂时没有符合条件的未看电影"}
+                return {"code": 1, "msg": "片库暂无符合条件的电影"}
             daily = {
                 "personalized": personalized,
                 "algorithm_version": LIBRARY_RECOMMENDATION_ALGORITHM_VERSION,
@@ -254,7 +267,7 @@ class LibraryRecommendationService:
         for step in range(len(items)):
             index = (offset + step * step_direction) % len(items)
             item = items[index]
-            detail = self.__enrich_item(server_type=server_type, item=item)
+            detail = self.__enrich_item(server_type=server_type, item=item, cache_namespace=cache_namespace)
             if detail and detail.get("backdrop"):
                 detail = dict(detail)
                 detail["media_server"] = server_type.lower()
@@ -437,20 +450,11 @@ class LibraryRecommendationService:
 
     @staticmethod
     def __recent_score(date_created, now):
-        if not date_created:
+        created_at = media_timestamp(date_created)
+        if created_at is None:
             return 0.0
-        try:
-            created = datetime.datetime.fromisoformat(
-                str(date_created).replace("Z", "+00:00")
-            )
-            if created.tzinfo:
-                created_at = created.timestamp()
-            else:
-                created_at = time.mktime(created.timetuple())
-            age_days = max(0.0, (now - created_at) / 86400.0)
-            return math.exp(-age_days / 365.0)
-        except (TypeError, ValueError, OverflowError):
-            return 0.0
+        age_days = max(0.0, (now - created_at) / 86400.0)
+        return math.exp(-age_days / 365.0)
 
     @staticmethod
     def __stable_random(seed, item_id):
@@ -463,23 +467,23 @@ class LibraryRecommendationService:
     def __reason(quality, taste_score, taste_genre, recent, favorite,
                  in_progress):
         if in_progress:
-            return "继续看完"
+            return "继续观看"
         if favorite:
-            return "收藏未看"
+            return "已收藏"
         if taste_score >= 0.55 and taste_genre:
             label = GENRE_REASON_LABELS.get(
                 str(taste_genre).strip().lower(),
                 str(taste_genre).strip()
             )
-            return "因为你常看%s" % label
+            return label
         if recent >= 0.75:
             return "最近入库"
         if quality >= 0.72:
-            return "高分未看"
-        return "馆内精选"
+            return "高分电影"
+        return "片库精选"
 
-    def __enrich_item(self, server_type, item):
-        cached = self._cache.get_detail(server_type, item.get("id"))
+    def __enrich_item(self, server_type, item, cache_namespace):
+        cached = self._cache.get_detail(cache_namespace, item.get("id"))
         if cached:
             detail = dict(cached)
             detail["reason"] = item.get("reason") or detail.get("reason")
@@ -587,7 +591,7 @@ class LibraryRecommendationService:
             "detail_route": "media_detail?type=MOV&id=%s" % tmdbid,
             "tmdb_url": tmdb_url
         }
-        self._cache.set_detail(server_type, item.get("id"), detail)
+        self._cache.set_detail(cache_namespace, item.get("id"), detail)
         return detail
 
     def __server_type(self):

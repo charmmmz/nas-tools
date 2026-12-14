@@ -8,7 +8,7 @@ import uuid
 
 import log
 from app.helper import DictHelper
-from app.media.library_recommendation import LibraryRecommendationService
+from app.media.library_recommendation import LibraryRecommendationService, media_timestamp
 from app.media.media import Media
 from app.media.ratings import build_rating
 from app.utils.types import MediaType
@@ -134,7 +134,7 @@ class ForYouService:
         self._max_workers = max(1, int(max_workers or 1))
         self._ranker = ranker
 
-    def get_page(self, user_id=None, limit=FOR_YOU_DEFAULT_LIMIT, library_home=False):
+    def get_page(self, user_id=None, limit=FOR_YOU_DEFAULT_LIMIT, library_home=False, *, scope=None):
         server_type = self.__server_type()
         if server_type not in ("Emby", "Jellyfin"):
             return {"code": 1, "msg": "当前媒体服务器暂不支持为你推荐"}
@@ -145,7 +145,7 @@ class ForYouService:
             limit = FOR_YOU_DEFAULT_LIMIT
 
         user_id = str(user_id or "").strip()
-        scope = "%s:%s" % (server_type.lower(), user_id or "global")
+        scope = scope or "%s:%s" % (server_type.lower(), user_id or "global")
         try:
             source = self._media_server.get_library_recommendation_data(
                 user_id=user_id or None,
@@ -156,7 +156,17 @@ class ForYouService:
             return {"code": 1, "msg": "暂时无法读取媒体库推荐数据"}
 
         candidates = source.get("candidates") or []
-        history = source.get("history") or []
+        history = (source.get("history") or []) if user_id else []
+        # Both clients request IsPlayed history. It can contain movies missing from
+        # the current candidate list. A second copy must not undo a completed play.
+        watched = {
+            str(item["tmdbid"]).strip()
+            for item in candidates
+            if item.get("played") and item.get("tmdbid")
+        }
+        watched.update(
+            str(item["tmdbid"]).strip() for item in history if item.get("tmdbid")
+        )
         hidden = self._store.hidden_keys(scope)
         day = datetime.datetime.fromtimestamp(self._now()).strftime("%Y-%m-%d")
         ranker = self._ranker or LibraryRecommendationService(
@@ -180,6 +190,7 @@ class ForYouService:
         fresh = [
             item for item in ranked
             if self.__position_ticks(item) <= 0
+            and str(item.get("tmdbid") or "").strip() not in watched
         ]
 
         used = set()
@@ -187,7 +198,7 @@ class ForYouService:
         continue_items = sorted(
             in_progress,
             key=lambda item: (
-                self.__date_timestamp(item.get("last_played_date")),
+                media_timestamp(item.get("last_played_date")) or 0,
                 item.get("score") or 0
             ),
             reverse=True
@@ -196,7 +207,7 @@ class ForYouService:
             local_sections.append({
                 "id": "continue",
                 "title": "继续观看",
-                "subtitle": "从上次离开的地方继续",
+                "subtitle": "",
                 "items": continue_items
             })
 
@@ -204,8 +215,8 @@ class ForYouService:
         if top_picks:
             local_sections.append({
                 "id": "top_picks",
-                "title": "馆内为你精选",
-                "subtitle": "结合你的观看类型、评分和入库时间",
+                "title": "片库精选",
+                "subtitle": "",
                 "items": top_picks
             })
 
@@ -231,20 +242,18 @@ class ForYouService:
             ]
             because_items = self.__take_unique(related, used, limit)
         if because_items:
-            anchor_title = anchor.get("original_title") \
-                           or anchor.get("title") \
-                           or "最近看过的电影"
+            anchor_title = anchor.get("title") or anchor.get("original_title")
             local_sections.append({
                 "id": "because_watched",
-                "title": "因为你看过 %s" % anchor_title,
-                "subtitle": "从相近类型的馆藏中挑选",
+                "title": "同类影片",
+                "subtitle": "《%s》" % anchor_title,
                 "items": because_items
             })
 
         recent = sorted(
             fresh,
             key=lambda item: (
-                self.__date_timestamp(item.get("date_created")),
+                media_timestamp(item.get("date_created")) or 0,
                 item.get("score") or 0
             ),
             reverse=True
@@ -253,8 +262,8 @@ class ForYouService:
         if recent:
             local_sections.append({
                 "id": "recent",
-                "title": "最近入库，正合口味",
-                "subtitle": "新加入媒体库、同时贴近你的观看偏好",
+                "title": "最近入库",
+                "subtitle": "",
                 "items": recent
             })
 
@@ -274,8 +283,8 @@ class ForYouService:
         if high_rated:
             local_sections.append({
                 "id": "high_rated",
-                "title": "高分但还没看",
-                "subtitle": "媒体库评分 7.5 以上",
+                "title": "高分电影",
+                "subtitle": "片库评分 ≥ 7.5",
                 "items": high_rated
             })
 
@@ -295,6 +304,7 @@ class ForYouService:
         if not library_home:
             trending = self.__trending_section(
                 candidates=candidates,
+                watched=watched,
                 hidden=hidden,
                 limit=limit
             )
@@ -308,8 +318,8 @@ class ForYouService:
             "sections": sections
         }
 
-    def hide(self, user_id, item_key, section=""):
-        scope = "%s:%s" % (
+    def hide(self, user_id, item_key, section="", *, scope=None):
+        scope = scope or "%s:%s" % (
             self.__server_type().lower(),
             str(user_id or "").strip() or "global"
         )
@@ -318,8 +328,8 @@ class ForYouService:
             return {"code": 1, "msg": "推荐反馈参数无效"}
         return {"code": 0, "undo_token": token}
 
-    def undo(self, user_id, token):
-        scope = "%s:%s" % (
+    def undo(self, user_id, token, *, scope=None):
+        scope = scope or "%s:%s" % (
             self.__server_type().lower(),
             str(user_id or "").strip() or "global"
         )
@@ -372,7 +382,7 @@ class ForYouService:
         position = self.__position_ticks(item)
         card.update({
             "key": self.__local_key(item),
-            "reason": item.get("reason") or "馆内精选",
+            "reason": item.get("reason") or "片库精选",
             "playback_position_ticks": position,
             "progress_percent": self.__progress_percent(item),
             "last_played_date": item.get("last_played_date") or ""
@@ -381,7 +391,7 @@ class ForYouService:
             card["backdrop"] = "/mediaserver/image?item_id=%s&image_type=Backdrop" % card["item_id"]
         return card
 
-    def __trending_section(self, candidates, hidden, limit):
+    def __trending_section(self, candidates, watched, hidden, limit):
         try:
             trending = self._media.get_tmdb_trending(
                 MediaType.MOVIE,
@@ -392,18 +402,18 @@ class ForYouService:
             log.warn("【ForYou】读取TMDB热门电影失败：%s" % err)
             return None
         library_by_tmdb = {
-            str(item.get("tmdbid")): item
+            str(item.get("tmdbid")).strip(): item
             for item in candidates or []
             if item.get("tmdbid")
         }
         cards = []
         for item in trending:
-            tmdbid = str(item.get("tmdbid") or item.get("id") or "")
-            local = library_by_tmdb.get(tmdbid)
-            if local and local.get("played"):
+            tmdbid = str(item.get("tmdbid") or item.get("id") or "").strip()
+            if not tmdbid or tmdbid in watched:
                 continue
+            local = library_by_tmdb.get(tmdbid)
             key = self.__local_key(local) if local else "tmdb:%s" % tmdbid
-            if not tmdbid or key in hidden:
+            if key in hidden:
                 continue
             title = item.get("original_title") \
                     or item.get("title") \
@@ -422,7 +432,7 @@ class ForYouService:
                 "image": self.__image_proxy(item.get("image")),
                 "backdrop": self.__image_proxy(item.get("backdrop")),
                 "rating": (item.get("ratings") or [None])[0],
-                "reason": "本周热门%s" % (" · 已在馆内" if local else ""),
+                "reason": "本周热门%s" % (" · 已入库" if local else ""),
                 "media_server": self.__server_type().lower() if local else "",
                 "media_server_url": self.__media_server_item_url(
                     local.get("id")
@@ -437,8 +447,8 @@ class ForYouService:
             return None
         return {
             "id": "trending",
-            "title": "热门但你还没看",
-            "subtitle": "TMDB 本周趋势，已排除看完的电影",
+            "title": "本周热门",
+            "subtitle": "TMDB 电影周榜",
             "items": cards
         }
 
@@ -489,18 +499,6 @@ class ForYouService:
             return float(item.get("community_rating") or 0)
         except (TypeError, ValueError):
             return 0.0
-
-    @staticmethod
-    def __date_timestamp(value):
-        if not value:
-            return 0
-        try:
-            parsed = datetime.datetime.fromisoformat(
-                str(value).replace("Z", "+00:00")
-            )
-            return parsed.timestamp()
-        except (TypeError, ValueError, OverflowError):
-            return 0
 
     @staticmethod
     def __position_ticks(item):

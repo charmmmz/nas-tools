@@ -38,7 +38,7 @@ export type Download = {
 }
 export type Feed = { cursor: string; reset: boolean; changed: Download[]; removed: string[] }
 
-export const session: { permissions: string[]; csrf: string; source: string } = JSON.parse(
+export const session: { permissions: string[]; csrf: string; source: string; admin: boolean } = JSON.parse(
   document.getElementById('app')!.dataset.session!,
 )
 export const allowed = (permission: string) => session.permissions.includes(permission)

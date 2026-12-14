@@ -19,9 +19,13 @@ struct StoredCredentials: Codable, Equatable, Sendable {
 final class SessionStore {
     private let credentialStore: CredentialStore
     private let loginHandler: (URL, String, String) async throws -> LoginResponse
-    private var preferAPIKeyForAuthorization = true
 
     private(set) var credentials: StoredCredentials?
+    private(set) var workspaceID = UUID()
+
+    func refreshWorkspace() {
+        workspaceID = UUID()
+    }
     private(set) var isLoading = false
     var errorMessage: String?
 
@@ -53,7 +57,6 @@ final class SessionStore {
 
     func restore() throws {
         credentials = try credentialStore.load()
-        preferAPIKeyForAuthorization = true
     }
 
     func login(serverURL: URL, username: String, password: String) async {
@@ -75,8 +78,8 @@ final class SessionStore {
                 username: response.data.user.username
             )
             try credentialStore.save(credentials)
-            preferAPIKeyForAuthorization = false
             self.credentials = credentials
+            refreshWorkspace()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -85,7 +88,6 @@ final class SessionStore {
     func logout() throws {
         try credentialStore.delete()
         credentials = nil
-        preferAPIKeyForAuthorization = true
         errorMessage = nil
     }
 
@@ -93,10 +95,6 @@ final class SessionStore {
         let token = credentials.token.trimmingCharacters(in: .whitespacesAndNewlines)
         let apiKey = credentials.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if preferAPIKeyForAuthorization {
-            let primary = apiKey.isEmpty ? token : apiKey
-            return (primary, usableFallback(token, primary: primary))
-        }
         let primary = token.isEmpty ? apiKey : token
         return (primary, usableFallback(apiKey, primary: primary))
     }

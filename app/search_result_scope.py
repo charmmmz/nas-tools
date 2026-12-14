@@ -284,6 +284,7 @@ def ensure_search_result_scope_schema(db_location):
 
         columns = {row[1] for row in conn.execute("PRAGMA table_info('SEARCH_RESULT_INFO')")}
         missing_columns = {
+            "OWNER_KEY": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "OWNER_KEY" TEXT',
             "SEARCH_ID": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_ID" TEXT',
             "SEARCH_TIME": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_TIME" TEXT',
             "SEARCH_KEY": 'ALTER TABLE "SEARCH_RESULT_INFO" ADD COLUMN "SEARCH_KEY" TEXT',
@@ -293,6 +294,8 @@ def ensure_search_result_scope_schema(db_location):
             if column not in columns:
                 conn.execute(sql)
 
+        conn.execute('CREATE INDEX IF NOT EXISTS ix_SEARCH_RESULT_INFO_OWNER_KEY '
+                     'ON SEARCH_RESULT_INFO (OWNER_KEY)')
         conn.execute(
             'CREATE INDEX IF NOT EXISTS "ix_SEARCH_RESULT_INFO_SEARCH_ID" '
             'ON "SEARCH_RESULT_INFO" ("SEARCH_ID")'
@@ -337,12 +340,12 @@ def _search_type_name(search_type):
     return str(search_type)
 
 
-def start_search_task(search_id, keyword=None):
+def start_search_task(search_id, keyword=None, *, owner=None):
     """
     记录一个后台 Web 搜索任务已开始。
     """
     with _TASK_LOCK:
-        _SEARCH_TASKS[search_id] = {
+        _SEARCH_TASKS[owner, search_id] = {
             "search_id": search_id,
             "keyword": keyword,
             "state": "running",
@@ -351,12 +354,12 @@ def start_search_task(search_id, keyword=None):
         }
 
 
-def finish_search_task(search_id, code=0, msg=""):
+def finish_search_task(search_id, code=0, msg="", *, owner=None):
     """
     记录一个后台 Web 搜索任务已结束。
     """
     with _TASK_LOCK:
-        task = _SEARCH_TASKS.setdefault(search_id, {
+        task = _SEARCH_TASKS.setdefault((owner, search_id), {
             "search_id": search_id,
             "keyword": None,
         })
@@ -367,10 +370,10 @@ def finish_search_task(search_id, code=0, msg=""):
         })
 
 
-def get_search_task(search_id):
+def get_search_task(search_id, *, owner=None):
     """
     查询后台 Web 搜索任务状态。
     """
     with _TASK_LOCK:
-        task = _SEARCH_TASKS.get(search_id)
+        task = _SEARCH_TASKS.get((owner, search_id))
         return dict(task) if task else None

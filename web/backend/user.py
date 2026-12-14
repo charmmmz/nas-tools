@@ -1,3 +1,5 @@
+import hashlib
+
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash
 
@@ -19,6 +21,9 @@ class User(UserMixin):
             self.username = user.get('name')
             self.password_hash = user.get('password')
             self.pris = user.get('pris')
+            self.account_key = user.get('account_key')
+            if self.id == 0:
+                self.account_key = "admin-" + hashlib.sha256(self.username.encode()).hexdigest()
         self.admin_users = [{
             "id": 0,
             "name": Config().get_config('app').get('login_user'),
@@ -53,7 +58,7 @@ class User(UserMixin):
             if not user:
                 continue
             if user.ID == user_id:
-                return User({"id": user.ID, "name": user.NAME, "password": user.PASSWORD, "pris": user.PRIS})
+                return self.from_record(user)
         return None
 
     def get_user(self, user_name):
@@ -65,5 +70,10 @@ class User(UserMixin):
                 return User(user)
         for user in self.dbhelper.get_users():
             if user.NAME == user_name:
-                return User({"id": user.ID, "name": user.NAME, "password": user.PASSWORD, "pris": user.PRIS})
+                return self.from_record(user)
         return None
+
+    @classmethod
+    def from_record(cls, row):
+        return cls({"id": row.ID, "name": row.NAME, "password": row.PASSWORD,
+                    "pris": row.PRIS, "account_key": row.ACCOUNT_KEY})

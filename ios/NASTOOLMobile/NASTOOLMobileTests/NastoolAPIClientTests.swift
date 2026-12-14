@@ -1330,6 +1330,33 @@ final class NastoolAPIClientTests: XCTestCase {
         }
     }
 
+    func testPersonalEndpointsNeverRetryWithSharedKey() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: URLSession(configuration: configuration),
+            token: "expired-jwt", fallbackToken: "shared-key"
+        )
+        var authorizations: [String?] = []
+        MockURLProtocol.requestHandler = { request in
+            authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+            let data = Data(#"{"code":403,"success":false,"message":"安全认证未通过，请检查Token"}"#.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+        let paths = ["mobile/viewing", "mobile/for-you", "mobile/for-you/hide",
+                     "mobile/home/featured/continue", "mobile/playback/now", "search/history", "download/search"]
+        for path in paths {
+            do {
+                let _: NastoolCommandResponse = try await client.postForm(path: "/api/v1/" + path)
+                XCTFail("Expected an authentication failure")
+            } catch NastoolAPIError.authorizationFailure { }
+        }
+        XCTAssertEqual(authorizations, Array(repeating: "expired-jwt", count: paths.count))
+    }
+
     func testFetchHomeFeedRetriesFallbackTokenAfterAuthorizationFailureEnvelope() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]

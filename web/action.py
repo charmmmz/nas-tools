@@ -13,7 +13,7 @@ from urllib.parse import unquote
 
 import cn2an
 from cacheout import LRUCache
-from flask import current_app
+from flask import current_app, has_request_context, session
 from flask_login import logout_user, current_user
 from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import generate_password_hash
@@ -35,6 +35,9 @@ from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_
 from app.media.detail_cache import MobileMediaDetailCache
 from app.media.library_recommendation import LibraryRecommendationService
 from app.media.for_you import ForYouService
+from app.viewing_profiles import ViewingProfiles
+from app.helper.progress_helper import search_progress_for
+from web.security import account_key, is_admin
 from app.media.recommendation import RecommendationService
 from app.media.tmdb_release_cache import TMDBReleaseDatesCache
 from app.media.upnext import UpNextService
@@ -286,6 +289,12 @@ class WebAction:
         }
 
     def action(self, cmd, data=None):
+        if has_request_context() and cmd in {
+            "user_manager", "get_users", "get_mediaserver_users", "get_library_playhistory",
+            "logging", "update_config", "update_directory", "restory_backup", "save_user_script",
+            "trakt_device_code", "trakt_device_token", "trakt_clear_auth", "set_system_config"
+        } and not is_admin():
+            return {"code": 403, "msg": "仅管理员可访问"}
         func = self._actions.get(cmd)
         if not func:
             return {"code": -1, "msg": "非授权访问！"}
@@ -521,21 +530,24 @@ class WebAction:
             else:
                 media_type = MediaType.TV
         if search_word:
+            owner = account_key() or "shared-api"
             search_id = data.get("search_id") or new_search_id()
+            if not isinstance(search_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", search_id):
+                return {"code": 1, "msg": "搜索标识无效"}
             if data.get("async"):
                 task_started = False
                 try:
-                    start_search_task(search_id=search_id, keyword=search_word)
+                    start_search_task(search_id=search_id, keyword=search_word, owner=owner)
                     task_started = True
                     ThreadHelper().start_thread(WebAction.__run_async_search,
-                                                (search_id, search_word, ident_flag, filters, tmdbid, media_type))
+                                                (search_id, search_word, ident_flag, filters, tmdbid, media_type, owner))
                 except Exception as err:
                     ExceptionUtils.exception_traceback(err)
                     if task_started:
-                        finish_search_task(search_id=search_id, code=-1, msg=str(err))
+                        finish_search_task(search_id=search_id, owner=owner, code=-1, msg=str(err))
                     return {"code": 1, "msg": str(err), "search_id": search_id}
                 return {"code": 0, "msg": "搜索任务已提交", "search_id": search_id, "state": "submitted"}
-            ret, ret_msg, search_id = search_medias_for_web(content=search_word,
+            ret, ret_msg, search_id = search_medias_for_web(content=search_word, owner=owner,
                                                             ident_flag=ident_flag,
                                                             filters=filters,
                                                             tmdbid=tmdbid,
@@ -547,18 +559,18 @@ class WebAction:
         return {"code": 0}
 
     @staticmethod
-    def __run_async_search(search_id, search_word, ident_flag, filters, tmdbid, media_type):
+    def __run_async_search(search_id, search_word, ident_flag, filters, tmdbid, media_type, owner):
         try:
-            ret, ret_msg, _ = search_medias_for_web(content=search_word,
+            ret, ret_msg, _ = search_medias_for_web(content=search_word, owner=owner,
                                                     ident_flag=ident_flag,
                                                     filters=filters,
                                                     tmdbid=tmdbid,
                                                     media_type=media_type,
                                                     search_id=search_id)
-            finish_search_task(search_id=search_id, code=ret, msg=ret_msg)
+            finish_search_task(search_id=search_id, owner=owner, code=ret, msg=ret_msg)
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
-            finish_search_task(search_id=search_id, code=-1, msg=str(err))
+            finish_search_task(search_id=search_id, owner=owner, code=-1, msg=str(err))
 
     @staticmethod
     def __search_state(data):
@@ -566,7 +578,7 @@ class WebAction:
         查询后台资源搜索状态
         """
         search_id = data.get("search_id") if data else None
-        task = get_search_task(search_id)
+        task = get_search_task(search_id, owner=account_key() or "shared-api")
         if not task:
             return {"code": 1, "msg": "搜索任务不存在"}
         return {
@@ -589,7 +601,11 @@ class WebAction:
         search_id = data.get("search_id")
         log.info("【MobileDownload】start id=%s search_id=%s dir=%s setting=%s"
                  % (dl_id, search_id or "-", dl_dir or "-", dl_setting or "-"))
-        results = self.dbhelper.get_search_result_by_id(dl_id, search_id=search_id)
+        results = self.dbhelper.get_search_result_by_id(
+            dl_id, search_id=search_id, owner=account_key() or "shared-api"
+        )
+        if not results or is_search_history_marker(results[0]):
+            return {"retcode": -1, "retmsg": "搜索结果不可用"}
         log.info("【MobileDownload】lookup id=%s search_id=%s results=%s cost=%.2fs"
                  % (dl_id, search_id or "-", len(results or []), time.time() - started_at))
         for res in results:
@@ -1364,12 +1380,15 @@ class WebAction:
         注销
         """
         logout_user()
+        session.clear()
         return {"code": 0}
 
     def __update_config(self, data):
         """
         更新配置信息
         """
+        if any(key.endswith(".recommendation_user_id") for key in data):
+            return {"code": 1, "msg": "请在用户管理中分配观看账号"}
         if "pt.rmt_mode" in data and data["pt.rmt_mode"] not in ModuleConf.RMT_MODES:
             return {"code": 1, "msg": "请选择可用的默认文件转移方式"}
         cfg = Config().get_config()
@@ -1824,7 +1843,11 @@ class WebAction:
         """
         oper = data.get("oper")
         name = data.get("name")
+        if not name or name == Config().get_config("app").get("login_user"):
+            return {"code": 1, "msg": "用户名不可用"}
         if oper == "add":
+            if not data.get("password"):
+                return {"code": 1, "msg": "请输入密码"}
             password = generate_password_hash(str(data.get("password")))
             pris = data.get("pris")
             if isinstance(pris, list):
@@ -1853,6 +1876,9 @@ class WebAction:
 
     @staticmethod
     def get_system_message(lst_time):
+        # Jellyfin and Emby webhook events include playback and login details.
+        if not is_admin():
+            return {"code": 403, "message": [], "msg": "仅管理员可查看消息中心"}
         messages = MessageCenter().get_system_messages(lst_time=lst_time)
         if messages:
             lst_time = messages[0].get("time")
@@ -1868,6 +1894,8 @@ class WebAction:
         """
         lst_time = data.get("lst_time")
         system_msg = self.get_system_message(lst_time=lst_time)
+        if system_msg["code"] != 0:
+            return system_msg
         messages = system_msg.get("message")
         lst_time = system_msg.get("lst_time")
         message_html = []
@@ -2520,6 +2548,8 @@ class WebAction:
         return {"code": 0, "info": ruleinfo}
 
     def get_recommend(self, data):
+        if (data or {}).get("type") == "TRAKT" and has_request_context() and not is_admin():
+            return {"code": 403, "msg": "仅管理员可访问个人 Trakt 推荐"}
         return RecommendationService(
             search_provider=lambda keyword, source, page: [
                 media.to_dict() for media in WebUtils.search_media_infos(
@@ -2550,6 +2580,8 @@ class WebAction:
         group = (data.get("group") or "recommend").lower()
         default_filter = "trakt" if group == "recommend" else "today"
         filter_key = (data.get("filter") or default_filter).lower()
+        if group == "recommend" and has_request_context() and not is_admin():
+            group, filter_key = "trending", "week"
         page = int(data.get("page") or 1)
         region = (data.get("region") or "").upper()
         language = WebAction.__normalize_tmdb_language(data.get("language"))
@@ -2952,7 +2984,8 @@ class WebAction:
         """
         刷新进度条
         """
-        detail = ProgressHelper().get_process(data.get("type"))
+        with search_progress_for(account_key() or "shared-api"):
+            detail = ProgressHelper().get_process(data.get("type"))
         if detail:
             return {"code": 0, "value": detail.get("value"), "text": detail.get("text")}
         else:
@@ -3811,6 +3844,8 @@ class WebAction:
         """
         查询媒体库播放记录
         """
+        if not is_admin():
+            return {"code": 403, "result": []}
         return {"code": 0, "result": MediaServer().get_activity_log(30)}
 
     @staticmethod
@@ -3832,79 +3867,54 @@ class WebAction:
         获取“我的媒体库”首页电影推荐抬头。
         """
         data = data or {}
-        media_config = Config().get_config("media") or {}
-        server_type = str(media_config.get("media_server") or "emby").lower()
-        server_config = Config().get_config(server_type) or {}
+        viewer = ViewingProfiles().resolve(account_key())
         return LibraryRecommendationService().get_featured_movie(
-            user_id=server_config.get("recommendation_user_id"),
-            offset=data.get("offset"),
-            direction=data.get("direction", 1)
+            user_id=viewer.media_user, scope=viewer.scope,
+            offset=data.get("offset"), direction=data.get("direction", 1)
         )
 
     @staticmethod
     def get_for_you(data=None):
-        """
-        获取“为你推荐”页的分区内容。
-        """
         data = data or {}
-        user_id = WebAction.__recommendation_user_id()
-        return ForYouService().get_page(
-            user_id=user_id,
-            limit=data.get("limit"),
-            library_home=data.get("library_home") is True
+        viewer = ViewingProfiles().resolve(account_key())
+        result = ForYouService().get_page(
+            user_id=viewer.media_user, scope=viewer.scope,
+            limit=data.get("limit"), library_home=data.get("library_home") is True
         )
+        result.pop("scope", None)
+        return result
 
     @staticmethod
     def hide_for_you_item(data=None):
-        """
-        记录不感兴趣反馈，并返回短时可撤销令牌。
-        """
         data = data or {}
+        owner = account_key()
+        if not owner:
+            return {"code": 403, "msg": "请使用个人账号登录"}
+        viewer = ViewingProfiles().resolve(owner)
         return ForYouService().hide(
-            user_id=WebAction.__recommendation_user_id(),
-            item_key=data.get("item_key"),
-            section=data.get("section")
+            user_id=viewer.media_user, scope=viewer.scope,
+            item_key=data.get("item_key"), section=data.get("section")
         )
 
     @staticmethod
     def undo_for_you_feedback(data=None):
-        """
-        撤销最近一次不感兴趣反馈。
-        """
-        data = data or {}
+        owner = account_key()
+        if not owner:
+            return {"code": 403, "msg": "请使用个人账号登录"}
+        viewer = ViewingProfiles().resolve(owner)
         return ForYouService().undo(
-            user_id=WebAction.__recommendation_user_id(),
-            token=data.get("undo_token")
+            user_id=viewer.media_user, scope=viewer.scope, token=(data or {}).get("undo_token")
         )
 
     @staticmethod
-    def __recommendation_user_id():
-        media_config = Config().get_config("media") or {}
-        server_type = str(
-            media_config.get("media_server") or "emby"
-        ).lower()
-        server_config = Config().get_config(server_type) or {}
-        return server_config.get("recommendation_user_id")
-
-    @staticmethod
     def add_library_featured_to_continue(data=None):
-        """
-        将首页推荐电影加入所选Emby用户的继续播放。
-        """
-        data = data or {}
-        media_config = Config().get_config("media") or {}
-        server_type = str(
-            media_config.get("media_server") or "emby"
-        ).lower()
-        if server_type != "emby":
-            return {"code": 1, "msg": "只有Emby支持加入继续播放"}
-        server_config = Config().get_config("emby") or {}
-        user_id = server_config.get("recommendation_user_id")
-        if not user_id:
-            return {"code": 1, "msg": "请先在Emby设置中选择电影推荐用户"}
+        viewer = ViewingProfiles().resolve(account_key())
+        if viewer.server_type != "emby":
+            return {"code": 1, "msg": "只有 Emby 支持加入继续播放"}
+        if not viewer.media_user:
+            return {"code": 1, "msg": "请先在「观看与推荐」中启用已绑定的 Emby 账号"}
         return MediaServer().add_to_continue_watching(
-            user_id=user_id,
-            item_id=data.get("item_id")
+            user_id=viewer.media_user, item_id=(data or {}).get("item_id")
         )
 
     @staticmethod
@@ -3944,8 +3954,11 @@ class WebAction:
         SearchResults = {}
         search_id = data.get("search_id") if data else None
         ordered_payload = bool(data.get("ordered")) if data else False
+        owner = account_key()
+        if not owner and not search_id:
+            return {"code": 0, "total": 0, "result": {}, "result_order": []}
         res = [
-            item for item in self.dbhelper.get_search_results(search_id=search_id)
+            item for item in self.dbhelper.get_search_results(search_id=search_id, owner=owner or "shared-api")
             if not is_search_history_marker(item)
         ]
         total = len(res)
@@ -4172,8 +4185,11 @@ class WebAction:
         """
         查询按搜索结果集聚合的资源搜索历史。
         """
+        owner = account_key()
+        if not owner:
+            return {"code": 0, "total": 0, "page": 1, "pages": 1, "result": []}
         if not data or data.get("page") is None:
-            histories = build_search_history(self.dbhelper.get_search_history_items())
+            histories = build_search_history(self.dbhelper.get_search_history_items(owner=owner))
             return {"code": 0, "total": len(histories), "result": histories}
 
         try:
@@ -4184,7 +4200,7 @@ class WebAction:
             page_size = min(50, max(1, int(data.get("page_size") or 30)))
         except (ValueError, TypeError, OverflowError):
             page_size = 30
-        items, total, page, pages = self.dbhelper.get_search_history_page(page, page_size)
+        items, total, page, pages = self.dbhelper.get_search_history_page(page, page_size, owner=owner)
         return {"code": 0, "total": total, "page": page, "pages": pages,
                 "result": build_search_history(items)}
 
@@ -4193,9 +4209,10 @@ class WebAction:
         删除一条搜索历史记录。
         """
         search_id = data.get("search_id") if data else None
-        if not search_id:
+        owner = account_key()
+        if not owner or not search_id or not self.dbhelper.delete_all_search_torrents(
+                search_id=search_id, owner=owner):
             return {"code": -1, "msg": "搜索记录不存在"}
-        self.dbhelper.delete_all_search_torrents(search_id=search_id)
         return {"code": 0, "msg": "搜索记录已删除"}
 
     @staticmethod

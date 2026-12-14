@@ -21,7 +21,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(sessionStore.apiClient?.baseURL, credentials.serverURL)
     }
 
-    func testAPIClientUsesStoredAPIKeyForAuthorization() throws {
+    func testRestoredSessionUsesPersonalTokenBeforeSharedAPIKey() throws {
         let credentials = StoredCredentials(
             serverURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
             token: "jwt-token",
@@ -35,7 +35,7 @@ final class SessionStoreTests: XCTestCase {
 
         let request = try XCTUnwrap(sessionStore.apiClient).makeFormRequest(path: "/api/v1/mobile/home")
 
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "api-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
     }
 
     func testAPIClientUsesFreshLoginTokenForAuthorization() async throws {

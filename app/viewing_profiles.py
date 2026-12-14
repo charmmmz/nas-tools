@@ -1,0 +1,109 @@
+"""Account bindings for library recommendations. No server-wide fallback."""
+import hashlib
+import re
+from dataclasses import dataclass
+from uuid import uuid4
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db.main_db import _Engine
+from app.db.models import ViewingProfile
+from app.mediaserver import MediaServer
+from config import Config
+
+
+def _digest(*parts):
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Viewer:
+    server_type: str
+    media_user: str
+    scope: str
+    name: str
+    bound: bool
+    enabled: bool
+
+    def public(self):
+        return {"server": self.server_type, "name": self.name, "bound": self.bound,
+                "enabled": self.enabled, "personalized": bool(self.media_user)}
+
+
+class ViewingProfiles:
+    def __init__(self, engine=None):
+        self.engine = engine or _Engine
+        config = Config()
+        self.kind = str((config.get_config("media") or {}).get("media_server") or "emby").lower()
+        connection = config.get_config(self.kind) or {}
+        host = str(connection.get("host") or "").strip().rstrip("/")
+        self.server = _digest(self.kind, host, str(connection.get("api_key") or ""))
+
+    def users(self):
+        if self.kind not in ("jellyfin", "emby"):
+            return {}
+        client = MediaServer()
+        active = client.get_type()
+        if not active or active.value.lower() != self.kind:
+            return {}
+        users = client.get_users() or []
+        return {str(u["id"]): u["name"] for u in users
+                if re.fullmatch(r"[a-zA-Z0-9-]+", str(u.get("id") or ""))}
+
+    def assignments(self):
+        with Session(self.engine) as db:
+            return {r.ACCOUNT: r.MEDIA_USER for r in
+                    db.query(ViewingProfile).filter_by(SERVER=self.server)}
+
+    def revision(self, account):
+        if not account:
+            return ""
+        with Session(self.engine) as db:
+            revision = db.query(ViewingProfile.REVISION).filter_by(
+                ACCOUNT=account, SERVER=self.server
+            ).scalar()
+        return _digest(self.server, account, revision or "unbound")
+
+    def resolve(self, account, *, show_name=False):
+        with Session(self.engine) as db:
+            row = db.get(ViewingProfile, (account, self.server)) if account else None
+        enabled = bool(row and row.ENABLED)
+        name = ""
+        if row and (enabled or show_name):
+            # A removed user must not continue to receive a cached daily playlist.
+            name = self.users().get(row.MEDIA_USER, "")
+        media_user = row.MEDIA_USER if enabled and name else ""
+        scope = _digest(self.server, account or "anonymous", media_user,
+                        row.REVISION if row else "unbound")
+        return Viewer(self.kind, media_user, scope, name, bool(row), enabled)
+
+    def assign(self, account, media_user):
+        if not account or not isinstance(media_user, str):
+            raise ValueError("账号无效")
+        if media_user and media_user not in self.users():
+            raise ValueError("媒体账号不可用，请刷新列表")
+        try:
+            with Session(self.engine) as db, db.begin():
+                row = db.get(ViewingProfile, (account, self.server))
+                if not media_user:
+                    if row:
+                        db.delete(row)
+                elif not row:
+                    db.add(ViewingProfile(ACCOUNT=account, SERVER=self.server, MEDIA_USER=media_user))
+                elif row.MEDIA_USER != media_user:
+                    row.MEDIA_USER = media_user
+                    row.REVISION = uuid4().hex
+        except IntegrityError as exc:
+            raise ValueError("该媒体账号已分配给其他用户，请先解除原绑定") from exc
+
+    def set_enabled(self, account, enabled):
+        if not account or not isinstance(enabled, bool):
+            raise ValueError("请使用当前登录账号修改设置")
+        with Session(self.engine) as db, db.begin():
+            row = db.get(ViewingProfile, (account, self.server))
+            if not row:
+                raise ValueError("请先由管理员绑定媒体账号")
+            if bool(row.ENABLED) != enabled:
+                row.ENABLED = int(enabled)
+                row.REVISION = uuid4().hex
