@@ -4036,6 +4036,9 @@ class WebAction:
                 "video_encode": video_encode,
                 "audio_tags": audio_tags,
             }
+            if not check_library:
+                # A title/year group can contain different works or media types.
+                torrent_item.update(tmdbid=str(item.TMDBID or ""), kind=normalize_media_type(mtype))
             # 促销
             free_item = {
                 "value": f"{item.UPLOAD_VOLUME_FACTOR} {item.DOWNLOAD_VOLUME_FACTOR}",
@@ -4261,7 +4264,7 @@ class WebAction:
             source=source,
             limit=limit
         )
-        if suggestions:
+        if suggestions and data.get("check_library", True):
             try:
                 mediaserver = MediaServer()
                 for suggestion in suggestions:

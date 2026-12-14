@@ -10,6 +10,8 @@ from unittest.mock import Mock, patch
 
 from app.filetransfer import FileTransfer
 from app.media import Media
+from app.media.tmdbv3api.as_obj import AsObj
+from app.utils import StringUtils
 from app.utils.types import MediaType
 from web.action import WebAction
 from web.backend.user import User
@@ -90,15 +92,20 @@ class WebUiTest(TestCase):
             "unknown",
             "unknown/count",
             "suggestions",
+            "films",
+            "films/version/1",
             "searches",
             "searches/demo",
             "resource-titles",
+            "resource-preferences",
         ]:
             with self.subTest(name=name):
                 self.assertEqual(self.client.get("/api/web/" + name).status_code, 403)
         self.assertEqual(self.post("discover/hide", {"key": "local:7", "section": "recent"}).status_code, 403)
         self.assertEqual(self.post("resource-titles", {"layout": "mobile", "mode": "release"}).status_code, 403)
+        self.assertEqual(self.post("resource-preferences", {"weight": 5}).status_code, 403)
         self.assertEqual(self.post("searches", {}).status_code, 403)
+        self.assertEqual(self.post("films/subscription", {}).status_code, 403)
         self.assertEqual(self.post("downloads/control", {"id": "1", "operation": "pause"}).status_code, 403)
         self.assertEqual(self.post("downloads/display", {"ids": ["1"]}).status_code, 403)
         self.assertEqual(self.post("unknown/preview", {}).status_code, 403)
@@ -333,6 +340,52 @@ class WebUiTest(TestCase):
         self.assertEqual(response.json["pages"], 2)
         self.assertIn("item_id=19", response.json["items"][0]["image"])
 
+    @patch("web.ui.MediaDb")
+    @patch("web.ui.MediaServer")
+    def test_library_shelf_only_uses_allowed_server_and_does_not_expose_paths(self, media, db):
+        self.login()
+        self.user.pris = "资源搜索"
+        self.assertEqual(self.client.get("/api/web/library/shelf").status_code, 403)
+        db.assert_not_called()
+        self.user.pris = "我的媒体库"
+        media.return_value.get_type.return_value.value = "Jellyfin"
+        db.return_value.shelf_rows.return_value = [SimpleNamespace(
+            ID=17, TITLE="Demo", ORGIN_TITLE=None, ITEM_TYPE="Movie", ITEM_ID="a", YEAR="2025",
+            TMDBID="5", PATH="/private/Demo.2160p.REMUX.mkv", SHELF_SPECS=None)]
+        response = self.client.get("/api/web/library/shelf?server=Emby")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.return_value.shelf_rows.call_args.args[0], "Jellyfin")
+        self.assertEqual(response.json["items"][0]["choices"][0]["resolution"], "4K")
+        self.assertNotIn("private", response.text)
+        media.return_value.get_iteminfo.assert_not_called()
+
+    @patch("web.ui.ProgressHelper")
+    @patch("web.ui.MediaServer")
+    @patch("web.ui.ThreadHelper")
+    def test_shelf_sync_is_permission_checked_single_flight_and_redacts_errors(self, threads, media, helper):
+        self.login()
+        self.user.pris = "订阅管理"
+        self.assertEqual(self.post("library/sync", {}).status_code, 403)
+        self.user.pris = "我的媒体库"
+        self.assertEqual(self.post("library/sync", {}, "bad").status_code, 403)
+        threads.assert_not_called()
+        progress = {"enable": False, "value": 54, "text": "secret/path"}
+        helper.return_value.get_process.return_value = progress
+        media.return_value.get_mediasync_status.return_value = {}
+        response = self.client.get("/api/web/library/sync")
+        self.assertNotIn("secret", response.text)
+        self.assertEqual(response.json["state"], "failed")
+        self.assertEqual(self.post("library/sync", {}).status_code, 202)
+        worker, args = threads.return_value.start_thread.call_args.args
+        try:
+            self.assertEqual(self.post("library/sync", {}).status_code, 202)
+            threads.return_value.start_thread.assert_called_once()
+            progress["enable"] = True
+            self.assertEqual(self.client.get("/api/web/library/sync").json["percent"], 54)
+        finally:
+            worker(*args)
+        media.return_value.sync_mediaserver.assert_called_once_with(include_specs=True)
+
     @patch("web.ui.WebAction.get_movie_rss_list")
     @patch("web.ui.WebAction.get_tv_rss_list")
     def test_following_uses_distinct_keys_and_omits_download_configuration(self, tv, movie):
@@ -360,6 +413,157 @@ class WebUiTest(TestCase):
         response = self.client.get("/api/web/suggestions?q=Arrival&source=tmdb")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["result"][0]["title"], "Arrival")
+
+    @patch("web.ui.WebAction.get_download_progress")
+    @patch("web.backend.film_search.DbHelper")
+    def test_film_tasks_match_exact_identity_without_leaking_search_records(self, helper, read):
+        self.login()
+        helper.return_value.get_download_media_identities.return_value = [
+            SimpleNamespace(DOWNLOAD_ID="abc", TORRENT_NAME="release", TYPE="MOV", TMDBID="7",
+                            RESPIX="2160p", SEARCH_ID="private"),
+            SimpleNamespace(DOWNLOAD_ID="", TORRENT_NAME="Show.S01E09", TYPE="ANI", TMDBID="7",
+                            RESPIX="1080p", SEARCH_ID="private"),
+        ]
+        delta = [
+            {"id": "abc", "name": "renamed", "progress": 36, "state": "Downloading"},
+            {"id": "def", "name": "Show.S01E09", "progress": 62, "state": "Stoped"},
+            {"id": "other", "name": "release", "state": "Downloading"},
+        ]
+        read.return_value = dict(code=0, cursor="new", reset=False, changed=delta, removed=[])
+        response = self.client.get("/api/web/downloads?media=1&cursor=old")
+        movie, show, unrelated = response.json["changed"]
+        self.assertEqual((movie["film_key"], movie["target"], movie["progress"]), ("MOV:7", "4K", 36))
+        self.assertEqual((show["film_key"], show["target"], show["state"]), ("TV:7", "E09", "Stoped"))
+        self.assertNotIn("film_key", unrelated)
+        self.assertNotIn("film_key", delta[0])
+        self.assertNotIn("private", response.text)
+
+    @patch("web.ui.WebAction.get_download_progress")
+    @patch("web.backend.film_search.DbHelper")
+    def test_search_only_links_unambiguous_automatic_downloads(self, helper, read):
+        self.login()
+        helper.return_value.get_download_media_identities.return_value = []
+        helper.return_value.search_task_history.return_value = [
+            ("Auto.S02E04", "电视剧", "9"), ("Same", "电视剧", "7"), ("Same", "电影", "7"),
+        ]
+        delta = [{"id": str(i), "name": name} for i, name in enumerate(["Auto.S02E04", "Same", "Other"])]
+        read.return_value = dict(code=0, cursor="abc", reset=True, changed=delta, removed=[])
+        auto, ambiguous, other = self.client.get("/api/web/downloads?media=1").json["changed"]
+        self.assertEqual((auto["film_key"], auto["season"], auto["target"]), ("TV:9", 2, "E04"))
+        self.assertNotIn("film_key", ambiguous)
+        self.assertNotIn("film_key", other)
+
+    @patch("web.backend.film_search.WebUtils.search_media_infos")
+    @patch("web.backend.film_search.MediaServer")
+    @patch("web.backend.film_search.DbHelper")
+    def test_full_search_does_not_require_or_reveal_other_permissions(self, helper, server, search):
+        self.login()
+        self.user.pris = "资源搜索"
+        for params in ["source=other&q=test", "q=test&source=tmdb&page=0", "source=tmdb", "q=" + "a"*121 + "&source=tmdb"]:
+            self.assertEqual(self.client.get("/api/web/films?" + params).status_code, 400)
+        search.assert_not_called()
+        search.return_value = [self.film(i) for i in range(1, 21)]
+        response = self.client.get("/api/web/films?q=Film&source=tmdb&page=2")
+        search.assert_called_once_with(keyword="Film", source="tmdb", page=2)
+        self.assertTrue(response.json["more"])
+        self.assertEqual(len(response.json["items"]), 20)
+        item = response.json["items"][0]
+        self.assertNotIn("local", item)
+        self.assertNotIn("subscriptions", item)
+        self.assertEqual(self.client.get("/api/web/films/version/3").status_code, 403)
+        self.assertEqual(self.post("films/subscription", {}).status_code, 403)
+        self.assertEqual(self.client.get("/api/web/downloads?media=1").status_code, 403)
+        server.assert_not_called()
+        helper.assert_not_called()
+
+    @staticmethod
+    def film(mid, kind=MediaType.MOVIE):
+        item = SimpleNamespace(title="Film", original_title="Original", type=kind, begin_season=None,
+                               backdrop_path="backdrop", tmdb_info={"genre_ids": [878]})
+        item.to_dict = lambda: {"id": mid, "title": "Film", "year": 2015, "image": "poster"}
+        return item
+
+    @patch("web.backend.film_search.WebUtils.search_media_infos")
+    @patch("web.backend.film_search.MediaDb")
+    @patch("web.backend.film_search.MediaServer")
+    @patch("web.backend.film_search.DbHelper")
+    def test_full_search_keeps_title_and_type_alongside_library_and_series_status(self, helper, server, db, search):
+        self.login()
+        server.return_value.get_type.return_value.value = "Jellyfin"
+        server.return_value.get_web_item_url.return_value = "https://example.com/item"
+        def row(kind, mid, path):
+            return SimpleNamespace(ID=1, ITEM_ID="abc", ITEM_TYPE=kind, TITLE="Film", ORGIN_TITLE="Original",
+                                   YEAR="2015", TMDBID=mid, PATH=path)
+        db.return_value.search_candidates.return_value = [
+            row("Movie", "7", "/private/4K/Movie.1080p.mkv"), row("Series", "7", "/private/TV"),
+            row("Movie", "9", "/private/4K/Movie.mkv"),
+        ]
+        helper.return_value.search_subscriptions.side_effect = lambda kind, ids: [
+            SimpleNamespace(ID=1, TMDBID="7", SEASON="S01", TOTAL=10, LACK=2)
+        ] if kind == "TV" else []
+        helper.return_value.get_rss_tv_episodes.return_value = [10, 9]
+        search.return_value = [self.film(7), self.film(7, MediaType.TV), self.film(7),
+                               self.film(8), self.film(9), self.film(9, MediaType.TV)]
+        response = self.client.get("/api/web/films?q=Film&source=tmdb")
+        self.assertNotIn("private", response.text)
+        movie, show, other, unknown, absent = response.json["items"]
+        self.assertEqual((movie["key"], movie["year"], movie["title"]), ("MOV:7", "2015", "Film"))
+        self.assertEqual((movie["resolution"], movie["subscriptions"]), ("1080p", []))
+        self.assertEqual(movie["genres"], ["科幻"])
+        self.assertTrue(show["local"])
+        self.assertEqual(show["key"], "TV:7")
+        self.assertEqual(show["subscriptions"][0]["missing"], [9, 10])
+        self.assertFalse(other["local"])
+        self.assertTrue(unknown["local"])
+        self.assertEqual(unknown["resolution"], "")
+        self.assertFalse(absent["local"])
+        db.return_value.search_candidates.assert_called_once()
+        search.return_value = [self.film("DB:7")]
+        response = self.client.get("/api/web/films?q=Film&source=douban")
+        self.assertEqual(response.json["items"][0]["key"], "MOV:DB:7")
+        self.assertNotIn("local", response.json["items"][0])
+        self.assertNotIn("subscriptions", response.json["items"][0])
+
+    @patch("web.ui.MediaDb")
+    @patch("web.ui.MediaServer")
+    def test_search_version_limits_metadata_to_synced_movie_on_active_server(self, server, db):
+        self.login()
+        server.return_value.get_type.return_value.value = "Jellyfin"
+        record = SimpleNamespace(ITEM_TYPE="Movie", ITEM_ID="abc", SERVER="Emby")
+        db.return_value.get_synced_item.return_value = record
+        self.assertEqual(self.client.get("/api/web/films/version/1").status_code, 404)
+        server.return_value.get_iteminfo.assert_not_called()
+        record.SERVER = "Jellyfin"
+        server.return_value.get_iteminfo.return_value = {
+            "MediaSources": [{"Path": "/private", "Size": 2**30,
+                              "MediaStreams": [{"Type": "Video", "Width": 1920, "Height": 804, "Codec": "hevc"}]}],
+            "UserData": {"Played": True},
+        }
+        self.assertEqual(self.client.get("/api/web/films/version/1").json,
+                         {"resolution": "1080p", "codec": "HEVC", "size": "1.0 GB"})
+        server.return_value.get_iteminfo.return_value["MediaSources"][0]["Size"] = 8 * 1024**2
+        self.assertEqual(self.client.get("/api/web/films/version/1").json["size"], "8 MB")
+
+    @patch("web.ui.Subscribe")
+    @patch("web.ui.DbHelper")
+    def test_search_subscription_checks_csrf_and_revalidates_the_exact_season(self, helper, service):
+        self.login()
+        path = "films/subscription"
+        body = dict(operation="add", title="Film", type="TV", id="7", season=1)
+        self.assertEqual(self.post(path, body, csrf="old").status_code, 403)
+        self.assertEqual(self.post(path, {**body, "season": True}).status_code, 400)
+        self.assertEqual(self.post(path, {**body, "id": "DB:7"}).status_code, 400)
+        service.assert_not_called()
+        service.return_value.add_rss_subscribe.return_value = (0, "", None)
+        self.assertEqual(self.post(path, body).status_code, 201)
+        service.return_value.add_rss_subscribe.assert_called_once_with(
+            mtype=MediaType.TV, name="Film", year=None, mediaid="7", season=1)
+        helper.return_value.search_subscriptions.return_value = [SimpleNamespace(ID=8, SEASON="S02")]
+        remove = {**body, "operation": "remove", "subscription": 8, "season": "S01"}
+        self.assertEqual(self.post(path, remove).status_code, 409)
+        helper.return_value.delete_rss_tv.assert_not_called()
+        self.assertEqual(self.post(path, {**remove, "season": "S02"}).status_code, 200)
+        helper.return_value.delete_rss_tv.assert_called_once_with(rssid=8)
 
     @patch("web.ui.WebAction.get_download_progress")
     def test_queue_preserves_cursor_and_only_returns_display_data(self, read):
@@ -390,6 +594,132 @@ class WebUiTest(TestCase):
         self.assertEqual(self.post("downloads/control", payload).status_code, 202)
         downloader.return_value.stop_torrents.assert_called_once_with(ids="abc123")
         downloader.return_value.start_torrents.assert_not_called()
+
+    @patch("web.backend.film_detail.Media")
+    def test_film_catalog_exposes_display_data_and_checks_identity(self, media):
+        self.login()
+        self.user.pris = "资源搜索"
+        details = media.return_value.get_tmdb_info
+        details.return_value = AsObj(**{
+            "id": 21, "name": "Series", "episode_run_time": [40], "genres": [{"name": "科幻"}],
+            "seasons": [{"season_number": 0}, {"season_number": 1, "episode_count": 10}],
+            "last_episode_to_air": {"season_number": 1, "episode_number": 8},
+            "created_by": [{"name": "Creator"}], "credits": {"cast": [{"name": "Actor"}]},
+            "recommendations": {"results": [{"id": 21, "name": "Series"}, {"id": 12, "name": "Related"}]},
+            "other": "not-for-display",
+        })
+        response = self.client.get("/api/web/films/TV/21/info")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("not-for-display", response.text)
+        self.assertEqual(response.json["seasons"], [{"number": 1, "total": 10, "date": None}])
+        self.assertEqual(response.json["last_aired"], {"season": 1, "episode": 8})
+        self.assertEqual(response.json["related"][0]["key"], "TV:12")
+        self.assertEqual(response.json["directors"], ["Creator"])
+        self.assertEqual(response.json["cast"], ["Actor"])
+        self.assertEqual(self.client.get("/api/web/films/TV/12/info").status_code, 503)
+        self.assertEqual(self.client.get("/api/web/films/TV/DB:0/info").status_code, 400)
+
+    @patch("web.backend.film_detail.MediaDb")
+    @patch("web.backend.film_detail.MediaServer")
+    def test_movie_files_filter_paths_stream_urls_and_playback_history(self, server, db):
+        self.login()
+        path = "/api/web/films/MOV/1/library"
+        self.user.pris = "资源搜索"
+        self.assertEqual(self.client.get(path).status_code, 403)
+        server.assert_not_called()
+        self.user.pris = "我的媒体库"
+        db.return_value.film_rows.return_value = [SimpleNamespace(ITEM_ID="abc", PATH="/private/old.mkv")]
+        ms = server.return_value
+        ms.get_type.return_value.value = "Jellyfin"
+        ms.get_web_item_url.return_value = "https://example.test/abc"
+        ms.get_iteminfo.return_value = {
+            "UserData": {"Played": True}, "MediaSources": [
+                {"Path": "/private/Film.mkv", "MediaStreams": [
+                    {"Type": "Video", "Codec": "hevc", "Width": 3840, "VideoRangeType": "HDR10"},
+                    {"Type": "Audio", "DisplayTitle": "Japanese"},
+                    {"Type": "Subtitle", "DisplayTitle": "简中", "Path": "/private/a.srt", "IsExternal": True},
+                ]},
+                {"Path": "https://example.test/movie?token=secret", "DirectStreamUrl": "secret"},
+            ],
+        }
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        for token in ("private", "secret", "Played", "UserData"):
+            self.assertNotIn(token, response.text)
+        first, second = response.json["versions"]
+        self.assertEqual((first["file"], first["resolution"], first["range"]), ("Film.mkv", "4K", "HDR10"))
+        self.assertEqual(first["audio"], ["Japanese"])
+        self.assertEqual(first["subtitles"], [{"label": "简中", "external": True}])
+        self.assertEqual(second["file"], "")
+        self.assertIsNone(second["subtitles"])
+        self.user.pris = "媒体整理,我的媒体库"
+        self.assertEqual(self.client.get(path).json["versions"][0]["folder"], "/private")
+        ms.get_iteminfo.side_effect = TimeoutError()
+        offline = self.client.get(path).json
+        self.assertFalse(offline["complete"])
+        self.assertEqual(offline["versions"][0]["file"], "old.mkv")
+
+    @patch("web.backend.film_detail.MediaDb")
+    @patch("web.backend.film_detail.MediaServer")
+    def test_series_uses_actual_episode_range_and_never_confirms_incomplete_lists(self, server, db):
+        self.login()
+        path = "/api/web/films/TV/23/library?season="
+        self.assertEqual(self.client.get(path + "0").status_code, 400)
+        self.assertEqual(self.client.get("/api/web/films/TV/local/library").status_code, 400)
+        db.return_value.film_rows.return_value = [SimpleNamespace(ITEM_ID="xyz")]
+        ms = server.return_value
+        ms.get_type.return_value.value = "Emby"
+        ms.get_web_item_url.side_effect = lambda i: "https://example.test/" + i
+        read = ms.server.film_episodes
+        read.return_value = {"Items": [
+            {"Id": "one", "ParentIndexNumber": 2, "IndexNumber": 1, "IndexNumberEnd": 2, "Path": "/tv/A.mkv"},
+            {"Id": "skip", "IndexNumber": 3, "IsMissing": True},
+            {"Id": "skip", "IndexNumber": 4, "LocationType": "Virtual"},
+        ]}
+        result = self.client.get(path + "2").json
+        read.assert_called_once_with("xyz", 2)
+        self.assertTrue(result["complete"])
+        self.assertEqual(set(result["episodes"]), {"1", "2"})
+        self.assertEqual(result["episodes"]["2"][0]["url"], "https://example.test/one")
+        for payload in ({"Items": [], "TotalRecordCount": 10}, {"Items": [{"IndexNumber": None}]},
+                        {"Items": [{"ParentIndexNumber": 3, "IndexNumber": 1}]}, {}):
+            read.return_value = payload
+            self.assertFalse(self.client.get(path + "2").json["complete"])
+        read.side_effect = TimeoutError()
+        self.assertFalse(self.client.get(path + "2").json["complete"])
+
+    @patch("web.backend.film_search.DbHelper")
+    def test_details_omit_private_subscription_rules_and_require_permission(self, helper):
+        self.login()
+        path = "/api/web/films/TV/2/subscriptions"
+        self.user.pris = "我的媒体库"
+        self.assertEqual(self.client.get(path).status_code, 403)
+        helper.assert_not_called()
+        self.user.pris = "订阅管理"
+        db = helper.return_value
+        db.search_subscriptions.return_value = [
+            SimpleNamespace(ID=9, TMDBID="2", SEASON="S02", STATE="R", FILTER_PIX="1080p",
+                            OVER_EDITION=1, TOTAL=10, LACK=2, SAVE_PATH="/private")
+        ]
+        db.get_rss_tv_episodes.return_value = [10, 9]
+        item = self.client.get(path).json["items"][0]
+        self.assertEqual(item, dict(id=9, season="S02", total=10, lack=2, missing=[9, 10],
+                                    state="R", resolution="1080p", upgrade=True))
+
+    @patch("web.ui.WebAction")
+    def test_explicit_episode_is_preserved_by_resource_search_parser(self, action):
+        self.login()
+        body = dict(title="苍穹浩瀚 第一季", id="2", type="TV", season=2, episode=10)
+        start = action.return_value.action
+        start.return_value = dict(code=0, search_id="mock")
+        for override in ({"type": "MOV"}, {"season": None}, {"season": True}, {"episode": 0},
+                         {"episode": "10"}, {"episode": 10000}):
+            self.assertEqual(self.post("searches", {**body, **override}).status_code, 400)
+        start.assert_not_called()
+        self.assertEqual(self.post("searches", body).json["search_id"], "mock")
+        params = start.call_args.args[1]
+        self.assertEqual(params["tmdbid"], "2")
+        self.assertEqual(StringUtils.get_keyword_from_string(params["search_word"])[1:4], ("苍穹浩瀚", 2, 10))
 
     @patch("web.main.WebAction")
     def test_only_focuses_a_record_present_in_the_current_list(self, action):

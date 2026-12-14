@@ -41,8 +41,17 @@ class WebUtils:
 
     @staticmethod
     def build_media_search_suggestions(medias, keyword, source=None, limit=8):
+        try:
+            result_limit = max(1, min(int(limit or 8), 10))
+        except (TypeError, ValueError):
+            result_limit = 8
+        ranked = WebUtils.rank_media_search(medias, keyword, source)
+        return [item for item, _ in ranked[:result_limit]]
+
+    @staticmethod
+    def rank_media_search(medias, keyword, source=None):
         """
-        将媒体搜索结果整理为顶部搜索栏使用的轻量建议。
+        搜索结果和快捷建议使用相同的排序，保留原始媒体对象供完整列表补充资料。
 
         标题相关性优先；同一相关性层级内，TMDB 结果按热度、评分人数和评分排序。
         豆瓣结果缺少可比的热度字段，因此会自然保留提供方顺序作为最终兜底。
@@ -83,7 +92,8 @@ class WebUtils:
                 "overview": media_dict.get("overview") or "",
                 "source": str(source or "").lower(),
                 "_match_rank": WebUtils.__search_match_rank(keyword, media),
-                "_provider_rank": provider_rank
+                "_provider_rank": provider_rank,
+                "_media": media,
             }
             suggestions.append(suggestion)
 
@@ -94,14 +104,13 @@ class WebUtils:
             -item["vote"],
             item["_provider_rank"]
         ))
+        ranked = []
         for suggestion in suggestions:
             suggestion.pop("_match_rank", None)
-            suggestion.pop("_provider_rank", None)
-        try:
-            result_limit = max(1, min(int(limit or 8), 10))
-        except (TypeError, ValueError):
-            result_limit = 8
-        return suggestions[:result_limit]
+            suggestion.pop("_provider_rank")
+            media = suggestion.pop("_media")
+            ranked.append((suggestion, media))
+        return ranked
 
     @staticmethod
     def get_location(ip):

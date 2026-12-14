@@ -152,6 +152,51 @@ class AccountIsolation(TestCase):
             self.assertEqual(self.post(self.viewer, "resource-titles", **body).status_code, 503)
         self.assertFalse(self.db.resource_titles(self.b.account_key))
 
+    def test_resource_score_preferences_are_private_and_independent(self):
+        path = "/api/web/resource-preferences"
+        defaults = {"weight": 15, "profile": None}
+        settings = dict(device="Apple TV", player="Infuse", dv=True, truehd=True, dtsx=False)
+        self.assertEqual(self.viewer.get(path).json, defaults)
+        self.assertEqual(self.post(self.viewer, "resource-preferences", profile=settings).json,
+                         dict(defaults, profile=settings))
+        other = self.client(self.b)
+        response = self.post(other, "resource-preferences", weight=20)
+        self.assertEqual(response.json, {"weight": 20, "profile": settings})
+        self.assertEqual(self.viewer.get(path).json, response.json)
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(self.admin.get(path).json, defaults)
+        self.assertTrue(self.db.delete_user("viewer"))
+        self.assertEqual(self.db.resource_preferences(self.b.account_key), defaults)
+        self.add_user("viewer")
+        self.assertEqual(self.client(User().get_user("viewer")).get(path).json, defaults)
+
+    def test_resource_preferences_check_csrf_and_values(self):
+        path = "/api/web/resource-preferences"
+        self.assertEqual(App.test_client().get(path).status_code, 401)
+        self.assertEqual(self.viewer.post(path, json={"weight": 20}).status_code, 403)
+        settings = dict(device="Apple TV", player="Infuse", dv=True, truehd=True, dtsx=False)
+        for invalid in ({}, {"weight": 25}, {"weight": 5.0}, {"profile": []}, {"profile": {}},
+                        {"weight": 10, "account": "someone"}, {"profile": dict(settings, dv=1)},
+                        {"profile": dict(settings, player="unknown")}, {"profile": dict(settings, url="x")}):
+            self.assertEqual(self.post(self.viewer, "resource-preferences", **invalid).status_code, 400)
+        with patch.object(DbHelper, "set_resource_preferences", return_value=False):
+            self.assertEqual(self.post(self.viewer, "resource-preferences", weight=10).status_code, 503)
+        self.assertEqual(self.post(self.viewer, "resource-preferences", weight=5).json,
+                         {"weight": 5, "profile": None})
+
+    def test_resource_comparison_uses_row_identity_for_shared_titles(self):
+        for name, kind, mid, episode in (("film", "MOV", "18", ""), ("show", "TV", "18", "S02 E06"),
+                                         ("remake", "MOV", "36", "")):
+            self.sessions.add(SEARCHRESULTINFO(OWNER_KEY=self.b.account_key, SEARCH_ID="versions",
+                                               TITLE="Example", TYPE=kind, ES_STRING=episode,
+                                               TORRENT_NAME=name, TMDBID=mid, YEAR="2026"))
+        self.sessions.commit()
+        with patch("web.action.MediaServer") as media:
+            items = self.viewer.get("/api/web/searches/versions").json["items"]
+        media.assert_not_called()
+        self.assertEqual({r["torrent_name"]: (r["kind"], r["tmdbid"], r["episode"]) for r in items},
+                         {"film": ("MOV", "18", ""), "remake": ("MOV", "36", ""), "show": ("TV", "18", "S02 E06")})
+
     def test_resource_rows_keep_full_name_and_hide_download_credentials(self):
         key = "title-test"
         owner = self.b.account_key
@@ -176,6 +221,9 @@ class AccountIsolation(TestCase):
         rows = {row["torrent_name"]: row for row in result.json["items"]}
         self.assertEqual(rows[name]["spec_title"], '2160p WEB-DL "Test"<group>')
         self.assertEqual(rows[name]["episode"], "S01 E03")
+        self.assertEqual((rows[name]["kind"], rows[name]["tmdbid"], rows[name]["restype"]),
+                         ("TV", "456", "WEB-DL"))
+        self.assertEqual(rows["No.Metadata"]["tmdbid"], "")
         self.assertEqual(rows["No.Metadata"]["spec_title"], "No.Metadata")
         self.assertEqual(self.anonymous.get("/api/web/searches/" + key).json["items"], [])
         with patch("web.main.Indexer"):

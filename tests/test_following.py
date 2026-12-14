@@ -1,0 +1,226 @@
+"""Exercise the following board with disposable SQLite and no external calls."""
+import json
+import re
+import sqlite3
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import scoped_session, sessionmaker, Session
+
+from app.db.models import Base, RSSMOVIES, RSSTVS, RSSTVEPISODES, RSSHISTORY
+from app.helper.db_helper import DbHelper
+from app.media.tmdbv3api.as_obj import AsObj
+from app.rss import Rss
+from app.subscribe import Subscribe
+from app.subscription_filter_schema import ensure_subscription_filter_schema
+from app.utils.types import MediaType
+from web.backend import following
+from web.backend.user import User
+from web.main import App
+
+
+class FollowingTest(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.engine = create_engine("sqlite:///" + str(self.path / "sample.db"))
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(self.engine)
+        sessions = scoped_session(sessionmaker(bind=self.engine, expire_on_commit=False))
+        self.addCleanup(sessions.remove)
+        self.replace("app.db.main_db._Session", sessions)
+        self.replace("web.backend.following._Engine", self.engine)
+        self.replace("web.backend.following.Sites").return_value.get_site_names.return_value = ["A", "url?api=secret"]
+        self.replace("web.backend.following.Indexer").return_value.get_indexer_names.return_value = ["B"]
+        self.client = App.test_client()
+        self.users = self.replace("web.main.User").return_value
+        self.login("订阅管理,资源搜索")
+        with Session(self.engine) as db, db.begin():
+            db.add(RSSTVS(NAME="Test", ID=1, YEAR="2024", TMDBID="11", SEASON="S02", TOTAL=4,
+                          STATE="R", SAVE_PATH="/secret", ACTIVITY_OWNER="secret-owner", FILTER_AUDIO='["DTS"]',
+                          KEYWORD="secret alias", NOTE='{"poster":"https://image.tmdb.org/t/p/w500/test.jpg"}',
+                          FILTER_TEAM="Studio", DOWNLOAD_SETTING=77, FILTER_RULE=23))
+            db.add(RSSMOVIES(NAME="Film", ID=1, TMDBID="11", STATE="D", IMAGE="https://host.invalid/secret"))
+            db.add(RSSTVEPISODES(RSSID="1", EPISODES="[1,3]"))
+            db.add(RSSHISTORY(TYPE="TV", TMDBID="11", SEASON="S01", NAME="Test", DESC="secret",
+                              FINISH_TIME="2024-01-10 17:30:00"))
+        self.rules = {"quality": "4k", "source": ["WEB", "REMUX"], "rss": ["A"], "search": ["B"], "word": "HDR.+"}
+        self.helper = DbHelper()
+
+    def replace(self, name, *args):
+        item = patch(name, *args)
+        self.addCleanup(item.stop)
+        return item.start()
+
+    def login(self, permissions):
+        user = User({"id": 17, "name": "user", "account_key": "example", "pris": permissions})
+        self.users.get.return_value = self.users.get_user.return_value = user
+        with self.client.session_transaction() as session:
+            session.update(_user_id=user.id, account_key=user.account_key, _ui_csrf="test")
+
+    def change(self, operation, item=None, csrf="test", **kwargs):
+        body = {"operation": operation, **kwargs}
+        if item:
+            body.update({k: item[k] for k in ("rid", "type", "revision")})
+        return self.client.post("/api/web/following/change", json=body, headers={"X-UI-CSRF": csrf})
+
+    def items(self):
+        return following.board()["items"]
+
+    def test_board_scope_and_csrf(self):
+        result = self.client.get("/api/web/following/board")
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn("secret", result.text)
+        self.assertEqual(result.json["history"][0]["season"], 1)
+        self.assertEqual(result.json["items"][0]["season"], 2)
+        self.assertEqual(self.client.get("/api/web/following/options").json["rss"], ["A"])
+        self.assertEqual(self.change("pause", self.items()[0], csrf="bad").status_code, 403)
+        self.login("资源搜索")
+        for path in ["board", "options", "schedule/TV/11/2"]:
+            self.assertEqual(self.client.get("/api/web/following/" + path).status_code, 403)
+        self.assertEqual(self.change("cancel", self.items()[0]).status_code, 403)
+        self.login("订阅管理")
+        self.assertEqual(self.change("add").status_code, 403)
+
+    def test_season_is_confirmed_and_invalid_dates_stay_unknown(self):
+        media = self.replace("web.backend.following.Media").return_value
+        media.get_tmdb_tv_season_detail.return_value = AsObj(season_number=2, episodes=[
+            {"episode_number": 3, "season_number": 2, "name": "Third", "air_date": "2026-02-29"},
+            {"episode_number": 1, "season_number": 2, "name": "First", "air_date": "2026-01-01"},
+            {"episode_number": 4, "season_number": 1, "name": "Wrong", "air_date": "2026-01-01"},
+        ])
+        url = "/api/web/following/schedule/TV/11/"
+        self.assertEqual(self.client.get(url + "0").status_code, 400)
+        self.assertEqual(self.client.get(url + "2").json["episodes"], [
+            {"n": 1, "name": "First", "date": "2026-01-01"}, {"n": 3, "name": "Third", "date": ""}])
+        self.assertEqual(self.client.get(url + "3").status_code, 503)
+        with patch("web.backend.following.WebAction") as action:
+            action.return_value.action.return_value = {"start": "2026-05-23", "release_type": "数字发行"}
+            self.assertEqual(following.schedule("MOV", "11", 0)["episodes"][0]["date"], "2026-05-23")
+
+    def test_edit_is_scoped_and_conflicts_do_not_overwrite(self):
+        tv, movie = self.items()
+        self.assertEqual(self.change("edit", tv, rules=self.rules).status_code, 200)
+        self.assertEqual(self.change("cancel", tv).status_code, 409)
+        self.assertEqual(self.change("pause", {**tv, "type": "MOV"}).status_code, 409)
+        self.assertEqual(self.items()[0]["rules"], self.rules)
+        self.assertEqual(self.items()[1], movie)
+        with Session(self.engine) as db:
+            row = db.get(RSSTVS, 1)
+            self.assertEqual((row.FILTER_AUDIO, row.FILTER_TEAM, row.KEYWORD), ('["DTS"]', "Studio", "secret alias"))
+            self.assertEqual((row.ACTIVITY_OWNER, row.SAVE_PATH, row.DOWNLOAD_SETTING, row.FILTER_RULE),
+                             ("secret-owner", "/secret", 77, 23))
+        self.assertEqual(following.board()["history"][0]["action"], "edit")
+        self.assertEqual(self.change("cancel", self.items()[0]).status_code, 200)
+        self.assertEqual(self.items(), [movie])
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(RSSTVEPISODES).count(), 0)
+
+    def test_pause_protects_against_scheduler_and_rss_snapshot(self):
+        sub = object.__new__(Subscribe)
+        sub.dbhelper = self.helper
+        sub.sites = sub.indexer = Mock()
+        sub.sites.get_site_names.return_value = sub.indexer.get_indexer_names.return_value = []
+        tv, movie = self.items()
+        target = SimpleNamespace(type=MediaType.TV, rssid=1, _rss_revision=tv["revision"])
+        self.assertEqual(sub.current_rss_matches([target]), [target])
+        for item in [movie, tv]:
+            self.assertEqual(self.change("pause", item).status_code, 200)
+        self.assertEqual(sub.current_rss_matches([target]), [])
+        self.assertFalse(self.helper.claim_rss_search("TV", 1, tv["revision"]))
+        self.assertTrue(self.helper.update_rss_tv_state(rssid=1, state="R"))
+        self.assertTrue(self.helper.update_rss_movie_state(rssid=1, state="R"))
+        sub.searcher = Mock()
+        sub.subscribe_search_tv(rssid=1)
+        sub.subscribe_search_movie(rssid=1)
+        sub.searcher.search_one_media.assert_not_called()
+        for paused in self.items():
+            self.assertEqual(paused["state"], "P")
+            self.assertEqual(self.change("resume", paused).status_code, 200)
+        self.assertEqual([s["state"] for s in self.items()], ["R", "D"])
+        self.assertTrue(self.helper.claim_rss_search("TV", 1, tv["revision"]))
+        self.assertFalse(self.helper.claim_rss_search("TV", 1, tv["revision"]))
+        self.assertEqual(self.change("pause", self.items()[0]).status_code, 409)
+        self.assertEqual(following.board()["history"][0]["action"], "search")
+        self.assertTrue(self.helper.update_rss_tv_state(rssid=1, state="R"))
+        self.assertEqual(following.board()["history"][0]["action"], "watching")
+
+    def test_invalid_rule_and_legacy_record(self):
+        tv = self.items()[0]
+        for bad in [{"search":["A"]}, {"quality":"RAW"}, {"source":["fake"]}, {"word":"x"*41}, {"rss":"A"}]:
+            self.assertEqual(self.change("edit", tv, rules={**self.rules, **bad}).status_code, 400)
+        with Session(self.engine) as db, db.begin():
+            db.get(RSSTVS, 1).DESC = json.dumps({"rss_sites": ["A"], "save_path": "/secret"})
+        legacy = self.items()[0]
+        self.assertIsNone(legacy["rules"])
+        self.assertEqual(self.change("edit", legacy, rules=self.rules).status_code, 400)
+        self.assertEqual(self.change("pause", legacy).status_code, 200)
+
+    def test_add_uses_explicit_season_and_literal_title_filter(self):
+        service = object.__new__(Subscribe)
+        service.media = Mock()
+        service.media.get_tmdb_season_episodes_num.return_value = 8
+        service.dbhelper = self.helper
+        self.replace("web.backend.following.Subscribe").return_value = service
+        film = SimpleNamespace(type=MediaType.TV, tmdb_id="11", title="Test", tmdb_info={"name":"Test"},
+                               year="2024", overview="", get_message_image=lambda:"", get_poster_image=lambda:"",
+                               get_season_string=lambda:"S03", release_date="", vote_average=0)
+        self.replace("app.subscribe.WebUtils.get_mediainfo_from_id").return_value = film
+        body = dict(type="TV", title="Test", tmdbid="11", season=3, rules=self.rules)
+        self.assertEqual(self.change("add", **{**body, "season": True}).status_code, 400)
+        self.assertEqual(self.change("add", **body).status_code, 201)
+        self.assertEqual(self.change("add", **body).status_code, 409)
+        self.assertEqual(self.items()[0]["season"], 3)
+        self.assertEqual(self.items()[0]["rules"], self.rules)
+        self.assertEqual(following.board()["history"][0]["action"], "added")
+
+    def test_completion_does_not_collide_on_reused_rss_ids(self):
+        for kind, season in [("MOV", None), ("TV", "S01"), ("TV", "S02"), ("TV", "S02")]:
+            self.helper.insert_rss_history(10, kind, "Sample", "2026", "9", "", "", season=season)
+        completed = [r for r in following.board()["history"] if r["tmdbid"] == "9"]
+        self.assertCountEqual([(r["type"], r["season"]) for r in completed],
+                              [("MOV", 0), ("TV", 1), ("TV", 2)])
+
+    def test_title_constraint_is_literal_for_both_search_and_rss(self):
+        movie = self.items()[1]
+        self.assertEqual(self.change("edit", movie, rules=self.rules).status_code, 200)
+        service = object.__new__(Subscribe)
+        service.dbhelper = self.helper
+        service.sites = service.indexer = Mock()
+        service.sites.get_site_names.return_value = ["A"]
+        service.indexer.get_indexer_names.return_value = ["B"]
+        service.searcher = Mock()
+        service.searcher.search_one_media.return_value = (None, {}, 0, 0)
+        service.downloader = Mock()
+        service.downloader.check_exists_medias.return_value = (False, {}, None)
+        film = Mock(type=MediaType.MOVIE, site="A", tmdb_id="11")
+        with patch.object(service, "_Subscribe__get_media_info", return_value=film):
+            service.subscribe_search_movie(rssid=1)
+        filters = service.searcher.search_one_media.call_args.kwargs["filters"]
+        self.assertEqual(filters["site"], ["B"])
+        self.assertTrue(re.search(filters["include"], "Example.HDR.+.WEB"))
+        self.assertFalse(re.search(filters["include"], "Example.HDR10.WEB"))
+        poll = object.__new__(Rss)
+        poll.filter = Mock()
+        poll.filter.check_torrent_filter.return_value = (False, 0, "test")
+        poll.check_torrent_rss(film, service.get_subscribe_movies(state="R"), {}, None, None, False, None, None)
+        self.assertEqual(poll.filter.check_torrent_filter.call_args.kwargs["filter_args"]["include"],
+                         filters["include"])
+
+    def test_upgrade_is_repeatable(self):
+        db = self.path / "old.db"
+        with sqlite3.connect(db) as conn:
+            for table in ["RSS_MOVIES","RSS_TVS"]:
+                conn.execute(f"CREATE TABLE {table} (NAME TEXT)")
+                conn.execute(f"INSERT INTO {table} VALUES ('preserved')")
+        for _ in range(2):
+            ensure_subscription_filter_schema(db)
+        with sqlite3.connect(db) as conn:
+            for table in ["RSS_MOVIES","RSS_TVS"]:
+                self.assertEqual(conn.execute(f"SELECT NAME,FILTER_INCLUDE FROM {table}").fetchone(),
+                                 ("preserved", None))

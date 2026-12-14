@@ -1,0 +1,380 @@
+"""Isolated browser requests, real SQLite claims and hard links. Never call a real client."""
+import inspect
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from bencode import bencode
+from sqlalchemy import create_engine
+from sqlalchemy.orm import scoped_session, sessionmaker
+
+from app.activity import ActivityLog, Task
+from app.activity_monitor import monitor_activity
+from app.confirmed_download import finish_order, managed_path, ordinary_jobs
+from app.db.models import Base, DownloadOrder, SEARCHRESULTINFO
+from app.downloader import Downloader
+from app.downloader.client._base import _IDownloadClient
+from app.filetransfer import FileTransfer
+from app.utils.types import DownloaderType, MediaType, RmtMode, SyncType
+from web.backend.download_confirmation import Confirmation, ReviewError
+from web.backend.user import User
+from web.main import App
+
+
+class ConfirmationTest(TestCase):
+    def mock(self, target, **kwargs):
+        obj = patch(target, **kwargs)
+        self.addCleanup(obj.stop)
+        return obj.start()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.disk = self.root / 'downloads'
+        self.shelf = self.root / 'library'
+        self.disk.mkdir()
+        self.shelf.mkdir()
+        self.dest = self.shelf / "Example (2014)" / "Example (2014)"
+        self.engine = create_engine("sqlite:///" + str(self.root / "user.db"))
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(self.engine)
+        self.db = scoped_session(sessionmaker(bind=self.engine, expire_on_commit=False))
+        self.addCleanup(self.db.remove)
+        self.mock("app.db.main_db._Session", new=self.db)
+        self.mock("app.activity._Engine", new=self.engine)
+        self.store = ActivityLog(self.engine)
+        self.user = User({"id": 23, "name": "viewer", "account_key": "viewer",
+                          "pris": "资源搜索,下载管理,媒体整理,我的媒体库"})
+        self.mock("web.main.User").return_value.get.return_value = self.user
+        self.web = App.test_client()
+        with self.web.session_transaction() as s:
+            s["_user_id"], s["account_key"], s["_ui_csrf"] = 23, "viewer", "test"
+        self.digest = "a" * 40
+        self.row = SEARCHRESULTINFO(OWNER_KEY="viewer", SEARCH_ID="abc", TYPE="MOV", TITLE="Example",
+                                    YEAR="2014", TMDBID="2", TORRENT_NAME="Example.2014.2160p.BluRay.Test",
+                                    SITE="Site", SIZE="1.5G", ENCLOSURE="magnet:?xt=urn:btih:"+self.digest,
+                                    PAGEURL="https://example.invalid/private", SEEDERS=10)
+        self.db.add(self.row)
+        self.db.commit()
+        self.base = {"search": "abc", "id": self.row.ID}
+        self.mock("web.backend.download_confirmation.Config").return_value.get_config.return_value = {
+            "qbhost": "mock", "trhost": "mock"}
+        self.space = self.mock("web.backend.download_confirmation.disk_usage",
+                               return_value=SimpleNamespace(free=5*1024**3))
+        self.dl = object.__new__(inspect.getclosurevars(Downloader).nonlocals["cls"])
+        self.dl._default_client_type = DownloaderType.QB
+        self.dl._pt_monitor_only = False
+        self.dl._pt_rmt_mode = RmtMode.MOVE
+        self.dl._downloaddir = [{"save_path": str(self.disk)}]
+        self.dl._download_setting = {"-1": {"name": "默认", "is_paused": 0, "downloader": "Qbittorrent"},
+                                     "2": {"name": "备用", "is_paused": 1, "downloader": "Transmission"}}
+        self.dl.get_default_download_setting = Mock(return_value="-1")
+        self.dl.sites = Mock()
+        self.dl.sites.get_site_download_setting.return_value = None
+        self.dl.dbhelper = Mock()
+        self.dl.message = Mock()
+        self.dl.media = Mock()
+        self.dl.media.get_tmdb_info.return_value = {
+            "media_type": MediaType.MOVIE, "id": 2, "title": "Example", "release_date": "2014-01-01"}
+        self.client = Mock()
+        self.client.get_torrents.return_value = ([], False)
+        self.client.get_replace_path.side_effect = lambda x: x
+        self.client.add_torrent.return_value = True
+        self.dl.clients = {k.value: self.client for k in (DownloaderType.QB, DownloaderType.TR)}
+        self.dl.filetransfer = Mock()
+        self.dl.filetransfer.download_destination.return_value = str(self.shelf), str(self.dest)
+        self.dl.filetransfer.is_below_minimum_size.return_value = False
+        self.dl.filetransfer.check_ignore.side_effect = lambda files: (files, "")
+        self.dl.filetransfer.media = self.dl.media
+        self.mock("web.ui.Downloader", return_value=self.dl)
+
+    def post(self, operation, data, expected=200):
+        r = self.web.post("/api/web/downloads/confirm/"+operation, json=data, headers={"X-UI-CSRF": "test"})
+        self.assertEqual(r.status_code, expected, r.text[:200])
+        self.assertNotIn("magnet:", r.text)
+        self.assertNotIn("example.invalid", r.text)
+        self.assertNotIn(self.digest, r.text)
+        return r.json
+
+    def preview(self, **extra):
+        return self.post("preview", {**self.base, **extra})
+
+    def submit(self, p, expected=200, **extra):
+        options = {key:p[key] for key in ("setting","disk","method","rename","ticket")}
+        return self.post("submit", {**self.base, **options, **extra}, expected)
+
+    def test_mobile_review_uses_only_its_own_account_and_ticket(self):
+        self.mock("web.security.token_user", side_effect=lambda token: self.user if token in ("one", "two") else None)
+        self.mock("web.security.is_api_key_authorized", side_effect=lambda token: token == "shared")
+        mobile = App.test_client()
+        prefix = "/api/v1/mobile/companion/downloads/confirm/"
+
+        def send(op, payload, token="one"):
+            return mobile.post(prefix + op, json=payload, headers={"Authorization": token})
+
+        self.assertEqual(send("preview", self.base, "shared").status_code, 401)
+        self.assertEqual(send("preview", dict(self.base, search="other")).status_code, 404)
+        self.assertEqual(send("preview", dict(self.base, path="/tmp")).status_code, 400)
+        p = send("preview", self.base).json
+        payload = dict(self.base, **{k: p[k] for k in ("ticket", "disk", "setting", "method", "rename")})
+        self.assertEqual(send("submit", payload, "two").status_code, 409)
+        self.post("submit", payload, 409)
+        self.client.add_torrent.assert_not_called()
+        task = send("submit", payload).json["task"]
+        self.assertEqual(send("submit", payload).json["task"]["id"], task["id"])
+        self.client.add_torrent.assert_called_once()
+        self.assertEqual(send("status", {"reference": p["reference"]}).json["task"]["id"], task["id"])
+        self.user.pris = "资源搜索"
+        self.assertEqual(send("preview", self.base).status_code, 403)
+
+    def test_mobile_review_uses_web_preferences_and_scoped_results(self):
+        self.mock("web.security.token_user", return_value=self.user)
+        client = App.test_client()
+        headers = {"Authorization": "test-personal"}
+        prefix = "/api/v1/mobile/companion/"
+        self.assertTrue(client.get(prefix + "capabilities", headers=headers).json["resourceReview"])
+        path = prefix + "resource-preferences"
+        self.assertEqual(client.post(path, headers=headers, json={"weight": 9}).status_code, 400)
+        self.assertEqual(client.post(path, headers=headers, json={"weight": 10}).json["weight"], 10)
+        self.assertEqual(self.web.get("/api/web/resource-preferences").json["weight"], 10)
+        self.assertEqual(client.get(path, headers=headers).json["weight"], 10)
+        self.assertEqual(client.post(prefix + "searches", headers=headers, json={}).status_code, 400)
+        result = client.get(prefix + "searches/abc", headers=headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([row["id"] for row in result.json["items"]], [self.base["id"]])
+        self.assertNotIn("example.invalid", result.text)
+        self.assertNotIn("magnet:", result.text)
+
+    def test_rights_session_and_ownership(self):
+        self.assertEqual(self.web.post("/api/web/downloads/confirm/preview", json=self.base).status_code, 403)
+        self.post("preview", dict(self.base, path="/user-chosen"), 400)
+        self.post("preview", dict(self.base, id=True), 400)
+        self.post("preview", dict(self.base, search="different"), 404)
+        self.post("preview", dict(self.base, disk="/tmp"), 409)
+        p = self.preview()
+        self.assertEqual(p["size"], 1610612736)
+        self.assertEqual(p["destination"], str(self.dest))
+        self.client.add_torrent.assert_not_called()
+        self.user.pris = "资源搜索,下载管理"
+        self.submit(p, 403)
+        limited = self.preview()
+        self.assertEqual(limited["method"], "save")
+        self.assertNotIn(str(self.root), str(limited))
+        self.user.pris = "资源搜索"
+        self.submit(p, 403)
+        self.user.pris = "下载管理"
+        self.post("preview", self.base, 403)
+        self.client.add_torrent.assert_not_called()
+
+    def test_revalidation(self):
+        p = self.preview()
+        for change in ({"method":"save"}, {"ticket":"bad"}, {"setting":"2"}, {"rename":True}):
+            self.submit(p,409,**change)
+        self.space.return_value.free = 5
+        self.assertNotIn("ticket",self.preview())
+        self.submit(p,409)
+        self.space.return_value.free = 5*1024**3
+        self.row.ENCLOSURE = "magnet:?xt=urn:btih:"+"f"*40
+        self.db.commit()
+        self.submit(p,409)
+        self.db.delete(self.row)
+        self.db.commit()
+        self.submit(p,404)
+        self.client.add_torrent.assert_not_called()
+
+    def test_duplicate_and_completion(self):
+        p = self.preview()
+        task = self.submit(p)["task"]
+        self.assertEqual(task["state"], "submitted")
+        self.assertEqual(self.submit(p)["task"]["id"],task["id"])
+        self.client.add_torrent.assert_called_once()
+        self.assertEqual(self.db.query(Task).count(),1)
+        self.assertEqual(self.db.query(DownloadOrder).count(),1)
+        self.assertTrue(managed_path(p["download"]))
+        self.assertEqual(self.client.add_torrent.call_args.kwargs["download_dir"],p["download"])
+        source = Path(p["download"])/"Film.mkv"
+        source.parent.mkdir()
+        source.write_bytes(b"sample file")
+        source.with_suffix(".srt").write_text("example")
+        self.client.get_torrents.return_value = ([{"hash":self.digest,"content_path":str(source),
+                                                   "progress":1,"state":"uploading"}], False)
+        result = self.post("status",{"reference":p["reference"]})
+        self.assertEqual(result["task"]["state"],"complete")
+        self.db.expire_all()
+        current = self.db.get(Task,task["id"])
+        self.assertTrue(finish_order(self.store,current,self.dl.filetransfer))
+        self.assertTrue(source.samefile(str(self.dest)+".mkv"))
+        self.assertTrue(source.with_suffix(".srt").samefile(str(self.dest)+".srt"))
+        self.db.expire_all()
+        self.assertEqual(current.state,"sorted")
+
+    def test_conflict_and_late_collision(self):
+        p = self.preview()
+        self.dest.parent.mkdir()
+        old = Path(str(self.dest)+".mp4")
+        old.write_bytes(b"old")
+        self.submit(p,409)
+        self.assertNotIn("ticket",self.preview())
+        new = self.preview(rename=True)
+        self.assertNotEqual(new["destination"],p["destination"])
+        t = self.submit(new)["task"]
+        source = Path(new["download"])/"Film.mkv"
+        source.parent.mkdir()
+        source.write_bytes(b"new")
+        other = Path(new["destination"]+".mkv")
+        other.write_bytes(b"do not replace")
+        self.store.observe(t["id"],"complete",str(source))
+        finish_order(self.store,self.db.get(Task,t["id"]),self.dl.filetransfer)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(Task,t["id"]).state,"transfer_error")
+        self.assertEqual(old.read_bytes(),b"old")
+        self.assertEqual(other.read_bytes(),b"do not replace")
+
+    def test_existing_client_task_never_adopted(self):
+        self.client.get_torrents.return_value = ([{"hash": self.digest,"state":"checkingUP"}],False)
+        self.submit(self.preview(),409)
+        self.client.add_torrent.assert_not_called()
+        self.assertFalse(self.db.query(Task).count())
+
+    def test_ambiguous_submission_does_not_resend(self):
+        self.client.add_torrent.return_value = False
+        p = self.preview(method="save")
+        self.assertEqual(self.submit(p)["task"]["state"],"manual")
+        self.submit(p)
+        self.client.add_torrent.assert_called_once()
+        self.client.get_torrents.return_value = ([{"hash":self.digest,"state":"downloading",
+            "content_path":p["download"]+"/Example.mkv","progress":.36}],False)
+        task=self.post("status",{"reference":p["reference"]})["task"]
+        self.assertEqual(task["live"]["progress"],36)
+        self.assertEqual(task["state"],"running")
+        self.row.OWNER_KEY="other"
+        self.db.commit()
+        self.post("preview",self.base,404)
+
+    def test_download_only_is_excluded_from_transfer_even_in_move_mode(self):
+        p=self.preview(method="save")
+        t=self.submit(p)["task"]
+        self.assertFalse(self.db.query(DownloadOrder).first().stem)
+        self.client.get_transfer_task.return_value=[{"path":p["download"]+"/file.mkv","id":self.digest}]
+        self.dl.transfer()
+        self.dl.filetransfer.transfer_media.assert_not_called()
+        self.client.delete_torrents.assert_not_called()
+        self.assertEqual(ordinary_jobs("Qbittorrent", [{"id":self.digest, "path":"/changed/job"}]), [])
+        self.assertTrue(finish_order(self.store,self.db.get(Task,t["id"]),self.dl.filetransfer))
+
+    def test_transmission_and_pause(self):
+        p=self.preview(setting="2",method="save")
+        self.client.add_torrent.return_value=SimpleNamespace(id=20)
+        self.assertEqual(self.submit(p)["task"]["client"],"Transmission")
+        self.assertTrue(self.client.add_torrent.call_args.kwargs["is_paused"])
+
+    def test_parallel_claims_have_one_winner(self):
+        attempts = [Confirmation(self.dl, "viewer", True, self.base) for _ in range(2)]
+        barrier = Barrier(2)
+
+        def run(check):
+            barrier.wait(timeout=4)
+            try:
+                check.reserve(self.client, self.row.ENCLOSURE, check.attrs, check.download_dir)
+                return True
+            except ReviewError:
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(run, attempts)), 1)
+        self.assertEqual(self.db.query(DownloadOrder).count(), 1)
+        self.assertEqual(self.db.query(Task).count(), 1)
+
+    def test_mapped_disks_keep_matching_subdirectory_without_switching_defaults(self):
+        first, second = (self.root / name for name in ("one", "two"))
+        for path in (first, second):
+            (path / "Movie").mkdir(parents=True)
+        values = {"qbittorrent": {"qbhost": "fake", "download_disks": {
+            "盘一": {"qb": "/dl", "nas": str(first)}, "盘二": {"qb": "/dl2", "nas": str(second)}}},
+            "downloaddir": [{"save_path":"/dl/Movie", "type":"电影"}]}
+        self.mock("web.backend.download_confirmation.Config").return_value.get_config.side_effect = values.get
+        self.dl._downloaddir = values["downloaddir"]
+        self.client.get_replace_path.side_effect = lambda path: str(
+            (second if path.startswith("/dl2/") else first) / path.split("/", 2)[2])
+        p = self.preview(method="save")
+        self.assertEqual([d["label"] for d in p["disks"]], ["盘一", "盘二"])
+        q = self.preview(disk=p["disks"][1]["id"], method="save")
+        self.assertTrue(q["download"].startswith("/dl2/Movie/"))
+        self.assertEqual(self.dl._downloaddir[0]["save_path"], "/dl/Movie")
+        self.submit(q)
+        self.assertEqual(self.db.query(DownloadOrder).first().directory,
+                         self.client.get_replace_path(q["download"]))
+
+    def test_mapping_requires_directory_boundary_and_longest_match(self):
+        self.mock("app.downloader.client._base.Config").return_value.get_config.return_value = [
+            {"save_path":"/dl","container_path":"/data"},
+            {"save_path":"/dl/Movie","container_path":"/movies"}]
+        self.assertEqual(_IDownloadClient.get_replace_path("/dl2/movie"), "/dl2/movie")
+        self.assertEqual(_IDownloadClient.get_replace_path("/dl/Movie/dl/media"), "/movies/dl/media")
+
+    def test_higher_actual_size_and_offline_client_block_add(self):
+        check = Confirmation(self.dl, "viewer", True, self.base)
+        large = bencode({"info":{"name":"test.mkv","length":6*1024**3,"pieces":bytes(range(20))}})
+        with self.assertRaisesRegex(ReviewError, "空间"):
+            check.reserve(self.client, large, check.attrs, check.download_dir)
+        self.client.get_torrents.return_value = [], True
+        self.submit(self.preview(), 409)
+        self.client.add_torrent.assert_not_called()
+
+    def test_scheduler_recovers_interrupted_client_reply_without_browser(self):
+        self.client.add_torrent.return_value = False
+        p = self.preview()
+        item = self.submit(p)["task"]
+        source = Path(p["download"]) / "Example.mkv"
+        source.parent.mkdir()
+        source.write_bytes(b"one")
+        self.client.get_torrents.return_value = ([{"hash":self.digest, "content_path":str(source),
+                                                   "progress":1, "state":"uploading"}], False)
+        self.mock("app.downloader.Downloader", return_value=self.dl)
+        monitor_activity()
+        monitor_activity()
+        self.db.expire_all()
+        self.assertEqual(self.db.get(Task,item["id"]).state, "sorted")
+        self.assertTrue(source.samefile(str(self.dest)+".mkv"))
+        self.client.add_torrent.assert_called_once()
+
+    def test_wrong_client_path_cannot_be_linked_or_controlled(self):
+        p = self.preview()
+        self.submit(p)
+        self.client.get_torrents.return_value = ([{"hash":self.digest, "content_path":"/other/movie.mkv",
+                                                   "progress":.3, "state":"downloading"}], False)
+        item = self.post("status", {"reference":p["reference"]})["task"]
+        self.assertEqual(item["state"], "unlinked")
+
+    def test_independent_sync_and_multi_file_guard(self):
+        p = self.preview()
+        item = self.submit(p)["task"]
+        directory = Path(p["download"]) / "Files"
+        directory.mkdir(parents=True)
+        for n in ("a", "b"):
+            (directory / (n+".mkv")).write_bytes(b"new")
+        self.assertTrue(FileTransfer.transfer_media(Mock(), SyncType.MON, str(directory))[0])
+        self.store.observe(item["id"], "complete", str(directory))
+        finish_order(self.store, self.db.get(Task,item["id"]),self.dl.filetransfer)
+        self.assertEqual(list(self.shelf.iterdir()), [])
+        self.assertEqual(len(list(directory.iterdir())), 2)
+
+    def test_multiple_episodes_offer_download_only(self):
+        self.row.TYPE, self.row.ES_STRING = "TV", "S01 E02-E09"
+        self.db.commit()
+        self.assertTrue(self.preview()["linkUnavailable"])
+        self.assertIn("ticket", self.preview(method="save"))
+        self.dl.filetransfer.download_destination.assert_not_called()
+
+    def test_deleted_while_resolving_source(self):
+        check = Confirmation(self.dl, "viewer", True, self.base)
+        with self.engine.begin() as conn:
+            conn.execute(SEARCHRESULTINFO.__table__.delete())
+        with self.assertRaisesRegex(ReviewError,"搜索结果"):
+            check.reserve(self.client, self.row.ENCLOSURE, check.attrs, check.download_dir)
+        self.assertEqual(self.db.query(Task).count(), 0)

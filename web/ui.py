@@ -4,22 +4,36 @@ import hashlib
 import json
 import re
 import secrets
+import threading
 from functools import wraps
 from pathlib import Path
 
 from flask import Blueprint, current_app, render_template, request, session
 from flask_login import current_user, login_required
 from itsdangerous import BadData, URLSafeTimedSerializer
+from sqlalchemy.orm import Session
 
+import log
+from app.activity import ActivityLog, Task
+from app.activity_monitor import control_download, keep_both
 from app.db.media_db import MediaDb
 from app.downloader import Downloader
 from app.filetransfer import FileTransfer, MoviePreviewError
-from app.helper import DbHelper
+from app.helper import DbHelper, ProgressHelper, ThreadHelper
+from app.library_specs import video_specs
 from app.mediaserver import MediaServer
+from app.subscribe import Subscribe
+from app.utils.types import MediaType
 from config import Config
 from web.action import WebAction, download_feed
+from web.backend import following as follow
+from web.backend.library import shelf
+from web.backend.film_detail import catalog, holdings
+from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
 from app.viewing_profiles import ViewingProfiles
-from web.security import account_key, is_admin
+from web.security import account_key, is_admin, login_required as token_required, request_user
+from web.backend.companion import download_locations, enrich_results, shelf_spec
+from web.backend.download_confirmation import Confirmation, ReviewError, status as download_status
 
 ui = Blueprint("ui", __name__)
 DISCOVER = "探索"
@@ -96,8 +110,25 @@ def index():
     )
 
 
-def access(*required):
+def access(*required, mobile=None, mobile_methods=("GET",)):
     def wrap(view):
+        # Only explicitly shared routes accept a personal API session. A browser
+        # session can never authorize a native write, or vice versa.
+        if mobile:
+            @token_required
+            @wraps(view)
+            def native(*args, **kwargs):
+                if not account_key():
+                    return {"msg": "请使用个人账号登录"}, 401
+                if required and not permissions(request_user()).intersection(required):
+                    return {"msg": "没有访问权限"}, 403
+                if request.method == "POST" and (not request.is_json or not isinstance(request.get_json(silent=True), dict)):
+                    return {"msg": "请求格式错误"}, 400
+                return view(*args, **kwargs)
+
+            ui.add_url_rule("/api/v1/mobile/companion/" + mobile, "companion_" + view.__name__,
+                            native, methods=mobile_methods)
+
         @wraps(view)
         def check(*args, **kwargs):
             if not current_user.is_authenticated:
@@ -204,8 +235,36 @@ def resource_titles():
     return {"layout": layout, "mode": mode}
 
 
+@ui.route("/api/web/resource-preferences", methods=["GET", "POST"])
+@access(SEARCH, mobile="resource-preferences", mobile_methods=("GET", "POST"))
+def resource_preferences():
+    owner = account_key()
+    if not owner:
+        return {"msg": "请重新登录"}, 401
+    db = DbHelper()
+    if request.method == "POST":
+        changes = request.json
+        if set(changes) == {"weight"}:
+            weight = changes["weight"]
+            if type(weight) is not int or weight not in (5, 10, 15, 20):
+                return {"msg": "无效的做种权重"}, 400
+        elif set(changes) == {"profile"}:
+            profile = changes["profile"]
+            flags = {"dv", "truehd", "dtsx"}
+            if (not isinstance(profile, dict) or set(profile) != flags | {"player", "device"}
+                    or profile["player"] not in ("Infuse", "Native Player", "其他播放器")
+                    or profile["device"] not in ("Apple TV", "其他设备")
+                    or any(type(profile[k]) is not bool for k in flags)):
+                return {"msg": "无效的播放设备设置"}, 400
+        else:
+            return {"msg": "无效的推荐分设置"}, 400
+        if not db.set_resource_preferences(owner, changes):
+            return {"msg": "推荐分设置保存失败"}, 503
+    return db.resource_preferences(owner)
+
+
 @ui.route("/api/web/searches", methods=["GET", "POST"])
-@access(SEARCH)
+@access(SEARCH, mobile="searches", mobile_methods=("POST",))
 def searches():
     if not account_key():
         return {"msg": "请重新登录"}, 401
@@ -215,8 +274,16 @@ def searches():
                 or not isinstance(media_id, str) or not re.fullmatch(r"(DB:)?[1-9]\d{0,15}", media_id)
                 or kind not in ("MOV", "TV")):
             return {"msg": "影片信息不完整"}, 400
+        season, episode = request.json.get("season"), request.json.get("episode")
+        word = name.strip()
+        if season is not None or episode is not None:
+            if (kind != "TV" or type(season) is not int or not 1 <= season <= 999
+                    or episode is not None and (type(episode) is not int or not 1 <= episode <= 9999)):
+                return {"msg": "季集编号无效"}, 400
+            word = re.sub(r"(\s*第\s*[0-9一二三四五六七八九十]+\s*[季集])+$", "", word)
+            word += f" 第{season}季" + (f" 第{episode}集" if episode else "")
         task = WebAction().action("search", {
-            "async": True, "search_word": name.strip(), "tmdbid": media_id, "media_type": kind,
+            "async": True, "search_word": word, "tmdbid": media_id, "media_type": kind,
         })
         if task["code"] != 0:
             return {"msg": "暂时无法开始搜索"}, 503
@@ -228,7 +295,7 @@ def searches():
 
 
 @ui.get("/api/web/searches/<search_id>")
-@access(SEARCH)
+@access(SEARCH, mobile="searches/<search_id>")
 def search_results(search_id):
     if not account_key():
         return {"msg": "请重新登录"}, 401
@@ -242,7 +309,8 @@ def search_results(search_id):
     results = action.get_search_result(params, check_library=False)["result"]
     # Keep download URLs, tracker credentials and search parameters on the server.
     fields = ("id", "site", "torrent_name", "spec_title", "respix", "size", "seeders",
-              "video_encode", "reseffect", "audio_tags", "downloadvalue")
+              "video_encode", "reseffect", "audio_tags", "downloadvalue",
+              "tmdbid", "kind", "restype", "releasegroup")
     rows = []
     for title, media in results.items():
         for episode, groups in media["torrent_dict"]:
@@ -265,6 +333,39 @@ def search_results(search_id):
     }
 
 
+@ui.post("/api/web/downloads/confirm/<operation>")
+@access(SEARCH, mobile="downloads/confirm/<operation>", mobile_methods=("POST",))
+def confirm_download(operation):
+    owner = account_key()
+    user = request_user()
+    rights = permissions(user)
+    if not owner or DOWNLOAD not in rights:
+        return {"msg": "没有下载权限"}, 403
+    data = request.json
+    fields = {"search", "id", "setting", "disk", "method", "rename"}
+    try:
+        if operation == "status" and set(data) == {"reference"}:
+            return download_status(Downloader(), owner, data["reference"])
+        if not ((operation == "preview" and set(data) <= fields)
+                or (operation == "submit" and set(data) == fields | {"ticket"})):
+            return {"msg": "下载确认参数无效"}, 400
+        check = Confirmation(Downloader(), owner, ORGANIZE in rights, data)
+        if request.endpoint == "ui.companion_confirm_download":
+            # Scope the review to this personal session, independent of browser cookies.
+            salt = "mobile-download:" + hashlib.sha256(request.headers["Authorization"].encode()).hexdigest()
+        else:
+            salt = "download:" + session["_ui_csrf"]
+        signer = URLSafeTimedSerializer(current_app.secret_key, salt=salt)
+        if operation == "preview":
+            return check.review(signer)
+        return check.submit(signer, data["ticket"], user.username)
+    except ReviewError as exc:
+        return {"msg": str(exc)}, exc.status
+    except Exception as exc:
+        log.warn(f"【下载确认】{type(exc).__name__}")
+        return {"msg": "暂时无法核对下载任务，请检查下载器和目录配置"}, 503
+
+
 @ui.get("/api/web/suggestions")
 @access(SEARCH)
 def suggestions():
@@ -275,14 +376,161 @@ def suggestions():
         {
             "keyword": request.args.get("q", "").strip()[:120],
             "limit": 8,
+            "check_library": LIBRARY in permissions(current_user),
             "searchtype": source,
         }
     )
     return result(data, "result")
 
 
-@ui.get("/api/web/library")
+@ui.get("/api/v1/mobile/companion/capabilities")
+@token_required
+def companion_capabilities():
+    if not account_key():
+        return {"msg": "请使用个人账号登录"}, 401
+    return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True}
+
+
+@ui.get("/api/v1/mobile/companion/locations")
+@token_required
+def companion_locations():
+    if not account_key() or not {SEARCH, DOWNLOAD}.issubset(permissions(request_user())):
+        return {"msg": "没有下载权限"}, 403
+    return download_locations(Downloader())
+
+
+@ui.get("/api/web/films")
+@access(SEARCH, mobile="films")
+def films():
+    word, source = request.args.get("q", "").strip(), request.args.get("source")
+    page = request.args.get("page", "1")
+    if not 0 < len(word) <= 120 or source not in ("tmdb", "douban") or not re.fullmatch(r"[1-9]\d{0,2}", page):
+        return {"msg": "请检查片名、搜索来源和页码"}, 400
+    try:
+        items, more = search_films(word, source, int(page))
+    except Exception as err:
+        log.warn(f"【影视搜索】读取片单失败：{type(err).__name__}")
+        return {"msg": "影视资料暂时不可用，请重试或切换来源"}, 503
+    allowed = permissions(request_user())
+    unavailable = []
+    for permission, load in ((LIBRARY, add_library), (FOLLOW, add_subscriptions)):
+        if items and permission in allowed:
+            try:
+                load(items)
+            except Exception as err:
+                log.warn(f"【影视搜索】读取{permission}失败：{type(err).__name__}")
+                unavailable.append(permission)
+    if request.endpoint == "ui.companion_films" and items and allowed.intersection({DOWNLOAD, ORGANIZE, FOLLOW}):
+        try:
+            enrich_results(items, account_key(), is_admin())
+        except Exception as err:
+            log.warn(f"【移动搜索】动态暂不可用：{type(err).__name__}")
+            unavailable.append("动态")
+    return {"items": items, "more": more and int(page) < 999, "unavailable": unavailable}
+
+
+@ui.get("/api/web/films/<kind>/<mid>/info")
+@access(*PAGE_PERMISSIONS, mobile="films/<kind>/<mid>/info")
+def film_info(kind, mid):
+    if kind not in ("MOV", "TV") or not re.fullmatch(r"(DB:)?[1-9][0-9]{0,15}", mid):
+        return {"msg": "无效的影片编号"}, 400
+    try:
+        data = catalog(kind, mid)
+        if data:
+            return data
+    except Exception as err:
+        log.warn(f"【影片详情】读取资料失败：{type(err).__name__}")
+    return {"msg": "暂时无法补充影片资料"}, 503
+
+
+@ui.get("/api/web/films/<kind>/<mid>/library")
+@access(LIBRARY, mobile="films/<kind>/<mid>/library")
+def film_library(kind, mid):
+    item = request.args.get("item")
+    season = request.args.get("season", "1")
+    if (kind not in ("MOV", "TV") or not re.fullmatch(r"[1-9][0-9]{0,2}", season)
+            or (item is not None and not re.fullmatch(r"[a-zA-Z0-9-]{1,128}", item))
+            or not (re.fullmatch(r"[1-9][0-9]{0,15}", mid) or (mid == "local" and item))):
+        return {"msg": "无效的馆藏编号或季号"}, 400
+    try:
+        return holdings(kind, mid, item, int(season), ORGANIZE in permissions(request_user()),
+                        LIBRARY_TYPES["movie" if kind == "MOV" else "series"])
+    except Exception as err:
+        log.warn(f"【影片详情】无法核对馆藏：{type(err).__name__}")
+        return {"msg": "无法核对馆藏，请稍后重试"}, 503
+
+
+@ui.get("/api/web/films/<kind>/<mid>/subscriptions")
+@access(FOLLOW, mobile="films/<kind>/<mid>/subscriptions")
+def film_subscriptions(kind, mid):
+    if kind not in ("MOV", "TV") or not re.fullmatch(r"[1-9][0-9]{0,15}", mid):
+        return {"msg": "无效的影片编号"}, 400
+    item = {"type": kind, "tmdbid": mid}
+    add_subscriptions([item], details=True)
+    return {"items": item["subscriptions"]}
+
+
+@ui.get("/api/web/films/version/<int:row_id>")
+@access(SEARCH)
+def film_version(row_id):
+    if LIBRARY not in permissions(current_user):
+        return {"msg": "没有访问权限"}, 403
+    row = MediaDb().get_synced_item(row_id)
+    media = MediaServer()
+    server = media.get_type()
+    if (not row or not server or row.SERVER != server.value or row.SERVER not in ("Jellyfin", "Emby")
+            or row.ITEM_TYPE not in LIBRARY_TYPES["movie"] or not re.fullmatch(r"[\w-]+", row.ITEM_ID or "")):
+        return {"msg": "片库条目已变更"}, 404
+    return video_specs(media.get_iteminfo(row.ITEM_ID) or {})
+
+
+@ui.post("/api/web/films/subscription")
+@access(SEARCH, mobile="films/subscription", mobile_methods=("POST",))
+def film_subscription():
+    if FOLLOW not in permissions(request_user()):
+        return {"msg": "没有订阅管理权限"}, 403
+    body = request.json
+    mid, kind, operation = (body.get(k) for k in ("id", "type", "operation"))
+    if (not isinstance(mid, str) or not re.fullmatch(r"[1-9]\d{0,15}", mid)
+            or kind not in ("MOV", "TV") or operation not in ("add", "remove")):
+        return {"msg": "无效的订阅请求"}, 400
+    db = DbHelper()
+    if operation == "remove":
+        rid = body.get("subscription")
+        if type(rid) is not int or not 0 < rid < 2**63:
+            return {"msg": "请选择具体订阅"}, 400
+        rows = db.search_subscriptions(kind, [mid])
+        if not any(row.ID == rid and (kind == "MOV" or row.SEASON == body.get("season")) for row in rows):
+            return {"msg": "订阅已变更，请刷新后重试"}, 409
+        delete = db.delete_rss_movie if kind == "MOV" else db.delete_rss_tv
+        if delete(rssid=rid) is False:
+            return {"msg": "取消订阅失败，请刷新后重试"}, 503
+        return {"removed": rid}
+    title, season = body.get("title"), body.get("season")
+    if (not isinstance(title, str) or not 0 < len(title.strip()) <= 250
+            or (kind == "TV" and (type(season) is not int or not 1 <= season <= 999))):
+        return {"msg": "请确认影片和季号"}, 400
+    code, message, _ = Subscribe().add_rss_subscribe(
+        mtype=MediaType.MOVIE if kind == "MOV" else MediaType.TV, name=title.strip(),
+        year=None, mediaid=mid, season=season if kind == "TV" else None,
+    )
+    if code:
+        return {"msg": message}, 409 if code == 9 else 400
+    return {"added": True}, 201
+
+
+@ui.get("/api/web/library/shelf")
 @access(LIBRARY)
+def library_shelf():
+    server = MediaServer().get_type()
+    if not server:
+        return {"msg": "请先配置媒体服务器"}, 503
+    rows = MediaDb().shelf_rows(server.value, LIBRARY_TYPES["movie"] + LIBRARY_TYPES["series"])
+    return shelf(rows, server.value, LIBRARY_TYPES["movie"])
+
+
+@ui.get("/api/web/library")
+@access(LIBRARY, mobile="library")
 def library():
     page = max(1, request.args.get("page", default=1, type=int))
     kind = request.args.get("type", "all")
@@ -320,6 +568,7 @@ def library():
                 "image": f"/mediaserver/image?item_id={item_id}&image_type=Primary" if use_proxy else "",
                 "media_server_url": media.get_web_item_url(item_id) if item_id else "",
                 "reason": row.LIBRARY or server,
+                **(shelf_spec(row) if request.endpoint == "ui.companion_library" else {}),
             }
         )
     return {
@@ -329,6 +578,44 @@ def library():
         "pages": (total + PAGE_SIZE - 1) // PAGE_SIZE,
         "server": server,
     }
+
+
+@ui.get("/api/web/following/board")
+@access(FOLLOW)
+def following_board():
+    return follow.board()
+
+
+@ui.get("/api/web/following/options")
+@access(FOLLOW)
+def following_options():
+    return follow.options()
+
+
+@ui.get("/api/web/following/schedule/<kind>/<mid>/<int:season>")
+@access(FOLLOW)
+def following_schedule(kind, mid, season):
+    try:
+        return follow.schedule(kind, mid, season)
+    except follow.InvalidRule as err:
+        return {"msg": str(err)}, 400
+    except Exception as err:
+        log.warn(f"【追更】读取播出日期失败：{type(err).__name__}")
+        return {"msg": "暂时无法获取播出日期"}, 503
+
+
+@ui.post("/api/web/following/change")
+@access(FOLLOW)
+def following_change():
+    if request.json.get("operation") == "add" and SEARCH not in permissions(current_user):
+        return {"msg": "没有资源搜索权限"}, 403
+    try:
+        return follow.change(request.json)
+    except follow.InvalidRule as err:
+        return {"msg": str(err)}, 400
+    except Exception as err:
+        log.warn(f"【追更】更新订阅失败：{type(err).__name__}")
+        return {"msg": "未能确认更新结果，请刷新后核对"}, 503
 
 
 @ui.get("/api/web/following")
@@ -355,6 +642,119 @@ def following():
                 }
             )
     return {"items": items}
+
+
+@ui.get("/api/web/activity")
+@access(DOWNLOAD, ORGANIZE, FOLLOW, mobile="activity")
+def activity():
+    tab = request.args.get("tab", "all")
+    before = request.args.get("before")
+    item = request.args.get("item")
+    film = request.args.get("film")
+    if film is not None and not re.fullmatch(r"(MOV|TV):[1-9][0-9]{0,15}", film):
+        return {"msg": "无效的影片编号"}, 400
+    if item is not None and not re.fullmatch("[1-9][0-9]{0,17}", item):
+        return {"msg": "无效的动态编号"}, 400
+    if tab not in ("all", "active", "issues", "unread") or (
+        before is not None and not re.fullmatch("[1-9][0-9]{0,17}", before)
+    ):
+        return {"msg": "无效的动态筛选条件"}, 400
+    return ActivityLog().inbox(
+        account_key(), is_admin(), tab=tab, before=int(before) if before else None,
+        query=request.args.get("q", "").strip()[:120], count_only=request.args.get("count") == "1",
+        files=ORGANIZE in permissions(request_user()), item_id=int(item) if item else None,
+        film=film.split(":") if film else None,
+    )
+
+
+def _activity_number(value):
+    return type(value) is int and 0 < value < 2**63
+
+
+@ui.post("/api/web/activity/read")
+@access(DOWNLOAD, ORGANIZE, FOLLOW, mobile="activity/read", mobile_methods=("POST",))
+def activity_read():
+    op, rid, revision, batch = (request.json.get(k) for k in ("operation", "id", "revision", "batch"))
+    if op == "undo":
+        valid = isinstance(batch, str) and re.fullmatch("[a-f0-9]{32}", batch)
+    else:
+        valid = _activity_number(revision) and (op == "all" or (op in ("read", "unread") and _activity_number(rid)))
+    if not valid:
+        return {"msg": "无效的已读操作"}, 400
+    saved = ActivityLog().mark(account_key(), is_admin(), op, revision, rid, batch)
+    return saved if saved else ({"msg": "动态已更新，请重新查看"}, 409)
+
+
+_activity_sync = threading.Lock()
+
+
+def _sync_activity(include_specs=False):
+    try:
+        MediaServer().sync_mediaserver(include_specs=include_specs)
+    finally:
+        _activity_sync.release()
+
+
+def _start_sync(include_specs):
+    if _activity_sync.acquire(blocking=False):
+        try:
+            ThreadHelper().start_thread(_sync_activity, (include_specs,))
+        except Exception:
+            _activity_sync.release()
+            raise
+
+
+@ui.route("/api/web/library/sync", methods=["GET", "POST"])
+@access(LIBRARY)
+def library_sync():
+    media = MediaServer()
+    if not media.get_type():
+        return {"msg": "请先配置媒体服务器"}, 503
+    progress = ProgressHelper().get_process("mediasync") or {}
+    if request.method == "POST":
+        if not progress.get("enable"):
+            _start_sync(True)
+        return {"submitted": True}, 202
+    # The raw progress message can include internal URLs or an exception.
+    running = bool(progress.get("enable") or _activity_sync.locked())
+    value = progress.get("value", 0) if progress.get("enable") or not running else 0
+    state = "running" if running else "idle" if not progress else "done" if value == 100 else "failed"
+    return {"state": state, "percent": value, "time": media.get_mediasync_status().get("time")}
+
+
+@ui.post("/api/web/activity/action")
+@access(DOWNLOAD, ORGANIZE, LIBRARY, mobile="activity/action", mobile_methods=("POST",))
+def activity_action():
+    op, rid, revision = (request.json.get(k) for k in ("operation", "id", "revision"))
+    if op not in ("pause", "resume", "organize", "keep", "sync") or not all(
+        _activity_number(n) for n in (rid, revision)
+    ):
+        return {"msg": "无效的任务操作"}, 400
+    required = DOWNLOAD if op in ("pause", "resume") else LIBRARY if op == "sync" else ORGANIZE
+    if required not in permissions(request_user()):
+        return {"msg": "没有操作权限"}, 403
+    store = ActivityLog()
+    with Session(store.engine) as db:
+        task = store.scope(db, account_key(), is_admin()).filter(Task.id == rid, Task.latest == revision).first()
+    if task is None:
+        return {"msg": "任务已变更，请刷新动态"}, 409
+    try:
+        if op == "sync" and task.state == "sorted":
+            _start_sync(False)
+            return {"submitted": True}, 202
+        if op == "keep" and keep_both(store, task):
+            return {"saved": True}
+        if op == "organize" and task.state == "complete":
+            if Downloader().transfer(activity=task):
+                return {"submitted": True}, 202
+            return {"msg": "请在下载管理核对任务、监控目录和整理方式"}, 409
+        if op in ("pause", "resume") and task.client:
+            if control_download(task, Downloader().activity_client(task.client), op):
+                return {"submitted": True}, 202
+    except Exception as exc:
+        log.warn(f"【动态】操作失败：{type(exc).__name__}")
+        return {"msg": "暂时无法执行，请检查服务或文件状态"}, 503
+    return {"msg": "任务或文件已变化，请刷新动态"}, 409
 
 
 @ui.get("/api/web/unknown")
@@ -452,6 +852,9 @@ def verify_movie_preview(item, ticket):
 @ui.get("/api/web/downloads")
 @access(DOWNLOAD)
 def downloads():
+    include_media = request.args.get("media") == "1"
+    if include_media and SEARCH not in permissions(current_user):
+        return {"msg": "没有资源搜索权限"}, 403
     data = WebAction.get_download_progress({"cursor": request.args.get("cursor")})
     if data.get("code") == 0:
         fields = (
@@ -466,6 +869,12 @@ def downloads():
             "nomenu",
         )
         data["changed"] = [{k: row[k] for k in fields if k in row} for row in data["changed"]]
+        if include_media:
+            try:
+                add_task_identity(data["changed"])
+            except Exception as err:
+                log.warn(f"【影视搜索】下载关联失败：{type(err).__name__}")
+                return {"msg": "无法关联下载任务"}, 503
     return result(data, "cursor", "reset", "changed", "removed")
 
 
