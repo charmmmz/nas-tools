@@ -1,5 +1,6 @@
 <!doctype html>
 {% import 'macro/svg.html' as SVG %}
+{% import 'macro/head.html' as HEAD %}
 <html lang="zh-CN">
 
 <head>
@@ -8,10 +9,8 @@
   <meta http-equiv="X-UA-Compatible" content="ie=edge"/>
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta content="white" name="apple-mobile-web-app-status-bar-style"/>
-  <link rel="shortcut icon" href="../static/favicon.ico" type="image/x-icon"/>
-  <link rel="apple-touch-icon" href="../static/img/logo.png">
-  <link rel="icon" href="../static/img/logo.png">
-  <title>500 - NAStool</title>
+  {{ HEAD.app_icons() }}
+  <title>500 · Row 9</title>
   <script src="../static/js/theme.js"></script>
   <!-- CSS files -->
   <link href="../static/vendor/tabler/1.4.0/tabler.min.css" rel="stylesheet"/>

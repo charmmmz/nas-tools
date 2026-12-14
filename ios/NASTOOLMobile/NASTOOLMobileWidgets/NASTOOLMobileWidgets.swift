@@ -25,7 +25,7 @@ struct NASTOOLStatusWidgetView: View {
     let entry: NASTOOLStatusEntry
 
     var body: some View {
-        Text("NASTOOL")
+        Text("Row 9")
             .font(.headline)
             .containerBackground(.background, for: .widget)
     }
@@ -38,8 +38,8 @@ struct NASTOOLStatusWidget: Widget {
         StaticConfiguration(kind: kind, provider: NASTOOLStatusProvider()) { entry in
             NASTOOLStatusWidgetView(entry: entry)
         }
-        .configurationDisplayName("NASTOOL")
-        .description("Quick NASTOOL status.")
+        .configurationDisplayName("Row 9")
+        .description("Quick Row 9 status.")
     }
 }
 

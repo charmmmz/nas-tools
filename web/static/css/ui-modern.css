@@ -79,8 +79,6 @@
     --nastool-chrome-muted: #5d697d;
     --nastool-chrome-accent: #2250c9;
     --nastool-chrome-active: #e9efff;
-    --nastool-chrome-mark: #2a53ce;
-    --nastool-chrome-mark-text: #fff;
     --nastool-border: rgba(63, 63, 70, 0.13);
     --nastool-border-strong: rgba(63, 63, 70, 0.2);
     --nastool-shadow-sm: 0 0.35rem 1.15rem rgba(0, 0, 0, 0.075);
@@ -171,8 +169,6 @@
     --nastool-chrome-muted: #9ba8bb;
     --nastool-chrome-accent: #9ab6ff;
     --nastool-chrome-active: #263553;
-    --nastool-chrome-mark: #abc1ff;
-    --nastool-chrome-mark-text: #131d36;
     --nastool-border: rgba(212, 212, 216, 0.13);
     --nastool-border-strong: rgba(212, 212, 216, 0.2);
     --nastool-shadow-sm: 0 0.3rem 1rem rgba(0, 0, 0, 0.18);
@@ -245,8 +241,6 @@
     --nastool-chrome-muted: var(--nastool-palette-muted);
     --nastool-chrome-accent: var(--nastool-palette-action);
     --nastool-chrome-active: var(--nastool-palette-active);
-    --nastool-chrome-mark: var(--nastool-palette-action);
-    --nastool-chrome-mark-text: var(--nastool-palette-background);
     --nastool-accent-solid: var(--nastool-palette-action);
     --nastool-accent-hover: color-mix(in srgb, var(--nastool-palette-action), var(--nastool-palette-background) 12%);
     --nastool-accent-text: var(--nastool-palette-text);
@@ -371,19 +365,18 @@ layout-searchbar[hidden],
     align-items: center;
     gap: 0.65rem;
     padding-inline: 0.55rem;
-    font-size: 1.125rem;
-    font-weight: 750;
-    letter-spacing: -0.02em;
 }
 
-.nastool-sidebar-mark {
-    display: grid;
-    flex: 0 0 1.875rem;
-    height: 1.875rem;
-    place-items: center;
-    border-radius: 0.55rem;
-    background: var(--nastool-chrome-mark);
-    color: var(--nastool-chrome-mark-text);
+.nastool-sidebar-mark,
+.row9-wordmark {
+    display: block;
+    width: 7.5rem;
+    aspect-ratio: 672 / 204;
+    background: url("../img/row9/wordmark-light.webp") left center / contain no-repeat;
+}
+
+[data-bs-theme="dark"] :is(.nastool-sidebar-mark, .row9-wordmark) {
+    background-image: url("../img/row9/wordmark-dark.webp");
 }
 
 .nastool-sidebar-close {
@@ -724,6 +717,12 @@ layout-searchbar.lit-searchbar {
 
     .nastool-sidebar-collapsed .nastool-sidebar {
         padding-inline: 0.5rem;
+    }
+
+    .nastool-sidebar-collapsed .nastool-sidebar-mark {
+        width: 2.1rem;
+        aspect-ratio: 1;
+        background-image: url("../img/row9/99.webp");
     }
 
     .nastool-sidebar-collapsed .nastool-sidebar-brand,

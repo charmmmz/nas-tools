@@ -109,10 +109,8 @@ onUnmounted(() => {
 <template>
   <header class="mast">
     <div class="frame mast-inner">
-      <RouterLink class="brand" :to="pages[0].path" aria-label="NAStool 首页">
-        <svg class="mark" width="33" height="32" viewBox="0 0 36 32" fill="currentColor" aria-hidden="true">
-          <path d="M0 28 10 4h6L6 28zM10 28 20 4h6L16 28zM20 28 30 4h6L26 28z" /></svg
-        >NAStool
+      <RouterLink class="brand" :to="pages[0].path" aria-label="Row 9 首页">
+        <img :src="`/static/img/row9/wordmark-${mode}.webp`" width="672" height="204" alt="Row 9" />
       </RouterLink>
       <nav ref="nav" aria-label="主导航">
         <template v-for="(page, n) in pages" :key="page.path">
@@ -152,7 +150,7 @@ onUnmounted(() => {
     </RouterView>
   </main>
   <footer class="frame">
-    <span>NAStool <i></i> 新版体验</span><a href="/"><ArrowLeft /> 返回原版</a>
+    <span>Row 9 <i></i> 新版体验</span><a href="/"><ArrowLeft /> 返回原版</a>
   </footer>
   <Transition name="toast">
     <div v-if="notice" role="status" class="toast">
@@ -199,7 +197,7 @@ onUnmounted(() => {
         <span></span><button class="small close" aria-label="关闭" @click="close"><X /></button>
       </div>
       <div class="sheet-content">
-        <div class="kicker">NAStool</div>
+        <div class="kicker">Row 9</div>
         <h2>管理与设置</h2>
         <Viewing />
         <RouterLink v-if="resourceHistory.visible" class="spec" :to="resourceHistory.path" @click="close">

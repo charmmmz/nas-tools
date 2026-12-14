@@ -1178,7 +1178,7 @@ private struct ForYouCardBack: View {
                     .font(.system(size: 28, weight: .bold))
                 Text("?")
                     .font(.system(size: 74, weight: .black, design: .rounded))
-                Text("NASTOOL PICK")
+                Text("ROW 9 PICK")
                     .font(.caption2.weight(.bold))
                     .tracking(2.2)
             }

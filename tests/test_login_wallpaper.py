@@ -72,13 +72,30 @@ class LoginWallpaperTest(TestCase):
         self.assertEqual("Second Movie", second.movie["title"])
         self.assertEqual([call(first.movie["backdrop"]), call(second.movie["backdrop"])], image_request.call_args_list)
 
+    def test_row9_login_without_wallpaper_keeps_form_and_ticket(self):
+        template = Environment(
+            loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "web/templates"),
+            autoescape=select_autoescape(),
+        ).get_template("login.html")
+        html = template.render(LoginWallpaper=None, GoPage="ui/", err_msg="登录失败")
+        self.assertIn("<title>登录 · Row 9</title>", html)
+        self.assertIn('class="row9-horizon"', html)
+        self.assertIn('id="ticket-title">放映员 99', html)
+        self.assertNotIn('id="login-wallpaper"', html)
+        self.assertIn('action="/" method="post"', html)
+        self.assertIn('name="next" value="ui/"', html)
+        self.assertIn('name="remember" checked', html)
+        self.assertEqual(2, html.count('aria-describedby="login_retmsg"'))
+
     def test_caption_uses_the_original_title_and_hides_missing_fields(self):
         template = Environment(
             loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "web/templates"),
             autoescape=select_autoescape(),
         ).get_template("login.html")
         image = wallpaper.LoginWallpaper("aW1hZ2U=")
-        self.assertNotIn("nastool-login-film", template.render(LoginWallpaper=image))
+        bing = template.render(LoginWallpaper=image)
+        self.assertIn('id="login-wallpaper"', bing)
+        self.assertNotIn("nastool-login-film", bing)
 
         movie = {"title": "", "original_title": "<Original Title>", "year": "2001", "vote": 0, "overview": ""}
         html = template.render(LoginWallpaper=wallpaper.LoginWallpaper(image.image, movie), err_msg="登录失败")

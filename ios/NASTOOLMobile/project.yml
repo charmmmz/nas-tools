@@ -31,11 +31,11 @@ targets:
     info:
       path: NASTOOLMobileApp/Info.plist
       properties:
-        CFBundleDisplayName: NASTOOL
+        CFBundleDisplayName: Row 9
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: NASTOOL 需要访问本地网络，以连接你自行部署的 NASTOOL 服务。
+        NSLocalNetworkUsageDescription: Row 9 需要访问本地网络，以连接你自行部署的 NASTOOL 服务。
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -64,7 +64,7 @@ targets:
     info:
       path: NASTOOLMobileWidgets/Info.plist
       properties:
-        CFBundleDisplayName: NASTOOL Widgets
+        CFBundleDisplayName: Row 9 Widgets
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSAppTransportSecurity:

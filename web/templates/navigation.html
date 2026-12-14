@@ -5,7 +5,7 @@
 <html lang="zh-CN">
 <head>
   {{ HEAD.meta_link() }}
-  <title>NAStool - 资源归集、整理自动化工具</title>
+  <title>Row 9 · 原版</title>
   <script src="../static/js/theme.js"></script>
   <script defer src="../static/js/account-session.js" data-version="{{ AccountVersion }}"></script>
   <script defer src="/static/js/resource-titles.js" data-csrf="{{ session.get('_ui_csrf', '') }}"></script>
@@ -2630,7 +2630,7 @@
     NProgress.start();
     $("#page_content").load(page, {}, function (response, status, xhr) {
       NProgress.done();
-      if ($("#page_content").find("title").first().text() === "登录 - NAStool") {
+      if ($("#page_content").find("form.nastool-login-card").length) {
         window.location.reload();
       } else {
         fresh_tooltip();

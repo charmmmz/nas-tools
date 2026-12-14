@@ -29,26 +29,16 @@ enum Cinema {
 }
 
 struct CinemaWordmark: View {
+    var height: CGFloat = 34
+
     var body: some View {
-        HStack(spacing: 8) {
-            Canvas { context, size in
-                for x in [0.0, 0.3, 0.6] {
-                    var path = Path()
-                    let start = size.width * x
-                    path.move(to: CGPoint(x: start, y: size.height))
-                    path.addLine(to: CGPoint(x: start + size.width * 0.25, y: 0))
-                    path.addLine(to: CGPoint(x: start + size.width * 0.41, y: 0))
-                    path.addLine(to: CGPoint(x: start + size.width * 0.16, y: size.height))
-                    path.closeSubpath()
-                    context.fill(path, with: .color(Cinema.vermilion))
-                }
-            }
-            .frame(width: 28, height: 19)
-            .accessibilityHidden(true)
-            Text("NAStool")
-                .font(.system(size: 23, weight: .bold)).tracking(-1.25)
-                .foregroundStyle(Cinema.ink)
-        }
+        Image("Row9Wordmark")
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(height: height)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("Row 9")
     }
 }
 
@@ -66,40 +56,6 @@ struct AppearanceButton: View {
         .contextMenu {
             Button("跟随系统") { appearance = "system" }
         }
-    }
-}
-
-struct MagazineMasthead: View {
-    @AppStorage("nastool.appearance") private var appearance = "system"
-    @Environment(\.colorScheme) private var scheme
-    var openSettings: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 4) {
-            CinemaWordmark()
-            Spacer()
-            Button {
-                appearance = scheme == .light ? "dark" : "light"
-            } label: {
-                Image(systemName: scheme == .light ? "moon" : "sun.max")
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("切换明暗主题")
-            .contextMenu {
-                Button("跟随系统") { appearance = "system" }
-            }
-            if let openSettings {
-                Button(action: openSettings) {
-                    Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("设置")
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.leading, 20).padding(.trailing, 9).padding(.vertical, 4)
-        .foregroundStyle(Cinema.ink)
-        .background(Cinema.paper)
-        .overlay(alignment: .bottom) { Divider().overlay(Cinema.line) }
     }
 }
 

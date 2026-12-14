@@ -148,15 +148,13 @@ img {
 }
 .brand {
   justify-self: start;
-  font-weight: 750;
-  font-size: 26px;
-  letter-spacing: -1.55px;
-  gap: 10px;
+  min-height: 44px;
+  width: clamp(126px, 10.5vw, 158px);
 }
-.mark {
-  color: var(--red);
-  width: 32px;
-  height: 32px;
+.brand img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
 }
 nav,
 .tools,
@@ -1051,8 +1049,7 @@ code {
     display: none;
   }
   .brand {
-    font-size: 22px;
-    gap: 6px;
+    width: 114px;
   }
   .find kbd {
     display: none;

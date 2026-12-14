@@ -5,10 +5,10 @@
   const LEGACY_THEME_STORAGE_KEY = "tablerTheme";
   const SUPPORTED_THEMES = new Set(["light", "dark"]);
   const APP_THEMES = [
-    {id: "nastool-light", mode: "light", name: "NAStool 明亮", colors: ["#f4f4f5", "#18181b", "#2250c9"]},
+    {id: "nastool-light", mode: "light", name: "Row 9 明亮", colors: ["#f4f4f5", "#18181b", "#2250c9"]},
     {id: "gazette", mode: "light", name: "Gazette", colors: ["#f2f7ff", "#000000", "#5c5c5c"], action: "#34383e", muted: "#5c5c5c"},
     {id: "paper", mode: "light", name: "Paper", colors: ["#f8f6f1", "#4c432e", "#aa9a73"], action: "#6e5734", muted: "#695d47"},
-    {id: "nastool-dark", mode: "dark", name: "NAStool 暗黑", colors: ["#09090b", "#d4d4d8", "#9ab6ff"]},
+    {id: "nastool-dark", mode: "dark", name: "Row 9 暗黑", colors: ["#09090b", "#d4d4d8", "#9ab6ff"]},
     {id: "espresso", mode: "dark", name: "Espresso", colors: ["#21211f", "#d1b59a", "#4e4e4e"], action: "#d1b59a", muted: "#b2a69a"},
     {id: "one-dark", mode: "dark", name: "One Dark", colors: ["#282c34", "#dfd9d6", "#98c379"], action: "#98c379", muted: "#bcbebb"},
   ];
@@ -125,13 +125,31 @@
     });
   }
 
+  function presetFor(mode) {
+    const storedPreset = readPreference(presetKey(mode));
+    return APP_THEMES.find(preset => preset.id === storedPreset && preset.mode === mode)
+      || APP_THEMES.find(preset => preset.id === `nastool-${mode}`);
+  }
+
+  const login = document.currentScript?.hasAttribute("data-row9-login");
   const queryTheme = new URLSearchParams(window.location.search).get("theme");
-  const mode = [queryTheme, readPreference(THEME_STORAGE_KEY), readPreference(LEGACY_THEME_STORAGE_KEY)]
-    .find(theme => SUPPORTED_THEMES.has(theme)) || "light";
-  const storedPreset = readPreference(presetKey(mode));
-  const initial = APP_THEMES.find(preset => preset.id === storedPreset && preset.mode === mode)
-    || APP_THEMES.find(preset => preset.id === `nastool-${mode}`);
-  applyTheme(initial);
+  const mode = [
+    queryTheme,
+    login && readPreference("nastool-ui-mode"),
+    readPreference(THEME_STORAGE_KEY),
+    readPreference(LEGACY_THEME_STORAGE_KEY),
+  ].find(theme => SUPPORTED_THEMES.has(theme))
+    || (login && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  applyTheme(presetFor(mode));
+  if (login) {
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("login-theme").addEventListener("click", () => {
+        const next = root.dataset.bsTheme === "light" ? "dark" : "light";
+        applyTheme(presetFor(next));
+        try { localStorage.setItem("nastool-ui-mode", next); } catch {}
+      });
+    }, {once: true});
+  }
   window.getNastoolTheme = function () {
     return root.getAttribute("data-bs-theme") || "light";
   };

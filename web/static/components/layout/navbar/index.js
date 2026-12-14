@@ -626,7 +626,6 @@ const navbar_list = [
 ];
 
 const section_order = ["我的媒体库", "探索", "订阅管理", "下载管理", "媒体整理", "站点管理"];
-const brand_icon = navIcon("M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5");
 const chevron_icon = navIcon("m9 6 6 6-6 6");
 const close_icon = navIcon("M6 6l12 12M18 6 6 18");
 
@@ -787,8 +786,7 @@ export class LayoutNavbar extends CustomElement {
              @focusout=${this._handle_sidebar_focusout}
              @hidden.bs.offcanvas=${() => { this._open_section = "" }}>
         <div class="nastool-sidebar-brand">
-          <span class="nastool-sidebar-mark">${brand_icon}</span>
-          <span class="nastool-nav-label">NAStool</span>
+          <span class="nastool-sidebar-mark" role="img" aria-label="Row 9"></span>
           <button type="button" class="nastool-chrome-button nastool-sidebar-close d-lg-none"
                   aria-label="关闭导航" data-bs-dismiss="offcanvas" data-bs-target="#litLayoutNavbar">
             ${close_icon}
