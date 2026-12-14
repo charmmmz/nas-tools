@@ -1,6 +1,6 @@
 # Changelog
 
-本文件记录所有对 NASTOOL 用户、部署者和维护者有意义的变更。
+本文件记录所有对 Row 9 用户、部署者和维护者有意义的变更。
 
 格式基于 [Keep a Changelog 1.1.0]，版本遵循 [Semantic Versioning 2.0.0]。
 Git 提交记录描述实现过程；本文件只整理用户能够感知、部署时需要关注或升级时可能受影响的变化。
@@ -28,6 +28,7 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ### Changed
 
+- 项目更名为 Row 9，源码、版本检查和文档迁至 [charmmmz/row9](https://github.com/charmmmz/row9)。现有部署沿用 `ghcr.io/charmmmz/nas-tools`、`NASTOOL_*` 环境变量和原配置目录，iOS 应用标识不变。
 - 新版 Web「发现」页隐藏横向滚动条，保留海报上的观看进度。点击箭头按整张海报翻页，滑动后自动对齐。到达首尾时对应箭头变淡，整排可见时隐藏翻页按钮。
 - 发现页采用「片库精选」「最近入库」「高分电影」「本周热门」等简短标题。
 - 管理员可在「用户管理」为每个 NAStool 账号单独绑定 Jellyfin 或 Emby 用户。同一媒体账号只能分配一次。用户可在「观看与推荐」关闭或重新开启观看历史。
@@ -306,12 +307,12 @@ Apple Developer 签名通过 Xcode 构建；Live Activity 和远程推送还需�
 
 首次从旧版本升级前，建议备份 `/config` 和数据库。
 
-[Unreleased]: https://github.com/charmmmz/nas-tools/compare/v4.0.0...HEAD
-[4.0.0]: https://github.com/charmmmz/nas-tools/compare/v3.2.0...v4.0.0
-[3.2.0]: https://github.com/charmmmz/nas-tools/compare/v3.1.2...v3.2.0
-[3.1.2]: https://github.com/charmmmz/nas-tools/compare/v3.1.1...v3.1.2
-[3.1.1]: https://github.com/charmmmz/nas-tools/compare/v3.1.0...v3.1.1
-[3.1.0]: https://github.com/charmmmz/nas-tools/compare/v3.0.1...v3.1.0
-[3.0.1]: https://github.com/charmmmz/nas-tools/compare/v2.9.1...v3.0.1
+[Unreleased]: https://github.com/charmmmz/row9/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/charmmmz/row9/compare/v3.2.0...v4.0.0
+[3.2.0]: https://github.com/charmmmz/row9/compare/v3.1.2...v3.2.0
+[3.1.2]: https://github.com/charmmmz/row9/compare/v3.1.1...v3.1.2
+[3.1.1]: https://github.com/charmmmz/row9/compare/v3.1.0...v3.1.1
+[3.1.0]: https://github.com/charmmmz/row9/compare/v3.0.1...v3.1.0
+[3.0.1]: https://github.com/charmmmz/row9/compare/v2.9.1...v3.0.1
 [Keep a Changelog 1.1.0]: https://keepachangelog.com/en/1.1.0/
 [Semantic Versioning 2.0.0]: https://semver.org/spec/v2.0.0.html

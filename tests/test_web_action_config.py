@@ -63,7 +63,7 @@ class FakeMediaFactory:
 class WebActionConfigTest(unittest.TestCase):
 
     def test_version_check_reads_github_main_commit(self):
-        url = "https://github.com/charmmmz/nas-tools/commit/1234567890abcdef"
+        url = "https://github.com/charmmmz/row9/commit/1234567890abcdef"
         response = SimpleNamespace(json=lambda: {
             "sha": "1234567890abcdef",
             "html_url": url,
@@ -75,7 +75,7 @@ class WebActionConfigTest(unittest.TestCase):
             self.assertEqual(WebUtils.get_latest_version(), (f"{APP_VERSION} 1234567", url, True))
 
         request.return_value.get_res.assert_called_once_with(
-            "https://api.github.com/repos/charmmmz/nas-tools/commits/main"
+            "https://api.github.com/repos/charmmmz/row9/commits/main"
         )
 
     def test_update_subtitle_config_reloads_subtitle_singleton(self):

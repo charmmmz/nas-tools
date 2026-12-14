@@ -1,4 +1,4 @@
-name: Build NAStool Image
+name: Build Row 9 Image
 
 on:
   workflow_dispatch:
@@ -61,7 +61,8 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Existing installations pull nas-tools. Forks publish in their own namespace.
+  IMAGE_NAME: ${{ github.repository == 'charmmmz/row9' && 'charmmmz/nas-tools' || github.repository }}
   PUBLISH_IMAGE: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
 
 jobs:
@@ -106,6 +107,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          labels: |
+            org.opencontainers.image.title=Row 9
           flavor: latest=false
           tags: |
             type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}

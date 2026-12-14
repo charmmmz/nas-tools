@@ -1,4 +1,4 @@
-name: Build NAStool Beta Image
+name: Build Row 9 Beta Image
 
 on:
   workflow_dispatch:
@@ -23,7 +23,8 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Keep the same package as build.yml across the repository rename.
+  IMAGE_NAME: ${{ github.repository == 'charmmmz/row9' && 'charmmmz/nas-tools' || github.repository }}
 
 jobs:
   build:
@@ -62,6 +63,10 @@ jobs:
             linux/amd64
             linux/arm64
           push: true
+          labels: |
+            org.opencontainers.image.title=Row 9
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:beta
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.build_tag }}

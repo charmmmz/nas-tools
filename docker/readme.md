@@ -1,28 +1,26 @@
-## 特点
+# 用 Docker 部署 Row 9
 
-- 基于alpine实现，镜像体积小；
+Row 9 的 [GitHub 仓库](https://github.com/charmmmz/row9) 更名后，**镜像地址仍为 `ghcr.io/charmmmz/nas-tools`**。原来的 Compose 服务名、挂载、`NASTOOL_*` 环境变量和容器内的 `/nas-tools` 路径可以继续使用。
 
-- fork 镜像在构建阶段打包当前仓库代码，不会在容器启动时从上游仓库覆盖你的改动；
+GitHub Actions 发布 Linux amd64 和 arm64 两种架构。镜像已经包含代码，请保持 `NASTOOL_AUTO_UPDATE=false`。
 
-- 镜像层数少；
+| 想部署的版本 | 选择的标签 |
+| --- | --- |
+| 新版 Web、配套 iOS 服务端 | `edge`，随 `main` 更新，或用 `sha-<12 位提交号>` 固定一次构建 |
+| 稳定版 | `4.0.0` 固定当前版本，`latest` 跟随正式发布。4.0.0 仅含经典界面 |
+| 测试分支 | `dev` 构建使用 `beta` 和 `sha-<12 位提交号>-beta` |
 
-- 支持 amd64/arm64 架构；
-
-- 更新时拉取 GitHub Container Registry（GHCR）上的新镜像并重建容器；
-
-- 可以以非root用户执行任务，降低程序权限和潜在风险；
-
-- 可以设置文件掩码权限umask。
+只有与 `version.py` 匹配的正式 `v*` 标签才会发布对应的版本镜像并更新 `latest`。
 
 ## 新版 Web 界面
 
-主镜像和 Beta 镜像都在独立的 Node.js 构建阶段打包 Vue 页面。运行时由原有 Flask 服务提供 `/ui/`、`/static/ui/` 和 `/api/web/`，不需要新增容器、端口或密钥。反向代理请把这些路径和原登录页转发至同一实例。
+在包含新版资源的镜像中，Flask 同时提供 `/ui/`、`/static/ui/` 和 `/api/web/`。反向代理请把这些路径和原登录页转发至同一实例，无需增加端口。登录后在用户菜单选择「体验新版界面」，或直接访问 `/ui/`。经典界面默认位于 `/`。
 
-部署包含此改动的镜像后，登录并在用户菜单选择「体验新版界面」。旧版仍在 `/`。如果自行挂载整个 `web/` 或静态资源目录，请确保构建产物和后端来自同一版本，避免覆盖镜像内的新版资源。
+如果自行挂载整个 `web/` 或静态资源目录，请确保资源和后端来自同一版本，以免覆盖镜像里的新版页面。
 
 ### 通过反向代理直接打开新版（可选）
 
-如果 Nginx Proxy Manager 已为 NAStool 配好 HTTPS，且对外端口为 8443，可在该代理主机的「Settings → Custom Nginx Configuration」中追加以下规则。先确认登录后能访问 `/ui/`，并将示例里的 `tool.example.com`、正则中的 `tool[.]example[.]com` 和端口换成实际值。
+如果 Nginx Proxy Manager 已为 Row 9 配好 HTTPS，且对外端口为 8443，可在该代理主机的「Settings → Custom Nginx Configuration」中追加以下规则。先确认登录后能访问 `/ui/`，并将示例里的 `tool.example.com`、正则中的 `tool[.]example[.]com` 和端口换成实际值。
 
 ```nginx
 # 浏览器误用 HTTP 访问 TLS 端口时，保留原路径和查询参数。
@@ -41,83 +39,47 @@ if ($nastool_entry ~* "^tool[.]example[.]com:8443[|](GET|HEAD)[|]/$") {
 
 保存后访问 `tool.example.com:8443`，登录后应进入新版。「返回原版」通过同站来源识别，浏览器隐藏来源时可直接访问 `https://tool.example.com:8443/?next=index`。移除上述规则即可恢复默认入口。
 
-## 创建
+## 创建容器
 
-**注意**
+### Docker Compose
 
-- 媒体目录的设置必须符合 [配置说明](https://github.com/jxxghp/nas-tools#%E9%85%8D%E7%BD%AE) 的要求。
+复制 [compose.yml](compose.yml) 到 NAS 上的独立目录，按实际环境调整以下设置。
 
-- umask含义详见：http://www.01happy.com/linux-umask-analyze 。
+1. 示例默认使用 `latest`。想用新版界面，请把 `image` 改成 `ghcr.io/charmmmz/nas-tools:edge`。
+2. 将 `./config` 指向专用的持久化配置目录。启动脚本会调整该目录的文件所有者，请勿把媒体目录或其他应用的配置映射到 `/config`。
+3. 用实际媒体目录替换占位路径。要使用硬链接，请挂载下载目录和媒体库的共同父目录，例如 `/srv/media:/data`。将 `PUID` 和 `PGID` 设为拥有相应权限的用户和组。
+4. 示例向宿主机发布 3000 端口。首次配置时限制在可信网络内，先修改管理员密码，再配置远程访问。
 
-- 创建后请根据 [配置说明](https://github.com/jxxghp/nas-tools#%E9%85%8D%E7%BD%AE) 及该文件本身的注释，修改`config/config.yaml`，修改好后再重启容器，最后访问`http://<ip>:<web_port>`。
-
-**docker cli**
-
-```
-docker run -d \
-    --name nas-tools \
-    --hostname nas-tools \
-    -p 3000:3000   `# 默认的webui控制端口` \
-    -v $(pwd)/config:/config  `# 冒号左边请修改为你想在主机上保存配置文件的路径` \
-    -v /你的媒体目录:/你想设置的容器内能见到的目录    `# 媒体目录，多个目录需要分别映射进来` \
-    -e PUID=0     `# 想切换为哪个用户来运行程序，该用户的uid，详见下方说明` \
-    -e PGID=0     `# 想切换为哪个用户来运行程序，该用户的gid，详见下方说明` \
-    -e UMASK=000  `# 掩码权限，默认000，可以考虑设置为022` \
-    -e NASTOOL_AUTO_UPDATE=false `# fork镜像已打包代码，更新请重新构建镜像` \
-    ghcr.io/charmmmz/nas-tools:latest
+```sh
+docker compose -f compose.yml up -d
 ```
 
-如需固定到当前项目版本，可将镜像标签改为
-`ghcr.io/charmmmz/nas-tools:4.0.0`。GitHub Actions 在推送对应的 `v*` Git tag 时发布稳定版。
-`main` 开发版使用 `edge` 和 `sha-<提交号>`，`dev` 测试版使用 `beta` 和 `sha-<提交号>-beta`。
+### Docker CLI
+
+以下示例只允许本机访问。请先将 `/srv/media` 换成自己的媒体目录，并使用拥有读写权限的账号。已用 Compose 部署的实例无需再运行这条命令。
+
+```sh
+mkdir -p row9-config
+docker run -d --name row9 --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 \
+  -v "$PWD/row9-config:/config" \
+  -v /srv/media:/data \
+  -e PUID="$(id -u)" -e PGID="$(id -g)" -e UMASK=022 \
+  -e NASTOOL_AUTO_UPDATE=false \
+  ghcr.io/charmmmz/nas-tools:edge
+```
+
+全新配置的初始账号是 `admin`，密码是 `password`。在浏览器访问 `http://主机地址:3000/`，登录后按[配置指南](../docs/configuration.md)接入媒体服务器和下载器。
+
+### Rclone 与 S3
 
 向 S3 兼容存储传输文件时，使用镜像自带的 Rclone。为容器配置名为 `NASTOOL` 的
 [S3 连接](https://rclone.org/s3/)，用 `rclone lsd NASTOOL:桶名` 验证连通性，再在基础设置或
 目录同步规则中选择 Rclone 复制或移动。目的目录以桶名称开头，例如 `/media/movies` 中的桶名是 `media`。
 
-**docker-compose**
-
-新建`docker-compose.yaml`文件如下，并以命令`docker-compose up -d`启动。
-
-```
-version: "3"
-services:
-  nas-tools:
-    image: ghcr.io/charmmmz/nas-tools:latest
-    ports:
-      - 3000:3000        # 默认的webui控制端口
-    volumes:
-      - ./config:/config   # 冒号左边请修改为你想保存配置的路径
-      - /你的媒体目录:/你想设置的容器内能见到的目录   # 媒体目录，多个目录需要分别映射进来，需要满足配置文件说明中的要求
-    environment: 
-      - PUID=0    # 想切换为哪个用户来运行程序，该用户的uid
-      - PGID=0    # 想切换为哪个用户来运行程序，该用户的gid
-      - UMASK=000 # 掩码权限，默认000，可以考虑设置为022
-      - TZ=Asia/Shanghai
-      - NASTOOL_AUTO_UPDATE=false  # fork镜像已打包代码，更新请重新构建镜像
-      # iOS Live Activity / APNs 推送配置，需要时取消注释并填写
-      # - NASTOOL_MOBILE_PUSH_ENABLED=true
-      # - NASTOOL_MOBILE_PUSH_TEAM_ID=你的AppleDeveloperTeamID
-      # - NASTOOL_MOBILE_PUSH_KEY_ID=你的APNsKeyID
-      # - NASTOOL_MOBILE_PUSH_BUNDLE_ID=com.charm.nastool.mobile
-      # - NASTOOL_MOBILE_PUSH_ENVIRONMENT=development
-      # - NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE=/run/secrets/nastool_apns_auth_key
-      # - NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS=15
-    # secrets:
-    #   - nastool_apns_auth_key
-    restart: always
-    network_mode: bridge
-    hostname: nas-tools
-    container_name: nas-tools
-
-# secrets:
-#   nastool_apns_auth_key:
-#     file: ./AuthKey_XXXXXXXXXX.p8
-```
-
 ## iOS Live Activity / APNs 推送配置
 
-如需让 NAS 后端持续推送 iOS Live Activity 下载进度，需要在 Apple Developer 后台创建 APNs Auth Key，并把下载到的 `AuthKey_XXXXXXXXXX.p8` 放到 `docker-compose.yaml` 同目录，然后取消 compose 示例中的 Live Activity 配置注释。
+如需让 NAS 后端持续推送 iOS Live Activity 下载进度，需要在 Apple Developer 后台创建 APNs Auth Key，并把下载到的 `AuthKey_XXXXXXXXXX.p8` 放到 `compose.yml` 同目录，然后启用 [Compose 示例](compose.yml) 中的推送环境变量、服务级 secrets 和顶层 secrets。
 
 - `NASTOOL_MOBILE_PUSH_TEAM_ID`：Apple Developer Team ID。
 - `NASTOOL_MOBILE_PUSH_KEY_ID`：APNs Auth Key 的 Key ID。
@@ -128,20 +90,23 @@ services:
 
 环境变量会覆盖数据库里的 `MobilePush` 设置，因此重新部署镜像或重建容器后不需要再进容器手动写配置。修改这些变量后建议重建/重启容器，让定时推送任务按新配置启动。
 
-## 后续如何更新
+## 更新与回退
 
-- fork 镜像已打包仓库代码。代码修改后，重新构建并推送镜像，然后在 NAS 上重新拉取镜像并重建容器。
+1. 记录正在运行的镜像标签及摘要。停服备份完整的 `/config`，包括配置和数据库。升级时保留原有挂载。
+2. 在 Compose 目录执行下列命令。使用 NAS 管理界面时，在对应项目中拉取镜像并重新创建 Row 9 服务。
 
-## 关于PUID/PGID的说明
+   ```sh
+   docker compose -f compose.yml pull nas-tools
+   docker compose -f compose.yml up -d --no-deps nas-tools
+   ```
 
-- 如在使用诸如emby、jellyfin、plex、qbittorrent、transmission、deluge、jackett、sonarr、radarr等等的docker镜像，请保证创建本容器时的PUID/PGID和它们一样。
+3. 登录后检查片库和下载器。从旧版切到新版时，请为成员重新[绑定媒体账号](../frontend/README.md#观看与推荐)，并在片库手动同步一次。切回经典界面只需回到 `/`。
+4. 需要回退服务端时，停服后配套恢复旧镜像和同一时点的配置、数据库。旧版本没有新版的个人数据隔离，请先限制为管理员访问。
 
-- 在docker宿主上，登陆媒体文件所有者的这个用户，然后分别输入`id -u`和`id -g`可获取到uid和gid，分别设置为PUID和PGID即可。
+## 文件权限与硬链接
 
-- `PUID=0` `PGID=0`指root用户，它拥有最高权限，若你的媒体文件的所有者不是root，不建议设置为`PUID=0` `PGID=0`。
+在宿主机以媒体文件所有者身份运行 `id -u` 和 `id -g` 获取 UID、GID。下载器、Row 9 和媒体服务器需要对相应目录具备权限。示例中的 `PUID=0` 和 `PGID=0` 表示 root，请优先使用拥有所需权限的普通用户。可以用 `UMASK` 设置新文件的权限掩码。
 
-## 如果要硬连接如何映射
+下图由 imogel 提供，示意如何挂载共同父目录。
 
-参考下图，由imogel@telegram制作。
-
-![如何映射](volume.png)
+![硬链接目录挂载示例](volume.png)

@@ -10,8 +10,9 @@ from app.utils.types import MediaType
 from config import Config
 from version import APP_VERSION
 
-GITHUB_REPO_URL = "https://github.com/charmmmz/nas-tools"
-GITHUB_API_REPO_URL = "https://api.github.com/repos/charmmmz/nas-tools"
+GITHUB_REPOSITORY = "charmmmz/row9"
+GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPOSITORY}"
+GITHUB_API_REPO_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}"
 
 
 class WebUtils:

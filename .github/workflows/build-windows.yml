@@ -1,4 +1,5 @@
-name: Build NAStool Windows
+# Historical workflow for the original upstream code. Row 9 ships Linux images.
+name: Legacy Windows packaging (upstream NAStool)
 on:
   workflow_dispatch:
   push:

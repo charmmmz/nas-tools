@@ -2,7 +2,7 @@ import { LayoutNavbarButton } from "./button.js"; export { LayoutNavbarButton };
 import { html, nothing } from "../../utility/lit-core.min.js";
 import { CustomElement } from "../../utility/utility.js";
 
-const repoUrl = "https://github.com/charmmmz/nas-tools";
+const repoUrl = "https://github.com/charmmmz/row9";
 
 function navIcon(paths) {
   return html`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"
@@ -710,7 +710,7 @@ export class LayoutNavbar extends CustomElement {
             url = ret.url;
             break;
           case 2:
-            url = ret.url || `${repoUrl}/commits/branch/main`;
+            url = ret.url || `${repoUrl}/commits/main`;
             break;
         }
         if (url) {
@@ -855,7 +855,7 @@ export class LayoutNavbar extends CustomElement {
       return nothing;
     }
 
-    const version_label = `NAStool ${this.layout_appversion}`;
+    const version_label = `Row 9 ${this.layout_appversion}`;
     return html`
       <div class="nastool-nav-version">
         <a href=${this._update_url} target="_blank" rel="noreferrer" aria-label=${version_label} title=${version_label}>
