@@ -207,8 +207,8 @@ nav sup {
   color: var(--paper);
 }
 nav [aria-current] sup {
-  background: var(--paper);
-  color: var(--ink);
+  background: #ff865a;
+  color: #241c17;
 }
 nav :is(button, a).phone-search {
   display: none;
@@ -216,6 +216,12 @@ nav :is(button, a).phone-search {
 .tools {
   justify-self: end;
   gap: 4px;
+}
+#library-tools:empty {
+  display: none;
+}
+#library-tools:not(:empty) {
+  display: contents;
 }
 .find {
   font-size: 14px;
@@ -719,15 +725,37 @@ dialog::backdrop {
   animation: veil 0.2s ease;
 }
 dialog.drawer {
+  --drawer-offset: translateX(48px);
   margin: 0 0 0 auto;
   max-height: none;
   height: 100dvh;
   border-radius: 16px 0 0 16px;
   width: min(520px, 93vw);
-  animation-name: drawer;
+  animation: none;
+  transition:
+    transform 0.21s var(--ease),
+    opacity 0.21s var(--ease);
 }
 dialog.drawer::backdrop {
   backdrop-filter: blur(2px);
+  animation: none;
+  transition: opacity 0.2s ease;
+}
+dialog.drawer.closing {
+  transform: var(--drawer-offset);
+  opacity: 0;
+}
+dialog.drawer.closing::backdrop {
+  opacity: 0;
+}
+@starting-style {
+  dialog.drawer[open] {
+    transform: var(--drawer-offset);
+    opacity: 0;
+  }
+  dialog.drawer[open]::backdrop {
+    opacity: 0;
+  }
 }
 .sheet {
   position: relative;
@@ -886,12 +914,6 @@ code {
   z-index: 7;
   white-space: nowrap;
   pointer-events: none;
-}
-@keyframes drawer {
-  from {
-    transform: translateX(48px);
-    opacity: 0;
-  }
 }
 @keyframes appear {
   from {
@@ -1249,19 +1271,13 @@ code {
     padding: 8px 13px;
   }
   dialog.drawer {
+    --drawer-offset: translateY(60px);
     width: 100%;
     max-width: none;
     height: auto;
     max-height: 92dvh;
     margin: auto 0 0;
     border-radius: 20px 20px 0 0;
-    animation-name: rise;
-  }
-  @keyframes rise {
-    from {
-      transform: translateY(60px);
-      opacity: 0;
-    }
   }
   .sheet-content {
     padding: 34px 23px calc(27px + env(safe-area-inset-bottom));
@@ -1403,7 +1419,8 @@ code {
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
-  *:after {
+  *:after,
+  dialog::backdrop {
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;

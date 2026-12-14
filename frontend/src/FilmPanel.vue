@@ -1,0 +1,630 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Bookmark,
+  BookmarkCheck,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  FolderOpen,
+  ListFilter,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  ThumbsDown,
+  X,
+} from '@lucide/vue'
+import {
+  allowed,
+  classic,
+  detailLink,
+  facts,
+  playLink,
+  request,
+  serverName,
+  subtitle,
+  title,
+  type Film,
+} from './api'
+import {
+  useFilmFeed,
+  episodeTask,
+  seasonNumber,
+  useFilmDetail,
+  useSubscriptionChange,
+  type FilmTab,
+} from './filmDetail'
+import { taskLabel } from './filmStatus'
+import Art from './Art.vue'
+import Poster from './Poster.vue'
+import DownloadRing from './DownloadRing.vue'
+import FilmFiles from './FilmFiles.vue'
+import FilmTasks from './FilmTasks.vue'
+
+const props = defineProps<{
+  seed: Film
+  start?: FilmTab
+  expanded: boolean
+  half: boolean
+  mobile: boolean
+  hasBack: boolean
+  dismissible?: boolean
+  pending?: boolean
+  message?: string
+}>()
+const emit = defineEmits<{
+  expand: [value: boolean]
+  close: []
+  previous: []
+  related: [film: Film]
+  dismiss: []
+  resolution: [value: string]
+}>()
+const router = useRouter()
+const tv = props.seed.type === 'TV'
+const tag = props.seed.episode?.match(/^S(\d{1,3})(?:E(\d{1,4}))?$/i)
+const season = ref(seasonNumber(tag?.[1] || props.seed.season) || 1)
+const selected = ref(Number(tag?.[2]) || 0)
+const onlyMissing = ref(false)
+const { key, id, numeric, valid, film, info, library, subs, canLoad, canFollow, subscriptions, currentSub } =
+  useFilmDetail(props.seed, season)
+const { data: catalog, error: metadataError, isFetching: reading } = info
+const { data: stock, error: libraryError, isFetching: syncing } = library
+const { data: followData, error: followError } = subs
+const { saving, error: saveError, change } = useSubscriptionChange()
+const canSearch = allowed('资源搜索') && valid
+const canEdit = canSearch && canFollow
+const canReadTasks = allowed('订阅管理') || allowed('下载管理') || allowed('媒体整理')
+const canReadFiles = allowed('我的媒体库')
+const feed = useFilmFeed(() => canSearch && numeric)
+const { submitted, failure, controlError, waiting, control } = feed
+const tasks = computed(() => [...feed.tasks.values()].filter((t) => t.film_key === key))
+const active = computed(() => tasks.value.find((t) => !tv || t.season === season.value))
+const ratings = computed(() => {
+  const all = film.value.rating?.display ? [film.value.rating] : []
+  const vote = Number(catalog.value?.vote)
+  if (vote > 0 && vote <= 10) {
+    const label = numeric ? 'TMDB' : '豆瓣'
+    if (!all.some((x) => x?.label === label)) all.push({ label, display: vote.toFixed(1) })
+  }
+  return all.map((r) => {
+    let href = r.url?.startsWith('https://') ? r.url : undefined
+    if (r.label === 'TMDB' && numeric) href = 'https://www.themoviedb.org/' + (tv ? 'tv/' : 'movie/') + id
+    if (r.label === '豆瓣' && valid && !numeric)
+      href = 'https://movie.douban.com/subject/' + id.slice(3) + '/'
+    if (r.label === '媒体库') href = playLink(film.value) || undefined
+    return { ...r, href }
+  })
+})
+const tabs = computed<FilmTab[]>(() => {
+  const list: FilmTab[] = ['概览']
+  if (tv) list.push('季集')
+  if (canReadFiles) list.push('版本与文件')
+  if (canReadTasks && numeric) list.push('任务记录')
+  return list
+})
+const tab = ref<FilmTab>(props.start && tabs.value.includes(props.start) ? props.start : '概览')
+const manage = ref(false)
+const canPlay = computed(() => playLink(film.value))
+const server = computed(() => serverName(film.value))
+const version = computed(
+  () =>
+    stock.value?.versions[0]?.resolution ||
+    ('resolution' in props.seed ? String(props.seed.resolution || '') : ''),
+)
+watch(
+  version,
+  (v) => {
+    if (v) emit('resolution', v)
+  },
+  { immediate: true },
+)
+const seasons = computed(() => {
+  const values = new Set([season.value])
+  for (const n of catalog.value?.seasons || []) values.add(n.number)
+  for (const item of subscriptions.value) if (seasonNumber(item.season)) values.add(seasonNumber(item.season))
+  return [...values].sort((a, b) => a - b)
+})
+const currentSeason = computed(() => catalog.value?.seasons?.find((s) => s.number === season.value))
+const total = computed(() => currentSeason.value?.total || currentSub.value?.total || 0)
+const owned = computed(() =>
+  Object.keys(stock.value?.episodes || {})
+    .map(Number)
+    .sort((a, b) => a - b),
+)
+const numbers = computed(() => {
+  const all = new Set(owned.value)
+  for (let n = 1; n <= Math.min(9999, total.value); n++) all.add(n)
+  for (const t of tasks.value) {
+    if (t.season === season.value && /^E\d+$/.test(t.target || '')) all.add(Number(t.target?.slice(1)))
+  }
+  return [...all].sort((a, b) => a - b)
+})
+const episodes = computed(() =>
+  numbers.value.map((number) => {
+    const have = !!stock.value?.episodes[number]?.length
+    const task = episodeTask(tasks.value, season.value, number)
+    const last = catalog.value?.last_aired
+    const aired =
+      last && (last.season > season.value || (last.season === season.value && last.episode >= number))
+    const missing =
+      !have &&
+      number <= total.value &&
+      (canLoad
+        ? !!stock.value?.complete && !!aired
+        : currentSub.value?.missing?.includes(number) === true && (!last || aired))
+    return { number, have, task, missing }
+  }),
+)
+const gaps = computed(() => episodes.value.filter((e) => e.missing))
+const visible = computed(() => (onlyMissing.value && gaps.value.length ? gaps.value : episodes.value))
+const picked = computed(
+  () =>
+    visible.value.find((e) => e.number === selected.value) ||
+    (tab.value === '版本与文件' && visible.value.find((e) => e.have)) ||
+    visible.value.find((e) => e.task) ||
+    visible.value.find((e) => e.missing) ||
+    visible.value[0],
+)
+const episode = computed(() => picked.value?.number || 0)
+const episodeFile = computed(() => stock.value?.episodes[episode.value]?.[0])
+const episodeLink = computed(() => playLink({ ...film.value, media_server_url: episodeFile.value?.url }))
+const episodeSummary = computed(() => {
+  const file = episodeFile.value
+  if (!file) return ''
+  const tracks = file.subtitles
+  return [file.resolution, tracks?.length ? tracks.length + ' 条字幕' : ''].filter(Boolean).join(' · ')
+})
+const gapToFind = computed(() => gaps.value.find((e) => !e.task))
+const showingGaps = computed(() => onlyMissing.value && !props.half && !manage.value && tab.value === '季集')
+const primary = computed(() => {
+  if (tv && gaps.value.length) return 'missing'
+  if (active.value && (tab.value !== '任务记录' || props.half || manage.value)) return 'task'
+  if (canPlay.value) return 'play'
+  if (stock.value?.local && canReadFiles && tab.value !== '版本与文件') return 'files'
+  if (currentSub.value) return 'subscription'
+  if (canSearch) return 'find'
+  return ''
+})
+const busy = ref(false)
+const searchError = ref('')
+let disposed = false
+onUnmounted(() => {
+  disposed = true
+})
+async function find(ep?: number) {
+  if (!canSearch || busy.value) return
+  busy.value = true
+  searchError.value = ''
+  try {
+    const result = await request<{ search_id: string }>('searches', undefined, {
+      type: tv ? 'TV' : 'MOV',
+      title: title(film.value),
+      id: String(film.value.tmdbid),
+      ...(tv ? { season: season.value, episode: ep || undefined } : {}),
+    })
+    if (!disposed) await router.push('/resources/' + result.search_id)
+  } catch (e) {
+    searchError.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+function open(next: FilmTab) {
+  manage.value = false
+  tab.value = next
+  if (props.half) emit('expand', true)
+}
+function missing() {
+  onlyMissing.value = !showingGaps.value
+  open('季集')
+}
+function follow() {
+  manage.value = !manage.value
+  if (props.half) emit('expand', true)
+}
+async function update() {
+  if (await change(film.value, tv ? season.value : undefined, currentSub.value)) manage.value = false
+}
+function back() {
+  if (!manage.value) return false
+  manage.value = false
+  return true
+}
+defineExpose({ back })
+function choose(value: number) {
+  selected.value = value
+  if (!gaps.value.some((e) => e.number === value)) onlyMissing.value = false
+}
+watch(season, () => {
+  selected.value = 0
+  onlyMissing.value = false
+})
+let touch: Touch | undefined
+function startSwipe(e: TouchEvent) {
+  if (props.mobile && e.touches.length === 1 && !(e.target as HTMLElement).closest('button,a'))
+    touch = e.touches[0]
+}
+function finishSwipe(e: TouchEvent) {
+  if (!touch) return
+  const x = e.changedTouches[0].clientX - touch.clientX,
+    y = e.changedTouches[0].clientY - touch.clientY
+  touch = undefined
+  if (Math.abs(y) < 56 || Math.abs(y) < Math.abs(x) * 1.5) return
+  if (props.half && y < 0) emit('expand', true)
+  else if (y > 0) props.half ? emit('close') : emit('expand', false)
+}
+</script>
+
+<template>
+  <div class="fd-layout">
+    <section
+      class="fd-hero"
+      aria-label="影片"
+      @touchstart.passive="startSwipe"
+      @touchend.passive="finishSwipe"
+      @touchcancel.passive="touch = undefined"
+    >
+      <Art :item="seed" :fallback="catalog" />
+      <div class="fd-corners">
+        <button v-if="hasBack" class="fd-icon fd-left" aria-label="返回上一部" @click="emit('previous')">
+          <ArrowLeft />
+        </button>
+        <button
+          class="fd-icon"
+          :class="{ 'fd-left': mobile && !hasBack }"
+          :aria-label="expanded ? (mobile ? '收起至半屏' : '回到分栏') : '展开为整页'"
+          @click="emit('expand', !expanded)"
+        >
+          <ChevronDown v-if="mobile && expanded" /><Minimize2 v-else-if="expanded" /><Maximize2 v-else />
+        </button>
+        <button class="fd-icon fd-exit close" aria-label="关闭影片详情" @click="emit('close')"><X /></button>
+      </div>
+      <div class="fd-title">
+        <em v-if="subtitle(film)">{{ subtitle(film) }}</em>
+        <h2>{{ title(film) }}</h2>
+        <div class="fd-metadata">
+          <span>{{ tv ? '剧集' : '电影' }}</span><span v-for="fact in facts(film)" :key="fact">{{
+            fact
+          }}</span>
+        </div>
+        <div class="fd-actions">
+          <button v-if="primary === 'missing'" class="fd-pill focused" @click="missing">
+            <ListFilter />{{ showingGaps ? '全部 ' + numbers.length + ' 集' : '缺 ' + gaps.length + ' 集' }}
+          </button>
+          <button v-else-if="primary === 'files'" class="fd-pill focused" @click="open('版本与文件')">
+            <FolderOpen />查看文件
+          </button>
+          <button
+            v-else-if="primary === 'task' && active"
+            class="fd-pill focused"
+            :title="taskLabel(active)"
+            aria-label="查看下载进度"
+            @click="open('任务记录')"
+          >
+            <DownloadRing :task="active" />{{
+              [active.target, active.noprogress ? '' : Math.round(active.progress || 0) + '%']
+                .filter(Boolean)
+                .join(' · ') || '查看任务'
+            }}
+          </button>
+          <button v-else-if="primary === 'subscription'" class="fd-pill focused" @click="follow">
+            <SlidersHorizontal />订阅条件
+          </button>
+          <a
+            v-if="canPlay"
+            :href="canPlay"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="fd-pill"
+            :class="{ focused: primary === 'play' }"
+            :title="'在 ' + server + ' 中打开'"
+            :aria-label="'在 ' + server + ' 中打开'"
+            ><Play />{{ tv ? server : version || server }}</a
+          >
+          <button
+            v-if="canSearch"
+            :class="primary === 'find' ? 'fd-pill focused' : primary === 'play' ? 'fd-pill' : 'fd-icon'"
+            :title="tv ? '查找本季' : '查找版本'"
+            :aria-label="tv ? '查找本季' : '查找资源'"
+            :disabled="busy"
+            @click="find()"
+          >
+            <Search />{{
+              primary === 'find' ? (busy ? '正在查找…' : '查找资源') : primary === 'play' ? '找版本' : ''
+            }}
+          </button>
+          <button
+            v-if="canFollow"
+            class="fd-icon"
+            :class="{ 'fd-saved': currentSub }"
+            :title="currentSub ? '管理订阅' : '添加订阅'"
+            :aria-label="currentSub ? '管理订阅' : '添加订阅'"
+            @click="follow"
+          >
+            <BookmarkCheck v-if="currentSub" /><Bookmark v-else />
+          </button>
+        </div>
+      </div>
+    </section>
+    <div class="fd-inset">
+      <p v-if="searchError || controlError" role="alert" class="fd-warning">
+        {{ searchError || controlError }}
+      </p>
+      <template v-if="half">
+        <button v-if="canReadFiles && film.local" class="fd-row" @click="open('版本与文件')">
+          <CircleCheck class="fd-green" />
+          <span
+            ><strong>{{
+              tv && stock?.complete && total
+                ? 'S' + season + ' · ' + owned.length + '/' + total + ' 集'
+                : version || '已入库'
+            }}</strong>
+            <small v-if="film.local">{{ server }}</small></span
+          ><FolderOpen />
+        </button>
+        <div v-if="active" class="fd-row">
+          <DownloadRing :task="active" /><span>{{ taskLabel(active) }}</span>
+          <button
+            v-if="!active.nomenu"
+            class="fd-icon"
+            :disabled="!!failure || submitted.has(active.id)"
+            :aria-label="active.state === 'Stoped' ? '继续下载' : '暂停下载'"
+            @click="control(active)"
+          >
+            <Play v-if="active.state === 'Stoped'" /><Pause v-else />
+          </button>
+          <button class="fd-icon" aria-label="任务记录" @click="open('任务记录')"><ChevronRight /></button>
+        </div>
+        <button v-if="currentSub" class="fd-row" @click="follow">
+          <BookmarkCheck class="fd-saved" /><span>{{ tv ? '已订阅第 ' + season + ' 季' : '已订阅' }}</span
+          ><ChevronRight />
+        </button>
+        <button v-else-if="tv" class="fd-row" @click="open('季集')">
+          <ListFilter /><span>第 {{ season }} 季 {{ total ? '· ' + total + ' 集' : '' }}</span
+          ><ChevronRight />
+        </button>
+        <div class="fd-spread">
+          <small>{{ ratings.map((r) => r.label + ' ' + r.display).join(' · ') }}</small><button
+            class="fd-link"
+            @click="emit('expand', true)"
+          >
+            完整详情<ChevronRight />
+          </button>
+        </div>
+      </template>
+      <template v-else-if="manage">
+        <div class="fd-spread">
+          <button class="fd-link" @click="manage = false"><ArrowLeft />返回详情</button>
+          <label v-if="tv" class="fd-select"
+            >第 {{ season }} 季<ChevronDown /><select aria-label="选择订阅季" v-model.number="season">
+              <option v-for="n in seasons" :key="n" :value="n">第 {{ n }} 季</option>
+            </select></label
+          >
+        </div>
+        <p v-if="followError" role="alert">
+          无法读取订阅 <button class="fd-link" @click="subs.refetch()">重试</button>
+        </p>
+        <p v-else-if="!followData" role="status">正在核对订阅…</p>
+        <template v-else>
+          <dl class="fd-data">
+            <dt>订阅</dt>
+            <dd>{{ currentSub ? '已订阅' : '未订阅' }}</dd>
+            <dt>画质</dt>
+            <dd>{{ currentSub?.resolution || '默认规则' }}</dd>
+            <template v-if="currentSub"
+              ><dt>洗版</dt>
+              <dd>{{ currentSub.upgrade ? '开启' : '关闭' }}</dd></template
+            >
+          </dl>
+          <div class="fd-spread">
+            <a class="fd-link" :href="classic(tv ? 'tv_rss' : 'movie_rss')">订阅管理 <ArrowUpRight /></a>
+            <button v-if="canEdit" class="fd-soft" :disabled="saving" @click="update">
+              {{ currentSub ? '取消订阅' : '确认订阅' }}
+            </button>
+          </div>
+        </template>
+        <p v-if="saveError" role="alert">{{ saveError }}</p>
+      </template>
+      <template v-else>
+        <div class="fd-tabs" role="group" aria-label="详情栏目">
+          <button v-for="t of tabs" :key="t" :aria-pressed="tab === t" @click="open(t)">
+            {{ t }}<i v-if="t === '任务记录' && tasks.length"></i>
+          </button>
+          <div v-if="ratings.length" class="fd-ratings">
+            <component
+              v-for="r in ratings"
+              :key="r.label"
+              :is="r.href ? 'a' : 'span'"
+              :href="r.href"
+              target="_blank"
+              rel="noopener noreferrer"
+              ><b :class="{ 'fd-imdb': r.label === 'IMDb', 'fd-douban': r.label === '豆瓣' }">{{ r.label }}</b
+              >{{ r.display }}</component
+            >
+          </div>
+        </div>
+        <template v-if="tab === '概览'">
+          <p v-if="film.reason && dismissible" class="fd-reason">{{ film.reason }}</p>
+          <p v-if="film.overview" class="fd-story">{{ film.overview }}</p>
+          <p v-else class="fd-muted">{{ reading ? '正在读取简介…' : '暂无简介' }}</p>
+          <dl v-if="catalog?.directors?.length || catalog?.cast?.length" class="fd-cast">
+            <template v-if="catalog.directors?.length"
+              ><dt>{{ tv ? '主创' : '导演' }}</dt>
+              <dd>{{ catalog.directors.join('、') }}</dd></template
+            >
+            <template v-if="catalog.cast?.length"
+              ><dt>主演</dt>
+              <dd>{{ catalog.cast.join('、') }}</dd></template
+            >
+          </dl>
+          <div v-if="catalog?.related?.length" class="fd-recs">
+            <h3>相似作品</h3>
+            <div>
+              <button v-for="other in catalog.related" :key="other.key" @click="emit('related', other)">
+                <Poster :src="other.image" /><span
+                  >{{ other.title }}<small>{{ other.year }}</small></span
+                >
+              </button>
+            </div>
+          </div>
+          <p v-if="metadataError" class="fd-muted" role="status">
+            {{ metadataError.message }}
+            <button class="fd-link" @click="info.refetch()"><RefreshCw />重试</button>
+          </p>
+          <div class="fd-bottom">
+            <a v-if="detailLink(film)" class="fd-muted" :href="detailLink(film)">完整资料 <ArrowUpRight /></a>
+            <button v-if="dismissible" :disabled="pending" @click="emit('dismiss')">
+              <ThumbsDown />不感兴趣
+            </button>
+          </div>
+          <p v-if="message" role="alert">{{ message }}</p>
+        </template>
+        <FilmTasks
+          v-else-if="tab === '任务记录'"
+          :film-key="key"
+          :tasks="tasks"
+          :busy="waiting && canSearch && allowed('下载管理')"
+          :submitted="submitted"
+          :offline="!!failure"
+          @control="control"
+          @close="emit('close')"
+        />
+        <template v-else>
+          <p v-if="syncing && !stock" class="fd-muted" role="status">正在核对馆藏…</p>
+          <p v-else-if="libraryError || (stock?.local && !stock.complete)" class="fd-muted" role="status">
+            馆藏信息不完整 <button class="fd-link" @click="library.refetch()"><RefreshCw />重试</button>
+          </p>
+          <FilmFiles
+            v-if="tab === '版本与文件'"
+            :film="film"
+            :stock="stock"
+            :season="season"
+            :episode="episode"
+            :episodes="numbers"
+            :task="picked?.task"
+            :busy="busy"
+            :can-search="canSearch"
+            @select="choose"
+            @find="find(episode)"
+            @tasks="open('任务记录')"
+          />
+          <template v-else-if="tab === '季集'">
+            <div class="fd-spread">
+              <label class="fd-select"
+                >第 {{ season }} 季 <ChevronDown /><select v-model.number="season" aria-label="选择季">
+                  <option v-for="n of seasons" :key="n" :value="n">第 {{ n }} 季</option>
+                </select></label
+              >
+              <small v-if="stock?.complete && total">{{ owned.length }} / {{ total }} 集</small>
+              <small v-else-if="total">共 {{ total }} 集</small>
+              <button
+                v-if="gaps.length"
+                class="fd-text"
+                :aria-pressed="onlyMissing"
+                @click="onlyMissing = !onlyMissing"
+              >
+                <ListFilter />只看缺集
+              </button>
+            </div>
+            <div v-if="visible.length" class="fd-episodes">
+              <button
+                v-for="e of visible"
+                :key="e.number"
+                :aria-pressed="episode === e.number"
+                @click="selected = e.number"
+                :aria-label="
+                  '第 ' +
+                  e.number +
+                  ' 集，' +
+                  (e.task ? taskLabel(e.task) : e.have ? '已入库' : e.missing ? '缺集' : '待核对')
+                "
+              >
+                {{ String(e.number).padStart(2, '0') }}
+                <DownloadRing v-if="e.task" :task="e.task" /><CircleCheck
+                  v-else-if="e.have"
+                  class="fd-green"
+                />
+                <Minus v-else-if="e.missing" /><CircleDashed v-else />
+              </button>
+            </div>
+            <div v-if="picked" class="fd-row">
+              <DownloadRing v-if="picked.task" :task="picked.task" />
+              <CircleCheck v-else-if="picked.have" class="fd-green" />
+              <CircleDashed v-else />
+              <span
+                ><strong>第 {{ episode }} 集</strong
+                ><small>{{
+                  picked.task
+                    ? taskLabel(picked.task)
+                    : picked.have
+                      ? episodeSummary || '已入库'
+                      : picked.missing
+                        ? '尚未入库'
+                        : '馆藏待核对'
+                }}</small></span
+              >
+              <button v-if="picked.have" class="fd-icon" aria-label="本集文件" @click="open('版本与文件')">
+                <FolderOpen />
+              </button>
+              <a
+                v-if="episodeLink"
+                class="fd-icon"
+                :aria-label="'在 ' + server + ' 打开本集'"
+                :href="episodeLink"
+                target="_blank"
+                rel="noopener noreferrer"
+                ><Play
+              /></a>
+              <button
+                v-if="picked.task && !picked.task.nomenu"
+                class="fd-icon"
+                :disabled="!!failure || submitted.has(picked.task.id)"
+                :aria-label="picked.task.state === 'Stoped' ? '继续下载' : '暂停下载'"
+                @click="control(picked.task)"
+              >
+                <Play v-if="picked.task.state === 'Stoped'" /><Pause v-else />
+              </button>
+              <button v-if="picked.task" class="fd-icon" aria-label="查看本集任务" @click="open('任务记录')">
+                <ChevronRight />
+              </button>
+              <button
+                v-else-if="canSearch && !picked.have"
+                class="fd-link"
+                :disabled="busy"
+                @click="find(episode)"
+              >
+                查找本集
+              </button>
+            </div>
+            <p v-else class="fd-muted">暂无可核对的集数</p>
+            <div class="fd-bottom">
+              <button v-if="canFollow" @click="follow">
+                <BookmarkCheck v-if="currentSub" class="fd-saved" /><Bookmark v-else />{{
+                  currentSub ? '已订阅' : '订阅本季'
+                }}
+              </button>
+              <button
+                v-if="gapToFind && gapToFind.number !== episode && canSearch"
+                :disabled="busy"
+                class="fd-link"
+                @click="find(gapToFind.number)"
+              >
+                查找第 {{ gapToFind.number }} 集 <ArrowUpRight />
+              </button>
+            </div>
+          </template>
+        </template>
+      </template>
+    </div>
+  </div>
+</template>

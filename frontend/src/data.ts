@@ -1,27 +1,23 @@
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery } from '@tanstack/vue-query'
 import { allowed, request, type UnknownFile } from './api'
 
 export function useUnknown() {
-  const cache = useQueryClient()
   return useQuery({
     queryKey: ['unknown'],
-    queryFn: async ({ signal }) => {
-      const data = await request<{ items: UnknownFile[] }>('unknown', signal)
-      cache.setQueryData(['unknownCount'], { count: data.items.length })
-      return data
-    },
+    queryFn: ({ signal }) => request<{ items: UnknownFile[] }>('unknown', signal),
     enabled: allowed('媒体整理'),
     refetchOnWindowFocus: true,
     staleTime: 15000,
   })
 }
 
-export function useUnknownCount() {
+export function useActivityCount() {
   return useQuery({
-    queryKey: ['unknownCount'],
-    queryFn: ({ signal }) => request<{ count: number }>('unknown/count', signal),
-    enabled: allowed('媒体整理'),
+    queryKey: ['activityCount'],
+    queryFn: ({ signal }) => request<{ unread: number }>('activity?count=1', signal),
+    enabled: allowed('下载管理') || allowed('媒体整理') || allowed('订阅管理'),
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
-    staleTime: 30000,
+    staleTime: 10000,
   })
 }

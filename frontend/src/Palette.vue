@@ -3,7 +3,7 @@ import { computed, ref, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight, Command, Search, ArrowUp, ArrowDown } from '@lucide/vue'
 import { allowed, classic, request, session, title, subtitle, detailLink, type Film } from './api'
-import { destinations, shortcuts } from './pages'
+import { destinations, filmSearch, shortcuts } from './pages'
 import Poster from './Poster.vue'
 
 const props = defineProps<{ context?: Film }>()
@@ -55,8 +55,8 @@ watch([word, source], ([term, provider]) => {
   }, 230)
 })
 onUnmounted(cancel)
-type Choice = { name: string; sub: string; item?: Film; run: () => void }
-const choices = computed(() => {
+type Choice = { name: string; sub: string; item?: Film; search?: boolean; run: () => void }
+const choices = computed<Choice[]>(() => {
   const needle = word.value.replace(/^>/, '').trim().toLowerCase()
   const context = props.context
   const commands: Choice[] = [
@@ -86,13 +86,23 @@ const choices = computed(() => {
     item,
     run: () => emit('details', item),
   }))
-  return [...items, ...filtered]
+  if (!filmSearch.visible || !word.value || word.value.startsWith('>')) return filtered
+  const all: Choice = {
+    name: '查看全部影视结果',
+    sub: source.value === 'tmdb' ? 'TMDB' : '豆瓣',
+    search: true,
+    run: () => {
+      emit('close')
+      router.push({ path: filmSearch.path, query: { q: word.value, source: source.value } })
+    },
+  }
+  return [all, ...items, ...filtered]
 })
 function key(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'Enter') {
     e.preventDefault()
-    if (!loading.value) choices.value[cursor.value]?.run()
+    choices.value[cursor.value]?.run()
   }
   if (choices.value.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
     e.preventDefault()
@@ -135,9 +145,10 @@ function key(e: KeyboardEvent) {
         @click="choice.run"
         @pointermove="cursor = n"
       >
-        <Poster v-if="choice.item" :src="choice.item.image" /><Command v-else />
-        <strong>{{ choice.name }}</strong
-        ><small>{{ choice.sub }}</small
+        <Poster v-if="choice.item" :src="choice.item.image" /><Search v-else-if="choice.search" /><Command
+          v-else
+        />
+        <strong>{{ choice.name }}</strong><small>{{ choice.sub }}</small
         ><ArrowUpRight />
       </button>
     </div>

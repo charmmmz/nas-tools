@@ -1,0 +1,186 @@
+import { computed, ref, inject, provide, watch, type InjectionKey, type Ref } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { allowed, request, type Download, type Film } from './api'
+import { useDownloadFeed } from './downloadFeed'
+import type { FilmSubscription, Specs } from './filmStatus'
+
+// The search list and the phone sheet can be mounted at the same time.
+const filmFeed: InjectionKey<{ feed: ReturnType<typeof useDownloadFeed>; viewers: Ref<number> }> =
+  Symbol('filmFeed')
+
+export function provideFilmFeed() {
+  const viewers = ref(0)
+  const feed = useDownloadFeed(() => viewers.value > 0, true)
+  provide(filmFeed, { feed, viewers })
+}
+
+export function useFilmFeed(enabled: () => boolean) {
+  const { feed, viewers } = inject(filmFeed)!
+  watch(
+    enabled,
+    (active, _, cleanup) => {
+      if (!active) return
+      viewers.value++
+      cleanup(() => {
+        viewers.value--
+      })
+    },
+    { immediate: true },
+  )
+  return feed
+}
+
+export type FilmTab = '概览' | '季集' | '版本与文件' | '任务记录'
+export type Catalog = Film & {
+  last_aired?: { season: number; episode: number }
+  cast?: string[]
+  directors?: string[]
+  seasons?: { number: number; total?: number; date?: string }[]
+  related?: Film[]
+  vote?: number
+}
+export type Version = Specs & {
+  file: string
+  folder: string
+  range: string
+  audio: string[]
+  subtitles: { label: string; external: boolean }[] | null
+  url: string
+}
+export type Holdings = {
+  server: string
+  local: boolean
+  complete: boolean
+  versions: Version[]
+  episodes: Record<string, Version[]>
+  url: string
+}
+
+export function seasonNumber(value?: string | number) {
+  const match = String(value || '').match(/^S?(\d{1,3})$/i)
+  return match ? Number(match[1]) : 0
+}
+
+export function episodeTask(tasks: Download[], season: number, ep: number) {
+  return tasks.find((t) => {
+    const capture = t.target?.match(/^E(\d+)(?:–(\d+))?$/)
+    return (
+      t.season === season && capture && ep >= Number(capture[1]) && ep <= Number(capture[2] || capture[1])
+    )
+  })
+}
+
+export function useFilmDetail(seed: Film, season: Ref<number>) {
+  // A panel is keyed by its film. Different providers and media types have independent caches.
+  const kind = seed.type || 'MOV'
+  const id = String(seed.tmdbid || '')
+  const numeric = /^[1-9]\d{0,15}$/.test(id)
+  const valid = /^(DB:)?[1-9]\d{0,15}$/.test(id)
+  const key = kind + ':' + id
+  const info = useQuery({
+    queryKey: ['film-info', key],
+    enabled: valid,
+    queryFn: ({ signal }) => request<Catalog>('films/' + kind + '/' + id + '/info', signal),
+    staleTime: 600000,
+  })
+  const libraryId = numeric ? id : 'local'
+  const canLoad = allowed('我的媒体库') && (numeric || !!seed.item_id)
+  const library = useQuery({
+    queryKey: ['film-library', kind, libraryId, seed.item_id, season] as const,
+    enabled: canLoad,
+    queryFn: ({ queryKey, signal }) => {
+      const params = new URLSearchParams({ season: String(queryKey[4]) })
+      if (seed.item_id) params.set('item', seed.item_id)
+      return request<Holdings>('films/' + kind + '/' + libraryId + '/library?' + params, signal)
+    },
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+  })
+  const canFollow = numeric && allowed('订阅管理')
+  const subs = useQuery({
+    queryKey: ['film-subscriptions', key],
+    enabled: canFollow,
+    queryFn: ({ signal }) =>
+      request<{ items: FilmSubscription[] }>('films/' + kind + '/' + id + '/subscriptions', signal),
+    staleTime: 15000,
+  })
+  const film = computed<Film>(() => {
+    const meta = info.data.value
+    const stock = library.data.value
+    return {
+      ...seed,
+      type: kind,
+      title: seed.title || meta?.title || '未命名',
+      original_title: meta?.original_title || seed.original_title,
+      image: seed.image || meta?.image,
+      backdrop: seed.backdrop || meta?.backdrop,
+      year: seed.year || meta?.year,
+      overview: seed.overview || meta?.overview,
+      runtime_minutes: seed.runtime_minutes || meta?.runtime_minutes,
+      genres: seed.genres?.length ? seed.genres : meta?.genres,
+      local: stock?.local ?? seed.local,
+      media_server: stock?.server || seed.media_server,
+      media_server_url: stock ? stock.url : seed.media_server_url,
+    }
+  })
+  const subscriptions = computed(() => subs.data.value?.items || [])
+  const currentSub = computed(() =>
+    subscriptions.value.find((sub) => kind === 'MOV' || seasonNumber(sub.season) === season.value),
+  )
+  return {
+    key,
+    kind,
+    id,
+    valid,
+    numeric,
+    canLoad,
+    canFollow,
+    film,
+    info,
+    library,
+    subs,
+    currentSub,
+    subscriptions,
+  }
+}
+
+export function useSubscriptionChange() {
+  const cache = useQueryClient()
+  const saving = ref(false)
+  const error = ref('')
+  async function change(film: Film, season?: number, sub?: FilmSubscription) {
+    if (saving.value) return false
+    const part = film.type === 'TV' ? seasonNumber(sub?.season) || season : undefined
+    const label = '《' + (film.display_title || film.title) + '》' + (part ? '第 ' + part + ' 季' : '')
+    if (
+      !window.confirm(
+        sub
+          ? '取消' + label + '的共享订阅？'
+          : '使用默认规则订阅' + label + '？订阅为全站共享，可能自动下载。',
+      )
+    )
+      return false
+    saving.value = true
+    error.value = ''
+    try {
+      await request('films/subscription', undefined, {
+        id: String(film.tmdbid),
+        type: film.type || 'MOV',
+        title: film.title,
+        operation: sub ? 'remove' : 'add',
+        season: sub ? sub.season : part,
+        subscription: sub?.id,
+      })
+      await Promise.all(
+        ['films', 'film-subscriptions', 'following'].map((k) => cache.invalidateQueries({ queryKey: [k] })),
+      )
+      return true
+    } catch (e) {
+      error.value = (e as Error).message
+      return false
+    } finally {
+      saving.value = false
+    }
+  }
+  return { saving, error, change }
+}

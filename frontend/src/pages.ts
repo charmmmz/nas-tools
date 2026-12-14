@@ -1,5 +1,6 @@
-import { CalendarDays, Compass, History, Inbox, LibraryBig } from '@lucide/vue'
+import { CalendarDays, Compass, History, Inbox, LibraryBig, Search } from '@lucide/vue'
 import { allowed, session } from './api'
+import type { Component } from 'vue'
 
 export const resourceHistory = {
   name: '搜索历史',
@@ -9,7 +10,14 @@ export const resourceHistory = {
   component: () => import('./ResourceHistory.vue'),
 }
 
-export const pages = [
+type Page = {
+  name: string
+  path: string
+  icon: Component
+  visible: boolean
+  component: () => Promise<{ default: Component }>
+}
+export const pages: Page[] = [
   {
     name: '发现',
     path: '/discover',
@@ -35,15 +43,24 @@ export const pages = [
     name: '动态',
     path: '/activity',
     icon: Inbox,
-    visible: allowed('下载管理') || allowed('媒体整理'),
+    visible: allowed('下载管理') || allowed('媒体整理') || allowed('订阅管理'),
     component: () => import('./Activity.vue'),
   },
 ].filter((item) => item.visible)
 
 // Search-only accounts still need a landing page.
 if (!pages.length && resourceHistory.visible) pages.push(resourceHistory)
-export const destinations =
-  resourceHistory.visible && !pages.includes(resourceHistory) ? [...pages, resourceHistory] : pages
+export const filmSearch = {
+  name: '影视搜索',
+  path: '/search',
+  icon: Search,
+  visible: allowed('资源搜索'),
+  component: () => import('./FilmSearch.vue'),
+}
+export const destinations = [
+  ...pages,
+  ...[filmSearch, resourceHistory].filter((p) => p.visible && !pages.includes(p)),
+]
 
 export const shortcuts = [
   ['探索', '榜单推荐', 'ranking?tab=ranking'],

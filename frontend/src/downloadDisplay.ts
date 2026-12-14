@@ -1,4 +1,4 @@
-import { onUnmounted, shallowReactive, type Directive } from 'vue'
+import { onUnmounted, shallowReactive, watchEffect, type Directive } from 'vue'
 import { request, type Download } from './api'
 
 interface Display {
@@ -11,6 +11,9 @@ interface Display {
 // Progress stays usable if recognition or poster fetching is slow or unavailable.
 export function useDownloadDisplay(tasks: ReadonlyMap<string, Download>) {
   const details = shallowReactive(new Map<string, Display>())
+  watchEffect(() => {
+    for (const [id, detail] of details) if (tasks.get(id)?.name !== detail.name) details.delete(id)
+  })
   const visible = new Set<string>()
   const controller = new AbortController()
   let loading = false

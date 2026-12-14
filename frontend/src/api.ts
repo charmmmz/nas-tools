@@ -5,6 +5,8 @@ export type Film = {
   original_title?: string
   year?: string | number
   type?: 'TV' | 'MOV'
+  season?: number | string
+  episode?: string
   item_id?: string
   tmdbid?: string | number
   local?: boolean
@@ -17,7 +19,7 @@ export type Film = {
   genres?: string[]
   reason?: string
   overview?: string
-  rating?: { label: string; display: string }
+  rating?: { label: string; display: string; url?: string }
 }
 
 export type Section = { id: string; title: string; subtitle: string; items: Film[] }
@@ -29,6 +31,9 @@ export type Download = {
   id: string
   name: string
   state: string
+  film_key?: string
+  target?: string
+  season?: number
   progress?: number
   noprogress?: boolean
   nomenu?: boolean
@@ -70,7 +75,8 @@ export async function request<T>(
       throw new Error('登录已过期')
     }
     const data = await res.json().catch(() => null)
-    if (!res.ok || !data) throw new Error(data?.msg || '服务暂时不可用，请稍后再试')
+    if (!res.ok || !data)
+      throw Object.assign(new Error(data?.msg || '服务暂时不可用，请稍后再试'), { status: res.status })
     return data
   } catch (error) {
     if (controller.signal.aborted) throw new Error('连接超时，请重试')

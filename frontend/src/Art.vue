@@ -1,24 +1,35 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { backdrop, type Film } from './api'
 import Poster from './Poster.vue'
 
-defineProps<{ item: Film }>()
-const failed = ref(false)
+const props = defineProps<{ item: Film; fallback?: Film }>()
+const failed = ref(new Set<string>())
 const ready = ref(false)
+// Keep the artwork the user opened, even when the catalog supplies a different backdrop.
+const source = computed(() => {
+  const primary = backdrop(props.item)
+  if (primary && !failed.value.has(primary)) return primary
+  const alternate = props.fallback && backdrop(props.fallback)
+  return alternate && !failed.value.has(alternate) ? alternate : ''
+})
+function onError() {
+  failed.value.add(source.value)
+  ready.value = false
+}
 </script>
 <template>
   <div class="scene" aria-hidden="true">
     <div class="orbit-lines"></div>
-    <div class="print" v-if="!backdrop(item) || failed"><Poster :src="item.image" /></div>
+    <div class="print" v-if="!source"><Poster :src="item.image || fallback?.image" /></div>
     <img
       v-else
       class="shot"
       :class="{ ready }"
-      :src="backdrop(item)"
+      :src="source"
       alt=""
       @load="ready = true"
-      @error="failed = true"
+      @error="onError"
     />
   </div>
 </template>

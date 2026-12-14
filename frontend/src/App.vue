@@ -1,52 +1,27 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import {
-  Search,
-  Sun,
-  Moon,
-  SlidersHorizontal,
-  ArrowLeft,
-  ArrowUpRight,
-  X,
-  ChevronRight,
-  ThumbsDown,
-  Check,
-  RotateCcw,
-} from '@lucide/vue'
-import {
-  allowed,
-  classic,
-  detailLink,
-  facts,
-  playLink,
-  request,
-  serverName,
-  subtitle,
-  title,
-  type Film,
-} from './api'
+import { useRoute } from 'vue-router'
+import { Search, Sun, Moon, Settings, SlidersHorizontal, ArrowLeft, X, ChevronRight, RotateCcw } from '@lucide/vue'
+import { allowed, classic, type Film } from './api'
 import { pages, resourceHistory, shortcuts } from './pages'
-import { useUnknownCount } from './data'
+import { useActivityCount } from './data'
 import { useFeedback } from './feedback'
-import Art from './Art.vue'
+import FilmDetail from './FilmDetail.vue'
+import { provideFilmFeed } from './filmDetail'
 import Palette from './Palette.vue'
 import Viewing from './Viewing.vue'
 
 const route = useRoute()
-const router = useRouter()
-const searching = ref(false)
-const searchError = ref('')
+provideFilmFeed()
+const filmPanel = ref<InstanceType<typeof FilmDetail>>()
 const nav = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
 const mode = ref(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
-const { data: unknown } = useUnknownCount()
+const { data: activity } = useActivityCount()
 const { notice, undoToken, pending, hide, undo } = useFeedback()
 const panel = ref<'settings' | 'search' | 'detail'>()
+const closing = ref(false)
 const selected = ref<Film>()
-const canSearch = computed(
-  () => resourceHistory.visible && /^(DB:)?[1-9]\d{0,15}$/.test(String(selected.value?.tmdbid)),
-)
 const origin = ref('')
 const context = ref<Film>()
 const active = computed(() => route.path)
@@ -62,14 +37,20 @@ function positionPill() {
   el.style.setProperty('--pill-x', current.offsetLeft + 'px')
   el.style.setProperty('--pill-width', current.offsetWidth + 'px')
 }
+watch(
+  () => activity.value?.unread,
+  () => nextTick(positionPill),
+)
 watch(active, () => {
   context.value = undefined
   close()
   nextTick(positionPill)
 })
 function show(type: 'settings' | 'search' | 'detail') {
+  closing.value = false
   panel.value = type
   nextTick(() => {
+    if (panel.value !== type) return
     if (!dialog.value?.open) dialog.value?.showModal()
     dialog.value
       ?.querySelector<HTMLElement>(type === 'search' ? 'input' : '.close')
@@ -77,33 +58,23 @@ function show(type: 'settings' | 'search' | 'detail') {
   })
 }
 function openFilm(film: Film, section = '') {
-  searchError.value = ''
   selected.value = film
   origin.value = section
   show('detail')
 }
-async function findResources(film: Film) {
-  if (searching.value) return
-  searching.value = true
-  searchError.value = ''
-  try {
-    const { search_id } = await request<{ search_id: string }>('searches', undefined, {
-      title: title(film),
-      id: String(film.tmdbid),
-      type: film.type || 'MOV',
-    })
-    if (panel.value === 'detail' && selected.value === film) {
-      await router.push('/resources/' + search_id)
-    }
-  } catch (error) {
-    if (selected.value === film) searchError.value = (error as Error).message
-  } finally {
-    searching.value = false
+async function close() {
+  if (closing.value) return
+  const el = dialog.value
+  if (panel.value === 'detail' && el?.open) {
+    // Keep the native backdrop, focus trap and film mounted through the exit.
+    closing.value = true
+    await nextTick()
+    await Promise.allSettled(el.getAnimations().map((animation) => animation.finished))
+    if (!closing.value || dialog.value !== el) return
   }
-}
-function close() {
-  dialog.value?.close()
+  el?.close()
   panel.value = undefined
+  closing.value = false
 }
 async function dismissFilm() {
   if (!selected.value) return
@@ -155,18 +126,21 @@ onUnmounted(() => {
           </button>
           <RouterLink :to="page.path">
             <component :is="page.icon" />{{ page.name }}
-            <sup v-if="page.path === '/activity' && unknown?.count">{{
-              unknown.count > 99 ? '99+' : unknown.count
-            }}</sup>
+            <sup
+              v-if="page.path === '/activity' && activity?.unread"
+              :aria-label="activity.unread + ' 条未读'"
+              >{{ activity.unread > 99 ? '99+' : activity.unread }}</sup
+            >
           </RouterLink>
         </template>
       </nav>
-      <div class="tools">
+      <div class="tools" :class="{ 'lib-tools': active === '/library' }">
         <button class="find" @click="show('search')"><Search />搜索 <kbd>⌘ K</kbd></button>
+        <span id="library-tools"></span>
         <button class="small" aria-label="切换明暗主题" @click="toggleTheme">
           <Sun v-if="mode === 'dark'" /><Moon v-else />
         </button>
-        <button class="small" aria-label="管理与设置" @click="show('settings')"><SlidersHorizontal /></button>
+        <button class="small" aria-label="管理与设置" @click="show('settings')"><Settings v-if="active==='/library'"/><SlidersHorizontal v-else /></button>
       </div>
     </div>
   </header>
@@ -188,8 +162,8 @@ onUnmounted(() => {
   </Transition>
   <dialog
     ref="dialog"
-    :class="{ drawer: panel === 'detail', quick: panel === 'search' }"
-    @cancel.prevent="close"
+    :class="{ drawer: panel === 'detail', quick: panel === 'search', closing }"
+    @cancel.prevent="panel === 'detail' ? filmPanel?.back() : close()"
     @click.self="close"
     :aria-label="panel === 'detail' ? '影片详情' : panel === 'search' ? '搜索与命令' : '管理与设置'"
   >
@@ -200,50 +174,31 @@ onUnmounted(() => {
       @details="openFilm"
       @theme="toggleTheme"
     />
-    <div v-else-if="panel" class="sheet">
+    <FilmDetail
+      v-else-if="panel === 'detail' && selected"
+      ref="filmPanel"
+      :key="selected.key"
+      :film="selected"
+      :dismissible="!!origin && allowed('探索')"
+      :message="!undoToken ? notice : ''"
+      :pending="pending"
+      :start="
+        route.path === '/following' && selected.type === 'TV'
+          ? '季集'
+          : route.path === '/library'
+            ? '版本与文件'
+            : route.path === '/activity'
+              ? '任务记录'
+              : '概览'
+      "
+      @close="close"
+      @dismiss="dismissFilm"
+    />
+    <div v-else-if="panel === 'settings'" class="sheet">
       <div class="close-row">
         <span></span><button class="small close" aria-label="关闭" @click="close"><X /></button>
       </div>
-      <template v-if="panel === 'detail' && selected">
-        <div class="detail-art"><Art :item="selected" :key="selected.key" /></div>
-        <div class="sheet-content">
-          <div class="kicker">
-            {{ selected.type === 'TV' ? '剧集' : '电影' }}<span></span
-            >{{ selected.reason || (selected.local ? '已入库' : '影片资料') }}
-          </div>
-          <h2>{{ title(selected) }}</h2>
-          <em class="english" v-if="subtitle(selected)">{{ subtitle(selected) }}</em>
-          <div class="facts">
-            <span v-for="fact in facts(selected)" :key="fact">{{ fact }}</span>
-            <span v-if="selected.rating?.display"
-              >{{ selected.rating.label }} {{ selected.rating.display }}</span
-            >
-          </div>
-          <p v-if="selected.overview">{{ selected.overview }}</p>
-          <div class="actions">
-            <button v-if="canSearch" class="primary" :disabled="searching" @click="findResources(selected)">
-              <Search />{{ searching ? '正在提交…' : '查找资源' }}
-            </button>
-            <a
-              v-if="playLink(selected)"
-              class="primary"
-              :href="playLink(selected)"
-              target="_blank"
-              rel="noopener noreferrer"
-              >在 {{ serverName(selected) }} 中打开 <ArrowUpRight
-            /></a>
-            <a v-if="detailLink(selected)" class="alternate" :href="detailLink(selected)"
-              >完整资料 <ArrowUpRight
-            /></a>
-          </div>
-          <p role="alert" v-if="searchError">{{ searchError }}</p>
-          <button v-if="origin && allowed('探索')" class="spec" :disabled="pending" @click="dismissFilm">
-            <ThumbsDown /> 不感兴趣
-          </button>
-          <p role="alert" v-if="notice && !undoToken">{{ notice }}</p>
-        </div>
-      </template>
-      <div v-else class="sheet-content">
+      <div class="sheet-content">
         <div class="kicker">NAStool</div>
         <h2>管理与设置</h2>
         <Viewing />

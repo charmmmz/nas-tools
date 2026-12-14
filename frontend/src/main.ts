@@ -2,7 +2,7 @@ import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import App from './App.vue'
-import { destinations, pages, resourceHistory } from './pages'
+import { destinations, filmSearch, pages, resourceHistory } from './pages'
 import './style.css'
 
 const router = createRouter({
@@ -14,7 +14,11 @@ const router = createRouter({
       : []),
     { path: '/:pathMatch(.*)*', redirect: pages[0].path },
   ],
-  scrollBehavior: (_to, _from, saved) => saved || { top: 0 },
+  scrollBehavior: (to, from, saved) =>
+    saved ||
+    (to.path === filmSearch.path && from.path === to.path && from.query.q === to.query.q
+      ? false
+      : { top: 0 }),
 })
 
 createApp(App)
