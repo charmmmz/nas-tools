@@ -1,0 +1,292 @@
+import Foundation
+import Observation
+
+private struct FilmString: Decodable {
+    let value: String
+    init(from decoder: Decoder) throws {
+        let field = try decoder.singleValueContainer()
+        if let number = try? field.decode(Int.self) {
+            value = String(number)
+        } else {
+            value = try field.decode(String.self)
+        }
+    }
+}
+
+extension String {
+    var filmText: String? { isEmpty ? nil : self }
+}
+
+func filmLine(_ fields: String?...) -> String {
+    fields.compactMap { $0?.filmText }.joined(separator: " · ")
+}
+
+struct CompanionFilm: Decodable, Identifiable {
+    let key: String
+    let title: String
+    let type: String
+    let original_title, image, backdrop, media_server_url, item_id, media_server: String?
+    let resolution, effect: String?
+    private let year, tmdbid, season: FilmString?
+    let local: Bool?
+    let subscriptions: [FilmSubscription]?
+    let task: FilmJob?
+    var id: String { key }
+    var isTV: Bool { type == "TV" }
+    var kind: String { isTV ? "剧集" : "电影" }
+    var released: String? { year?.value }
+    var mediaID: String? {
+        guard let mid = tmdbid?.value, Int(mid).map({ $0 > 0 }) == true else { return nil }
+        return mid
+    }
+    var seasonNumber: Int {
+        let value = season.flatMap { Int($0.value) } ?? subscriptions?.first?.number ?? 1
+        return (1...999).contains(value) ? value : 1
+    }
+    var art: String? {
+        if let path = backdrop?.filmText { return path }
+        guard let item_id, ["jellyfin", "emby"].contains(media_server ?? ""),
+            item_id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" })
+        else { return nil }
+        return "/mediaserver/image?item_id=\(item_id)&image_type=Backdrop"
+    }
+    var ownedSpec: String {
+        guard local == true, !isTV, let resolution = resolution?.filmText else { return "" }
+        return [resolution, effect?.filmText].compactMap { $0 }.joined(separator: " ")
+    }
+    var candidate: MediaCandidate {
+        MediaCandidate(
+            id: id, title: title, year: released, mediaType: type, vote: nil,
+            posterPath: image, tmdbID: mediaID, overview: nil, link: nil)
+    }
+}
+
+struct FilmSubscription: Decodable, Identifiable {
+    let id: Int
+    let season: String?
+    let total: Int?
+    var number: Int? { season.flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "Ss"))) } }
+}
+
+struct FilmJob: Decodable {
+    let state: String
+    let episode, resolution, effect: String?
+    let progress: Double?
+    var target: String {
+        if let episode = episode?.filmText { return episode }
+        let text = [resolution?.filmText, effect?.filmText].compactMap { $0 }.joined(separator: " ")
+        return text.isEmpty ? InboxItem.label(state) : text
+    }
+}
+
+struct CompanionPage: Decodable {
+    let items: [CompanionFilm]
+    let pages: Int?
+    let more: Bool?
+    let unavailable: [String]?
+}
+
+struct FilmCatalog: Decodable {
+    struct Season: Decodable {
+        let number: Int
+        let total: Int?
+    }
+    let seasons: [Season]?
+    let backdrop: String?
+    let genres: [String]?
+    let overview: String?
+}
+
+struct FilmHoldings: Decodable {
+    struct Version: Decodable {
+        struct Subtitle: Decodable {
+            let label: String
+            let external: Bool
+        }
+        let audio: [String]?
+        let subtitles: [Subtitle]?
+        let resolution, range, size, codec, file, folder: String?
+        var displayPath: String? {
+            guard let file = file?.filmText else { return nil }
+            guard let folder = folder?.filmText else { return file }
+            return (folder as NSString).appendingPathComponent(file)
+        }
+        var spec: String {
+            [resolution?.filmText, range?.filmText].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+    let local, complete: Bool
+    let server: String?
+    let url: String?
+    let versions: [Version]
+    let episodes: [String: [Version]]
+    func label(tv: Bool, season: Int, total: Int?) -> String {
+        guard local else { return "" }
+        if !tv { return versions.first(where: { !$0.spec.isEmpty })?.spec ?? "" }
+        guard complete, !episodes.isEmpty else { return "" }
+        let prefix = String(format: "S%02d · ", season)
+        if let total, total > 0, episodes.keys.allSatisfy({ (1...total).contains(Int($0) ?? 0) }) {
+            return prefix + "\(episodes.count)/\(total)"
+        }
+        return prefix + "\(episodes.count) 集"
+    }
+}
+
+struct InboxItem: Decodable, Identifiable {
+    struct Event: Decodable {
+        let kind: String
+        let time: Double
+        let detail: String?
+    }
+    struct Live: Decodable {
+        let progress: Double
+        let speed: Double
+        let at: TimeInterval?
+    }
+    struct Conflict: Decodable {
+        let old, new: String
+        let oldSize, newSize: Int64
+    }
+    let id, revision: Int
+    let title, state: String
+    let unread: Bool
+    let shared: Bool?
+    let image, backdrop, episode, year, original_title, size, effect, resolution, client: String?
+    let events: [Event]
+    let files: [String]?
+    let live: Live?
+    let conflict: Conflict?
+    var date: Date { Date(timeIntervalSince1970: events.first?.time ?? 0) }
+    var subtitle: String { filmLine(episode?.filmText ?? year, resolution, effect, size) }
+    var progress: Double? { live.map { min(max(0, $0.progress), 100) } }
+    var timeline: [Event] {
+        let acknowledged = events.contains { ["running", "awaiting", "paused", "queued"].contains($0.kind) }
+        return acknowledged ? events.filter { $0.kind != "submitted" } : events
+    }
+    static func label(_ state: String) -> String {
+        switch state {
+        case "match": "订阅命中"
+        case "manual": "手动添加"
+        case "submitted": "已提交下载"
+        case "running": "下载中"
+        case "queued": "排队中"
+        case "paused": "已暂停"
+        case "awaiting": "等待开始"
+        case "complete": "下载完成"
+        case "sorted": "整理完成"
+        case "ready": "已入库"
+        case "missing": "未找到任务"
+        case "unlinked": "下载待核对"
+        case "download_error": "下载失败"
+        case "transfer_error": "整理失败"
+        case "conflict": "文件重名"
+        default: "状态待确认"
+        }
+    }
+    var action: (code: String, name: String, permission: String)? {
+        switch state {
+        case "running", "queued": ("pause", "暂停", "下载管理")
+        case "paused": ("resume", "继续", "下载管理")
+        case "awaiting": ("resume", "开始下载", "下载管理")
+        case "complete": ("organize", "立即整理", "媒体整理")
+        case "sorted": ("sync", "同步片库", "我的媒体库")
+        case "conflict" where conflict != nil: ("keep", "核对文件", "媒体整理")
+        default: nil
+        }
+    }
+}
+
+struct InboxPage: Decodable {
+    let items: [InboxItem]
+    let revision, issues, unread: Int
+    let more: Bool
+}
+
+struct CompanionReply: Decodable {
+    let batch: String?
+    let saved, submitted, added: Bool?
+    let removed: Int?
+}
+
+@MainActor @Observable
+final class CompanionSession {
+    let api: NastoolAPIClient
+    private(set) var permissions: Set<String>?
+    private(set) var legacy = false
+    private(set) var resourceReview = false
+    private(set) var connectionError: String?
+    private(set) var unread = 0
+    private(set) var revision = 0
+    private(set) var changes = 0
+    var hasInbox: Bool { permissions?.isDisjoint(with: ["下载管理", "媒体整理", "订阅管理"]) == false }
+    func can(_ operation: String) -> Bool { permissions?.contains(operation) == true }
+    init(api: NastoolAPIClient) { self.api = api }
+
+    func connect() async {
+        struct Access: Decodable {
+            let permissions: Set<String>
+            let resourceReview: Bool?
+        }
+        do {
+            let access: Access = try await api.companion("capabilities")
+            try Task.checkCancellation()
+            permissions = access.permissions
+            resourceReview = access.resourceReview == true
+            legacy = false
+            connectionError = nil
+            if !hasInbox { unread = 0 }
+        } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
+            legacy = true
+            resourceReview = false
+            permissions = nil
+            unread = 0
+            connectionError = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            connectionError = error.localizedDescription
+            if case NastoolAPIError.authorizationFailure = error {
+                permissions = nil
+                legacy = false
+                unread = 0
+            }
+        }
+    }
+
+    func syncBadge() async {
+        struct Count: Decodable { let unread: Int }
+        let version = revision
+        guard hasInbox, let response: Count = try? await api.companion("activity", query: ["count": "1"]),
+            !Task.isCancelled, version == revision
+        else { return }
+        unread = response.unread
+    }
+
+    func observe(_ page: InboxPage) { unread = page.unread }
+    func changed() { changes += 1 }
+
+    func mark(_ operation: String, item: InboxItem? = nil, at: Int? = nil, batch: String? = nil) async throws
+        -> String?
+    {
+        var body: [String: any Sendable] = ["operation": operation]
+        body["id"] = item?.id
+        body["revision"] = item?.revision ?? at
+        body["batch"] = batch
+        let result: CompanionReply = try await api.companion("activity/read", body: body)
+        revision += 1
+        await syncBadge()
+        return result.batch
+    }
+}
+
+extension NastoolAPIClient {
+    func holdings(_ film: CompanionFilm, season: Int) async throws -> FilmHoldings {
+        var fields = ["season": String(season)]
+        fields["item"] = film.item_id?.filmText
+        return try await companion("films/\(film.type)/\(film.mediaID ?? "local")/library", query: fields)
+    }
+
+    func catalog(_ film: CompanionFilm) async throws -> FilmCatalog? {
+        guard let id = film.mediaID else { return nil }
+        return try await companion("films/\(film.type)/\(id)/info")
+    }
+}

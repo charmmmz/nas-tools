@@ -52,6 +52,23 @@ struct CinemaWordmark: View {
     }
 }
 
+struct AppearanceButton: View {
+    @AppStorage("nastool.appearance") private var appearance = "system"
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button {
+            appearance = scheme == .light ? "dark" : "light"
+        } label: {
+            Label("切换明暗主题", systemImage: scheme == .light ? "moon" : "sun.max")
+                .labelStyle(.iconOnly)
+        }
+        .contextMenu {
+            Button("跟随系统") { appearance = "system" }
+        }
+    }
+}
+
 struct MagazineMasthead: View {
     @AppStorage("nastool.appearance") private var appearance = "system"
     @Environment(\.colorScheme) private var scheme

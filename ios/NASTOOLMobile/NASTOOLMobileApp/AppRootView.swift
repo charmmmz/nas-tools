@@ -67,135 +67,156 @@ private struct CinemaWorkspace: View {
     @State private var settings = false
     @State private var recommendations: ForYouStore
     @State private var inbox: ReviewInbox
+    @State private var companion: CompanionSession
     @Environment(\.scenePhase) private var scenePhase
 
     init(api: NastoolAPIClient, username: String) {
         self.api = api
         _recommendations = State(initialValue: ForYouStore(api: api))
         _inbox = State(initialValue: ReviewInbox(api: api, username: username))
+        _companion = State(initialValue: CompanionSession(api: api))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            MagazineMasthead { settings = true }
-            TabView(selection: $selected) {
-                ForEach(AppTab.allCases) { tab in
-                    NavigationStack {
-                        page(tab)
-                            .background(Cinema.paper)
-                            .toolbar(.hidden, for: .navigationBar, .tabBar)
-                    }
-                    .tag(tab)
+        tabs
+            .focusedSceneValue(\.workspaceTab, $selected)
+            .background(Cinema.paper.ignoresSafeArea())
+            .sheet(isPresented: $settings) {
+                NavigationStack {
+                    SettingsView()
+                        .background(Cinema.paper)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { settings = false }
+                            }
+                        }
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                CinemaDock(selected: $selected, pending: inbox.files.count)
-                    .frame(maxWidth: .infinity)
-                    .background {
-                        LinearGradient(colors: [Cinema.paper.opacity(0), Cinema.paper.opacity(0.92), Cinema.paper],
-                                       startPoint: .top, endPoint: .bottom)
-                            .ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                await companion.connect()
+                if companion.legacy { await inbox.load() }
+                while companion.hasInbox && !Task.isCancelled {
+                    await companion.syncBadge()
+                    do { try await Task.sleep(for: .seconds(45)) } catch { return }
+                }
+            }
+    }
+
+    @ViewBuilder private var tabs: some View {
+        if #available(iOS 18.0, *) {
+            TabView(selection: $selected) {
+                ForEach(AppTab.allCases) { tab in
+                    Tab(tab.title, systemImage: tab.systemImage, value: tab) {
+                        tabRoot(tab)
                     }
+                    .badge(tab == .downloads ? companion.unread : 0)
+                    .accessibilityIdentifier("tab." + tab.rawValue)
+                }
+            }
+        } else {
+            TabView(selection: $selected) {
+                ForEach(AppTab.allCases) { tab in
+                    tabRoot(tab)
+                        .tabItem {
+                            Label(tab.title, systemImage: tab.systemImage)
+                                .accessibilityIdentifier("tab." + tab.rawValue)
+                        }
+                        .badge(tab == .downloads ? companion.unread : 0)
+                        .tag(tab)
+                }
             }
         }
-        .background(Cinema.paper.ignoresSafeArea())
-        .sheet(isPresented: $settings) {
-            NavigationStack {
-                SettingsView()
-                    .background(Cinema.paper)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") { settings = false }
+    }
+
+    private func tabRoot(_ tab: AppTab) -> some View {
+        NavigationStack {
+            page(tab)
+                .background(Cinema.paper)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .topBarLeading) { CinemaWordmark() }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { CinemaWordmark() }
+                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        AppearanceButton()
+                        Button { settings = true } label: {
+                            Label("设置", systemImage: "slider.horizontal.3")
                         }
                     }
-            }
-        }
-        .task(id: scenePhase) {
-            if scenePhase == .active { await inbox.load() }
+                }
         }
     }
 
     @ViewBuilder private func page(_ tab: AppTab) -> some View {
+        if tab != .home && tab != .subscriptions && !companion.legacy && companion.permissions == nil {
+            if let message = companion.connectionError {
+                ContentUnavailableView {
+                    Label("无法连接服务", systemImage: "exclamationmark.icloud")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("重新连接") { Task { await companion.connect(); await companion.syncBadge() } }
+                }
+            } else {
+                ProgressView()
+            }
+        } else {
+            workspacePage(tab)
+        }
+    }
+
+    @ViewBuilder private func workspacePage(_ tab: AppTab) -> some View {
         switch tab {
         case .home:
             HomeView(api: api, imageBaseURL: api.baseURL, recommendations: recommendations)
         case .subscriptions:
             SubscriptionsView(api: api, imageBaseURL: api.baseURL)
         case .search:
-            SearchView(api: api, imageBaseURL: api.baseURL, isActive: selected == .search) { destination in
-                selected = destination
+            if companion.permissions == nil {
+                SearchView(api: api, imageBaseURL: api.baseURL, isActive: selected == .search) { selected = $0 }
+            } else if companion.can("资源搜索") {
+                FilmBrowser(session: companion, library: false) { selected = $0 }
+            } else {
+                ContentUnavailableView("没有搜索权限", systemImage: "lock")
             }
         case .library:
-            LibraryShelf(api: api, store: recommendations)
+            if companion.permissions == nil {
+                LibraryShelf(api: api, store: recommendations)
+            } else if companion.can("我的媒体库") {
+                FilmBrowser(session: companion, library: true) { selected = $0 }
+            } else {
+                ContentUnavailableView("没有片库权限", systemImage: "lock")
+            }
         case .downloads:
-            DownloadsView(api: api, imageBaseURL: api.baseURL, inbox: inbox)
+            if companion.permissions == nil {
+                DownloadsView(api: api, imageBaseURL: api.baseURL, inbox: inbox)
+            } else if companion.hasInbox {
+                ActivityInbox(session: companion, review: inbox)
+            } else {
+                ContentUnavailableView("没有动态权限", systemImage: "lock")
+            }
         }
     }
 }
 
-private struct CinemaDock: View {
-    @Binding var selected: AppTab
-    let pending: Int
-    @Namespace private var indicator
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
+extension FocusedValues {
+    @Entry var workspaceTab: Binding<AppTab>?
+}
 
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(AppTab.allCases) { tab in
-                let active = selected == tab
-                Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
-                        selected = tab
-                    }
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: tab.systemImage)
-                            .font(.system(size: tab == .search ? 19 : 16, weight: .medium))
-                            .overlay(alignment: .topTrailing) {
-                                if tab == .downloads && pending > 0 {
-                                    Text(pending > 99 ? "99+" : String(pending))
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 4)
-                                        .frame(minWidth: 16, minHeight: 16)
-                                        .background(Color(red: 0.76, green: 0.23, blue: 0.09), in: Capsule())
-                                        .fixedSize()
-                                        .offset(x: 14, y: -6)
-                                }
-                            }
-                        if tab != .search && !typeSize.isAccessibilitySize {
-                            Text(tab.title).font(.caption2.weight(.medium))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(active ? Cinema.paper : tab == .search ? Cinema.accent : Cinema.quiet)
-                    .background {
-                        if active {
-                            Capsule().fill(Cinema.ink).matchedGeometryEffect(id: "selected", in: indicator)
-                        } else if tab == .search {
-                            Circle().fill(Cinema.accent.opacity(0.11)).padding(2)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(tab == .search ? KeyboardShortcut("k", modifiers: .command) : nil)
-                .accessibilityLabel(tab.title)
-                .accessibilityValue(tab == .downloads && pending > 0 ? "\(pending) 项待确认" : "")
-                .accessibilityIdentifier("tab." + tab.rawValue)
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
+struct WorkspaceCommands: Commands {
+    @FocusedBinding(\.workspaceTab) private var selected
+
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Button("搜索影片") { selected = .search }
+                .keyboardShortcut(KeyboardShortcut("k", modifiers: .command))
+                .disabled(selected == nil)
         }
-        .padding(5)
-        .frame(maxWidth: 358)
-        .background(Cinema.surface, in: Capsule())
-        .overlay { Capsule().stroke(Cinema.line, lineWidth: 0.7) }
-        .shadow(color: .black.opacity(0.12), radius: 14, y: 5)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 5)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 

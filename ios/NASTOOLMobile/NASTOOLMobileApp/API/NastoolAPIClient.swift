@@ -32,6 +32,30 @@ final class NastoolAPIClient: @unchecked Sendable {
         NastoolAPIClient(baseURL: baseURL, session: session, token: token, fallbackToken: fallbackToken, decoder: decoder)
     }
 
+    // This surface is always personal. Never retry a failed session with the server API key.
+    func companion<Value: Decodable>(
+        _ path: String, query: [String: String] = [:], body: [String: any Sendable]? = nil
+    ) async throws -> Value {
+        let endpoint = try endpointURL(path: "/api/v1/mobile/companion/" + path)
+        guard var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+            throw NastoolAPIError.invalidBaseURL
+        }
+        if !query.isEmpty {
+            parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        guard let url = parts.url else { throw NastoolAPIError.invalidBaseURL }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpShouldHandleCookies = false
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        return try await perform(request: request, acceptSuccessfulCommandBodyOnHTTPError: false)
+    }
+
     func makeFormRequest(path: String, fields: [String: String?] = [:], includeAuth: Bool = true) throws -> URLRequest {
         try makeFormRequest(path: path, fields: fields, includeAuth: includeAuth, authorization: token)
     }
@@ -132,6 +156,16 @@ final class NastoolAPIClient: @unchecked Sendable {
             data: data
         )
         guard (200..<300).contains(httpResponse.statusCode) else {
+            // A failed response after dispatch is inconclusive. Check the reference before any retry.
+            if httpResponse.statusCode >= 500,
+               request.url?.path.hasSuffix("/downloads/confirm/submit") == true {
+                throw NastoolAPIError.httpStatus(httpResponse.statusCode)
+            }
+            if request.url?.path.contains("/mobile/companion/") == true,
+               let problem = try? JSONDecoder().decode([String: String].self, from: data),
+               let message = problem["msg"] {
+                throw NastoolAPIError.serverMessage(message)
+            }
             if acceptSuccessfulCommandBodyOnHTTPError {
                 do {
                     let command = try decoder.decode(NastoolCommandResponse.self, from: data)

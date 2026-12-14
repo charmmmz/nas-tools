@@ -1,0 +1,284 @@
+import SwiftUI
+
+struct CompanionColumns<Item: Identifiable, Master: View, Detail: View>: View {
+    let items: [Item]
+    @Binding var selected: Item.ID?
+    @ViewBuilder let master: (Item.ID?) -> Master
+    @ViewBuilder let detail: (Item, Bool) -> Detail
+    @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        GeometryReader { geometry in
+            let wide = size == .regular && geometry.size.width >= 680 && !typeSize.isAccessibilitySize
+            let active = items.first { $0.id == selected } ?? (wide ? items.first : nil)
+            HStack(alignment: .top, spacing: 0) {
+                master(active?.id)
+                    .frame(width: wide ? geometry.size.width * 0.44 : geometry.size.width)
+                    .frame(width: !wide && active != nil ? 0 : nil)
+                    .clipped().accessibilityHidden(!wide && active != nil)
+                if wide { Divider() }
+                if let active {
+                    detail(active, wide)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .id(active.id)
+                } else if wide {
+                    ContentUnavailableView("选择一项查看详情", systemImage: "sidebar.right")
+                }
+            }
+        }
+        .foregroundStyle(Cinema.ink)
+        .background(Cinema.paper)
+    }
+}
+
+struct CompanionHeader<Actions: View>: View {
+    let title: String
+    @ViewBuilder let actions: () -> Actions
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(title).font(Cinema.heading(30)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            actions().font(.body).foregroundStyle(Cinema.quiet)
+        }.buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 10)
+            .padding(.top, 14).padding(.bottom, 6)
+    }
+}
+
+struct FilmFilters: View {
+    let entries: [(String, String)]
+    @Binding var selection: String
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 23) {
+                ForEach(entries, id: \.0) { value, label in
+                    Button {
+                        selection = value
+                    } label: {
+                        Text(label).font(.subheadline.weight(.medium))
+                            .foregroundStyle(value == selection ? Cinema.ink : Cinema.quiet)
+                            .frame(minWidth: 40, minHeight: 44)
+                            .overlay(alignment: .bottom) {
+                                if selection == value { Capsule().fill(Cinema.vermilion).frame(height: 2) }
+                            }
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(value == selection ? .isSelected : [])
+                }
+            }
+        }.scrollIndicators(.hidden).background(alignment: .bottom) { Divider() }.padding(.horizontal, 20)
+    }
+}
+
+struct CompanionField: View {
+    @Binding var text: String
+    let placeholder: String
+    var submit: () -> Void = {}
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Cinema.quiet)
+            TextField(placeholder, text: $text).focused($focused).autocorrectionDisabled()
+                .submitLabel(.search).onSubmit(submit).accessibilityIdentifier("companion.field")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Cinema.quiet).frame(
+                        width: 44, height: 44)
+                }.accessibilityLabel("清空")
+            }
+        }.padding(.leading, 12).frame(minHeight: 44)
+            .background(Cinema.surface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(focused ? Cinema.accent : Cinema.line) }
+            .padding(.horizontal, 20).padding(.vertical, 5)
+    }
+}
+
+struct StageMark: View {
+    let state: String
+    var progress: Double?
+    var color: Color {
+        switch state {
+        case "ready": .green
+        case "running", "complete", "submitted": .blue
+        case "conflict", "transfer_error", "download_error", "missing": .red
+        case "match", "awaiting": Cinema.accent
+        default: Cinema.quiet
+        }
+    }
+    private var symbol: String {
+        switch state {
+        case "ready": "checkmark.circle"
+        case "match": "bookmark"
+        case "queued", "awaiting": "clock"
+        case "paused": "pause.circle"
+        case "sorted": "folder"
+        case "submitted": "paperplane"
+        case "running", "complete": "arrow.down.circle"
+        case "manual": "plus"
+        default: "exclamationmark.circle"
+        }
+    }
+    var body: some View {
+        Group {
+            if state == "running", let progress {
+                ZStack {
+                    Circle().stroke(color.opacity(0.22), lineWidth: 2.4)
+                    Circle().trim(from: 0, to: min(1, max(0, progress / 100)))
+                        .stroke(color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }.frame(width: 14, height: 14)
+            } else {
+                Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(color)
+            }
+        }
+        .frame(width: 17, height: 17)
+        .accessibilityLabel(InboxItem.label(state))
+        .accessibilityValue(progress.map { "\(Int($0))%" } ?? "")
+    }
+}
+
+struct FilmBanner: View {
+    let api: NastoolAPIClient
+    let image: String?
+    let backdrop: String?
+    let original: String?
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 5) {
+                Spacer(minLength: 42)
+                if let original = original?.filmText, original != title {
+                    Text(original).font(.system(.callout, design: .serif).italic()).lineLimit(2)
+                }
+                Text(title).font(Cinema.heading(31)).accessibilityAddTraits(.isHeader)
+                if !subtitle.isEmpty { Text(subtitle).font(.caption).padding(.top, 3) }
+            }.foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 6)
+            Spacer(minLength: 0)
+            if backdrop?.filmText == nil, let image = image?.filmText {
+                HomeAuthenticatedRemoteImage(path: image, baseURL: api.baseURL, api: api)
+                    .frame(width: 82, height: 123).clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity, minHeight: 188, alignment: .leading)
+        .background {
+            HomeAuthenticatedRemoteImage(
+                path: backdrop?.filmText ?? image, baseURL: api.baseURL, api: api, fallbackPath: image
+            )
+            .blur(radius: backdrop?.filmText == nil ? 18 : 0)
+            .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))
+        }.background(.black).clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+struct FilmBack: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "chevron.left").font(.subheadline)
+                .foregroundStyle(Cinema.quiet).frame(minHeight: 44)
+        }.buttonStyle(.plain)
+    }
+}
+
+struct FilmListRow: View {
+    let film: CompanionFilm
+    let api: NastoolAPIClient
+    let library: Bool
+    let grid: Bool
+    let selected: Bool
+    let reload: Int
+    @State private var verified = ""
+    @Environment(\.dynamicTypeSize) private var size
+    private var label: String { verified.filmText ?? film.ownedSpec }
+
+    var body: some View {
+        Group {
+            if grid {
+                VStack(alignment: .leading, spacing: 6) {
+                    poster.aspectRatio(2 / 3, contentMode: .fit)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7).stroke(
+                                selected ? Cinema.accent : .clear, lineWidth: 2)
+                        }
+                    Text(film.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(filmLine(film.released, label)).font(.caption).foregroundStyle(Cinema.quiet)
+                }
+            } else {
+                HStack(spacing: 13) {
+                    poster.frame(width: library ? 50 : 40, height: library ? 75 : 60)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(film.title).font(.body.weight(.semibold)).lineLimit(
+                            size.isAccessibilitySize ? nil : 2)
+                        HStack(spacing: 6) {
+                            Image(systemName: film.isTV ? "tv" : "movieclapper").accessibilityLabel(film.kind)
+                            if let year = film.released { Text(year) }
+                            if !library, film.subscriptions?.isEmpty == false {
+                                Image(systemName: "bookmark.fill").foregroundStyle(Cinema.accent)
+                                    .accessibilityLabel("已订阅")
+                            }
+                        }.font(.caption).foregroundStyle(Cinema.quiet)
+                        if size.isAccessibilitySize { signals }
+                    }
+                    Spacer(minLength: 0)
+                    if !size.isAccessibilitySize { signals.layoutPriority(1) }
+                }.padding(.vertical, library ? 13 : 9).padding(.horizontal, 10)
+                    .background(
+                        selected ? Cinema.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12)
+                    )
+                    .overlay(alignment: .bottom) {
+                        if library && !selected { Divider().padding(.leading, 73).padding(.trailing, 10) }
+                    }
+            }
+        }.accessibilityElement(children: .combine)
+            .task(id: reload) { await verify() }
+    }
+
+    private var poster: some View {
+        HomeAuthenticatedRemoteImage(path: film.image, baseURL: api.baseURL, api: api)
+            .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var signals: some View {
+        if library {
+            Text(label).font(.subheadline).foregroundStyle(Cinema.quiet).monospacedDigit()
+        } else {
+            VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 6) {
+                if film.local == true {
+                    HStack(spacing: 5) {
+                        StageMark(state: "ready")
+                        Text(label)
+                    }
+                }
+                if let task = film.task {
+                    HStack(spacing: 5) {
+                        StageMark(state: task.state == "match" ? "awaiting" : task.state, progress: task.progress)
+                        Text(task.target)
+                    }
+                }
+            }.font(.caption).foregroundStyle(Cinema.quiet)
+        }
+    }
+
+    private func verify() async {
+        verified = ""
+        guard film.local == true, film.item_id?.filmText != nil,
+            film.isTV || film.ownedSpec.isEmpty || film.task != nil
+        else { return }
+        // Only visible rows resolve missing metadata. Don't issue requests while flinging the list.
+        do {
+            try await Task.sleep(for: .milliseconds(280))
+            let season = film.seasonNumber
+            let holdings = try await api.holdings(film, season: season)
+            var total = film.subscriptions?.first(where: { $0.number == season })?.total
+            if film.isTV && total == nil && !holdings.episodes.isEmpty {
+                total = try? await api.catalog(film)?.seasons?.first(where: { $0.number == season })?.total
+            }
+            try Task.checkCancellation()
+            verified = holdings.label(tv: film.isTV, season: season, total: total)
+        } catch { /* Keep only confirmed, locally available metadata. */  }
+    }
+}

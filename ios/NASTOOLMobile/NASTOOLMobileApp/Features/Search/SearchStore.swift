@@ -35,7 +35,7 @@ final class SearchStore {
     private(set) var downloadingIDs: Set<String> = []
     private(set) var statusMessage: String?
     var errorMessage: String?
-    private var activeSearchID: String?
+    private(set) var activeSearchID: String?
     private var downloadedMediaKeys: Set<SearchDownloadedMediaKey> = []
     private var downloadedTitleYearKeys: Set<SearchDownloadedTitleYearKey> = []
 
@@ -236,20 +236,20 @@ final class SearchStore {
         }
     }
 
-    func download(_ result: SearchMediaResult) async {
-        await download(id: result.id)
+    func download(_ result: SearchMediaResult, directory: String? = nil) async {
+        await download(id: result.id, directory: directory)
     }
 
-    func download(_ torrent: SearchTorrent) async {
-        await download(id: torrent.id)
+    func download(_ torrent: SearchTorrent, directory: String? = nil) async {
+        await download(id: torrent.id, directory: directory)
     }
 
-    private func download(id: String) async {
-        downloadingIDs.insert(id)
+    private func download(id: String, directory: String?) async {
+        guard downloadingIDs.insert(id).inserted else { return }
         defer { downloadingIDs.remove(id) }
 
         do {
-            let response = try await api.downloadSearchResult(id: id, searchID: activeSearchID, directory: nil, setting: nil)
+            let response = try await api.downloadSearchResult(id: id, searchID: activeSearchID, directory: directory, setting: nil)
             guard response.isSuccess else {
                 errorMessage = response.message ?? response.msg ?? response.retmsg ?? "Download failed."
                 statusMessage = nil

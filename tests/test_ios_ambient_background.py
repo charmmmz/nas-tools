@@ -16,12 +16,18 @@ class IOSAppearanceSourceTest(TestCase):
             self.assertIn(f'.tag("{mode}")', settings)
         self.assertIn('appearance == "system" ? nil : appearance == "dark" ? .dark : .light', root)
         self.assertIn("traits.userInterfaceStyle == .dark ? dark : light", palette)
-        self.assertIn("TabView(selection: $selected)", root)
         self.assertIn(".background(Cinema.paper.ignoresSafeArea())", root)
-        self.assertIn(".safeAreaInset(edge: .bottom", root)
-        self.assertIn("CinemaDock(selected: $selected, pending: inbox.files.count)", root)
-        self.assertIn(".accessibilityLabel(tab.title)", root)
-        self.assertIn(".accessibilityAddTraits(active ? .isSelected : [])", root)
+
+    def test_native_tabs_keep_selection_and_personal_badge_on_both_platforms(self):
+        root = (APP / "AppRootView.swift").read_text()
+        self.assertIn("TabView(selection: $selected)", root)
+        self.assertIn("Tab(tab.title, systemImage: tab.systemImage, value: tab)", root)
+        self.assertIn(".tabItem", root)  # iOS 17
+        self.assertIn(".badge(tab == .downloads ? companion.unread : 0)", root)
+        self.assertIn('.accessibilityIdentifier("tab." + tab.rawValue)', root)
+        self.assertNotIn("CinemaDock", root)
+        self.assertNotIn("FilmTabBar", root)
+        self.assertNotRegex(root, r"\.toolbar\(\.hidden, for:[^)]*\.tabBar")
         self.assertNotIn("UITabBar.appearance()", root)
 
     def test_hero_has_image_fallback_and_continue_rail_retains_progress(self):

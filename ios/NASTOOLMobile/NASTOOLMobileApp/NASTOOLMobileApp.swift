@@ -19,6 +19,7 @@ struct NASTOOLMobileApp: App {
                     }
                 }
         }
+        .commands { WorkspaceCommands() }
     }
 
     @MainActor

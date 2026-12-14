@@ -1,0 +1,216 @@
+import SwiftUI
+
+struct TaskRecord: View {
+    let session: CompanionSession
+    let initial: InboxItem
+    let backTitle: String?
+    var opened = true
+    let close: () -> Void
+    @State private var update: InboxItem?
+    @State private var message: String?
+    @State private var busy = false
+    @State private var files = false
+    @State private var conflict: InboxItem?
+    @State private var submitted: Int?
+    @Environment(\.scenePhase) private var phase
+
+    private var item: InboxItem {
+        if let update, update.revision >= initial.revision { return update }
+        return initial
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    if let backTitle { FilmBack(title: backTitle, action: close) }
+                    Spacer()
+                    Button {
+                        Task { await mark(!item.unread) }
+                    } label: {
+                        Image(systemName: item.unread ? "envelope.open" : "envelope")
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel(item.unread ? "标为已读" : "标为未读").disabled(busy)
+                }.foregroundStyle(Cinema.quiet)
+                FilmBanner(
+                    api: session.api, image: item.image, backdrop: item.backdrop,
+                    original: item.original_title, title: item.title, subtitle: item.subtitle)
+                headline
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(Cinema.accent).padding(.bottom, 8)
+                }
+                Divider()
+                if files { fileDetails } else { timeline }
+            }.padding(.horizontal, 20).padding(.bottom, 20)
+        }
+        .refreshable { await refresh() }
+        .task(id: opened) {
+            if opened && item.unread { await mark(false) }
+        }
+        .task(id: phase) {
+            while phase == .active && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                if !busy && item.state != "ready" { await refresh() }
+            }
+        }
+        .onChange(of: session.revision) { if !busy { Task { await refresh() } } }
+        .confirmationDialog(
+            "保留原文件并另存新版本？",
+            isPresented: Binding(
+                get: { conflict != nil }, set: { if !$0 { conflict = nil } }
+            ), titleVisibility: .visible, presenting: conflict
+        ) { snapshot in
+            Button("保留两个版本") { Task { await submit("keep", snapshot: snapshot) } }
+            Button("取消", role: .cancel) {}
+        } message: { snapshot in
+            if let pair = snapshot.conflict {
+                Text(
+                    "原文件 \(pair.old) · \(Self.bytes(pair.oldSize))\n新文件 \(pair.new) · \(Self.bytes(pair.newSize))"
+                )
+            }
+        }
+    }
+
+    private var headline: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    StageMark(state: item.state, progress: item.progress)
+                    Text(InboxItem.label(item.state)).font(.headline)
+                }
+                if !item.summary.isEmpty { Text(item.summary).font(.caption).foregroundStyle(Cinema.quiet) }
+                if item.shared == true { Text("共享订阅").font(.caption).foregroundStyle(Cinema.quiet) }
+            }
+            Spacer(minLength: 0)
+            Group {
+                if let action = item.action, session.can(action.permission) {
+                    Button(submitted == item.revision ? "已提交" : action.name) {
+                        let snapshot = item
+                        if action.code == "keep" {
+                            conflict = snapshot
+                        } else {
+                            Task { await submit(action.code, snapshot: snapshot) }
+                        }
+                    }.disabled(submitted == item.revision)
+                } else if item.state == "ready" {
+                    Button(files ? "任务记录" : "查看文件") { files.toggle() }
+                }
+            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Cinema.ink)
+                .foregroundStyle(Cinema.paper).font(.footnote.weight(.semibold)).disabled(busy)
+        }.padding(.vertical, 17)
+    }
+
+    private var fileDetails: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("文件信息").font(.headline)
+            Text(item.subtitle)
+            if let names = item.files, !names.isEmpty {
+                ForEach(Array(Set(names)).sorted(), id: \.self) { name in Text(name).textSelection(.enabled) }
+            } else {
+                Text("暂无可查看的文件名").foregroundStyle(Cinema.quiet)
+            }
+            Text(item.date, style: .date)
+        }.font(.subheadline).padding(.vertical)
+    }
+
+    private struct Step: Identifiable {
+        let id: String
+        let value: InboxItem.Event
+        let last: Bool
+    }
+    private var steps: [Step] {
+        var occurrences = [String: Int]()
+        return item.timeline.reversed().enumerated().map { index, event in
+            let key = "\(event.time)-\(event.kind)"
+            let occurrence = occurrences[key, default: 0]
+            occurrences[key] = occurrence + 1
+            return Step(id: "\(key)-\(occurrence)", value: event, last: index == 0)
+        }.reversed()
+    }
+    private var timeline: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("任务记录").font(.headline)
+                Spacer()
+                Text(item.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+                    .font(.caption).foregroundStyle(Cinema.quiet)
+            }.padding(.vertical, 16)
+            ForEach(steps) { step in
+                let event = step.value
+                HStack(alignment: .top, spacing: 12) {
+                    StageMark(state: event.kind).frame(height: 21)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            event.kind == "running" && event.kind != item.state
+                                ? "开始下载" : InboxItem.label(event.kind)
+                        )
+                        .font(.subheadline)
+                        if let detail = event.detail?.filmText {
+                            Text(detail).font(.caption).foregroundStyle(Cinema.quiet)
+                        }
+                    }
+                    Spacer()
+                    Text(
+                        Date(timeIntervalSince1970: event.time),
+                        format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()
+                    )
+                    .font(.caption.monospacedDigit()).foregroundStyle(Cinema.quiet)
+                }
+                .padding(.bottom, 14).frame(minHeight: 52, alignment: .top)
+                .background(alignment: .leading) {
+                    if !step.last {
+                        Rectangle().fill(Cinema.line).frame(width: 1).padding(.leading, 8).padding(.top, 22)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func bytes(_ count: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+    }
+
+    private func mark(_ unread: Bool) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await session.mark(unread ? "unread" : "read", item: item)
+            await refresh()
+        } catch { if !Task.isCancelled { message = error.localizedDescription } }
+    }
+
+    private func refresh() async {
+        do {
+            let page: InboxPage = try await session.api.companion("activity", query: ["item": String(item.id)])
+            guard !Task.isCancelled, let latest = page.items.first, latest.id == item.id,
+                latest.revision >= item.revision
+            else { return }
+            let changed = item.revision != latest.revision
+            update = latest
+            session.observe(page)
+            if changed {
+                message = nil
+                session.changed()
+            }
+        } catch { if !Task.isCancelled { message = error.localizedDescription } }
+    }
+
+    private func submit(_ operation: String, snapshot: InboxItem) async {
+        guard !busy, snapshot.revision == item.revision else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let _: CompanionReply = try await session.api.companion(
+                "activity/action",
+                body: [
+                    "id": snapshot.id, "revision": snapshot.revision, "operation": operation,
+                ])
+            submitted = snapshot.revision
+            message = "已提交，等待服务端确认"
+            await refresh()
+        } catch {
+            await refresh()
+            message = error.localizedDescription
+        }
+    }
+}

@@ -3,14 +3,24 @@ import SwiftUI
 struct SearchView: View {
     @State private var store: SearchStore
     @State private var presentedResult: SearchMediaResult?
+    @State private var review: VersionEntry?
+    private let reviewSession: CompanionSession?
     private let imageBaseURL: URL?
 
     let isActive: Bool
+    let initialFilm: MediaCandidate?
+    private let client: NastoolAPIClient?
+    @State private var started = false
     let navigate: (AppTab) -> Void
     @FocusState private var typing: Bool
 
     init(api: SearchAPI, imageBaseURL: URL? = nil, isActive: Bool = true,
+         initialFilm: MediaCandidate? = nil,
+         reviewSession: CompanionSession? = nil,
          navigate: @escaping (AppTab) -> Void = { _ in }) {
+        self.initialFilm = initialFilm
+        self.reviewSession = reviewSession
+        self.client = api as? NastoolAPIClient
         self.isActive = isActive
         self.navigate = navigate
         _store = State(initialValue: SearchStore(api: api))
@@ -107,6 +117,10 @@ struct SearchView: View {
                         Button {
                             Task {
                                 await store.searchResources(for: candidate)
+                                if reviewSession != nil, store.errorMessage == nil, let id = store.activeSearchID {
+                                    review = VersionEntry(title: candidate.title, year: candidate.year,
+                                                          poster: candidate.posterPath, searchID: id)
+                                }
                             }
                         } label: {
                             MediaCandidateRow(
@@ -125,6 +139,11 @@ struct SearchView: View {
                 Section {
                     ForEach(store.histories) { history in
                         Button {
+                            if reviewSession != nil {
+                                review = VersionEntry(title: history.title, backdrop: history.backdropPath,
+                                                      poster: history.posterPath, searchID: history.searchID)
+                                return
+                            }
                             Task {
                                 if let result = await store.openHistoryResultCard(history) {
                                     presentedResult = result
@@ -143,6 +162,10 @@ struct SearchView: View {
                             Button {
                                 Task {
                                     await store.searchAgain(from: history)
+                                    if reviewSession != nil, store.errorMessage == nil, let id = store.activeSearchID {
+                                        review = VersionEntry(title: history.title, backdrop: history.backdropPath,
+                                                              poster: history.posterPath, searchID: id)
+                                    }
                                 }
                             } label: {
                                 Image(systemName: "arrow.clockwise")
@@ -205,6 +228,12 @@ struct SearchView: View {
             await store.loadHistory()
         }
         .task {
+            if let initialFilm, !started {
+                started = true
+                store.query = initialFilm.title
+                await store.searchResources(for: initialFilm)
+                if store.errorMessage != nil { return }
+            }
             await store.loadHistory()
         }
         .task(id: statusToast) {
@@ -214,21 +243,20 @@ struct SearchView: View {
             try? await Task.sleep(nanoseconds: 2_400_000_000)
             store.dismissStatusMessage()
         }
+        .fullScreenCover(item: $review, onDismiss: { Task { await store.loadHistory() } }) { entry in
+            if let reviewSession { VersionFlow(session: reviewSession, entry: entry) }
+        }
         .sheet(item: $presentedResult) { result in
             SearchResourceResultCard(
                 result: result,
                 imageBaseURL: imageBaseURL,
                 isDownloaded: store.isDownloaded(result),
                 downloadingIDs: store.downloadingIDs,
-                onDownloadResult: {
-                    Task {
-                        await store.download(result)
-                    }
-                },
-                onDownloadTorrent: { torrent in
-                    Task {
-                        await store.download(torrent)
-                    }
+                client: client,
+                submit: { torrent, directory in
+                    if let torrent { await store.download(torrent, directory: directory) }
+                    else { await store.download(result, directory: directory) }
+                    return store.errorMessage
                 }
             )
             .presentationDetents([.medium, .large])
@@ -520,8 +548,11 @@ private struct SearchResourceResultCard: View {
     let imageBaseURL: URL?
     let isDownloaded: Bool
     let downloadingIDs: Set<String>
-    let onDownloadResult: () -> Void
-    let onDownloadTorrent: (SearchTorrent) -> Void
+    let client: NastoolAPIClient?
+    let submit: (SearchTorrent?, String?) async -> String?
+    @State private var choice: DownloadChoice?
+    @State private var sent = false
+    @AppStorage("companion.resource.full") private var full = false
     @State private var groupExpansionState = SearchTorrentGroupExpansionState()
 
     var body: some View {
@@ -534,14 +565,24 @@ private struct SearchResourceResultCard: View {
                 )
 
                 Divider()
+                if sent {
+                    Label("已提交下载，可在动态查看进度", systemImage: "arrow.down.circle")
+                        .font(.footnote).foregroundStyle(Cinema.quiet)
+                }
+                if !result.torrents.isEmpty {
+                    Picker("标题格式", selection: $full) {
+                        Text("解析规格").tag(false)
+                        Text("完整发布名").tag(true)
+                    }.pickerStyle(.segmented)
+                }
 
                 SearchResourceResultDetailView(
                     result: result,
                     groupExpansionState: groupExpansionState,
                     onToggleGroup: toggleGroup,
                     downloadingIDs: downloadingIDs,
-                    onDownloadResult: onDownloadResult,
-                    onDownloadTorrent: onDownloadTorrent
+                    onDownloadResult: { choice = DownloadChoice(result: result, torrent: nil) },
+                    onDownloadTorrent: { choice = DownloadChoice(result: result, torrent: $0) }
                 )
             }
             .padding(16)
@@ -551,6 +592,13 @@ private struct SearchResourceResultCard: View {
         }
         .onChange(of: result.torrentSections) { _, _ in
             seedInitialGroupExpansionState(reset: true)
+        }
+        .sheet(item: $choice) { request in
+            DownloadReview(choice: request, client: client) { directory in
+                let failure = await submit(request.torrent, directory)
+                if failure == nil { sent = true }
+                return failure
+            }
         }
     }
 
@@ -896,6 +944,7 @@ private struct WrappingHStack: Layout {
 }
 
 private struct SearchTorrentRow: View {
+    @AppStorage("companion.resource.full") private var full = false
     let torrent: SearchTorrent
     let isDownloading: Bool
     let onDownload: () -> Void
@@ -903,7 +952,7 @@ private struct SearchTorrentRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(torrent.torrentName)
+                Text(full ? torrent.torrentName : torrent.qualityText.filmText ?? torrent.torrentName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(3)
 
@@ -927,7 +976,7 @@ private struct SearchTorrentRow: View {
                 }
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Download Torrent")
+            .accessibilityLabel("核对下载")
         }
         .padding(.vertical, 6)
     }
@@ -936,13 +985,13 @@ private struct SearchTorrentRow: View {
 
 private struct DownloadedCornerBadge: View {
     var body: some View {
-        Image(systemName: "checkmark.circle.fill")
+        Image(systemName: "clock.arrow.circlepath")
             .font(.callout)
             .symbolRenderingMode(.palette)
-            .foregroundStyle(.white, .green)
+            .foregroundStyle(Cinema.quiet)
             .background(Circle().fill(.background))
             .offset(x: 5, y: 5)
-            .accessibilityLabel("Downloaded")
+            .accessibilityLabel("有下载历史")
     }
 }
 
