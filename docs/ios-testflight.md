@@ -1,10 +1,12 @@
-# NASTOOL iOS 首次 TestFlight 发布
+# Row 9 iOS 首次 TestFlight 发布
 
 本文记录 `NASTOOLMobile` 的首个 TestFlight 构建边界、验证命令和 App Store Connect
-人工步骤。TestFlight 是 iOS App 自己的发布通道，不改变 NASTOOL 服务端镜像的版本和
+人工步骤。TestFlight 是 iOS App 自己的发布通道，不改变 Row 9 服务端镜像的版本和
 发布规则。
 
 ## 首个构建身份
+
+设备上显示的名称为 Row 9。App Store Connect 仍使用原有的 NASTool Companion 记录和应用标识。
 
 | 项目 | 值 |
 | --- | --- |
@@ -67,15 +69,15 @@ App 与 Widget 的签名来自同一 Team，并确认分发归档的 `aps-enviro
 
 ### Beta App Description
 
-> NASTOOL 是连接自托管 NASTOOL 服务的原生 iOS 客户端，可查看个性化首页和播放状态，
+> Row 9 是连接自托管 Row 9 服务的原生 iOS 客户端，可查看个性化首页和播放状态，
 > 搜索媒体资源，管理下载与订阅，并通过通知和 Live Activity 跟踪下载进度。使用前需要
-> 一个可由测试设备访问的 NASTOOL 服务。
+> 一个可由测试设备访问的 Row 9 服务。
 
 ### What to Test
 
 > 请重点测试首次登录与会话恢复、首页推荐和媒体详情、资源搜索与下载、下载列表实时更新、
 > 订阅管理、播放状态、通知及 Live Activity。反馈时请注明 iPhone 型号、iOS 版本、
-> NASTOOL 服务端版本，以及使用局域网地址还是 HTTPS 外网地址。
+> Row 9 服务端版本，以及使用局域网地址还是 HTTPS 外网地址。
 
 ### Review Notes
 
@@ -106,7 +108,7 @@ Feedback Email、审核联系人电话和临时账号必须在 App Store Connect
 ## 隐私与合规
 
 - App 的隐私政策 URL 使用已公开的
-  `https://github.com/charmmmz/nas-tools/blob/main/docs/ios-privacy.md`。
+  `https://github.com/charmmmz/row9/blob/main/docs/ios-privacy.md`。
 - 当前客户端没有广告、分析 SDK 或跨 App/网站跟踪；App Store Connect 的隐私回答必须
   与实际部署和未来引入的 SDK 保持一致。
 - App 使用 `UserDefaults` 保存仅本 App 可访问的偏好，隐私清单以 Apple 批准原因
