@@ -1,6 +1,8 @@
-import type { Version } from './filmDetail'
+import type { Version, VersionSpecs } from './filmDetail'
 
 export type Resource = {
+  available?: boolean
+  specs?: VersionSpecs
   id: number
   media: string
   tmdbid: string
@@ -78,52 +80,6 @@ const sourceRates: Record<string, number> = {
   HDTV: 5,
   DVD: 4,
 }
-function resolution(input: string) {
-  const value = input.match(/\b(4320p|2160p|1080[pi]|720p|576p|480p|4k|8k)\b/i)?.[1].toLowerCase()
-  return value === '4k' ? '2160p' : value === '8k' ? '4320p' : value || unknown
-}
-function sourceType(input: string, res: string) {
-  const uhd = /\bUHD\b/i.test(input) || res === '2160p'
-  if (/\bremux\b/i.test(input)) return uhd ? 'UHD Remux' : 'Remux'
-  if (/\b(?:blu[ .-]?ray|bd(?:25|50|66|100)?|bdmv)\b/i.test(input)) return uhd ? 'UHD Blu-ray' : 'Blu-ray'
-  if (/\bweb[ .-]?dl\b/i.test(input)) return 'WEB-DL'
-  if (/\bweb[ .-]?rip\b/i.test(input)) return 'WEBRip'
-  if (/\b(?:bd|br)rip\b/i.test(input)) return 'BDRip'
-  return input.match(/\b(WEB|HDTV|UHDTV|DVD|DVDRip|HDRip)\b/i)?.[1].toUpperCase() || unknown
-}
-function dynamicRange(input: string) {
-  const dv = /\b(?:dv|dovi|dolby[ .-]?vision)(?:with\w+)?\b|杜比视界/i.test(input)
-  const hdr = /hdr10(?:\+|plus)/i.test(input)
-    ? 'HDR10+'
-    : /hdr10/i.test(input)
-      ? 'HDR10'
-      : /\bhdr\b/i.test(input)
-        ? 'HDR'
-        : ''
-  if (dv) return hdr ? 'DV / ' + hdr : 'DV'
-  return hdr || input.match(/\b(SDR|HLG)\b/i)?.[1].toUpperCase() || unknown
-}
-function video(input: string) {
-  if (/\b(?:hevc|[xh][. ]?265)\b/i.test(input)) return 'HEVC'
-  if (/\b(?:avc|[xh][. ]?264)\b/i.test(input)) return 'H.264'
-  return input.match(/\b(av1|vp9|vc-?1|mpeg-?2)\b/i)?.[1].toUpperCase() || unknown
-}
-function videoLabel(codec: string, name: string) {
-  const encoded = video(codec || name)
-  const label = encoded === unknown ? codec || unknown : encoded
-  const depth = (codec + ' ' + name).match(/\b(8|10|12)[ .-]?bit\b/i)
-  return depth && encoded !== unknown ? label + ' · ' + depth[1] + ' bit' : label
-}
-function visual(name: string, pix = '', effect = '', source = '', codec = '') {
-  const text = name.replaceAll('_', ' ')
-  const res = resolution(pix + ' ' + text)
-  return {
-    res,
-    hdr: dynamicRange(effect + ' ' + text),
-    source: sourceType(source + ' ' + text, res),
-    codec: videoLabel(codec, text),
-  }
-}
 export function bytes(size: string) {
   const match = size.trim().match(/^(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?$/i)
   return match ? Number(match[1]) * 1024 ** ' KMGT'.indexOf(match[2].toUpperCase()) : 0
@@ -133,40 +89,17 @@ function sizeLabel(value: Resource['size']) {
   if (typeof value === 'number') return (value / 1024 ** 3).toFixed(1) + ' GB'
   return value.replace(/^(\d+(?:\.\d+)?)\s*([KMGT])(?:i?B)?$/i, '$1 $2B')
 }
-function subtitleTag(name: string) {
-  if (/无(?:中|字)|无内嵌|no[ ._-]?subs?/i.test(name)) return unknown
-  if (/中英双字|中英字幕/.test(name)) return '标注中英'
-  const simplified = /简中|简体字幕|(?:^|[\W_])CHS(?:$|[\W_])/i.test(name)
-  const traditional = /繁中|繁体字幕|(?:^|[\W_])CHT(?:$|[\W_])/i.test(name)
-  if (/简繁/.test(name) || (simplified && traditional)) return '标注简繁'
-  if (simplified) return '标注简中'
-  if (traditional) return '标注繁中'
-  return /中文字幕|中字/.test(name) ? '标注中字' : unknown
-}
-function audioLabel(tags: string[], name: string) {
-  if (!tags.length) return unknown
-  // Don't attach one channel count to a different track on a multi-audio release.
-  if (tags.length === 1 && !/Atmos|DTS:X/.test(tags[0])) {
-    const channels = name.match(
-      /(?:true[ ._-]?hd|dts(?:[ ._-]*hd(?:[ ._-]*ma)?)?|dd[p+]?|e?ac-?3|aac|flac|l?pcm)[ ._-]*(7\.1|5\.1|2\.0|1\.0)(?!\d)/i,
-    )
-    if (channels) return tags[0] + ' ' + channels[1]
-  }
-  return tags.join(' / ')
-}
-
+// Older servers still supply some parsed fields. Never reparse filenames on the client.
 export function librarySpecs(v: Version, server: string): Specs {
-  const parsed = visual(v.file)
-  const tracks = v.subtitles?.map((s) =>
-    s.external && !/外挂|external/i.test(s.label) ? s.label + ' · 外挂' : s.label,
-  )
+  const s = v.specs
+  const tracks = v.subtitles?.map((t) => t.label + (t.external ? ' · 外挂' : ''))
   return {
-    res: v.resolution ? resolution(v.resolution) : parsed.res,
-    hdr: v.range ? dynamicRange(v.range) : parsed.hdr,
-    source: parsed.source,
-    codec: v.codec ? videoLabel(v.codec, v.file) : parsed.codec,
-    audio: v.audio.join(' / ') || unknown,
-    subs: tracks ? tracks.join(' / ') || '无字幕' : unknown,
+    res: s?.res || v.resolution || unknown,
+    hdr: s?.hdr || v.range || unknown,
+    source: s?.source || v.source || unknown,
+    codec: s?.codec || v.codec || unknown,
+    audio: s?.audio || v.audio?.join(' / ') || unknown,
+    subs: s?.subs || (tracks ? tracks.join(' / ') || '无字幕' : unknown),
     size: sizeLabel(v.size),
     site: server,
     seeds: '—',
@@ -194,18 +127,21 @@ const seedRate = (n: number) => (n >= 50 ? 1 : n >= 20 ? 0.8 : n >= 5 ? 0.4 : n 
 export function evaluate(row: Resource, pref: Preferences = defaults) {
   const { weight, profile } = pref
   const release = row.torrent_name
-  const parsed = visual(release, row.respix, row.reseffect, row.restype, row.video_encode)
+  const parsed = row.specs
   const audio = row.audio_tags.filter((tag) => tag && tag !== '未标注')
   const seeds = row.seeders !== null && Number.isInteger(row.seeders) && row.seeders >= 0 ? row.seeders : null
   const specs: Specs = {
-    ...parsed,
-    audio: audioLabel(audio, release),
-    subs: subtitleTag(release),
+    res: (parsed ? parsed.res : row.respix) || unknown,
+    hdr: (parsed ? parsed.hdr : row.reseffect) || unknown,
+    codec: (parsed ? parsed.codec : row.video_encode) || unknown,
+    source: (parsed ? parsed.source : row.restype) || unknown,
+    audio: parsed?.audio || audio.join(' / ') || unknown,
+    subs: parsed?.subs || unknown,
     size: sizeLabel(row.size),
     seeds: seeds == null ? unknown : String(seeds),
     site: row.site || unknown,
   }
-  const { hdr, res, source } = parsed
+  const { hdr, res, source } = specs
   const bestAudio = Math.max(0, ...audio.map((tag) => audioRates[tag] || 0))
   const rangeRate = rangeRates[hdr.startsWith('DV') ? 'DV' : hdr]
   const limits = { audio: 35, res: 25, hdr: 15, source: 25 - weight, seeds: weight }
@@ -259,6 +195,76 @@ export function evaluate(row: Resource, pref: Preferences = defaults) {
   }
 }
 export type Candidate = ReturnType<typeof evaluate>
+
+// Compare independently known values. A higher overall score or a larger file
+// does not by itself tell us that any stream has improved.
+export type Quality = 'res' | 'audio' | 'hdr' | 'source'
+export type Delta = 'up' | 'down' | 'same' | 'unknown'
+export function assessUpgrade(c: Candidate, file: Version) {
+  const existing = librarySpecs(file, '')
+  const rates = (specs: Specs, audio: number) => ({
+    res: specs.res === '4320p' ? 25 : resRates[specs.res],
+    audio,
+    hdr: rangeRates[specs.hdr.startsWith('DV') ? 'DV' : specs.hdr],
+    source: sourceRates[specs.source],
+  })
+  const localAudio = Math.max(
+    0,
+    ...(file.audio_tracks || [])
+      .filter((t) => !t.commentary)
+      .map((t) => {
+        if (t.spatial === 'DTS:X') return audioRates['DTS:X']
+        const name = t.spatial === 'Dolby Atmos' ? t.codec + ' Atmos' : t.codec
+        return audioRates[name] || audioRates[t.codec] || 0
+      }),
+  )
+  const before = rates(existing, localAudio)
+  const after = rates(c.specs, Math.max(0, ...c.row.audio_tags.map((tag) => audioRates[tag] || 0)))
+  const changes = {} as Record<Quality, Delta>
+  const keys = Object.keys(before) as Quality[]
+  for (const k of keys) {
+    changes[k] =
+      !before[k] || !after[k]
+        ? 'unknown'
+        : after[k] > before[k]
+          ? 'up'
+          : after[k] < before[k]
+            ? 'down'
+            : 'same'
+  }
+  const gains = keys.filter((k) => changes[k] === 'up')
+  const loss = keys.filter((k) => changes[k] === 'down')
+  const missing = keys.filter((k) => changes[k] === 'unknown')
+  const baseline = bytes(existing.size)
+  return {
+    changes,
+    gains,
+    loss,
+    missing,
+    extra: c.volume && baseline ? c.volume - baseline : null,
+    priority: !gains.length ? 3 : c.issues.length || !c.seeds ? 2 : loss.length ? 1 : 0,
+  }
+}
+
+export function upgradeCandidates(
+  items: Candidate[],
+  key: string,
+  season: number,
+  episode: number,
+  file: Version,
+) {
+  return items
+    .filter(
+      (c) =>
+        c.valid &&
+        c.row.available !== false &&
+        c.kind + ':' + c.row.tmdbid === key &&
+        (c.kind === 'MOV' ? !c.row.episode : c.season === season && c.episode === episode),
+    )
+    .map((c) => ({ ...c, assessment: assessUpgrade(c, file) }))
+    .sort((a, b) => a.assessment.priority - b.assessment.priority || rank(a, b))
+}
+
 export function rank(a: Candidate, b: Candidate) {
   return b.total - a.total || (b.seeds ?? -1) - (a.seeds ?? -1)
 }

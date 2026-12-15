@@ -26,6 +26,7 @@ from app.filetransfer import FileTransfer, MoviePreviewError
 from app.helper import DbHelper, ProgressHelper, ThreadHelper
 from app.helper.assrt import AssrtError
 from app.library_specs import video_specs
+from app.version_specs import release_specs
 from app.mediaserver import MediaServer
 from app.subscribe import Subscribe
 from app.subtitle_files import SubtitleError
@@ -324,7 +325,72 @@ def searches():
     data = WebAction().get_search_history({"page": request.args.get("page", 1, type=int)})
     fields = ("search_id", "title", "search_time", "torrent_count", "site_count")
     return {"page": data["page"], "pages": data["pages"],
-            "items": [{key: row[key] for key in fields} for row in data["result"]]}
+            "indexer": _indexer_name(),
+            "items": [{**{key: row[key] for key in fields},
+                       "keyword": (row.get("search_meta") or {}).get("search_word") or row["title"]}
+                      for row in data["result"]]}
+
+
+def _indexer_name():
+    indexer = (Config().get_config("pt") or {}).get("search_indexer", "builtin")
+    return {"jackett": "Jackett", "prowlarr": "Prowlarr", "builtin": "内置索引器"}.get(
+        str(indexer).lower(), "已配置的索引器")
+
+
+def _start_resource_search(params):
+    task = WebAction().action("search", params)
+    if task.get("code") != 0 or not task.get("search_id"):
+        return {"msg": "暂时无法开始搜索"}, 503
+    return {"search_id": task["search_id"]}
+
+
+@ui.post("/api/web/searches/release")
+@access(SEARCH)
+def search_release():
+    if not account_key():
+        return {"msg": "请重新登录"}, 401
+    word = request.json.get("keyword")
+    if not isinstance(word, str) or not 0 < len(word.strip()) <= 250 or re.search(r"[\x00-\x1f]", word):
+        return {"msg": "请输入片名或发布名，最多 250 字"}, 400
+    return _start_resource_search({"search_word": word.strip(), "unident": True,
+                                   "filters": {"release_name": True}, "async": True})
+
+
+@ui.post("/api/web/searches/<search_id>/<operation>")
+@access(SEARCH)
+def manage_search(search_id, operation):
+    from web.backend.resource_search import replay, stop_search, stored_search
+
+    if not account_key():
+        return {"msg": "请重新登录"}, 401
+    if operation == "stop":
+        if stop_search(account_key(), search_id):
+            return {"stopped": True}
+        return {"msg": "搜索已经结束或无法停止"}, 409
+    meta = stored_search(account_key(), search_id)
+    if meta is None:
+        return {"msg": "搜索记录不存在或已过期"}, 404
+    if operation == "repeat":
+        params = replay(meta)
+        if not params:
+            return {"msg": "缺少搜索条件，请重新输入发布名"}, 422
+        return _start_resource_search(params)
+    if operation == "delete":
+        result = WebAction().delete_search_history({"search_id": search_id})
+        if result.get("code") != 0:
+            return {"msg": "删除失败，请刷新后重试"}, 409
+        return {"deleted": True}
+    return {"msg": "不支持的操作"}, 400
+
+
+@ui.get("/api/web/upgrades")
+@access(SEARCH)
+def upgrades():
+    from web.backend.resource_search import upgrade_index
+
+    if not account_key() or LIBRARY not in permissions(current_user):
+        return {"msg": "需要资源搜索和片库权限"}, 403
+    return {"items": upgrade_index(account_key())}
 
 
 @ui.get("/api/web/searches/<search_id>")
@@ -338,7 +404,12 @@ def search_results(search_id):
     params = {"search_id": search_id}
     state = action.action("search_state", params)
     if state.get("state") == "running":
-        return {"running": True, "title": state.get("keyword"), "items": []}
+        from web.backend.resource_search import can_stop
+
+        return {"running": True, "title": state.get("keyword"), "items": [],
+                "can_stop": can_stop(account_key(), search_id)}
+    if state.get("retcode") == -2:
+        return {"running": False, "stopped": True, "items": [], "keyword": state.get("keyword")}
     results = action.get_search_result(params, check_library=False)["result"]
     # Keep download URLs, tracker credentials and search parameters on the server.
     fields = ("id", "site", "torrent_name", "spec_title", "respix", "size", "seeders",
@@ -351,18 +422,30 @@ def search_results(search_id):
                 for version in group["group_torrents"].values():
                     for torrent in version["torrent_list"]:
                         row = {key: torrent[key] for key in fields}
+                        row["available"] = bool(torrent.get("enclosure"))
+                        row["specs"] = release_specs(row)
                         row["media"] = title if len(results) > 1 else ""
                         row["episode"] = episode if episode not in ("MOV", "TV") else ""
                         rows.append(row)
     first = next(iter(results.values()), {})
     single = len(results) == 1
-    keyword = state.get("keyword") or first.get("search_meta", {}).get("search_word")
+    meta = first.get("search_meta", {})
+    if not rows:
+        from web.backend.resource_search import stored_search
+
+        meta = stored_search(account_key(), search_id)
+    # Deleted history must not reappear from the asynchronous worker's in-memory status.
+    expired = not rows and meta is None and state.get("retcode") != -1
+    keyword = None if expired else state.get("keyword") or (meta or {}).get("search_word")
+    filters = (meta or {}).get("filters")
+    by_name = isinstance(filters, dict) and filters.get("release_name") is True
     return {
         "running": False, "items": rows,
-        "title": first.get("title") if single else keyword,
-        "year": first.get("year") if single else None,
+        "title": "资源搜索" if by_name else first.get("title") if single else keyword,
+        "year": first.get("year") if single and not by_name else None,
         "backdrop": first.get("backdrop") if single else None,
         "failed": not rows and state.get("retcode") == -1,
+        "expired": expired, "keyword": keyword, "by_name": by_name, "indexer": _indexer_name(),
     }
 
 

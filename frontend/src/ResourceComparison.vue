@@ -13,7 +13,8 @@ import {
   FileText,
   Star,
 } from '@lucide/vue'
-import { labels, bytes, unknown, type Field, type Candidate } from './resourceScore'
+import { labels, bytes, unknown, type Field, type Candidate, type Delta } from './resourceScore'
+import { allowed } from './api'
 import type { Shelf } from './resourceData'
 import ResourceGrade from './ResourceGrade.vue'
 import ResourceField from './ResourceField.vue'
@@ -22,6 +23,8 @@ const props = defineProps<{
   active: Candidate
   best?: number
   shelf: Shelf
+  upgrade?: boolean
+  changes?: Record<number, Partial<Record<Field, Delta>>>
 }>()
 const emit = defineEmits<{
   pick: [id: number]
@@ -49,7 +52,11 @@ const visible = computed(() => {
   const [first, second] = columns.value
   const other = second?.specs || props.shelf.specs
   if (!diff.value || !other) return fields
-  return fields.filter((k) => first.specs[k] !== other[k])
+  return fields.filter(
+    (k) =>
+      first.specs[k] !== other[k] ||
+      (props.upgrade && (first.specs[k] === unknown || first.specs[k] !== props.shelf.specs?.[k])),
+  )
 })
 const maxSize = computed(() =>
   Math.max(1, bytes(props.shelf.specs?.size || ''), ...columns.value.map((c) => c.volume)),
@@ -57,10 +64,11 @@ const maxSize = computed(() =>
 </script>
 <template>
   <div class="rc-toolbar">
-    <button @click="emit('back')"><ArrowLeft />{{ phone ? '返回结果' : '返回资源结果' }}</button>
+    <strong v-if="upgrade">版本对照</strong>
+    <button v-else @click="emit('back')"><ArrowLeft />{{ phone ? '返回结果' : '返回资源结果' }}</button>
     <div>
       <button v-if="comparable" class="rc-switch" role="switch" :aria-checked="diff" @click="diff = !diff">
-        {{ pair ? '只看候选差异' : '只看差异' }}<i />
+        {{ pair && !upgrade ? '只看候选差异' : '只看差异' }}<i />
       </button>
       <button @click="emit('change')"><ArrowLeftRight />{{ phone ? '换选' : '更换候选' }}</button>
     </div>
@@ -81,6 +89,9 @@ const maxSize = computed(() =>
     >
   </div>
   <table aria-label="版本比较">
+    <caption>
+      候选规格来自发布标注，入库后以媒体流为准。
+    </caption>
     <colgroup>
       <col class="legend" />
       <col />
@@ -96,7 +107,7 @@ const maxSize = computed(() =>
                 >库内{{ shelf.specs && shelf.specs.res !== unknown ? ' ' + shelf.specs.res : '版本' }}</strong
               >
               <small
-                >{{ shelf.status || shelf.server }}
+                >{{ shelf.status || shelf.server }}{{ shelf.inferred ? ' · 推断 ' + shelf.inferred : '' }}
                 <button v-if="shelf.failed" class="accent" @click="emit('retry')">重试</button></small
               >
             </div>
@@ -135,8 +146,14 @@ const maxSize = computed(() =>
             <i :style="{ width: (100 * bytes(shelf.specs.size)) / maxSize + '%' }" />
           </div>
         </td>
-        <td v-for="c in columns" :key="c.id" :class="{ muted: c.specs[k] === unknown }">
+        <td
+          v-for="c in columns"
+          :key="c.id"
+          :class="[{ muted: c.specs[k] === unknown }, changes?.[c.id]?.[k]]"
+        >
           {{ c.specs[k] }}
+          <span v-if="changes?.[c.id]?.[k] === 'up'" aria-label="提升"> ↑</span>
+          <span v-else-if="changes?.[c.id]?.[k] === 'down'" aria-label="降低"> ↓</span>
           <div v-if="k === 'size' && c.volume" class="track">
             <i :style="{ width: (100 * c.volume) / maxSize + '%' }" />
           </div>
@@ -152,19 +169,43 @@ const maxSize = computed(() =>
   <div class="summary" v-if="visible.length < fields.length">
     <Equal />已隐藏 {{ fields.length - visible.length }} 项相同规格
   </div>
+  <slot />
   <div class="rc-actions">
     <button :aria-expanded="names" @click="names = !names">
       <FileText />{{ names ? '收起发布名' : phone ? '发布名' : '完整发布名'
       }}<ChevronUp v-if="names" /><ChevronDown v-else />
     </button>
     <div v-if="!phone" class="selected">{{ active.title }}　{{ active.specs.size }}</div>
-    <button class="rc-main" :aria-label="'下一步 ' + active.title + '，确认下载'" @click="emit('next')">
+    <button
+      v-if="allowed('下载管理') && active.row.available !== false"
+      class="rc-main"
+      :aria-label="'下一步 ' + active.title + '，确认下载'"
+      @click="emit('next')"
+    >
       {{ phone ? active.specs.size + ' · ' : '' }}下一步<ArrowRight />
     </button>
+    <small v-else>{{ allowed('下载管理') ? '缺少下载地址' : '仅查看 · 无下载权限' }}</small>
   </div>
 </template>
 
 <style scoped>
+.up {
+  color: light-dark(#176b4b, #8edab2);
+  font-weight: 550;
+}
+.down {
+  color: var(--signal);
+}
+caption {
+  text-align: left;
+  color: var(--quiet);
+  font-size: 12px;
+  padding-block: 6px 12px;
+}
+td {
+  white-space: pre-line;
+}
+
 table {
   width: 100%;
   table-layout: fixed;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import {
@@ -11,11 +11,14 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  ListFilter,
+  RefreshCw,
   Search,
   TvMinimal,
   X,
 } from '@lucide/vue'
-import { classic, imageUrl, request } from './api'
+import { allowed, classic, imageUrl, request } from './api'
+import { facets, filterValues, filterKeys, filterLabels, type Filter } from './resourceFilters'
 import Notice from './Notice.vue'
 import {
   evaluate,
@@ -37,7 +40,13 @@ import DownloadConfirm from './DownloadConfirm.vue'
 
 type Results = {
   running: boolean
+  can_stop?: boolean
+  stopped?: boolean
+  by_name?: boolean
+  indexer?: string
   failed?: boolean
+  expired?: boolean
+  keyword?: string
   title?: string
   year?: string
   backdrop?: string
@@ -49,7 +58,7 @@ const id = computed(() => String(route.params.id))
 const classicPath = computed(() => 'search?search_id=' + id.value)
 const { data, error, isFetching, refetch } = useQuery({
   queryKey: ['resources', id],
-  queryFn: ({ signal }) => request<Results>('searches/' + id.value, signal),
+  queryFn: ({ signal, queryKey }) => request<Results>('searches/' + queryKey[1], signal),
   refetchInterval: (q) => (!q.state.error && q.state.data?.running ? 2000 : false),
   staleTime: 0,
 })
@@ -59,28 +68,77 @@ const device = computed(() => {
   return p ? p.device + ' · ' + p.player : '播放设备'
 })
 const keyword = ref(''),
-  site = ref(''),
-  quality = ref(''),
-  source = ref(''),
-  sort = ref('rank')
+  sort = ref('rank'),
+  filtering = ref(false)
+const criteria = reactive<Partial<Record<Filter, string>>>({})
+const selectedFilters = computed(() => filterKeys.filter((k) => criteria[k]))
+const resubmitting = ref(false),
+  repeatError = ref(''),
+  term = ref('')
+let preserveFor = '',
+  disposed = false
+watch(
+  [id, () => data.value?.keyword],
+  ([, value]) => {
+    term.value = value || ''
+  },
+  { immediate: true },
+)
+const heading = computed(() => {
+  const result = data.value
+  return result?.running || !result?.title || (result.title === result.keyword && result.title.length > 45)
+    ? '资源搜索'
+    : result.title
+})
+async function repeat(byName = false) {
+  if (resubmitting.value || data.value?.running) return
+  const previous = id.value
+  if (byName && !term.value.trim()) return
+  resubmitting.value = true
+  repeatError.value = ''
+  try {
+    const result = await request<{ search_id: string }>(
+      byName ? 'searches/release' : 'searches/' + previous + '/repeat',
+      undefined,
+      byName ? { keyword: term.value.trim() } : {},
+    )
+    if (!disposed && id.value === previous) {
+      if (!byName || term.value.trim() === data.value?.keyword) preserveFor = result.search_id
+      await router.replace({ path: '/resources/' + result.search_id, query: route.query })
+    }
+  } catch (e) {
+    repeatError.value = (e as Error).message
+  } finally {
+    resubmitting.value = false
+  }
+}
+async function stop() {
+  if (resubmitting.value || !data.value?.can_stop) return
+  const previous = id.value
+  resubmitting.value = true
+  repeatError.value = ''
+  try {
+    await request('searches/' + previous + '/stop', undefined, {})
+  } catch (e) {
+    repeatError.value = (e as Error).message
+  } finally {
+    resubmitting.value = false
+    if (!disposed && id.value === previous) await refetch()
+  }
+}
 const expanded = ref<number>()
 const limit = ref(30)
 const rows = computed(() => data.value?.items.map((r) => evaluate(r, preferences.value)) || [])
 const lookup = computed(() => new Map(rows.value.map((c) => [c.id, c])))
-const options = (k: 'site' | 'res' | 'source') =>
-  computed(() => [...new Set(rows.value.map((r) => r.specs[k]))])
-const sites = options('site'),
-  qualities = options('res'),
-  sources = options('source')
+const values = computed(() => rows.value.map(facets))
+const options = computed(
+  () =>
+    Object.fromEntries(filterKeys.map((k) => [k, filterValues(values.value, k)])) as Record<Filter, string[]>,
+)
 const matches = computed(() => {
   const words = keyword.value.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  const result = rows.value.filter((c) => {
-    if (
-      (site.value && c.specs.site !== site.value) ||
-      (quality.value && c.specs.res !== quality.value) ||
-      (source.value && c.specs.source !== source.value)
-    )
-      return false
+  const result = rows.value.filter((c, index) => {
+    if (!selectedFilters.value.every((k) => values.value[index][k].includes(criteria[k]!))) return false
     if (!words.length) return true
     const r = c.row
     const text = [
@@ -106,7 +164,8 @@ const best = computed(() => {
   if (first && !first.missing && first.seeds) return first.id
 })
 function clearFilters() {
-  keyword.value = site.value = quality.value = source.value = ''
+  keyword.value = ''
+  for (const key of filterKeys) delete criteria[key]
 }
 function releaseParts(name: string) {
   return name.split(/(?<=\.)(?!\d(?:\.|-|$)|26[45](?:\.|-|$))/)
@@ -131,7 +190,9 @@ const other = computed(() =>
     : undefined,
 )
 const confirming = computed(() =>
-  route.query.view === 'download' ? lookup.value.get(Number(route.query.pick)) : undefined,
+  allowed('下载管理') && route.query.view === 'download'
+    ? lookup.value.get(Number(route.query.pick))
+    : undefined,
 )
 const fromComparison = computed(() => route.query.origin === 'compare' && !!active.value)
 const comparing = computed(
@@ -207,16 +268,24 @@ onMounted(() => {
     router.replace({ query: { ...route.query, view: undefined, pick: undefined, origin: undefined } })
   document.addEventListener('keydown', keydown)
 })
-onUnmounted(() => document.removeEventListener('keydown', keydown))
+onUnmounted(() => {
+  disposed = true
+  document.removeEventListener('keydown', keydown)
+})
 watch(id, () => {
-  clearFilters()
+  if (id.value !== preserveFor) {
+    clearFilters()
+    sort.value = 'rank'
+  }
+  preserveFor = ''
   closeSwap()
   ids.value = []
   scoreId.value = activeId.value = undefined
   profile.value = false
-  sort.value = 'rank'
+  filtering.value = false
+  repeatError.value = ''
 })
-watch([id, keyword, site, quality, source, sort], () => {
+watch([id, keyword, criteria, sort], () => {
   expanded.value = undefined
   limit.value = 30
 })
@@ -272,7 +341,7 @@ function weight(n: Preferences['weight']) {
           >
           <span v-else class="step">版本比较</span>
           <h1>
-            {{ data?.title || '资源搜索' }} <small>{{ data?.year }}</small>
+            {{ heading }} <small>{{ data?.year }}</small>
           </h1>
           <div
             class="summary"
@@ -285,7 +354,11 @@ function weight(n: Preferences['weight']) {
             }}
           </div>
           <div class="summary" role="status" v-else-if="rows.length">
-            {{ sites.length }} 个站点 · {{ rows.length }} 条资源
+            {{ data?.indexer ? data.indexer + ' · ' : '' }}{{ options.site.length }} 个站点 ·
+            {{ rows.length }} 条资源
+            <button v-if="!data?.by_name" class="link" :disabled="resubmitting" @click="repeat()">
+              <RefreshCw />重搜
+            </button>
             <a :href="classic(classicPath)">原版结果 <ArrowUpRight /></a>
           </div>
         </div>
@@ -300,6 +373,7 @@ function weight(n: Preferences['weight']) {
         </button>
       </div>
       <p v-if="failed" class="error" role="alert">未能读取偏好设置 <button @click="retry()">重试</button></p>
+      <p v-if="repeatError" class="error" role="alert">{{ repeatError }}</p>
       <ResourceComparison
         v-if="comparing && active"
         :active="active"
@@ -315,28 +389,25 @@ function weight(n: Preferences['weight']) {
         @retry="retryLibrary()"
       />
       <div v-show="!comparing">
+        <form
+          class="find-release new-release"
+          v-if="data && !error && !data.running"
+          @submit.prevent="repeat(true)"
+        >
+          <Search /><input
+            type="search"
+            maxlength="250"
+            aria-label="按发布名查找"
+            placeholder="输入片名、季集或完整发布名"
+            v-model="term"
+          />
+          <button type="submit" class="link" :disabled="!term.trim() || resubmitting">
+            {{ data.by_name && term.trim() === data.keyword ? '重新搜索' : '按发布名搜索' }}
+          </button>
+        </form>
         <div class="controls" v-show="rows.length">
-          <label class="find-release"
-            ><Search /><input
-              type="search"
-              v-model="keyword"
-              aria-label="在结果中搜索"
-              placeholder="筛选发布名、制作组…"
-          /></label>
           <resource-titles />
           <div class="filters">
-            <select v-model="site" aria-label="站点">
-              <option value="">全部站点</option>
-              <option v-for="s in sites" :key="s">{{ s }}</option>
-            </select>
-            <select v-model="quality" aria-label="画质">
-              <option value="">全部画质</option>
-              <option v-for="q in qualities" :key="q">{{ q }}</option>
-            </select>
-            <select v-model="source" aria-label="片源">
-              <option value="">全部片源</option>
-              <option v-for="s in sources" :key="s">{{ s }}</option>
-            </select>
             <select v-model="sort" aria-label="排序方式">
               <option value="rank">推荐优先</option>
               <option value="seeds">做种最多</option>
@@ -344,16 +415,72 @@ function weight(n: Preferences['weight']) {
               <option value="large">体积最大</option>
               <option value="original">原始顺序</option>
             </select>
+            <button type="button" class="link" @click="filtering = true">
+              <ListFilter />筛选{{
+                selectedFilters.length || keyword ? ' · ' + (selectedFilters.length + Number(!!keyword)) : ''
+              }}
+            </button>
           </div>
         </div>
+        <div v-if="selectedFilters.length || keyword" class="active-filters">
+          <button v-if="keyword" @click="keyword = ''">关键词 · {{ keyword }}<X /></button>
+          <button v-for="k of selectedFilters" :key="k" @click="delete criteria[k]">
+            {{ filterLabels[k] }} · {{ criteria[k] }}<X />
+          </button>
+          <button class="link" @click="clearFilters">清空筛选</button>
+        </div>
+        <ResourceModal v-if="filtering" title="筛选资源" @close="filtering = false">
+          <label class="find-release local-filter"
+            ><Search /><input
+              type="search"
+              v-model="keyword"
+              aria-label="在结果中搜索"
+              placeholder="筛选发布名、制作组…"
+          /></label>
+          <div class="filter-grid">
+            <label v-for="k in filterKeys" :key="k"
+              >{{ filterLabels[k] }}
+              <select :aria-label="filterLabels[k]" v-model="criteria[k]" :disabled="!options[k].length">
+                <option :value="undefined">{{ options[k].length ? '全部' : '不适用' }}</option>
+                <option v-for="s in options[k]" :key="s">{{ s }}</option>
+              </select>
+            </label>
+          </div>
+          <div class="filter-actions">
+            <button class="link" @click="clearFilters">清空条件</button>
+            <button class="primary" @click="filtering = false">查看 {{ matches.length }} 个结果</button>
+          </div>
+        </ResourceModal>
         <p v-if="data?.running && !error" class="notice" role="status">
-          <span class="loading" />正在检索站点…
+          <span class="loading" />正在检索站点… <span class="waiting-title">{{ data.title }}</span>
+          <button v-if="data.can_stop" type="button" class="link" :disabled="resubmitting" @click="stop">
+            停止搜索
+          </button>
         </p>
+        <div v-else-if="!isFetching && !error && data && !rows.length" class="notice" role="status">
+          <span>{{
+            data.stopped
+              ? '搜索已停止，后续结果不会保存'
+              : data.failed
+                ? '搜索未完成，请检查索引器或重新搜索'
+                : data.expired
+                  ? '搜索记录已过期或已删除'
+                  : '没有匹配的资源'
+          }}</span>
+          <button
+            class="link"
+            v-if="!data.by_name && !data.expired && !data.failed && !data.stopped"
+            :disabled="resubmitting"
+            @click="repeat()"
+          >
+            <RefreshCw />重新搜索
+          </button>
+        </div>
         <Notice
           v-else-if="!rows.length"
           :busy="isFetching"
           :error="error"
-          :empty="data?.failed ? '搜索失败，请重新搜索' : '没有可用资源，或记录已过期'"
+          empty="暂无搜索结果"
           @retry="refetch()"
         />
         <div v-else-if="!matches.length" class="notice" role="status">
@@ -418,10 +545,12 @@ function weight(n: Preferences['weight']) {
                 >{{ c.specs.site }} · {{ c.specs.size }} <ArrowUpFromLine />{{ c.specs.seeds }} 做种</span
               >
             </button>
-            <span class="wide">{{ c.specs.site }}</span><span class="num wide">{{ c.specs.size }}</span
+            <span class="wide">{{ c.specs.site }}</span
+            ><span class="num wide">{{ c.specs.size }}</span
             ><span class="num wide">{{ c.specs.seeds }}</span>
             <ResourceGrade class="num" :item="c" :best="best" @click="showScore(c.id)" />
             <button
+              v-if="allowed('下载管理') && c.row.available !== false"
               class="download"
               :class="{ open: expanded === c.id }"
               @click="confirmDownload(c)"
@@ -439,7 +568,8 @@ function weight(n: Preferences['weight']) {
           <div class="picked" aria-live="polite">
             <small>已选 {{ picks.length }} / 2</small>
             <button v-for="c in picks" :key="c.id" :aria-label="'移除候选 ' + c.short" @click="toggle(c)">
-              <span>{{ c.short }}</span><X />
+              <span>{{ c.short }}</span
+              ><X />
             </button>
           </div>
           <button class="rc-main" :disabled="!picks.length" @click="compare">比较版本<ArrowRight /></button>
@@ -496,7 +626,8 @@ function weight(n: Preferences['weight']) {
             >{{ c.specs.site }} · {{ c.specs.hdr }} · {{ c.specs.audio }} · {{ c.specs.size }}</small
           ></span
         >
-        <b>{{ c.grade }}</b><ChevronRight />
+        <b>{{ c.grade }}</b
+        ><ChevronRight />
       </button>
       <p v-if="!alternatives.length">没有其他匹配的候选</p>
       <button class="more" @click="back">查看全部资源<ArrowRight /></button>
@@ -504,145 +635,89 @@ function weight(n: Preferences['weight']) {
   </section>
 </template>
 
-<style>
-.rc {
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-.rc button:disabled {
-  opacity: 0.52;
-  cursor: default;
-}
-.rc-radio {
-  display: inline-grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  flex: none;
-  border: 1.5px solid var(--soft);
-  border-radius: 50%;
-}
-[aria-pressed='true'] > .rc-radio {
-  border-color: var(--red);
-  background: var(--red);
-  color: var(--paper);
-}
-.rc-radio svg.lucide {
-  width: 13px;
-  height: 13px;
-  stroke-width: 3;
-}
-.rc-actions,
-.rc-toolbar,
-.rc-toolbar > div {
+<style src="./resourceControls.css"></style>
+<style scoped>
+.active-filters,
+.filter-actions {
   display: flex;
   align-items: center;
-  gap: 20px;
-  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
 }
-.rc-toolbar {
-  padding: 5px 0 11px;
-}
-.rc-toolbar button,
-.rc-actions > button {
-  min-height: 42px;
-}
-.rc-toolbar button:hover,
-.rc-actions > button:not(.rc-main):hover {
+.active-filters button:not(.link) {
+  font-size: 13px;
+  padding: 7px 13px;
+  border-radius: 20px;
+  background: var(--warm);
   color: var(--signal);
 }
-.rc-switch i {
-  display: inline-flex;
-  border-radius: 50px;
-  background: var(--soft);
-  padding: 3px;
-  width: 32px;
-  transition: background 0.2s;
+.active-filters svg.lucide {
+  width: 14px;
 }
-.rc-switch i:before {
-  content: '';
-  width: 13px;
-  height: 13px;
-  border-radius: 100%;
-  background: var(--panel);
-  transition: transform 0.2s;
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
 }
-.rc-switch[aria-checked='true'] i {
-  background: var(--signal);
+.filter-grid label {
+  font-size: 13px;
+  color: var(--quiet);
 }
-.rc-switch[aria-checked='true'] i:before {
-  transform: translateX(13px);
-}
-.rc-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  padding: 14px 0;
-  background: color-mix(in srgb, var(--paper) 95%, transparent);
-  backdrop-filter: blur(16px);
-  border-top: 1px solid var(--line);
-}
-.rc-main {
-  background: var(--ink);
-  color: var(--paper);
-  font-weight: 550;
+.filter-grid select {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin-top: 5px;
   min-height: 44px;
-  padding: 0 20px;
-  border-radius: 12px;
-  flex: none;
+  font-size: 16px;
 }
-.rc-main:not(:disabled):hover {
-  background: var(--signal);
+.filter-actions {
+  margin-top: 26px;
+  justify-content: space-between;
 }
-.rc :is(article, table) :is(button, a) {
-  scroll-margin-block: 110px;
+.filters .link {
+  min-height: 44px;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
-.rc-actions :is(button, a) {
-  scroll-margin: 0;
+.summary button {
+  font-size: 13px;
 }
-@media (max-width: 800px) {
-  .rc :is(article, table) :is(button, a) {
-    scroll-margin-bottom: 165px;
-  }
-  .rc-toolbar,
-  .rc-toolbar > div,
-  .rc-actions {
-    gap: 12px;
-    font-size: 13px;
-  }
-  .rc-actions {
-    bottom: calc(78px + env(safe-area-inset-bottom));
-    padding: 10px 0;
-    background: var(--paper);
-  }
-  .rc-actions::after {
-    position: absolute;
-    content: '';
-    inset: 100% 0 auto;
-    height: 22px;
-    background: linear-gradient(var(--paper), transparent);
-    pointer-events: none;
-  }
-  .rc-main {
-    padding-inline: 15px;
-  }
+.waiting-title {
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-@media (max-width: 425px) {
-  .rc-toolbar,
-  .rc-toolbar > div,
-  .rc-actions {
-    gap: 6px;
-  }
-  .rc-toolbar button,
-  .rc-actions > :is(button, a) {
-    gap: 5px;
-  }
-  .rc-main {
-    padding-inline: 11px;
-  }
+.controls ~ .notice {
+  flex-wrap: wrap;
 }
-</style>
-<style scoped>
+.rc .new-release,
+.rc .local-filter {
+  width: 100%;
+  max-width: none;
+  min-height: 48px;
+  flex-wrap: nowrap;
+  margin-bottom: 5px;
+  padding: 0 16px;
+}
+.rc .local-filter {
+  margin-bottom: 16px;
+}
+.rc .find-release input {
+  font-size: 16px;
+  min-width: 0;
+}
+.active-filters button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.new-release .link {
+  font-size: 13px;
+  white-space: nowrap;
+  min-height: 42px;
+}
 .headline {
   position: relative;
   isolation: isolate;
@@ -672,7 +747,7 @@ function weight(n: Preferences['weight']) {
   text-shadow: 0 0 12px var(--paper);
 }
 .headline h1 {
-  font: 600 clamp(30px, 3.2vw, 48px)/1.2 var(--serif);
+  font: 600 clamp(30px, 3.2vw, 48px) / 1.2 var(--serif);
   margin: 10px 0;
   color: var(--ink);
   overflow-wrap: anywhere;

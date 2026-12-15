@@ -16,6 +16,7 @@ from app.utils import StringUtils, Torrent
 from app.utils.types import SearchType, IndexerType
 from app.search_result_scope import build_search_meta, build_search_result_key, new_search_id
 from config import Config
+from web.backend.resource_search import enable_stop, stopped
 from web.backend.web_utils import WebUtils
 
 SEARCH_MEDIA_CACHE = {}
@@ -24,7 +25,18 @@ SEARCH_MEDIA_TYPE = {}
 
 def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, media_type=None, search_id=None, *, owner=None):
     with search_progress_for(owner):
-        return _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, search_id, owner)
+        enable_stop(owner, search_id)
+        try:
+            result = _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, search_id, owner)
+        except Exception:
+            if not stopped(owner, search_id, close=True):
+                raise
+            ProgressHelper().end("search")
+            return -2, "搜索已停止", search_id
+        if stopped(owner, search_id, close=True):
+            ProgressHelper().end("search")
+            return -2, "搜索已停止", search_id
+        return result
 
 
 def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, search_id, owner):
@@ -38,7 +50,13 @@ def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, sea
     :return: 错误码，错误原因，成功时直接插入数据库
     """
     search_id = search_id or new_search_id()
-    mtype, key_word, season_num, episode_num, year, content = StringUtils.get_keyword_from_string(content)
+    # A release can contain both a year and e.g. "2160p". Parsing those as a
+    # title/year query before sending the text to the indexer discards tokens.
+    by_release = not ident_flag and isinstance(filters, dict) and filters.get("release_name") is True
+    if by_release:
+        key_word, mtype, season_num, episode_num, year = content, None, None, None, None
+    else:
+        mtype, key_word, season_num, episode_num, year, content = StringUtils.get_keyword_from_string(content)
     if not key_word:
         log.info("【Web】%s 检索关键字有误！" % content)
         return -1, "%s 未识别到搜索关键字！" % content, search_id
@@ -134,8 +152,10 @@ def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, sea
             "year": year
         }
     # 整合高级查询条件
-    if filters:
+    if filters and not by_release:
         filter_args.update(filters)
+    if stopped(owner, search_id):
+        return -2, "搜索已停止", search_id
     # 开始检索
     log.info("【Web】开始检索 %s ..." % content)
     media_list = Searcher().search_medias(key_word=first_search_name,
@@ -146,6 +166,7 @@ def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, sea
     if ident_flag \
             and len(media_list) == 0 \
             and second_search_name \
+            and not stopped(owner, search_id) \
             and second_search_name != first_search_name:
         search_process.start('search')
         search_process.update(ptype='search',
@@ -155,6 +176,8 @@ def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, sea
                                               filter_args=filter_args,
                                               match_media=media_info,
                                               in_from=SearchType.WEB)
+    if stopped(owner, search_id, close=True):
+        return -2, "搜索已停止", search_id
     # 清空缓存结果
     dbhepler = DbHelper()
     dbhepler.delete_all_search_torrents(owner=owner, search_id=search_id)
@@ -167,12 +190,15 @@ def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, sea
         media_type=media_type,
         fallback_type=mtype,
     )
+    if by_release:
+        # First hit from a free-text search is not the identity of the entire search.
+        identity_tmdbid = identity_type = None
     search_key = build_search_result_key(content=content,
                                          ident_flag=ident_flag,
                                          filters=filters,
                                          tmdbid=identity_tmdbid,
                                          media_type=identity_type)
-    display_media_info = _get_search_display_media_info(media_info=media_info,
+    display_media_info = None if by_release else _get_search_display_media_info(media_info=media_info,
                                                         content=content,
                                                         ident_flag=ident_flag,
                                                         tmdbid=tmdbid,
@@ -206,7 +232,7 @@ def _search_medias_for_web(content, ident_flag, filters, tmdbid, media_type, sea
                                                                   str(x.site_order).rjust(3, '0'),
                                                                   str(x.seeders).rjust(10, '0')), reverse=True)
         dbhepler.insert_search_results(owner=owner, media_items=media_list,
-                                       ident_flag=ident_flag,
+                                       ident_flag=ident_flag or by_release,
                                        title=content,
                                        search_id=search_id,
                                        search_key=search_key,

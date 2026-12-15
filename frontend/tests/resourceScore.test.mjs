@@ -20,6 +20,7 @@ function score(changes = {}, weight = 15, profile = null) {
       reseffect: '',
       torrent_name: 'Example.2160p.UHD.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-Orbit',
       audio_tags: ['TrueHD Atmos'],
+      specs: { res: '2160p', hdr: 'DV / HDR10', source: 'UHD Remux', codec: 'HEVC', basis: 'release' },
       ...changes,
     },
     { weight, profile },
@@ -29,6 +30,7 @@ const luma = {
   id: 2,
   releasegroup: 'Luma',
   seeders: 75,
+  specs: { res: '2160p', hdr: 'DV / HDR10', source: 'UHD Blu-ray', codec: 'HEVC', basis: 'release' },
   audio_tags: ['DTS:X'],
   torrent_name: 'Example.2160p.UHD.BluRay.DV.HDR10.x265.DTS-X.7.1-Luma',
 }
@@ -79,20 +81,25 @@ test('audio tags never stack and capability hints never change score', () => {
   assert.equal(score({ audio_tags: ['Atmos（编码未标注）'] }).points.audio, null)
 })
 test('unmarked HDR and subtitles stay unknown, CHS and size do not change totals', () => {
-  const weak = { torrent_name: 'Example.1080p.WEB-DL.DDP5.1.Mandarin', audio_tags: ['DD+'] }
+  const weak = {
+    torrent_name: 'Example.1080p.WEB-DL.DDP5.1.Mandarin',
+    audio_tags: ['DD+'],
+    specs: { res: '1080p', source: 'WEB-DL', audio: 'DD+ 5.1' },
+  }
   const c = score(weak)
   assert.equal(c.specs.audio, 'DD+ 5.1')
   assert.equal(c.specs.subs, unknown)
   assert.equal(c.specs.hdr, unknown)
   assert.deepEqual(c.points, { audio: 20, res: 15, hdr: null, source: 6, seeds: 12 })
-  const tagged = score({ ...weak, torrent_name: weak.torrent_name + '.CHS', size: '800M' })
+  const tagged = score({ ...weak, specs: { ...weak.specs, subs: '标注简中' }, size: '800M' })
   assert.equal(tagged.grade, c.grade)
   assert.equal(tagged.specs.subs, '标注简中')
-  assert.equal(score({ torrent_name: 'Example.DVDRip', audio_tags: ['未标注'], seeders: null }).grade, '—')
+  assert.equal(score({ specs: {}, torrent_name: 'Example.DVDRip', audio_tags: ['未标注'], seeders: null }).grade, '—')
 })
 test('structured metadata and file units are respected', () => {
   const c = score({
     torrent_name: 'Example',
+    specs: { res: '2160p', hdr: 'DV', source: 'UHD Blu-ray', codec: 'HEVC' },
     respix: '4K',
     reseffect: 'Dolby Vision',
     restype: 'BluRay',
@@ -140,6 +147,7 @@ test('identity requires the correct work, type, season and exact episode', () =>
 test('library stream metadata wins over filenames and unavailable tracks are not empty tracks', () => {
   const file = {
     file: 'Example.1080p.BluRay.SDR.mkv',
+    specs: { res: '2160p', hdr: 'DV / HDR10', codec: 'HEVC' },
     range: 'DOVIWithHDR10',
     resolution: '4K',
     codec: 'HEVC',
@@ -155,4 +163,17 @@ test('library stream metadata wins over filenames and unavailable tracks are not
     librarySpecs({ ...file, subtitles: [{ label: '简中', external: true }] }, 'Emby').subs,
     '简中 · 外挂',
   )
+})
+
+test('server projection wins over stale file and candidate names, including explicit unknowns', () => {
+  const specs = { res: '1080p', hdr: 'SDR', codec: 'H.264', audio: '默认 · AAC\n最佳 · TrueHD' }
+  const file = { file: 'Wrong.4K.DV.HEVC.mkv', audio: [], subtitles: null, specs }
+  for (const s of [librarySpecs(file, 'Jellyfin'), score({ specs }).specs]) {
+    assert.equal(s.res, '1080p')
+    assert.equal(s.hdr, 'SDR')
+    assert.equal(s.codec, 'H.264')
+    assert.equal(s.audio, specs.audio)
+  }
+  assert.equal(librarySpecs({ ...file, specs: undefined }, 'Jellyfin').res, unknown)
+  assert.equal(score({ specs: undefined, torrent_name: 'Wrong.4K.DV.mkv' }).specs.hdr, unknown)
 })

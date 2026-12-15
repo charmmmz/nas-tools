@@ -1,0 +1,136 @@
+.rc {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.rc button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.rc-radio {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border: 1.5px solid var(--soft);
+  border-radius: 50%;
+}
+[aria-pressed='true'] > .rc-radio {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--paper);
+}
+.rc-radio svg.lucide {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.rc-actions,
+.rc-toolbar,
+.rc-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+}
+.rc-toolbar {
+  padding: 5px 0 11px;
+}
+.rc-toolbar button,
+.rc-actions > button {
+  min-height: 42px;
+}
+.rc-toolbar button:hover,
+.rc-actions > button:not(.rc-main):hover {
+  color: var(--signal);
+}
+.rc-switch i {
+  display: inline-flex;
+  border-radius: 50px;
+  background: var(--soft);
+  padding: 3px;
+  width: 32px;
+  transition: background 0.2s;
+}
+.rc-switch i:before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 100%;
+  background: var(--panel);
+  transition: transform 0.2s;
+}
+.rc-switch[aria-checked='true'] i {
+  background: var(--signal);
+}
+.rc-switch[aria-checked='true'] i:before {
+  transform: translateX(13px);
+}
+.rc-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 14px 0;
+  background: color-mix(in srgb, var(--paper) 95%, transparent);
+  backdrop-filter: blur(16px);
+  border-top: 1px solid var(--line);
+}
+.rc-main {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 550;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 12px;
+  flex: none;
+}
+.rc-main:not(:disabled):hover {
+  background: var(--signal);
+}
+.rc :is(article, table) :is(button, a) {
+  scroll-margin-block: 110px;
+}
+.rc-actions :is(button, a) {
+  scroll-margin: 0;
+}
+@media (max-width: 800px) {
+  .rc :is(article, table) :is(button, a) {
+    scroll-margin-bottom: 165px;
+  }
+  .rc-toolbar,
+  .rc-toolbar > div,
+  .rc-actions {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .rc-actions {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    padding: 10px 0;
+    background: var(--paper);
+  }
+  .rc-actions::after {
+    position: absolute;
+    content: '';
+    inset: 100% 0 auto;
+    height: 22px;
+    background: linear-gradient(var(--paper), transparent);
+    pointer-events: none;
+  }
+  .rc-main {
+    padding-inline: 15px;
+  }
+}
+@media (max-width: 425px) {
+  .rc-toolbar,
+  .rc-toolbar > div,
+  .rc-actions {
+    gap: 6px;
+  }
+  .rc-toolbar button,
+  .rc-actions > :is(button, a) {
+    gap: 5px;
+  }
+  .rc-main {
+    padding-inline: 11px;
+  }
+}

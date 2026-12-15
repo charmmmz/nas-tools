@@ -4,7 +4,7 @@ import { allowed, request } from './api'
 import type { Holdings } from './filmDetail'
 import { defaults, librarySpecs, type Candidate, type Preferences } from './resourceScore'
 
-export function usePreferences() {
+export function usePreferences(enabled = true) {
   const client = useQueryClient()
   const key = ['resource-preferences']
   const saving = ref(false)
@@ -14,7 +14,7 @@ export function usePreferences() {
     queryFn: ({ signal }) => request<Preferences>(key[0], signal),
     refetchOnWindowFocus: true,
     staleTime: 10000,
-    enabled: computed(() => !saving.value),
+    enabled: computed(() => enabled && !saving.value),
   })
   async function save(change: Partial<Preferences>) {
     if (saving.value) return false
@@ -87,6 +87,7 @@ export function useComparisonLibrary(item: Ref<Candidate | undefined>) {
       server: label,
       specs: file ? librarySpecs(file, label) : undefined,
       file: file?.file,
+      inferred: file?.inference_note,
       versions: versions.value,
       failed: library.isError.value,
     }
