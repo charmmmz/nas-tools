@@ -5,60 +5,24 @@
   </picture>
 </p>
 
-<p align="center"><strong>给自己的家庭影院，留一个好座位。</strong></p>
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
-  <a href="frontend/README.md">Web 使用指南</a> ·
-  <a href="ios/NASTOOLMobile">iPhone 与 iPad</a> ·
   <a href="docker/readme.md">Docker 部署</a> ·
+  <a href="frontend/README.md">Web 使用指南</a> ·
+  <a href="#iphone-和-ipad">iPhone 和 iPad</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-**Row 9 是一款自托管的影视管理工具。** 你可以从家里的片库找一部今晚想看的电影，看看追的剧还缺哪几集，或在下载前把新片源和已有版本放在一起比较。Row 9 负责检索、订阅和整理，播放交给 Jellyfin、Emby 等媒体服务器。
+Row 9 是一款自托管的影视管理工具，基于 [NAStool v2.9.1](https://github.com/charmmmz/row9/tree/v2.9.1) 独立维护。你可以在网页、iPhone 或 iPad 上查片库、追剧、比较片源。选好版本后，Row 9 把任务交给下载器，再按你的规则整理文件。播放时可直接打开 Jellyfin 或 Emby。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/row9-desktop-home-dark.webp">
-  <img src="docs/images/screenshots/row9-desktop-home.webp" width="100%" alt="Row 9 的发现页，左侧展示《星际穿越》剧照，右侧是片库精选，下方是最近入库">
+  <img src="docs/images/screenshots/row9-desktop-home.webp" width="100%" alt="Row 9 发现页的片库精选和最近入库">
 </picture>
-
-## 从 NAStool 到 Row 9
-
-Row 9 从 **2023 年的 [NAStool v2.9.1](https://github.com/charmmmz/row9/tree/v2.9.1)** 延续而来，由我们独立维护。原作把 RSS 订阅、下载器、文件识别、重命名和硬链接串在了一起。接手后，我们先做了原生 iOS 客户端，又把看片、追更和整理放进同一套 Web 界面。
-
-| 阶段 | 这一版带来了什么 |
-| --- | --- |
-| [3.0.1](CHANGELOG.md#301---2026-07-26) | 首次独立发布。新增原生 iOS 客户端、下载实时进度、Trakt 推荐、多来源评分和 Assrt 字幕，改进 Emby 同步。 |
-| [3.1 系列](CHANGELOG.md#312---2026-07-28) | 重做经典 Web 导航、搜索和字幕页。开始从自己的片库推荐电影，可以续看、隐藏推荐，或直接打开媒体服务器。 |
-| [3.2.0](CHANGELOG.md#320---2026-07-29) | Web 和 iOS 共用推荐片单和反馈。支持本机实时活动，远程推送默认关闭。 |
-| [4.0.0](CHANGELOG.md#400---2026-12-10) | Jellyfin 可在媒体增删时通知同步。支持按音轨找版本、给 qBittorrent 新任务切换下载盘、限定自动整理目录，删除前可核对硬链接。 |
-| [当前 main](CHANGELOG.md#unreleased) | 启用 Row 9 品牌。新版 Vue 界面和原生 iOS 客户端加入版本比较、下载确认、个人动态和按账号隔离的观看记录。 |
-
-## 在 Row 9 里看一部电影
-
-- **挑片**　从「发现」继续上次的进度，或按 `⌘ K` / `Ctrl K` 搜片名。详情里能看到家里已有的版本、音轨和字幕。
-- **追更**　在周历或月历里找已播但缺少的集数。选中整季资源时，先核对已有分集和正在下载的任务。
-- **选版本**　把库内版本和最多两个候选并排看。点开推荐分，可以知道分差来自片源、画质、音轨还是做种情况。
-- **确认下载**　检查下载盘、剩余空间和目标路径，再选仅下载或硬链接入库。遇到同名文件时保留原文件。
-- **看结果**　在「动态」跟踪同一个任务。下载器完成、文件整理完成、媒体服务器确认入库，分别有记录。
-
-<p align="center">
-  <img src="docs/images/screenshots/row9-phone-light.webp" alt="iPhone 连接媒体库" width="30%">
-  <img src="docs/images/screenshots/row9-phone-home-dark.webp" alt="iPhone 深色模式下的片库精选和原生标签栏" width="30%">
-  <img src="docs/images/screenshots/row9-phone-ticket.webp" alt="放映员 99 的电影票，第 9 排第 9 座" width="30%">
-</p>
-
-**第 9 排，第 9 座。** 标志上穿蓝衬衫的猫叫 99，她是 Row 9 的放映员。点一下登录页的山景，就能找到她的电影票。
 
 ## 快速开始
 
-**想试用截图中的界面，请选 `edge`，登录后打开 `/ui/`。** 新镜像地址为 **`ghcr.io/charmmmz/row9`**。从旧镜像迁移时，保留配置、端口和媒体挂载，只需[更换镜像地址](docker/readme.md#迁移已有部署)。
-
-| 镜像标签 | 适用场景 |
-| --- | --- |
-| `edge` | 跟随 `main` 的开发版，包含新版 Web。可用 `sha-<12 位提交号>` 固定构建。 |
-| 稳定版 | 当前稳定版仍为 `ghcr.io/charmmmz/nas-tools:4.0.0`（经典界面）。新地址的 `latest` 将在下一次正式发版时提供。 |
-
-在本机用空目录试跑，以下命令只把端口开放给本机，暂不挂载已有媒体。
+要试用图中的新版 Web，请用开发版 `edge`。在空目录里运行下面的命令，只有本机能访问，媒体目录暂不挂载。
 
 ```sh
 mkdir -p row9-config
@@ -70,18 +34,60 @@ docker run -d --name row9 \
   ghcr.io/charmmmz/row9:edge
 ```
 
-1. 打开 [本机登录页](http://127.0.0.1:3000/)。全新配置的初始账号为 `admin`，密码为 `password`。先修改密码，再开放局域网访问。
-2. 在经典界面配置 TMDB 和媒体服务器。进入 [新版片库](http://127.0.0.1:3000/ui/#/library)，点「同步片库」。使用 Jellyfin 或 Emby 时，可为每个登录账号绑定各自的媒体用户。
-3. 要在 NAS 上长期运行，按 [Docker 部署指南](docker/readme.md) 挂载下载目录和片库，再按 [配置指南](docs/configuration.md) 接入下载器、订阅和通知。升级已有实例前先备份完整的 `/config`。
+1. 打开[登录页](http://127.0.0.1:3000/)，初始账号为 `admin`，密码为 `password`。开放局域网访问前请先改密码。
+2. 在经典界面配置 TMDB 和媒体服务器。通过 `/ui/` 进入新版 Web，在[片库](http://127.0.0.1:3000/ui/#/library)点「同步片库」。
+3. 在 NAS 上使用时，先[挂载下载目录和片库](docker/readme.md#创建容器)，再[配置下载器和订阅](docs/configuration.md)。
 
-## 客户端与开发
+升级前请备份整个 `/config`，再按[迁移说明](docker/readme.md#迁移已有部署)更换镜像。要固定开发版，请用 `ghcr.io/charmmmz/row9:sha-<12 位提交号>`。
 
-- **iPhone 和 iPad**　[原生 SwiftUI 工程](ios/NASTOOLMobile) 支持 iOS / iPadOS 17 及以上。自行构建需配置签名。查看 [iPad 界面](docs/images/screenshots/row9-pad-home.webp)、[构建说明](docs/ios-testflight.md) 和 [隐私说明](docs/ios-privacy.md)。
-- **Web 与服务端**　Flask 同时提供经典界面、新版 Vue 3 界面和 API。参见 [源码运行](docs/configuration.md#源码运行)、[前端开发](frontend/README.md#本地开发) 和 [更新日志规范](docs/changelog-workflow.md)。
-- **容器**　[GitHub Actions](https://github.com/charmmmz/row9/actions/workflows/build.yml) 为 Linux amd64 和 arm64 构建[多平台镜像](https://github.com/users/charmmmz/packages/container/package/row9)。
+稳定版 `4.0.0` 使用经典界面，镜像地址仍是 `ghcr.io/charmmmz/nas-tools:4.0.0`。新地址的 `latest` 会在下次正式发布时提供。
+
+## 追更与入库
+
+在网页上按 `⌘K` 或 `Ctrl+K` 搜片名，查看已有版本、音轨和字幕。「追更」的周历和月历会标出已播的缺集。下载整季前，先核对哪些集已经入库，哪些正在下载。
+
+下载确认页会列出目标路径和剩余空间。如果下载目录和片库在同一文件系统上，单部电影或单集可以用硬链接入库。遇到同名文件，Row 9 会保留原文件。整季包请选「仅下载」，完成后手动整理。
+
+下载完成后，片库里还找不到这集？打开「动态」查看任务。「整理完成」表示文件已写入片库目录。等媒体服务器扫描到文件，Row 9 再同步并核对路径，确认后才会显示「已入库」。
+
+## iPhone 和 iPad
+
+[SwiftUI 客户端](ios/NASTOOLMobile)支持 iOS 17 和 iPadOS 17 及以上版本。自行构建时，请在 Xcode 中配置签名。
+
+<p align="center">
+  <img src="docs/images/screenshots/row9-phone-light.webp" alt="iPhone 登录页" width="30%">
+  <img src="docs/images/screenshots/row9-phone-home-dark.webp" alt="iPhone 上的片库精选" width="30%">
+  <img src="docs/images/screenshots/row9-phone-score.webp" alt="《星际穿越》的 1080p 馆藏与 4K 候选版本的音轨、画质和大小对比" width="30%">
+</p>
+
+点开「推荐分」，可以把库内版本和最多两个候选放在一起比较。以右图的《星际穿越》为例，库里的 1080p 版带 DTS 5.1 音轨，占 12.6 GB。候选的 4K 版带 TrueHD Atmos 音轨，占 67.8 GB。
+
+标志上穿蓝衬衫的猫叫 99，是 Row 9 的放映员。点一下登录页的山景，就能看到她的电影票，上面印着第 9 排第 9 座。
+
+[iPad 界面](docs/images/screenshots/row9-pad-home.webp) · [构建说明](docs/ios-testflight.md) · [隐私说明](docs/ios-privacy.md)
+
+## 版本沿革
+
+我们保留了 2023 年 NAStool v2.9.1 的 RSS 订阅、自动下载、文件识别、重命名和硬链接功能。
+
+| 版本 | 主要变化 |
+| --- | --- |
+| [3.0.1](CHANGELOG.md#301---2026-07-26) | 首次独立发布。新增原生 iOS 客户端、实时下载进度、Trakt 推荐、多来源评分和 Assrt 字幕，改进 Emby 同步。 |
+| [3.1 系列](CHANGELOG.md#312---2026-07-28) | 重做 Web 导航、搜索和字幕页。推荐页可以续看、隐藏推荐或打开媒体服务器。 |
+| [3.2.0](CHANGELOG.md#320---2026-07-29) | Web 和 iOS 共用推荐片单和反馈。iOS 可在本机显示实时活动，远程推送默认关闭。 |
+| [4.0.0](CHANGELOG.md#400---2026-12-10) | Jellyfin 增删媒体时可触发同步。支持按音轨筛选、为 qBittorrent 新任务切换下载盘、限定整理目录和删除前核对硬链接。 |
+| [开发版](CHANGELOG.md#unreleased) | 项目更名为 Row 9。新版 Web 和 iOS 支持版本比较、下载确认和个人动态。绑定 Jellyfin 或 Emby 用户后，观看记录和推荐按账号隔离。 |
+
+## 开发
+
+Flask 提供经典界面、新版 Vue 3 界面和 API。[GitHub Actions](https://github.com/charmmmz/row9/actions/workflows/build.yml) 构建 Linux amd64 和 arm64 [镜像](https://github.com/users/charmmmz/packages/container/package/row9)。
+
+[源码运行](docs/configuration.md#源码运行) · [前端开发](frontend/README.md#本地开发) · [更新日志规范](docs/changelog-workflow.md)
 
 ## 致谢与许可
 
-感谢 **jxxghp** 和所有 NAStool 贡献者留下的代码、文档和社区经验。感谢 [nevinee](https://github.com/devome) 完善 Docker 构建、[tbc0309](https://github.com/tbc0309) 适配群晖套件，以及 [Tabler](https://github.com/tabler/tabler)、[anitopy](https://github.com/igorcmoura/anitopy)、[tmdbv3api](https://github.com/AnthonyBloomer/tmdbv3api)、[python-plexapi](https://github.com/pkkid/python-plexapi)、[qbittorrent-api](https://github.com/rmartin16/qbittorrent-api) 和 [transmission-rpc](https://github.com/Trim21/transmission-rpc) 等开源项目。
+感谢 jxxghp 和 NAStool 的贡献者。感谢 [nevinee](https://github.com/devome) 完善 Docker 构建、[tbc0309](https://github.com/tbc0309) 适配群晖套件。
+
+项目使用了 [Tabler](https://github.com/tabler/tabler)、[anitopy](https://github.com/igorcmoura/anitopy)、[tmdbv3api](https://github.com/AnthonyBloomer/tmdbv3api)、[python-plexapi](https://github.com/pkkid/python-plexapi)、[qbittorrent-api](https://github.com/rmartin16/qbittorrent-api) 和 [transmission-rpc](https://github.com/Trim21/transmission-rpc) 等开源项目。
 
 Row 9 沿用 [GNU AGPL v3](LICENSE.md)。请仅处理你有权访问和管理的内容。
