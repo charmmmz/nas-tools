@@ -1,11 +1,7 @@
 .review-pane {
   min-width: 0;
   container: file-review / inline-size;
-  --format-tone: 0;
   font-size: 14px;
-}
-:global(:root[data-theme='dark'] .review-pane) {
-  --format-tone: 1;
 }
 .review-pane svg {
   width: 17px;

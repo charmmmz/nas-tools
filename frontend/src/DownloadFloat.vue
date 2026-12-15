@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowDown, ArrowUp, ArrowRight, X, CircleAlert } from '@lucide/vue'
 import { destination, speed, useQueue, type Job } from './queue'
-import { progress } from './api'
+import { queueProgress } from './queueModel'
 import QueueRow from './QueueRow.vue'
 import './queue.css'
 const {
@@ -16,6 +16,11 @@ const {
 const trigger = ref<HTMLButtonElement>()
 const root = ref<HTMLElement>()
 const router = useRouter()
+const overall = computed(() => queueProgress(running.value))
+const summary = computed(() => {
+  if (error.value || !running.value.length) return
+  return overall.value == null ? '队列总进度暂不可用' : `队列总进度 ${overall.value}%（按已知大小计算）`
+})
 const preview = computed(() => [...running.value].sort((a, b) => (b.down || 0) - (a.down || 0)).slice(0, 3))
 function close() {
   open.value = false
@@ -46,11 +51,18 @@ onUnmounted(() => {
 </script>
 <template>
   <div ref="root" class="dq-anchor">
-    <button ref="trigger" class="small" aria-label="下载浮窗" :aria-expanded="open" @click="open = !open">
+    <button
+      ref="trigger"
+      class="small"
+      aria-label="下载浮窗"
+      :title="summary"
+      :aria-expanded="open"
+      @click="open = !open"
+    >
       <CircleAlert v-if="error" /><span
         v-else
         class="dq-ring"
-        :style="{ '--done': progress(preview[0]?.progress) + '%' }"
+        :style="{ '--done': (overall ?? 0) + '%' }"
         ><ArrowDown
       /></span>
     </button>
@@ -63,7 +75,8 @@ onUnmounted(() => {
         >下载器断线，显示上次记录 <button class="link" @click="refetch()">重试</button></small
       >
       <small v-else class="dq-rates"
-        >共享队列 <b><ArrowDown />{{ speed(totals.down) }}</b
+        ><span :title="summary">共享队列{{ overall == null ? '' : ' · ' + overall + '%' }}</span>
+        <b><ArrowDown />{{ speed(totals.down) }}</b
         ><b><ArrowUp />{{ speed(totals.up) }}</b></small
       >
       <p v-if="message" role="status">{{ message }}</p>

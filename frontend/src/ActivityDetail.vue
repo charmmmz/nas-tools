@@ -15,7 +15,9 @@ import {
   RefreshCw,
 } from '@lucide/vue'
 import { allowed, imageUrl, request, progress, type Film } from './api'
-import { status, task, time, day, labels, volume, toolsLink, type Activity } from './activity'
+import { status, task, day, labels, volume, toolsLink, type Activity } from './activity'
+import ActivityTimeline from './ActivityTimeline.vue'
+import ActivityQueueLink from './ActivityQueueLink.vue'
 import Poster from './Poster.vue'
 import DownloadRing from './DownloadRing.vue'
 
@@ -32,11 +34,6 @@ const pending = ref(false)
 const message = ref('')
 const error = ref('')
 const stage = computed(() => props.item.state)
-const timeline = computed(() => {
-  const events = props.item.events
-  const acknowledged = events.some((e) => ['running', 'awaiting', 'queued', 'paused'].includes(e.kind))
-  return acknowledged ? events.filter((e) => e.kind !== 'submitted') : events
-})
 const picture = computed(() => !failed.value && imageUrl(props.item.backdrop))
 const action = computed(() => {
   if (allowed('下载管理')) {
@@ -180,19 +177,8 @@ async function send(operation: string) {
         <h3>任务记录</h3>
         <small>{{ origin }} · {{ day(item.events[0].time) }}</small>
       </div>
-      <div v-for="(e, n) in timeline" :key="item.revision - n" class="step">
-        <div class="node" :class="n === 0 ? status[e.kind][2] : ''">
-          <DownloadRing v-if="!n && e.kind === 'running' && item.live" :task="task(item)" />
-          <component v-else :is="status[e.kind][1]" />
-        </div>
-        <div>
-          {{ e.kind === 'awaiting' ? '等待开始' : n && e.kind === 'running' ? '开始下载' : status[e.kind][0]
-          }}<small v-if="e.detail">{{ e.detail }}</small>
-        </div>
-        <time :title="new Date(e.time * 1000).toLocaleString()"
-          >{{ day(e.time) !== day(item.events[0].time) ? day(e.time) + ' ' : '' }}{{ time(e.time) }}</time
-        >
-      </div>
+      <ActivityTimeline :events="item.events" :live="item.live ? task(item) : undefined" />
+      <ActivityQueueLink v-if="item.client && !item.directory && allowed('下载管理')" :item="item" />
     </section>
     <section v-else-if="pane === 'files'">
       <div class="subhead"><h3>文件信息</h3></div>
@@ -400,41 +386,9 @@ async function send(operation: string) {
     sans-serif;
   letter-spacing: 0;
 }
-.subhead small,
-time {
+.subhead small {
   font-size: 12px;
   color: var(--quiet);
-}
-.step {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: start;
-  position: relative;
-  min-height: 50px;
-  line-height: 22px;
-  padding: 6px 0 8px;
-  color: var(--muted);
-  font-size: 14px;
-}
-.step:not(:last-child):before {
-  content: '';
-  position: absolute;
-  left: 10.5px;
-  top: 29px;
-  bottom: -6px;
-  border-left: 1px solid var(--line);
-}
-.node {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  color: var(--quiet);
-}
-.node svg {
-  width: 17px;
-  height: 17px;
 }
 .green svg {
   color: var(--green);
@@ -447,14 +401,6 @@ time {
 }
 .issue {
   color: var(--issue);
-}
-.step small {
-  font-size: 12.5px;
-  display: inline-block;
-  margin-left: 10px;
-}
-.subhead + .step {
-  color: var(--ink);
 }
 dl {
   margin: 0;
@@ -487,15 +433,6 @@ p.error {
   color: var(--issue);
 }
 @container detail (max-width:430px) {
-  .step small {
-    display: block;
-    margin-left: 0;
-    line-height: 18px;
-  }
-  .step {
-    min-height: 54px;
-    gap: 9px;
-  }
   .headline {
     gap: 8px;
     padding-block: 15px;

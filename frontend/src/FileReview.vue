@@ -17,10 +17,10 @@ import {
   Search,
   SlidersHorizontal,
   RefreshCw,
-  ArrowUpRight,
 } from '@lucide/vue'
-import { allowed, classic, imageUrl, request, type Film } from './api'
-import { status, time, day, volume, type Activity, type ReviewOutcome } from './activity'
+import { session, allowed, imageUrl, request, type Film } from './api'
+import { volume, type Activity, type ReviewOutcome } from './activity'
+import ActivityTimeline from './ActivityTimeline.vue'
 import { badges, type Specs } from './library'
 import FormatMark from './FormatMark.vue'
 import Poster from './Poster.vue'
@@ -37,7 +37,7 @@ type Plan = {
   ticket: string
 }
 type Page = 'pick' | 'compare' | 'plan' | 'skip' | 'history'
-const props = defineProps<{ item: Activity; marking: boolean; label: string; autoSearch: boolean }>()
+const props = defineProps<{ item: Activity; marking: boolean; label: string; autoSearch: boolean;context?:Record<string,string|undefined> }>()
 const emit = defineEmits<{
   mark: [operation: string]
   back: []
@@ -62,6 +62,7 @@ const background = computed(() => imageUrl(plan.value?.movie.backdrop))
 const conflict = computed(() => props.item.review === 'conflict')
 const showArt = computed(() => !!plan.value && !['history', 'pick'].includes(screen.value))
 const searchAllowed = allowed('资源搜索')
+const canOpenFiles = session.admin && allowed('媒体整理')
 const numeric = computed(() => /^[1-9]\d{0,9}$/.test(query.value.trim()))
 const markLabel = computed(() => (props.item.unread ? '标为已读' : '标为未读'))
 const instruction = computed(() => {
@@ -121,7 +122,10 @@ async function inspect() {
     else {
       file.value = value.source
       query.value = value.query
-      if (props.autoSearch) schedule()
+      if (numeric.value && value.query === props.item.tmdbid) {
+        suggested.value = true
+        results.value = [{ ...props.item, key: 'MOV:' + value.query }]
+      } else if (props.autoSearch) schedule()
     }
   } catch (e) {
     if (!signal.aborted) {
@@ -274,8 +278,10 @@ inspect()
     >
       {{ item.events[0].detail }}
     </p>
-    <p v-else-if="screen === 'pick' && !conflict && file" class="note">没能确认片名，请选择对应的电影。</p>
-    <p v-if="screen === 'skip'" class="note">保留库内原版，新文件留在下载目录。这条任务将移出待处理。</p>
+    <p v-else-if="screen === 'pick' && !conflict && file" class="note">
+      {{ numeric && query === item.tmdbid ? '请核对下载时关联的电影，也可以重新搜索。' : '请选择文件对应的电影。' }}
+    </p>
+    <p v-if="screen === 'skip'" class="note">保留库内文件，新文件留在下载目录。这条任务将移出待处理。</p>
     <div v-if="file && ['pick', 'skip', 'history'].includes(screen)" class="source">
       <FileVideo />
       <div>
@@ -384,17 +390,11 @@ inspect()
       </details>
       <p class="note">
         {{ method === 'copy' ? '将额外占用约 ' + volume(plan.source.bytes) + '。' : '' }}保留下载文件{{
-          plan.old ? '，库内原版不变' : ''
+          plan.old ? '，库内文件不变' : ''
         }}。
       </p>
     </template>
-    <div v-if="screen === 'history'">
-      <div v-for="(e, i) in item.events" :key="i" class="history-entry">
-        <component :is="status[e.kind][1]" /><span
-          >{{ status[e.kind][0] }}<small>{{ e.detail }}</small></span
-        ><small>{{ day(e.time) }} {{ time(e.time) }}</small>
-      </div>
-    </div>
+    <ActivityTimeline v-if="screen==='history'" :events="item.events"/>
     <p v-if="busy" class="note" role="status">
       {{
         {
@@ -405,11 +405,23 @@ inspect()
         }[busy]
       }}
     </p>
+    <RouterLink
+      v-if="canOpenFiles && !conflict && !busy && !uncertain && screen !== 'history'"
+      class="subtle"
+      :to="{ path: '/files', query: { ...context, from: 'task', ids: item.id, revision: item.revision } }"
+      >在文件与整理中打开<ArrowRight />
+    </RouterLink>
     <div v-if="error" class="problem" role="alert">
       {{ error }}
       <button v-if="uncertain" class="subtle" @click="emit('reload')"><RefreshCw />重新核对任务</button>
       <button v-else-if="conflict || searchAllowed" class="subtle" @click="inspect">重新核对</button>
-      <a :href="classic('unidentification')" class="subtle">在原版核对<ArrowUpRight /></a>
+      <RouterLink
+        v-if="conflict && !uncertain && allowed('我的媒体库') && item.tmdbid && /^[1-9]\d{0,15}$/.test(item.tmdbid)"
+        class="subtle"
+        :to="{ path: '/library', query: { item: 'MOV:' + item.tmdbid } }"
+        >核对库内版本<ArrowRight />
+      </RouterLink>
+      <small v-if="!canOpenFiles && !uncertain">如需检查目录或跨盘复制，请联系管理员。</small>
     </div>
     <footer v-if="!uncertain">
       <template v-if="screen === 'skip'">

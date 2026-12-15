@@ -100,6 +100,123 @@
   flex-wrap: wrap;
   margin-block: 12px;
 }
+.r9-section-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.r9-section-tabs > button {
+  position: relative;
+  min-height: 45px;
+  font-size: 14px;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--quiet);
+}
+.r9-section-tabs > button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.r9-section-tabs > button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--red);
+}
+.r9-tab-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--quiet);
+}
+.r9-tab-tools button,
+.r9-list-search button {
+  width: 36px;
+  min-height: 40px;
+  flex: none;
+}
+.r9-tab-tools :is([aria-expanded='true'], [aria-pressed='true']),
+.r9-tab-tools button:hover,
+.r9-list-search button:hover {
+  color: var(--signal);
+}
+.r9-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 12px;
+  border-radius: 10px;
+  background: var(--wash);
+  color: var(--quiet);
+  font-size: 14px;
+}
+.r9-search:focus-within {
+  box-shadow: 0 0 0 1.5px var(--red);
+}
+.r9-search input {
+  flex: 1;
+  width: 0;
+  min-height: 38px;
+  outline: none;
+  color: var(--ink);
+}
+.r9-search input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+.r9-list-tabs {
+  margin: 5px 0 13px;
+}
+.r9-list-tabs small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet);
+}
+.r9-list-search {
+  margin-bottom: 6px;
+  padding-right: 4px;
+}
+.r9-list-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+@media (max-width: 520px), (min-width: 801px) and (max-width: 960px) {
+  .r9-list-tabs {
+    gap: 14px;
+  }
+  .r9-list-tabs .r9-tab-tools {
+    gap: 0;
+  }
+  .r9-list-tabs > button {
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 365px) {
+  .r9-list-tabs {
+    gap: 11px;
+  }
+}
+@media (max-width: 800px) {
+  .r9-search input {
+    font-size: 16px;
+  }
+}
+@media (pointer: coarse) {
+  .r9-search,
+  .r9-tab-tools button,
+  .r9-list-search button {
+    min-height: 44px;
+  }
+  .r9-tab-tools button,
+  .r9-list-search button {
+    width: 44px;
+  }
+}
 .r9-line h2,
 .r9-main .r9-box > h2:first-child {
   margin: 0;

@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { allowed, request, type Download } from './api'
 import type { Mark } from './library'
-import type { Stage } from './activity'
+import type { Activity, Stage } from './activity'
 
 export type Job = Download & {
   identity: string
@@ -27,17 +27,28 @@ export type Job = Download & {
   resolution?: string
   activity?: number
   issue?: boolean
+  plan?: Activity['plan']
+  removal?: Activity['removal']
+  failure?: string
+  retry?: boolean
   stage?: Stage
   delivery?: 'save' | 'link'
   date?: string
   site?: string
 }
 export type JobFile = { name: string; size: number }
-export type Choice = { id: string; label: string; free?: number }
-type Snapshot = { clients: Choice[]; client: string; items: Job[] }
+export type Choice = { id: string; label: string }
+export type DownloadDisk = Choice & { free: number | null; used?: number | null; total?: number | null }
+export type Snapshot = { clients: Choice[]; client: string; items: Job[] }
 export const destination = (job?: Job) => ({
   path: '/activity',
-  query: { tools: '1', id: job?.id, view: job?.complete ? 'seed' : 'queue', client: job?.client },
+  query: {
+    tools: '1',
+    id: job?.id,
+    added: job?.added || undefined,
+    view: job?.complete ? 'seed' : 'queue',
+    client: job?.client,
+  },
 })
 export const payload = (job: Job) => ({ client: job.client, id: job.id, identity: job.identity })
 export const act = <T = unknown>(op: string, params: Record<string, unknown>, signal?: AbortSignal) =>
@@ -58,21 +69,23 @@ export const eta = (n?: number) =>
         ? '约 ' + Math.ceil(n / 60) + ' 分钟'
         : '约 ' + digits(n / 3600) + ' 小时'
 export const description = (t: Job) =>
-  t.date
-    ? '下载记录'
-    : t.state === 'Stoped'
-      ? '已暂停'
-      : t.state === 'Error'
-        ? '异常'
-        : t.state === 'Queued'
-          ? '排队中'
-          : t.state === 'Checking'
-            ? '校验中'
-            : t.complete
-              ? t.up
-                ? '上传中'
-                : '等待连接'
-              : '下载中'
+  t.state === 'Metadata'
+    ? '等待元数据'
+    : t.date
+      ? '下载记录'
+      : t.state === 'Stoped'
+        ? '已暂停'
+        : t.state === 'Error'
+          ? '异常'
+          : t.state === 'Queued'
+            ? '排队中'
+            : t.state === 'Checking'
+              ? '校验中'
+              : t.complete
+                ? t.up
+                  ? '上传中'
+                  : '等待连接'
+                : '下载中'
 export function marks(t: Job) {
   const name = [t.name, t.resolution].join(' ')
   const badges: Mark[] = []
@@ -89,6 +102,7 @@ export function marks(t: Job) {
 }
 export const jobTitle = (job: Job) =>
   job.title ||
+  (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(job.name) ? '磁力任务 · ' + job.name.slice(0, 8) : '') ||
   job.name?.split(/[ ._-](?:19\d\d|20\d\d|S\d{1,2}E|2160p|1080p|720p)/i)[0].replace(/[._]/g, ' ') ||
   job.name
 const key: InjectionKey<ReturnType<typeof provideQueue>> = Symbol('queue')
@@ -129,6 +143,7 @@ export function provideQueue() {
       query.refetch(),
       cache.invalidateQueries({ queryKey: ['activity'] }),
       cache.invalidateQueries({ queryKey: ['activityCount'] }),
+      cache.invalidateQueries({ queryKey: ['download-history'] }),
     ])
   }
   watch([open, managing], ([a, b]) => {
@@ -136,11 +151,12 @@ export function provideQueue() {
   })
   async function control(task: Job) {
     if (task.nomenu || busy.has(task.id) || query.error.value) return
-    const wasPaused = task.state === 'Stoped'
+    if (task.state === 'Error' && !task.retry) return
+    const action = task.state === 'Error' ? 'retry' : task.state === 'Stoped' ? 'resume' : 'pause'
     busy.add(task.id)
     message.value = ''
     try {
-      await act(wasPaused ? 'resume' : 'pause', payload(task))
+      await act(action, payload(task))
       await refresh()
       if (rows.value.find((t) => t.identity === task.identity)?.state === task.state)
         message.value = '已提交，等待下载器更新状态'

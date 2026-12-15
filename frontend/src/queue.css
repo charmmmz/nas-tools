@@ -11,8 +11,19 @@
   align-self: start;
   overflow-wrap: anywhere;
 }
+@media (min-width: 801px) {
+  .dq-detail {
+    max-height: calc(100dvh - 126px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+}
+.dq-detail > .dq-hero + .dq-line:not(.dq-progress) {
+  margin-top: 18px;
+}
 .dq-page h1 {
-  font-size: clamp(29px, 3vw, 46px);
+  font-size: 34px;
 }
 .dq-line,
 .dq-tabs,
@@ -58,9 +69,6 @@
   border-bottom: 1px solid var(--line);
   margin-bottom: 11px;
 }
-.dq-tabs > span {
-  flex: 1;
-}
 .dq-tabs button {
   min-height: 48px;
   color: var(--quiet);
@@ -70,6 +78,9 @@
 .dq-tabs button[aria-pressed='true'] {
   color: var(--ink);
   font-weight: 590;
+}
+.r9-tab-tools .dq-sorted {
+  color: var(--signal);
 }
 .dq-tabs button[aria-pressed='true']:after {
   content: '';
@@ -264,7 +275,7 @@
 }
 .dq-marks {
   font-size: 12px;
-  --format-tone: 1;
+  --mark-ink: #f3f1e9;
   margin-top: 12px;
   flex-wrap: wrap;
 }
@@ -353,12 +364,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.dq-form label {
+.dq-form label,
+.dq-storage {
   color: var(--quiet);
   font-size: 13px;
 }
-.dq-form :is(textarea, select, input:not([type='checkbox'])),
-.dq-find {
+.dq-form :is(textarea, select, input[type='file']) {
   margin-top: 6px;
   display: block;
   border-radius: 10px;
@@ -368,6 +379,99 @@
   font: inherit;
   color: var(--ink);
   border: 1px solid var(--line);
+}
+.dq-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.dq-select {
+  display: block;
+  position: relative;
+  margin-top: 6px;
+}
+.dq-form .dq-select select {
+  appearance: none;
+  margin-top: 0;
+  padding-inline-end: 40px;
+  text-overflow: ellipsis;
+}
+.dq-select svg.lucide {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.dq-disks {
+  padding: 4px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+}
+.dq-disk {
+  position: relative;
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) auto 17px;
+  align-items: center;
+  gap: 3px 10px;
+  min-height: 44px;
+  padding: 9px 10px;
+  color: var(--ink);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.dq-disk input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+.dq-disk:has(input:disabled) {
+  color: var(--quiet);
+  opacity: 0.7;
+}
+.dq-disk:has(input:enabled:not(:checked)):hover {
+  background: var(--panel);
+}
+.dq-disk:has(input:focus-visible) {
+  outline: 2px solid var(--signal);
+}
+.dq-disk-name {
+  font-size: 14px;
+  font-weight: 540;
+}
+.dq-free,
+.dq-usage {
+  color: var(--quiet);
+  white-space: nowrap;
+}
+.dq-disk:has(input:checked) {
+  background: var(--warm);
+}
+.dq-disk:has(input:checked),
+.dq-disk:has(input:checked) .dq-free {
+  color: var(--signal);
+}
+.dq-usage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5em;
+  align-items: center;
+  gap: 10px;
+  grid-column: 2 / 4;
+  font-size: 12px;
+  text-align: right;
+}
+.dq-usage progress {
+  width: 100%;
+  height: 5px;
+  --wash: color-mix(in srgb, var(--ink) 16%, var(--paper));
 }
 .dq-form input[type='checkbox'] {
   accent-color: var(--signal);
@@ -393,6 +497,37 @@
   background: var(--ink);
   color: var(--paper);
 }
+.dq-sorts {
+  container-type: inline-size;
+}
+.dq-sorts button {
+  gap: 3px;
+  padding-inline: 10px;
+}
+.dq-sort-short {
+  display: none;
+}
+@container (max-width: 380px) {
+  .dq-sorts button {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+}
+@container (max-width: 330px) {
+  .dq-sort-full {
+    display: none;
+  }
+  .dq-sort-short {
+    display: inline;
+  }
+  .dq-sorts button {
+    flex: 1 0 auto;
+  }
+}
+.dq-sorts svg.lucide {
+  width: 14px;
+  height: 14px;
+}
 @media (max-width: 1100px) {
   .tools .find kbd {
     display: none;
@@ -417,6 +552,9 @@
     display: block;
     margin: 12px auto;
   }
+  .dq-page h1 {
+    font-size: 29px;
+  }
   .dq-page.detail .dq-left,
   .dq-page:not(.detail) .dq-detail {
     display: none;
@@ -440,8 +578,7 @@
   .dq-hero {
     min-height: 190px;
   }
-  .dq-form :is(textarea, input, select),
-  .dq-find {
+  .dq-form :is(textarea, input, select) {
     font-size: 16px;
   }
   .dq-row.current {
@@ -463,7 +600,7 @@
     font-size: 12px;
   }
   .dq-tabs {
-    gap: 13px;
+    gap: clamp(8px, 3vw, 13px);
   }
   .dq-pop {
     padding-inline: 14px;
@@ -472,4 +609,38 @@
     font-size: 12px;
     gap: 3px;
   }
+}
+.dq-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--quiet);
+  padding: 14px 0;
+}
+.dq-unavailable button {
+  flex: none;
+  color: var(--signal);
+}
+.dq-row {
+  scroll-margin-block: 120px;
+}
+.dq-range {
+  margin-left: auto;
+}
+.dq-wave path {
+  fill: none;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.dq-wave .dq-outgoing {
+  color: light-dark(#247750, #97d6b5);
+  stroke-dasharray: 4 2;
+}
+.dq-hint {
+  display: block;
+  margin-top: 12px;
+  color: var(--quiet);
 }

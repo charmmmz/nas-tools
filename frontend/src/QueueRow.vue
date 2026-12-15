@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ChevronRight, CircleAlert, Pause, Play } from '@luc
 import { bytes, description, eta, jobTitle, speed, useQueue, type Job } from './queue'
 import { progress } from './api'
 import Poster from './Poster.vue'
+import { status } from './activity'
 defineProps<{ item: Job; selected?: boolean }>()
 defineEmits<{ pick: [] }>()
 const {
@@ -20,8 +21,17 @@ const {
           ><strong :title="item.name">{{ jobTitle(item) }}</strong
           ><small>{{ item.episode || item.year }}</small></span
         >
-        <small v-if="item.date">{{ item.date }} · {{ item.site || '下载记录' }}</small>
-        <small v-else-if="error">上次进度 {{ progress(item.progress) }}%</small>
+        <small v-if="item.date"
+          >{{ item.date }} ·
+          {{
+            item.removal ? '已提交移除' : item.stage ? status[item.stage][0] : item.site || '已提交'
+          }}</small
+        >
+        <small v-else-if="error">{{
+          item.noprogress ? '等待下载器更新' : '上次进度 ' + progress(item.progress) + '%'
+        }}</small>
+        <small v-else-if="item.nomenu">{{ item.client }} · 仅查看</small>
+        <small v-else-if="item.state === 'Metadata'">等待元数据</small>
         <small v-else-if="item.state === 'Downloading'"
           ><b><ArrowDown />{{ item.download_speed || speed(item.down) }}</b
           >{{ item.eta_text || eta(item.eta) }}</small
@@ -32,10 +42,12 @@ const {
         >
         <small v-else
           ><CircleAlert v-if="item.issue || item.state === 'Error'" />{{ description(item) }} ·
-          {{ bytes(item.size) }}</small
+          {{ item.size > 0 ? bytes(item.size) : '大小未知' }}</small
         >
       </span>
-      <small v-if="!error && !item.complete && !item.date && !item.noprogress">{{ progress(item.progress) }}%</small>
+      <small v-if="!error && !item.complete && !item.date && !item.noprogress"
+        >{{ progress(item.progress) }}%</small
+      >
       <CircleAlert class="dq-issue" v-if="item.issue" />
     </button>
     <button
@@ -51,7 +63,7 @@ const {
       @click="control(item)"
     >
       <span
-        :class="{ 'dq-ring': !item.complete, paused: item.state === 'Stoped' }"
+        :class="{ 'dq-ring': !item.complete && !item.noprogress, paused: item.state === 'Stoped' }"
         :style="{ '--done': progress(item.progress) + '%' }"
       >
         <Play v-if="item.state === 'Stoped'" /><Pause v-else />

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowRight, FileUp, Magnet } from '@lucide/vue'
-import { act, payload, bytes, useQueue, type Choice, type Job, type JobFile } from './queue'
+import { ArrowRight, Check, ChevronDown, FileUp, HardDrive, Magnet } from '@lucide/vue'
+import { act, payload, bytes, digits, useQueue, type Choice, type DownloadDisk, type Job, type JobFile } from './queue'
 import ResourceModal from './ResourceModal.vue'
+import StorageBar from './StorageBar.vue'
 
 const props = defineProps<{ remove?: Job }>()
 const emit = defineEmits<{ close: []; added: [id: string, client: string]; removed: [] }>()
@@ -29,7 +30,8 @@ const magnet = ref(''),
   category = ref('MOV'),
   setting = ref(''),
   disk = ref('')
-const choices = ref<{ profiles: Choice[]; disks: Choice[]; setting: string }>()
+const choices = ref<{ profiles: Choice[]; disks: DownloadDisk[]; setting: string }>()
+const spaceLabel = (d: DownloadDisk) => d.free == null ? '不可用' : '可用 ' + bytes(d.free)
 const review = ref<{
   ticket: string
   title?: string
@@ -47,6 +49,7 @@ watch(
     const controller = new AbortController()
     cleanup(() => controller.abort())
     checking.value = true
+    disk.value = ''
     message.value = ''
     try {
       const data = await act<NonNullable<typeof choices.value>>(
@@ -61,7 +64,7 @@ watch(
     } catch (e) {
       if (!controller.signal.aborted) {
         message.value = (e as Error).message
-        disk.value = ''
+        if (choices.value) choices.value.disks = []
       }
     } finally {
       if (!controller.signal.aborted) checking.value = false
@@ -149,27 +152,55 @@ function back() {
               placeholder="magnet:?xt=urn:btih:…"
             />
           </label>
-          <label
-            >下载器<select
-              :value="setting || choices?.setting"
-              @change="setting = ($event.target as HTMLSelectElement).value"
-            >
-              <option v-for="c of choices?.profiles" :key="c.id" :value="c.id">{{ c.label }}</option>
-            </select></label
-          >
-          <label
-            >分类<select v-model="category">
-              <option value="MOV">电影</option>
-              <option value="TV">剧集</option>
-            </select></label
-          >
-          <label
-            >保存位置<select v-model="disk" :disabled="checking">
-              <option v-for="d of choices?.disks" :key="d.id" :value="d.id" :disabled="d.free == null">
-                {{ d.label }} · {{ d.free == null ? '不可用' : '可用 ' + bytes(d.free) }}
-              </option>
-            </select></label
-          >
+          <div class="dq-options">
+            <label>
+              下载器
+              <span class="dq-select">
+                <select
+                  :value="setting || choices?.setting"
+                  @change="setting = ($event.target as HTMLSelectElement).value"
+                >
+                  <option v-for="c of choices?.profiles" :key="c.id" :value="c.id">{{ c.label }}</option>
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+            </label>
+            <label>
+              分类
+              <span class="dq-select">
+                <select v-model="category">
+                  <option value="MOV">电影</option>
+                  <option value="TV">剧集</option>
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+            </label>
+          </div>
+          <div class="dq-storage" role="radiogroup" aria-label="保存位置" :aria-busy="checking">
+            保存位置
+            <span v-if="checking" role="status"> · 正在读取…</span>
+            <div v-else-if="choices?.disks.length" class="dq-disks">
+              <div v-for="d in choices.disks" :key="d.id" class="dq-disk">
+                <input
+                  type="radio"
+                  name="disk"
+                  v-model="disk"
+                  :value="d.id"
+                  :disabled="d.free == null"
+                  :aria-label="d.label + '，' + spaceLabel(d)"
+                  :title="d.total && d.used != null ? '已用 ' + bytes(d.used) + ' / 共 ' + bytes(d.total) : undefined"
+                />
+                <HardDrive aria-hidden="true" />
+                <span class="dq-disk-name">{{ d.label }}</span>
+                <span class="dq-free">{{ spaceLabel(d) }}</span>
+                <Check v-if="disk === d.id" aria-hidden="true" />
+                <span v-if="d.free != null && d.total && d.total > 0 && d.used != null" class="dq-usage">
+                  <StorageBar :used="d.used" :total="d.total" :aria-label="d.label + ' 已用空间'" />
+                  <span>已用 {{ digits((100 * d.used) / d.total) }}%</span>
+                </span>
+              </div>
+            </div>
+          </div>
           <label class="dq-line">添加后暂停<input type="checkbox" v-model="paused" /></label>
         </template>
         <template v-else-if="step === 'check'">

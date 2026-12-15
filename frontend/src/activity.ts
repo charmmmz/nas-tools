@@ -39,7 +39,15 @@ export const status = {
   copying: ['复制中', Copy, 'blue'],
 } as const
 export type Stage = keyof typeof status
+export type DeliveryPlan = {
+  origin: string
+  method?: 'link' | 'save'
+  directory?: string
+  destination?: string
+}
 export type Activity = {
+  plan?: DeliveryPlan
+  removal?: { time: number; erase: boolean }
   review?: 'identify' | 'conflict'
   directory?: boolean
   delivery?: 'link' | 'save'
@@ -112,6 +120,36 @@ export function day(seconds: number) {
   date.setDate(date.getDate() - 1)
   if (date.toDateString() === stamp.toDateString()) return '昨天'
   return stamp.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', year: 'numeric' })
+}
+const eventClock = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
+export function timelineSteps(events: Activity['events'], live?: Download) {
+  // The API sorts by event ID. Several transitions can share the same second.
+  let lastDay = ''
+  return events.map((event, index) => {
+    const date = new Date(event.time * 1000)
+    const stamp = day(event.time)
+    const [label, icon, tone] = status[event.kind]
+    const title =
+      event.kind === 'awaiting' ? '等待开始' : index > 0 && event.kind === 'running' ? '开始下载' : label
+    const detail = event.detail?.replace(/^qbittorrent$/i, 'qBittorrent')
+    const dateLabel = stamp !== lastDay && stamp !== '今天' ? stamp : ''
+    lastDay = stamp
+    const running =
+      index === 0 &&
+      event.kind === 'running' &&
+      live?.state === 'Downloading' &&
+      !live.noprogress &&
+      Number.isFinite(live.progress)
+        ? live
+        : undefined
+    return { title, icon, tone, detail, time: eventClock.format(date), dateLabel, date, running }
+  })
 }
 export function volume(bytes: number) {
   return bytes >= 1024 ** 3

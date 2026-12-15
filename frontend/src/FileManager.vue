@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ArrowRight, ChevronLeft, Folder, History, Disc3, FileVideo } from '@lucide/vue'
+import { ArrowRight, ChevronLeft, Folder, Disc3, FileVideo } from '@lucide/vue'
 import { allowed, request, session, type Film } from './api'
 import { bytes } from './queue'
 import Notice from './Notice.vue'
 import Poster from './Poster.vue'
+import { useRoute } from 'vue-router'
+import FileActions from './FileActions.vue'
+import UnknownFiles from './UnknownFiles.vue'
 import RecentTransfers from './RecentTransfers.vue'
+import {reviewQuery} from './reviewSelection'
 type Entry = { name: string; key: string; kind: 'disc' | 'video' | 'folder'; size: number }
 type Root = { id: string; name: string; free: number }
 type Listing = {
@@ -32,11 +36,21 @@ type Plan = {
     conflict: boolean
   }[]
 }
+const route = useRoute()
+const reviews = ref<Record<string,{id:number;revision:number}>>({})
+const locating = ref(!!route.query.from && !!route.query.ids && session.admin)
+const tabs = { files: '文件', history: '整理记录', unknown: '未识别' }
+const tab = computed(() => {
+  if (!session.admin) return 'history'
+  const key = route.query.tab
+  return key === 'unknown' || key === 'history' ? key : 'files'
+})
+const historyTotal = ref<number>()
+const locateError = ref('')
 const cache = useQueryClient()
 const panel = ref<HTMLElement>()
 const fields = ref<HTMLElement>()
-const history = ref(!session.admin),
-  folder = ref('.'),
+const folder = ref('.'),
   source = ref(''),
   target = ref(''),
   chosen = ref<string[]>([]),
@@ -60,7 +74,7 @@ const { data, isFetching, error, refetch } = useQuery({
   queryKey: computed(() => ['file-browser', source.value, folder.value] as const),
   queryFn: ({ signal, queryKey: [, source, folder] }) =>
     request<Listing>('files/browse', signal, { source, folder }),
-  enabled: computed(() => session.admin && !history.value),
+  enabled: computed(() => tab.value === 'files' && !locating.value),
   staleTime: 0,
 })
 const items = computed(
@@ -81,7 +95,8 @@ watch(
 function remap() {
   episodes.value = Object.fromEntries(selected.value.map((t, i) => [t.key, Number(offset.value) + i]))
 }
-watch([chosen, offset], remap, { deep: true })
+// A batch can be selected before the directory listing arrives.
+watch([() => JSON.stringify(selected.value.map((entry) => entry.key)), offset], remap)
 watch(kind, () => {
   matches.value = []
   mid.value = ''
@@ -89,6 +104,7 @@ watch(kind, () => {
   target.value = ''
 })
 function enter(path: string, root?: string) {
+  reviews.value={}
   chosen.value = []
   folder.value = path
   q.value = ''
@@ -146,7 +162,7 @@ async function preview() {
     method: method.value,
     clash: clash.value,
     subtitles: subtitles.value,
-    files: selected.value.map((t) => ({ key: t.key, episode: episodes.value[t.key] })),
+    files: selected.value.map((t) => ({ key: t.key, episode: episodes.value[t.key], review:reviews.value[t.key] })),
   }
   try {
     plan.value = await request<Plan>('files/preview', undefined, body.value)
@@ -172,17 +188,79 @@ async function submit() {
     pending.value = false
   }
 }
+watch(
+  () => route.fullPath,
+  async (path) => {
+    const { from, ids, revision } = route.query
+    if (!session.admin) return
+    if (tab.value !== 'files' || !ids || !from) {
+      locating.value = false
+      if (tab.value !== 'files') plan.value = submitted.value = undefined
+      locateError.value = ''
+      return
+    }
+    locateError.value = ''
+    locating.value = true
+    chosen.value = []
+    plan.value = undefined
+    try {
+      const record = await request<{ folder: string; source: string; chosen: string[]; movie: boolean;reviews?:typeof reviews.value }>(
+        'files/locate',
+        undefined,
+        { from, ids: String(ids).split(',').map(Number), revision: Number(revision), revisions:String(route.query.revisions||'').split(',').map(Number) },
+      )
+      if (route.fullPath !== path) return
+      plan.value = submitted.value = undefined
+      enter(record.folder, record.source)
+      reviews.value=record.reviews||{}
+      kind.value = record.movie ? 'MOV' : 'TV'
+      chosen.value = record.chosen
+    } catch (e) {
+      if (route.fullPath === path) locateError.value = (e as Error).message
+    } finally {
+      if (route.fullPath === path) locating.value = false
+    }
+  },
+  { immediate: true },
+)
 </script>
 <template>
   <section class="r9-main fm" ref="panel">
-    <div class="r9-line">
-      <h1>{{ history ? '整理记录' : plan ? '核对整理' : '文件与整理' }}</h1>
-      <button class="alternate" v-if="session.admin && !plan && !submitted" @click="history = !history">
-        <History />{{ history ? '文件与整理' : '整理记录' }}
-      </button>
-      <RouterLink class="link" to="/activity?tab=issues">待处理<ArrowRight /></RouterLink>
+    <RouterLink v-if="route.query.from === 'downloads' && allowed('下载管理')" class="link" to="/activity?tools=1&view=queue">
+      <ChevronLeft />返回下载管理
+    </RouterLink>
+    <RouterLink v-else-if="route.query.from === 'activity'" class="link" to="/activity">
+      <ChevronLeft />返回动态
+    </RouterLink>
+    <RouterLink v-else-if="route.query.from === 'batch' && tab === 'files'" class="link"
+      :to="{ path: '/files', query: { ...reviewQuery(route.query), issues: '1', tab: 'unknown' } }"
+      ><ChevronLeft />返回勾选</RouterLink>
+    <div class="r9-line fm-heading">
+      <h1>{{ !session.admin ? '整理记录' : plan ? '核对整理' : '文件与整理' }}</h1>
+      <RouterLink
+        v-if="route.query.from === 'task'"
+        class="link"
+        :to="{ path: '/activity', query: { ...reviewQuery(route.query),task: route.query.ids, tab: 'issues' } }"
+        >返回原任务<ArrowRight
+      /></RouterLink>
+      <RouterLink v-else class="link" :to="{path:'/activity',query:{...reviewQuery(route.query),tab:'issues'}}">{{route.query.issues?'返回待处理':'待处理'}}<ArrowRight /></RouterLink>
     </div>
-    <RecentTransfers v-if="history" />
+    <div v-if="session.admin && !plan && !submitted" class="fm-tabs r9-section-tabs" role="group" aria-label="文件与整理">
+      <button
+        v-for="(name, key) in tabs"
+        :key="key"
+        :aria-pressed="tab === key"
+        :disabled="pending || locating"
+        @click="$router.push({ query: { ...route.query, tab: key === 'files' ? undefined : key } })"
+      >
+        {{ name }}
+        <small v-if="key === 'history' && historyTotal != null">{{ historyTotal.toLocaleString('zh-CN') }}</small>
+      </button>
+    </div>
+    <p role="alert" v-if="locateError">{{ locateError }}</p>
+    <Notice v-if="locating" busy />
+    <UnknownFiles v-else-if="tab === 'unknown'" />
+    <RecentTransfers v-else-if="tab === 'history'" @total="historyTotal = $event" />
     <div v-else-if="submitted" class="r9-box">
       <h2>已提交 {{ submitted.submitted }} 项</h2>
       <p>下载源保留，整理结果和媒体库同步情况可在动态中查看。</p>
@@ -220,8 +298,9 @@ async function submit() {
         <div class="r9-box">
           <strong>{{ plan.mode === 'copy' ? '复制' : '硬链接' }}</strong>
           <p>
-            {{ plan.mode === 'copy' && method === 'link' ? '无法硬链接，改为复制。' : '' }}保留下载源，预计新增
-            {{ bytes(plan.required) }}。
+            {{
+              plan.mode === 'copy' && method === 'link' ? '无法硬链接，改为复制。' : ''
+            }}保留下载源，预计新增 {{ bytes(plan.required) }}。
           </p>
         </div>
       </section>
@@ -276,6 +355,19 @@ async function submit() {
         <p v-if="folder !== '.'">{{ folder }}</p>
         <input class="wide" aria-label="查找文件" type="search" placeholder="筛选当前目录" v-model="q" />
         <div class="r9-line fm-selection">
+          <FileActions
+            v-if="!selected.length && videos.length"
+            :source="data.source"
+            :file="data.folder"
+            folder
+            @updated="refetch()"
+          />
+          <FileActions
+            v-if="selected.length === 1 && selected[0].kind === 'video'"
+            :source="data.source"
+            :file="selected[0].key"
+            @updated="refetch()"
+          />
           <small>{{ items.length }} 项</small
           ><button
             class="link fm-jump"
@@ -393,6 +485,40 @@ async function submit() {
   </section>
 </template>
 <style scoped>
+.fm-heading {
+  margin-bottom: 4px;
+}
+.fm :deep(.fm-selection-tools) {
+  justify-content: flex-start;
+}
+.fm :deep(.fm-selection-tools small) {
+  font-size: 13px;
+  color: var(--quiet);
+}
+.fm :deep(.fm-selection-actions) {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+@media (max-width: 380px) {
+  .fm :deep(.fm-selection-actions) {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+.fm-heading .link {
+  color: var(--signal);
+  min-height: 40px;
+}
+.fm-tabs {
+  gap: clamp(15px, 3vw, 26px);
+}
+.fm-tabs small {
+  font-size: 12px;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
 .fm label:not(.r9-entry) {
   display: grid;
   gap: 7px;

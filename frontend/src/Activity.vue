@@ -36,6 +36,7 @@ import ActivityTools from './ActivityTools.vue'
 import Poster from './Poster.vue'
 import Notice from './Notice.vue'
 import DownloadRing from './DownloadRing.vue'
+import {reviewRef,reviewSelection,reviewQuery} from './reviewSelection'
 
 defineEmits<{ details: [film: Film] }>()
 const route = useRoute()
@@ -57,10 +58,13 @@ const last = ref<ReviewOutcome>()
 const wrapping = ref(false)
 const finished = ref(false)
 const reviewKey = ref(0)
-const query = ref('')
-const search = ref('')
+const restored = reviewQuery(route.query)
+const query = ref(restored.filter||'')
+const search = ref(query.value)
+const checked = ref(reviewSelection(restored.checked))
 const input = ref<HTMLInputElement>()
-const finding = ref(false)
+const searchTrigger = ref<HTMLButtonElement>()
+const finding = ref(!!query.value)
 const selected = ref<Activity>()
 const undo = ref('')
 const message = ref('')
@@ -94,7 +98,7 @@ const rows = computed(() => {
   return unique.sort((a, b) => weight(a) - weight(b))
 })
 const current = computed(() => {
-  const target = Number(route.query.task) || selected.value?.id
+  const target = Number(route.query.task) || selected.value?.id || Number(route.query.focus)
   return (
     rows.value.find((row) => row.id === target) ||
     (selected.value &&
@@ -105,6 +109,19 @@ const current = computed(() => {
     (phoneDetail.value ? undefined : rows.value[0])
   )
 })
+const batchAvailable=computed(()=>filter.value==='issues'&&session.admin&&allowed('媒体整理'))
+const eligible=computed(()=>rows.value.filter(r=>r.review==='identify').map(reviewRef))
+const marked=computed(()=>checked.value.filter(v=>eligible.value.includes(v)))
+const context=computed(()=>({
+  filter:search.value||undefined,focus:current.value?.id?String(current.value.id):undefined,
+  checked:marked.value.join(',')||undefined,
+}))
+async function openBatch(){
+  const initial = context.value.checked || (current.value?.review==='identify'?reviewRef(current.value):undefined)
+  const saved={...context.value,checked:initial}
+  await router.replace({path:'/activity',query:{tab:'issues',...saved}})
+  await router.push({path:'/files',query:{tab:'unknown',issues:'1',...saved}})
+}
 const groups = computed(() => {
   const output = new Map<string, Activity[]>()
   for (const item of rows.value) {
@@ -130,6 +147,7 @@ watch(query, (value) => {
 })
 onUnmounted(() => clearTimeout(timer))
 watch([filter, search], () => {
+  checked.value=[]
   selected.value = undefined
   message.value = ''
 })
@@ -169,7 +187,10 @@ function changeFilter(key: Tab) {
 function toggleSearch() {
   finding.value = !finding.value
   if (finding.value) nextTick(() => input.value?.focus())
-  else query.value = ''
+  else {
+    query.value = ''
+    searchTrigger.value?.focus()
+  }
 }
 async function refresh() {
   await cache.invalidateQueries({ queryKey: ['activity'] })
@@ -306,7 +327,7 @@ const reviewed = computed(() =>
 )
 </script>
 <template>
-  <div class="activity-page" @keydown.esc="phoneDetail ? back() : finding && toggleSearch()">
+  <div class="activity-page">
     <template v-if="tools">
       <div class="r9-line">
         <RouterLink class="link" to="/activity"><ChevronLeft />返回动态</RouterLink>
@@ -314,7 +335,12 @@ const reviewed = computed(() =>
       </div>
       <ActivityTools />
     </template>
-    <div v-else class="feed" :class="{ 'on-detail': (phoneDetail && current) || finished || wrapping }">
+    <div
+      v-else
+      class="feed"
+      :class="{ 'on-detail': (phoneDetail && current) || finished || wrapping }"
+      @keydown.esc="!$event.isComposing && (phoneDetail ? back() : finding && toggleSearch())"
+    >
       <section class="entries" aria-label="我的动态">
         <div class="heading">
           <h1>动态</h1>
@@ -326,9 +352,6 @@ const reviewed = computed(() =>
           >
             <Undo2 v-if="undo" /><CheckCheck v-else />{{ undo ? '撤销已读' : '全部已读' }}
           </button>
-          <button class="tool" aria-label="搜索动态" title="搜索动态" @click="toggleSearch">
-            <Search />
-          </button>
           <RouterLink
             v-if="canManage"
             :to="toolsLink"
@@ -338,18 +361,7 @@ const reviewed = computed(() =>
             ><ListChecks
           /></RouterLink>
         </div>
-        <div v-if="finding" class="find-row">
-          <Search /><input
-            ref="input"
-            v-model="query"
-            type="text"
-            maxlength="120"
-            placeholder="片名、年份、集数或画质"
-            aria-label="筛选动态"
-          />
-          <button class="tool" @click="toggleSearch" aria-label="关闭搜索"><X /></button>
-        </div>
-        <div class="filters" role="group" aria-label="动态筛选">
+        <div class="filters r9-section-tabs r9-list-tabs" role="group" aria-label="动态筛选">
           <button
             v-for="(label, key) in tabs"
             :key="key"
@@ -357,8 +369,35 @@ const reviewed = computed(() =>
             @click="changeFilter(key)"
           >
             {{ label }}<small v-if="key === 'unread' && summary?.unread">{{ summary.unread }}</small>
-            <small v-if="key === 'issues' && summary?.issues">{{ summary.issues }}</small>
+            <small v-if="key === 'issues' && summary?.issues" class="issue-count">{{ summary.issues }}</small>
           </button>
+          <div class="r9-tab-tools">
+            <button
+              ref="searchTrigger"
+              aria-label="搜索动态"
+              title="搜索动态"
+              :aria-expanded="finding"
+              @click="toggleSearch"
+            >
+              <Search />
+            </button>
+          </div>
+        </div>
+        <div v-if="finding" class="r9-search r9-list-search">
+          <Search /><input
+            ref="input"
+            v-model="query"
+            type="text"
+            inputmode="search"
+            maxlength="120"
+            placeholder="片名、年份、集数或画质"
+            aria-label="筛选动态"
+          />
+          <button @click="toggleSearch" aria-label="关闭搜索"><X /></button>
+        </div>
+        <div v-if="batchAvailable" class="batch-bar">
+          <button class="link" :disabled="query.trim()!==search" @click="openBatch"><ListChecks/>批量核对未识别记录{{marked.length?' · '+marked.length:''}}</button>
+          <button class="link" v-if="eligible.length" @click="checked=marked.length?[]:eligible.slice(0,80)">{{marked.length?'取消选择':eligible.length>80?'选前 80 条':'全选本页'}}</button>
         </div>
         <Notice
           v-if="results.isPending.value || results.error.value"
@@ -386,9 +425,11 @@ const reviewed = computed(() =>
         </div>
         <section v-for="[date, items] in groups" :key="date" class="group">
           <h3>{{ date }}</h3>
+          <div v-for="item in items" :key="item.id" class="batch-row">
+          <label v-if="batchAvailable&&item.review==='identify'" class="batch-check">
+            <input type="checkbox" :aria-label="'选择 '+item.title" v-model="checked" :value="reviewRef(item)" :disabled="marked.length>=80&&!marked.includes(reviewRef(item))"/>
+          </label>
           <button
-            v-for="item in items"
-            :key="item.id"
             :data-entry="item.id"
             class="entry-row"
             :class="{ unread: item.unread, chosen: !finished && current?.id === item.id }"
@@ -425,6 +466,7 @@ const reviewed = computed(() =>
             <time>{{ time(item.events[0].time) }}</time
             ><ChevronRight class="next" />
           </button>
+          </div>
         </section>
         <button
           v-if="results.hasNextPage.value"
@@ -475,6 +517,7 @@ const reviewed = computed(() =>
         <FileReview
           :key="[current.id, current.revision, reviewKey].join('-')"
           :item="current"
+          :context="context"
           :marking="marking"
           :auto-search="filter === 'issues' || phoneDetail || selected?.id === current.id"
           :label="filter === 'issues' ? '待处理' : '动态'"
@@ -500,6 +543,12 @@ const reviewed = computed(() =>
   </div>
 </template>
 <style scoped>
+.batch-bar,.batch-row{display:flex;align-items:center}
+.batch-bar{justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0;font-size:13px}
+.batch-bar button{min-height:36px}
+.batch-row .entry-row{min-width:0;flex:1}
+.batch-check{display:grid;place-items:center;min-height:44px;width:32px;padding-right:6px}
+.batch-check input{accent-color:var(--signal);width:17px;height:17px;cursor:pointer}
 .activity-page {
   min-height: 68vh;
   font-variant-numeric: tabular-nums;
@@ -516,8 +565,6 @@ const reviewed = computed(() =>
   gap: clamp(32px, 5vw, 85px);
 }
 .heading,
-.filters,
-.find-row,
 .name,
 .event,
 .blank {
@@ -528,7 +575,7 @@ const reviewed = computed(() =>
   gap: 3px;
 }
 .heading h1 {
-  font-size: clamp(32px, 3vw, 46px);
+  font-size: 34px;
   margin-right: auto;
 }
 .heading .mark-all,
@@ -552,52 +599,8 @@ const reviewed = computed(() =>
 .mark-all:hover {
   color: var(--signal);
 }
-.find-row {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding-left: 12px;
-  color: var(--quiet);
-  gap: 10px;
-  margin-top: 10px;
-}
-.find-row input {
-  flex: 1;
-  font-size: 16px;
-  min-height: 42px;
-  outline: none;
+.filters > button:hover {
   color: var(--ink);
-}
-.find-row:focus-within {
-  border-color: var(--signal);
-}
-.filters {
-  height: 52px;
-  gap: clamp(18px, 2.75vw, 32px);
-  border-bottom: 1px solid var(--line);
-  margin-top: 5px;
-}
-.filters button {
-  height: 100%;
-  position: relative;
-  gap: 5px;
-  color: var(--quiet);
-  font-size: 14px;
-}
-.filters button[aria-pressed='true'],
-.filters button:hover {
-  color: var(--ink);
-}
-.filters [aria-pressed='true']:after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 2px;
-  background: var(--red);
-}
-.filters small {
-  color: var(--signal);
-  font-size: 12px;
-  font-weight: 550;
 }
 .group h3 {
   font:
@@ -719,7 +722,7 @@ const reviewed = computed(() =>
 }
 .review,
 .pending-file,
-.filters button:last-child small {
+.filters .issue-count {
   color: var(--signal);
 }
 .pending-file {
@@ -732,11 +735,6 @@ const reviewed = computed(() =>
 .pending-file svg {
   width: 21px;
   height: 21px;
-}
-.filters button:last-child small {
-  padding: 0 6px;
-  background: var(--warm);
-  border-radius: 9px;
 }
 .result {
   display: flex;
@@ -827,11 +825,8 @@ const reviewed = computed(() =>
     color: var(--quiet);
     width: 14px;
   }
-  .filters {
-    gap: clamp(14px, 5.9vw, 26px);
-  }
   .heading h1 {
-    font-size: 30px;
+    font-size: 29px;
   }
   .tool,
   .mark-all {
@@ -839,7 +834,6 @@ const reviewed = computed(() =>
     width: auto;
     min-width: 44px;
   }
-  .filters button,
   .event {
     font-size: 13px;
   }

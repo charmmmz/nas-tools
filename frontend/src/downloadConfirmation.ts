@@ -2,6 +2,7 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { request, allowed } from './api'
 import type { Activity } from './activity'
+import type { DownloadDisk } from './queue'
 
 export type Options = { setting: string; disk: string; method: 'link' | 'save'; rename: boolean }
 type Receipt = Pick<Activity, 'id' | 'revision' | 'state' | 'live' | 'client'> & { options: Options }
@@ -15,7 +16,7 @@ type Review = Partial<Options> & {
   size: number
   task: Receipt | null
   profiles?: { id: string; label: string }[]
-  disks?: { id: string; label: string; free: number | null }[]
+  disks?: DownloadDisk[]
   ticket?: string
   issue?: string
   paused?: boolean
