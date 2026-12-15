@@ -25,6 +25,39 @@ final class NastoolAPIClientTests: XCTestCase {
         }
     }
 
+    func testSharedFilmSearchUsesPersonalSessionAndGroupsByMediaType() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com/base/")),
+            session: URLSession(configuration: configuration), token: "personal", fallbackToken: "shared")
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/base/api/v1/search/films")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+            XCTAssertFalse(request.httpShouldHandleCookies)
+            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertTrue(fields.contains(URLQueryItem(name: "q", value: "哈利波特")))
+            let local = fields.contains(URLQueryItem(name: "scope", value: "library"))
+            let data = Data((local ? """
+                {"items":[{"key":"MOV:1","title":"Harry Potter","type":"MOV"}],"total":1,"fallback":true}
+                """ : """
+                {"items":[{"key":"MOV:1","title":"哈利波特","type":"MOV"},{"key":"TV:1","title":"A","type":"TV"}],"more":true}
+                """).utf8)
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+        let shelf = try await client.searchFilms("哈利波特", library: true, page: 1)
+        let online = try await client.searchFilms("哈利波特", library: false, page: 1)
+        XCTAssertEqual(shelf.total, 1)
+        XCTAssertNotNil(shelf.notice)
+        XCTAssertEqual(online.more, true)
+        let groups = FilmGroups(owned: shelf.items, results: online.items, filter: "all")
+        XCTAssertEqual(groups.owned.map(\.id), ["MOV:1"])
+        XCTAssertEqual(groups.results.map(\.id), ["TV:1"])
+    }
+
     func testMakeFormRequestUsesNastoolTokenHeaderAndEncodedBody() throws {
         let client = NastoolAPIClient(
             baseURL: try XCTUnwrap(URL(string: "https://nas.example.com/nastool/")),

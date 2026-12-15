@@ -179,7 +179,7 @@ private struct CinemaWorkspace: View {
         case .search:
             if companion.permissions == nil {
                 SearchView(api: api, imageBaseURL: api.baseURL, isActive: selected == .search) { selected = $0 }
-            } else if companion.can("资源搜索") {
+            } else if companion.can("资源搜索") || (companion.unifiedSearch && companion.can("我的媒体库")) {
                 FilmBrowser(session: companion, library: false) { selected = $0 }
             } else {
                 ContentUnavailableView("没有搜索权限", systemImage: "lock")

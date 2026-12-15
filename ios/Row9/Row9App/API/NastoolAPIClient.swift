@@ -39,7 +39,23 @@ final class NastoolAPIClient: @unchecked Sendable {
     func companion<Value: Decodable>(
         _ path: String, query: [String: String] = [:], body: [String: any Sendable]? = nil
     ) async throws -> Value {
-        let endpoint = try endpointURL(path: "/api/v1/mobile/companion/" + path)
+        try await personal(path: "/api/v1/mobile/companion/" + path, query: query, body: body)
+    }
+
+    func searchFilms(
+        _ term: String, library: Bool, page: Int, filters: [String: String] = [:]
+    ) async throws -> CompanionPage {
+        var query = ["q": term, "scope": library ? "library" : "online", "source": "tmdb", "page": String(page)]
+        if library {
+            for key in ["lossless_surround", "resolution", "effect", "subtitles"] { query[key] = filters[key] }
+        }
+        return try await personal(path: "/api/v1/search/films", query: query, body: nil)
+    }
+
+    private func personal<Value: Decodable>(
+        path: String, query: [String: String], body: [String: any Sendable]?
+    ) async throws -> Value {
+        let endpoint = try endpointURL(path: path)
         guard var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
             throw NastoolAPIError.invalidBaseURL
         }

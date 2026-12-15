@@ -84,6 +84,14 @@ struct CompanionPage: Decodable {
     let pages: Int?
     let more: Bool?
     let unavailable: [String]?
+    let fallback, partial: Bool?
+    let total: Int?
+
+    var notice: String? {
+        if fallback == true { return "多语言搜索暂不可用，已使用本地搜索" }
+        if partial == true { return "仅显示部分结果，请尝试更完整的片名" }
+        return unavailable?.isEmpty == false ? "部分状态暂时不可用" : nil
+    }
 }
 
 struct FilmCatalog: Decodable {
@@ -233,6 +241,7 @@ final class CompanionSession {
     private(set) var permissions: Set<String>?
     private(set) var legacy = false
     private(set) var resourceReview = false
+    private(set) var unifiedSearch = false
     private(set) var streamSpecs = false
     private(set) var connectionError: String?
     private(set) var unread = 0
@@ -246,6 +255,7 @@ final class CompanionSession {
         struct Access: Decodable {
             let permissions: Set<String>
             let resourceReview: Bool?
+            let unifiedSearch: Bool?
             let streamSpecs: Bool?
         }
         do {
@@ -253,6 +263,7 @@ final class CompanionSession {
             try Task.checkCancellation()
             permissions = access.permissions
             resourceReview = access.resourceReview == true
+            unifiedSearch = access.unifiedSearch == true
             streamSpecs = access.streamSpecs == true
             legacy = false
             connectionError = nil
@@ -260,6 +271,7 @@ final class CompanionSession {
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
             resourceReview = false
+            unifiedSearch = false
             streamSpecs = false
             permissions = nil
             unread = 0
