@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ChevronLeft, ChevronRight, Plus, Rss, Clock3, Pause, Play, Check } from '@lucide/vue'
-import { request, allowed, session, classic } from './api'
+import { ChevronLeft, ChevronRight, Plus, Rss, Clock3, Pause, Play, Check, Search } from '@lucide/vue'
+import { request, allowed, session } from './api'
 import type { Work } from './following'
 import Poster from './Poster.vue'
 import ResourceModal from './ResourceModal.vue'
 import FollowPicker from './FollowPicker.vue'
 import Notice from './Notice.vue'
+import LegacySubscription from './LegacySubscription.vue'
 import './following.css'
 
 type Rule = {
@@ -28,6 +30,15 @@ type Rule = {
   interval?: number
   url?: string
   parser?: string
+  uses?: string
+  scheme?: string
+  listPath?: string
+  titlePath?: string
+  filePath?: string
+  detailPath?: string
+  params?: string
+  clearParams?: boolean
+  configured?: boolean
   mode?: string
 }
 type Item = Rule & {
@@ -39,6 +50,10 @@ type Item = Rule & {
   editable?: boolean
   state?: string
   rules?: unknown
+  omitted?:string[]
+  rss?:string[]
+  search?:string[]
+  source?:string[]
 }
 type Page = {
   items: Item[]
@@ -46,10 +61,13 @@ type Page = {
   qualities?: string[]
   groups?: Record<string, string>
   parsers?: Record<string, string>
+  formats?: Item[]
+  schemes?: Record<string, string>
 }
-const tabs = [['rules', '订阅'], ...(session.admin ? [['feeds', '自定义']] : []), ['history', '历史']]
+const tabs = [['rules', '订阅'], ['drafts','草稿'], ...(session.admin ? [['feeds', '自定义']] : []), ['history', '历史']]
 const views = {
   edit: '订阅条件',
+  'save-draft':'编辑停用草稿',
   add: '订阅条件',
   feed: '自定义订阅',
   parser: 'RSS 解析器',
@@ -58,8 +76,10 @@ const views = {
   pick: '新建订阅',
 }
 const cache = useQueryClient()
-const tab = ref('rules'),
-  page = ref(1),
+const route = useRoute()
+const router = useRouter()
+const tab = computed(() => tabs.find(([key]) => route.query.tab === key)?.[0] || 'rules')
+const page = ref(1),
   q = ref(''),
   keyword = ref(''),
   find = ref('')
@@ -85,8 +105,8 @@ const items = computed(
     ) || [],
 )
 const custom = computed(() => modal.value === 'feed')
-watch(q, (word, _, clean) => {
-  if (tab.value !== 'history') return
+watch([q, tab], ([word, current], _, clean) => {
+  if (current !== 'history') return
   const timer = setTimeout(() => {
     page.value = 1
     keyword.value = word.trim()
@@ -102,16 +122,22 @@ watch(
   },
   { deep: true },
 )
-function change(key: string) {
-  tab.value = key
+watch(tab, () => {
+  close()
   page.value = 1
   q.value = keyword.value = note.value = ''
+})
+function change(key: string) {
+  if (busy.value || !tabs.some(([id]) => id === key)) return
+  void router.replace({ query: { ...route.query, tab: key === 'rules' ? undefined : key } })
 }
 function show(view: keyof typeof views, item?: Item | Work) {
   if (busy.value) return
   draft.value = {
     title: '',
     interval: 30,
+    uses: 'R',
+    scheme: '',
     parser: Object.keys(data.value?.parsers || {})[0],
     mode: 'link',
     quality: '',
@@ -125,8 +151,11 @@ function show(view: keyof typeof views, item?: Item | Work) {
   note.value = errorText.value = sample.value = result.value = xml.value = find.value = ''
   parsed.value = []
 }
+function removeParser() {
+  if (window.confirm('确认删除解析器「' + draft.value.title + '」？')) void save('remove-parser')
+}
 function open(r: Item) {
-  show(tab.value === 'history' ? 'delete' : tab.value === 'rules' ? 'edit' : 'feed', r)
+  show(tab.value === 'drafts'?'save-draft':tab.value === 'history' ? 'delete' : tab.value === 'rules' ? 'edit' : 'feed', r)
 }
 async function save(action = String(modal.value)) {
   if (busy.value) return
@@ -137,10 +166,14 @@ async function save(action = String(modal.value)) {
     if (action === 'preview') {
       const res = await request<{ items: typeof parsed.value }>('subscriptions/preview', undefined, {
         mode: d.mode,
+        listPath: d.listPath,
+        titlePath: d.titlePath,
+        detailPath: d.detailPath,
+        filePath: d.filePath,
         sample: xml.value,
       })
       parsed.value = res.items
-      result.value = res.items.length ? '仅展示前 20 项，链接已隐藏' : '没有找到 channel 下的 item'
+      result.value = res.items.length ? '仅展示前 20 项，链接已隐藏' : '没有找到对应条目'
       return
     }
     if (action === 'test') {
@@ -158,7 +191,7 @@ async function save(action = String(modal.value)) {
     modal.value = undefined
     draft.value = { title: '' }
     note.value =
-      action === 'delete'
+      action==='save-draft'?'已保存停用草稿':action==='drop-draft'?'草稿已删除':action === 'delete'
         ? '记录已删除'
         : action === 'feed' && !d.id
           ? '已保存。新订阅默认暂停，请核对后启用。'
@@ -182,41 +215,50 @@ function close() {
     draft.value = { title: '' }
   }
 }
+function dropDraft(){
+  if(window.confirm('删除这份停用草稿？原订阅不受影响。'))void save('drop-draft')
+}
 </script>
 
 <template>
   <section class="r9-main sub-page">
     <RouterLink class="link" to="/following"><ChevronLeft />追更日程</RouterLink>
-    <div class="r9-line">
+    <div class="r9-line sub-heading">
       <h1>高级追更</h1>
-      <div class="tabs">
-        <button v-for="[k, t] of tabs" :key="k" :aria-pressed="tab === k" @click="change(k)">{{ t }}</button>
-      </div>
       <button
-        v-if="tab === 'feeds' || allowed('资源搜索')"
+        v-if="tab !== 'drafts' && (tab === 'feeds' || allowed('资源搜索'))"
         class="primary"
         @click="tab === 'feeds' ? show('feed') : show('pick')"
       >
         <Plus />新建订阅
       </button>
     </div>
-    <div class="r9-line">
-      <input
-        v-model="q"
-        type="search"
-        :placeholder="tab === 'feeds' ? '查找订阅源' : '按片名查找'"
-        aria-label="查找订阅"
-        maxlength="120"
-      />
-      <button v-if="tab === 'feeds'" class="link" @click="show('parser')">RSS 解析器<ChevronRight /></button>
-      <small v-else>{{ tab === 'rules' ? '共享规则' : '共享记录' }}</small>
+    <div class="r9-section-tabs" role="group" aria-label="高级追更分类">
+      <button v-for="[key, label] of tabs" :key="key" :aria-pressed="tab === key" @click="change(key)">
+        {{ label }}
+      </button>
     </div>
+    <div class="r9-line sub-tools">
+      <label class="sub-search">
+        <Search aria-hidden="true" />
+        <input
+          v-model="q"
+          type="search"
+          :placeholder="tab === 'feeds' ? '查找订阅源' : '按片名查找'"
+          aria-label="查找订阅"
+          maxlength="120"
+        />
+      </label>
+      <button v-if="tab === 'feeds'" class="link" @click="show('parser')">RSS 解析器<ChevronRight /></button>
+      <small v-else>{{ tab === 'drafts' ? '仅自己可见 · 不参与自动追更' : tab === 'rules' ? '共享规则' : '共享记录' }}</small>
+    </div>
+    <p v-if="route.query.tab==='feeds' && !session.admin" role="status">自定义订阅仅向管理员开放。当前显示共享订阅。</p>
     <p v-if="note" role="status"><Check /> {{ note }}</p>
     <Notice
       v-if="!items.length"
       :busy="isFetching"
       :error="error"
-      :empty="q ? '没有匹配的订阅' : tab === 'history' ? '暂无完成的记录' : '暂无订阅'"
+      :empty="q ? '没有匹配的订阅' :tab==='drafts'?'暂无草稿，可从只读订阅复制兼容的条件': tab === 'history' ? '暂无完成的记录' : '暂无订阅'"
       @retry="refetch()"
     />
     <div v-for="r in items" :key="(r.type || tab) + r.id" class="r9-entry">
@@ -229,8 +271,8 @@ function close() {
         <span
           ><strong>{{ r.title }}</strong>
           <small v-if="tab === 'feeds'"
-            >{{ r.enabled ? '运行中' : '已暂停' }} · 每 {{ r.interval }} 分钟 ·
-            {{ data?.parsers?.[r.parser || ''] || '原版解析器' }}</small
+            >{{ r.enabled ? '运行中' : '已暂停' }} · {{ r.interval ? '每 ' + r.interval + ' 分钟' : '间隔待核对' }} ·
+            {{ data?.parsers?.[r.parser || ''] || '解析器待核对' }}{{ r.editable ? '' : ' · 条件只读' }}</small
           >
           <small v-else-if="tab === 'history'">{{
             [r.year, r.seasonLabel, r.time].filter(Boolean).join(' · ')
@@ -241,7 +283,8 @@ function close() {
               r.last ? (r.first || 1) + '–' + r.last + ' 集' : '',
               r.quality,
               r.upgrade ? '允许升级' : '',
-              r.state === 'P' ? '已暂停' : '',
+              tab==='drafts'?'已停用':r.state === 'P' ? '已暂停' : '',
+              tab==='rules'&&!r.rules?'条件只读':'',
             ]
               .filter(Boolean)
               .join(' · ')
@@ -293,19 +336,58 @@ function close() {
           </div>
         </template>
         <template v-else-if="modal === 'parser'">
+          <label
+            >管理解析器<select
+              :value="draft.id || ''"
+              @change="
+                show(
+                  'parser',
+                  data?.formats?.find((r) => r.id === Number(($event.target as HTMLSelectElement).value)),
+                )
+              "
+            >
+              <option value="">新增解析器</option>
+              <option v-for="f in data?.formats" :key="f.id" :value="f.id" :disabled="!f.editable">
+                {{ f.title }}{{ f.editable ? '' : ' · 只读' }}
+              </option>
+            </select></label
+          >
           <label>解析器名称<input maxlength="60" v-model="draft.title" /></label>
           <label
             >字段映射<select v-model="draft.mode">
+              <option value="json">JSON · 字段路径</option>
               <option value="link">标题与链接</option>
               <option value="enclosure">标题与附件</option>
             </select></label
+          >
+          <template v-if="draft.mode === 'json'">
+            <p>嵌套字段用点分隔，例如 data.items。</p>
+            <label>列表路径<input v-model="draft.listPath" placeholder="items" /></label>
+            <label>标题<input v-model="draft.titlePath" placeholder="title" /></label>
+            <label>详情链接<input v-model="draft.detailPath" placeholder="link" /></label>
+            <label>附件链接<input v-model="draft.filePath" placeholder="url" /></label>
+          </template>
+          <label
+            >附加参数<input
+              type="password"
+              autocomplete="new-password"
+              v-model="draft.params"
+              :disabled="draft.clearParams"
+              :placeholder="draft.configured ? '已配置 · 留空保留' : '如 lang=zh&amp;limit=20'"
+          /></label>
+          <label v-if="draft.configured"
+            ><input
+              type="checkbox"
+              v-model="draft.clearParams"
+              @change="draft.params = ''"
+            />清除现有参数</label
           >
           <label
             >RSS 样本<textarea
               rows="5"
               maxlength="64000"
               v-model="xml"
-              placeholder="粘贴 XML 样本，测试时不会请求订阅源"
+              placeholder="粘贴 XML 或 JSON 样本，测试时不会请求订阅源"
             ></textarea>
           </label>
           <button class="alternate" :disabled="busy || !xml.trim()" @click="save('preview')">测试解析</button>
@@ -313,7 +395,7 @@ function close() {
             {{ r.title || '缺少标题' }}<small>{{ r.linked ? '已找到链接' : '缺少链接' }}</small>
           </div>
           <div class="r9-line">
-            <a :href="classic('rss_parser')" class="link">全部解析器</a
+            <button class="link" v-if="draft.id" @click="removeParser" :disabled="busy">删除解析器</button
             ><button
               class="primary"
               :disabled="busy || !draft.title.trim() || !parsed.some((r) => r.linked && r.title)"
@@ -325,13 +407,34 @@ function close() {
         </template>
         <template v-else-if="(modal === 'edit' && !draft.rules) || (custom && draft.id && !draft.editable)">
           <strong>{{ draft.title }}</strong>
-          <p>该订阅使用了原版专有配置。</p>
-          <a :href="classic(custom ? 'user_rss' : draft.type === 'TV' ? 'tv_rss' : 'movie_rss')" class="link"
-            >在原版编辑<ChevronRight
-          /></a>
+          <LegacySubscription v-if="!custom&&draft.type&&draft.id&&draft.revision" :kind="draft.type" :rid="draft.id" :revision="draft.revision"/>
+          <template v-else-if="custom && session.admin">
+            <p>这条订阅源的解析器或匹配条件无法完整编辑。保留现有设置，仍可在列表中暂停或启用。</p>
+            <small>{{draft.enabled?'运行中':'已暂停'}} · {{data?.parsers?.[draft.parser||''] || '解析器待核对'}}</small>
+            <p>新建的订阅源默认停用，需要重新填写地址和匹配条件。</p>
+            <div class="r9-line">
+              <button class="link" @click="show('parser')">管理解析器</button>
+              <button class="alternate" @click="show('feed')">新建独立订阅源</button>
+            </div>
+          </template>
+          <p v-else>无法核对这条订阅，请刷新后重试。</p>
         </template>
         <template v-else>
           <template v-if="custom">
+            <label
+              >用途<select v-model="draft.uses" :disabled="draft.enabled">
+                <option value="R">添加订阅</option>
+                <option value="D">直接下载</option>
+              </select></label
+            >
+            <label v-if="draft.uses === 'D'"
+              >下载方案<select v-model="draft.scheme">
+                <option value="">默认方案</option>
+                <option v-for="(s, k) in data?.schemes" :key="k" :value="k">{{ s }}</option>
+              </select></label
+            >
+            <p v-if="draft.enabled">更换用途、地址或解析器前，请先暂停订阅源。</p>
+            <p v-else-if="draft.uses === 'D'">启用后，符合条件的资源会直接提交给下载器。</p>
             <label>订阅名称<input v-model="draft.title" maxlength="120" /></label>
             <label
               >RSS 地址<input
@@ -355,6 +458,12 @@ function close() {
           </template>
           <template v-else>
             <strong>{{ draft.title }} {{ draft.year }}</strong>
+            <template v-if="modal==='save-draft'">
+              <small v-if="draft.source?.length">片源 · {{draft.source.join('、')}}</small>
+              <small v-if="draft.rss?.length">订阅站点 · {{draft.rss.join('、')}}</small>
+              <small v-if="draft.search?.length">搜索站点 · {{draft.search.join('、')}}</small>
+              <small v-if="draft.omitted?.length">未复制 · {{draft.omitted.join('、')}}</small>
+            </template>
             <label
               >自定义搜索词<input v-model="draft.keyword" maxlength="120" placeholder="默认使用片名"
             /></label>
@@ -363,7 +472,7 @@ function close() {
                 >季<input
                   v-model.number="draft.season"
                   type="number"
-                  :disabled="modal === 'edit'"
+                  :disabled="modal === 'edit'||modal==='save-draft'"
                   min="1"
                   max="999"
               /></label>
@@ -411,7 +520,8 @@ function close() {
               试匹配
             </button>
           </div>
-          <small>试匹配仅检查关键词与分辨率。保存后影响所有用户。</small>
+          <small>{{modal==='save-draft'?'草稿保持停用，不改变原订阅。':'试匹配仅检查关键词与分辨率。保存后影响所有用户。'}}</small>
+          <button v-if="modal==='save-draft'" class="link" :disabled="busy" @click="dropDraft">删除草稿</button>
           <button
             class="primary"
             :disabled="
@@ -419,7 +529,7 @@ function close() {
             "
             @click="save()"
           >
-            保存订阅
+            {{modal==='save-draft'?'保存草稿':'保存订阅'}}
           </button>
         </template>
         <p v-if="result" role="status">{{ result }}</p>
@@ -432,16 +542,35 @@ function close() {
 .sub-page {
   max-width: 940px;
 }
-@media (max-width: 620px) {
-  .sub-page > .r9-line .tabs {
-    order: 1;
-    flex-basis: 100%;
-    margin-top: 10px;
-  }
-  .sub-page > .r9-line input {
-    flex: 1;
-    width: 0;
-  }
+.sub-heading {
+  margin-bottom: 6px;
+}
+.sub-tools {
+  font-size: 14px;
+  color: var(--quiet);
+}
+.sub-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 170px;
+  max-width: 356px;
+  min-width: 0;
+}
+.sub-search svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.sub-search input[type='search'] {
+  width: 100%;
+  min-height: 40px;
+  padding-left: 40px;
+  border: none;
+  background: var(--wash);
+}
+.sub-search input::placeholder {
+  color: var(--quiet);
 }
 .summary {
   display: flex;
@@ -463,6 +592,7 @@ function close() {
 .summary small {
   margin-top: 6px;
   display: block;
+  text-wrap: pretty;
 }
 .summary .thumb {
   width: 44px;
@@ -470,6 +600,12 @@ function close() {
   object-fit: cover;
   border-radius: 5px;
   flex: none;
+}
+.summary .thumb.placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--wash);
+  color: var(--quiet);
 }
 .sub-form {
   width: min(460px, 100%);

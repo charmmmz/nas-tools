@@ -7,7 +7,6 @@
 .mg-tools,
 .mg-line,
 .mg-meta,
-.mg-search,
 .mg-unit,
 .mg-split aside button {
   display: flex;
@@ -69,7 +68,6 @@
   font-size: 14px;
   box-shadow: 0 0 0 1px var(--line);
 }
-.mg .mg-search,
 .mg :is(input:not([type='search'], [type='checkbox']), select, textarea) {
   display: flex;
   border: 1px solid var(--line);
@@ -82,23 +80,61 @@
   background: var(--panel);
   color: var(--ink);
 }
-.mg .mg-search {
-  color: var(--quiet);
+.mg-tools .r9-search {
   min-width: min(220px, 100%);
-  padding: 12px 16px;
 }
-.mg .mg-search:focus-within,
 .mg :is(input:not([type='search']), select, textarea):focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: 2px;
 }
-.mg-search input {
-  outline: none;
-  width: 100%;
-  color: var(--ink);
+.mg.ops-page {
+  max-width: 960px;
 }
-.mg-search input::placeholder {
+.ops-page .mg-top {
+  margin-bottom: 5px;
+}
+.ops-page .mg-top h1 {
+  font-size: 34px;
+}
+.ops-page .mg-top .alternate {
+  min-height: 38px;
+  padding-inline: 14px;
+  font-size: 13px;
+  gap: 6px;
+  border-radius: 24px;
+}
+.ops-page > .mg-body {
+  margin-top: 18px;
+}
+.mg-tools.ops-log-tools {
+  justify-content: space-between;
+  margin: 0 0 7px;
+}
+.ops-log-tools .r9-search {
+  flex: 1 1 220px;
+  max-width: 356px;
+}
+.ops-levels {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--wash);
+}
+.ops-levels button {
+  font-size: 13px;
+  min-height: 32px;
+  padding-inline: 12px;
+  border-radius: 8px;
   color: var(--quiet);
+}
+.ops-levels button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--paper);
+  font-weight: 600;
+}
+.ops-log-tools .link[aria-pressed='true'] {
+  color: var(--signal);
 }
 .mg .mg-unit input {
   width: 96px;
@@ -201,25 +237,8 @@
   font-variant-numeric: tabular-nums;
   margin-top: 6px;
 }
-.mg progress {
-  appearance: none;
+.mg-line progress {
   width: 32%;
-  height: 7px;
-  overflow: hidden;
-  border: none;
-  border-radius: 20px;
-  background: var(--wash);
-  accent-color: var(--signal);
-}
-.mg progress::-webkit-progress-bar {
-  background: var(--wash);
-}
-.mg progress::-webkit-progress-value {
-  background: var(--signal);
-  border-radius: 20px;
-}
-.mg progress::-moz-progress-bar {
-  background: var(--signal);
 }
 .mg progress.mg-total {
   width: 100%;
@@ -274,6 +293,9 @@
   .mg-top h1 {
     font-size: clamp(23px, 6vw, 32px);
   }
+  .ops-page .mg-top h1 {
+    font-size: 29px;
+  }
   .mg-tools,
   .mg-line {
     gap: 9px;
@@ -287,9 +309,13 @@
     min-height: 36px;
     padding: 8px 11px;
   }
-  .mg-tools .mg-search,
+  .mg-tools .r9-search,
   .mg-tools input.mg-grow {
     flex-basis: 150px;
+  }
+  .ops-log-tools .r9-search {
+    flex-basis: 100%;
+    max-width: none;
   }
   .mg-metrics {
     gap: 7px;
@@ -317,5 +343,23 @@
   }
   .mg-line > .link {
     min-height: 42px;
+  }
+}
+@media (max-width: 480px) {
+  .ops-tabs {
+    gap: 0;
+  }
+  .ops-tabs > button {
+    flex: 1;
+    font-size: 13px;
+  }
+  .ops-levels button {
+    padding-inline: 9px;
+  }
+}
+@media (pointer: coarse) {
+  .ops-page .mg-top .alternate,
+  .ops-log-tools button {
+    min-height: 44px;
   }
 }

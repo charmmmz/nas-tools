@@ -17,17 +17,10 @@ export type Setting = {
   title: string
   description: string
   permission?: string
-  original?: boolean
   tab?: Tab
 }
-function setting(
-  id: string,
-  title: string,
-  description: string,
-  permission?: string,
-  original = false,
-): Setting {
-  return { id, title, description, permission, original }
+function setting(id: string, title: string, description: string, permission?: string): Setting {
+  return { id, title, description, permission }
 }
 function tool(tab: Tab, title: string, description: string): Setting {
   return { id: tab, title, description, tab, permission: tab === 'schedule' ? '服务' : undefined }
@@ -43,7 +36,7 @@ export const groups = [
       setting('statistics', '站点统计', '上传、下载与分享率', sites),
       setting('brushtask', '刷流任务', '种子筛选与运行时段', sites),
       setting('sitelist', '站点资源', '按站点浏览最新资源', sites),
-      setting('userdownloader', '自定义下载器', '刷流任务使用的下载器', sites, true),
+      setting('userdownloader', '自定义下载器', '刷流任务使用的下载器', sites),
     ],
   },
   {
@@ -51,6 +44,9 @@ export const groups = [
     icon: Download,
     items: [
       setting('downloader', '下载器与下载盘', 'qBittorrent、Transmission 和下载目录', system),
+      setting('downloaddir', '下载目录', '按媒体类型、分类选择下载路径和容器目录'),
+      setting('disks', '下载盘映射', 'qBittorrent 下载路径与本地路径'),
+      setting('groups', '过滤规则组', '规则分组与导入'),
       setting('download_setting', '下载设置', '默认下载器和下载行为', system),
       setting('indexer', '索引器', 'Jackett 与其他索引源', system),
       setting('filterrule', '过滤规则', '包含、排除、优先级和测试', system),
@@ -73,19 +69,21 @@ export const groups = [
     title: '账号与集成',
     icon: User,
     items: [
-      setting('basic', '基础设置', '服务器访问、影视搜索和默认入口'),
+      setting('basic', '基础设置', '服务器访问、网络、工具权限预览和个人首页'),
       setting('users', '用户与权限', '分配观看账号、功能权限'),
       setting('notification', '消息通知', '渠道配置和测试通知', system),
-      setting('douban', '豆瓣', '豆瓣账号及同步范围', system, true),
+      setting('douban', '豆瓣', session.admin ? '豆瓣账号及同步范围' : '查看同步间隔', system),
       setting('trakt', 'Trakt', '设备授权和推荐'),
-      setting('mdblist', 'MDBList', '评分来源和展示顺序', system, true),
+      setting('mdblist', 'MDBList', session.admin ? '评分来源和访问密钥' : '查看评分来源配置状态', system),
     ],
   },
   {
     title: '服务与工具',
     icon: Activity,
     items: [
-      tool('schedule', '服务调度', '执行周期和手动执行'),
+      session.admin
+        ? tool('schedule', '服务调度', '执行周期和手动执行')
+        : tool('schedule', '服务检查', '检查已配置的媒体服务器、下载器和索引器连接'),
       tool('messages', '消息中心', '查看服务通知'),
       tool('logs', '运行日志', '按等级筛选和检索'),
       tool('backups', '备份与恢复', '创建本地备份和恢复预览'),
@@ -116,8 +114,15 @@ export type Entry = {
   up?: number
   down?: number
   target?: string
+  pageUrl?: string
+  downloadable?: boolean
+  series?: { date: string; up: number | null; down: number | null }[]
+  today?: { up: number | null; down: number | null }
+  tmdb?: number | string
+  original?: string
 }
 type Data = {
+  scheduled?: boolean
   platform?: string
   version?: string
   restart?: boolean
@@ -143,7 +148,14 @@ type Data = {
   interval?: number | string
   container?: boolean
 }
-type Reply = { message: string; code?: string; files?: string[]; checksum?: string }
+type Reply = {
+  message: string
+  ticket?: string
+  target?: string
+  code?: string
+  files?: string[]
+  checksum?: string
+}
 export type Action = { title: string; description: string; action: string; body?: Record<string, unknown> }
 export function useManagement(section: string, query = ref(''), pause = ref(false), enabled = ref(true)) {
   const { data, isPending, error, refetch, isFetching } = useQuery({

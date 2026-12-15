@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowUpRight, ChevronLeft, ChevronRight, Search, Shield } from '@lucide/vue'
-import { classic, session } from './api'
+import { Activity, ChevronLeft, ChevronRight, Search, Shield } from '@lucide/vue'
+import { allowed, session, request } from './api'
 import { groups, tabs, type Tab } from './management'
 import ManagementSettings from './ManagementSettings.vue'
+import SettingsStudio from './SettingsStudio.vue'
 import Operations from './Operations.vue'
 import SearchSettings from './SearchSettings.vue'
 import ServerAccess from './ServerAccess.vue'
@@ -30,6 +31,26 @@ const groupIndex = computed({
   },
 })
 const item = computed(() => groups.flatMap((g) => g.items).find((i) => !i.tab && i.id === route.query.item))
+const direct = computed(() =>
+  ['downloaddir', 'disks', 'groups', 'douban', 'mdblist', 'userdownloader'].includes(item.value?.id || ''),
+)
+const editable = computed(
+  () => session.admin && !!item.value && !['sitelist', 'statistics'].includes(item.value.id),
+)
+const editing = computed(() => editable.value && (direct.value || route.query.edit === '1'))
+const toolStatus = ref(''),
+  checking = ref(false)
+async function check(section: string) {
+  checking.value = true
+  toolStatus.value = ''
+  try {
+    toolStatus.value = (await request<{ message: string }>('service-tools', undefined, { section })).message
+  } catch (e) {
+    toolStatus.value = (e as Error).message
+  } finally {
+    checking.value = false
+  }
+}
 const matching = computed(() =>
   groups
     .flatMap((g, index) => g.items.map((i) => ({ ...i, index, category: g.title })))
@@ -42,11 +63,26 @@ const matching = computed(() =>
 )
 </script>
 <template>
-  <section class="inner mg">
+  <section class="inner mg" :class="{ 'ops-page': operations && session.admin }">
     <template v-if="operations && session.admin">
       <RouterLink class="link" to="/manage?group=4"><ChevronLeft />管理与设置</RouterLink>
       <Operations :key="tab" :tab="tab" />
     </template>
+    <section v-else-if="operations && allowed('服务')" class="mg-body">
+      <RouterLink class="link" to="/manage"><ChevronLeft />管理与设置</RouterLink>
+      <h1>服务检查</h1>
+      <p class="mg-note">可检查当前连接。调度和手动运行由管理员维护。</p>
+      <button
+        v-for="(name, k) in { mediaserver: '媒体服务器', downloader: '下载器', indexer: '索引器' }"
+        class="mg-line"
+        :key="k"
+        :disabled="checking"
+        @click="check(k)"
+      >
+        <strong class="mg-grow">{{ name }}</strong> 测试连接 <ChevronRight />
+      </button>
+      <p role="status">{{ checking ? '正在连接…' : toolStatus }}</p>
+    </section>
     <template v-else-if="item">
       <RouterLink
         class="link"
@@ -55,12 +91,27 @@ const matching = computed(() =>
       >
       <div class="mg-top">
         <h1>{{ item.title }}</h1>
-        <a class="alternate" :href="classic(item.id)">原版设置<ArrowUpRight /></a>
+        <div v-if="editable && !direct" class="mg-tools">
+          <RouterLink
+            class="alternate"
+            :to="{
+              path: '/manage',
+              query: { ...route.query, edit: editing ? undefined : '1', editor: undefined },
+            }"
+            >{{ editing ? '返回概览' : item.id === 'users' ? '编辑用户与权限' : '编辑配置' }}</RouterLink
+          >
+        </div>
+        <small v-else-if="!session.admin && item.id !== 'sitelist'" class="mg-note">只读</small>
       </div>
-      <div v-if="item.id === 'basic' && session.admin" class="mg-body">
+      <SettingsStudio v-if="editing" :key="item.id" :section="item.id" />
+      <div v-else-if="item.id === 'basic' && session.admin" class="mg-body">
         <ServerAccess /><SearchSettings />
-        <RouterLink class="mg-line" to="/release"
-          ><span class="mg-grow"><strong>默认入口</strong><small>查看新版切换条件</small></span
+        <RouterLink class="mg-line" to="/manage?item=basic&edit=1&editor=roles">
+          <span class="mg-grow"><strong>工具权限</strong><small>预览管理员与仅服务权限的区别</small></span
+          ><ChevronRight />
+        </RouterLink>
+        <RouterLink class="mg-line" to="/profile"
+          ><span class="mg-grow"><strong>个人首页</strong><small>选择当前账号登录后打开的页面</small></span
           ><ChevronRight
         /></RouterLink>
       </div>
@@ -74,7 +125,7 @@ const matching = computed(() =>
           ><Activity />运行与维护</RouterLink
         >
       </div>
-      <label class="mg-search"
+      <label class="r9-search"
         ><Search /><input
           v-model="query"
           type="search"
@@ -100,36 +151,22 @@ const matching = computed(() =>
         </select>
         <div>
           <h2>{{ query.trim() ? '搜索结果' : groups[groupIndex]?.title }}</h2>
-          <template v-for="choice in matching" :key="choice.id">
-            <a
-              v-if="choice.original || (choice.tab && !session.admin)"
-              class="mg-line"
-              :href="classic(choice.tab ? 'service' : choice.id)"
-            >
-              <span class="mg-grow"
-                ><strong>{{ choice.title }}</strong
-                ><small>{{ choice.description }}</small></span
-              ><ArrowUpRight aria-label="在原版打开" />
-            </a>
-            <RouterLink
-              v-else
-              class="mg-line"
-              :to="
-                choice.tab
-                  ? { path: '/operations', query: { tab: choice.tab } }
-                  : { path: '/manage', query: { item: choice.id, group: choice.index } }
-              "
-            >
-              <span class="mg-grow"
-                ><strong>{{ choice.title }}</strong
-                ><small>{{ choice.description }}</small></span
-              ><ChevronRight />
-            </RouterLink>
-          </template>
+          <RouterLink
+            v-for="choice in matching"
+            :key="choice.id"
+            class="mg-line"
+            :to="
+              choice.tab
+                ? { path: '/operations', query: session.admin ? { tab: choice.tab } : {} }
+                : { path: '/manage', query: { item: choice.id, group: choice.index } }
+            "
+          >
+            <span class="mg-grow"
+              ><strong>{{ choice.title }}</strong
+              ><small>{{ choice.description }}</small></span
+            ><ChevronRight />
+          </RouterLink>
           <p v-if="!matching.length" class="mg-note">没有匹配的设置。</p>
-          <p v-else-if="matching.some((c) => c.original || (c.tab && !session.admin))" class="mg-note">
-            标有 ↗ 的功能在原版打开。
-          </p>
         </div>
       </div>
     </template>

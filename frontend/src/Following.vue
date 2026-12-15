@@ -41,7 +41,7 @@ import {
 } from './following'
 import './following.css'
 
-defineEmits<{ details: [film: Film] }>()
+const emit=defineEmits<{ details: [film: Film];select:[film?:Film] }>()
 const cache = useQueryClient()
 const router = useRouter(),
   route = useRoute()
@@ -164,6 +164,10 @@ const work = computed(
   () => current.value && (items.value.find((s) => key(s) === key(current.value!)) || current.value),
 )
 const number = computed(() => (picked.value ? ep.value : first.value?.ep?.n))
+watch([work,number,phone,focused,pane],([film,n,mobile,detail,mode])=>{
+  if(!film||(mobile&&!detail)||mode==='pick')return emit('select',undefined)
+  emit('select',{...film,key:film.type+':'+film.tmdbid,episode:n?'S'+film.season+'E'+n:undefined})
+},{immediate:true})
 const partial = computed(() => items.value.some((w) => w.type === 'TV' && entries.value.get(key(w))?.partial))
 const selected = (r: Part) =>
   !phone.value &&
@@ -206,6 +210,13 @@ function switchTab(n: number) {
     if (n === 3 && first.value && !phone.value) choose(first.value, true)
   }
 }
+watch(() => route.query.calendar, value => {
+  if (value === '1') {
+    switchTab(0)
+    date.value = ''
+    router.replace({ query: {} })
+  }
+}, { immediate: true })
 function chooseDate(d: string) {
   if (!busy.value) {
     reset()
@@ -426,7 +437,11 @@ onUnmounted(() => {
       <div class="f-page">
         <div class="f-mast">
           <h1>追更</h1>
-          <div class="sections" role="group" aria-label="追更视图">
+          <RouterLink to="/subscriptions" class="link">高级追更<ChevronRight/></RouterLink>
+          <button class="f-primary" v-if="allowed('资源搜索')" :disabled="busy" @click="open('pick')">
+            <Plus />订阅
+          </button>
+          <div class="sections r9-section-tabs" role="group" aria-label="追更视图">
             <button
               v-for="(label, i) in tabs"
               :key="label"
@@ -437,10 +452,6 @@ onUnmounted(() => {
               {{ label }}<span v-if="i === 1 && gaps.length" class="f-count">{{ gaps.length }}</span>
             </button>
           </div>
-          <RouterLink to="/subscriptions" class="link">高级追更<ChevronRight/></RouterLink>
-          <button class="f-primary" v-if="allowed('资源搜索')" :disabled="busy" @click="open('pick')">
-            <Plus />订阅
-          </button>
         </div>
         <div class="f-line alert ok" role="status" v-if="notice">
           <CircleCheck />{{ notice

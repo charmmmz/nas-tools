@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpFromLine,
-  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -17,7 +16,7 @@ import {
   TvMinimal,
   X,
 } from '@lucide/vue'
-import { allowed, classic, imageUrl, request } from './api'
+import { allowed, imageUrl, request } from './api'
 import { facets, filterValues, filterKeys, filterLabels, type Filter } from './resourceFilters'
 import Notice from './Notice.vue'
 import {
@@ -33,6 +32,7 @@ import {
 import { useComparisonLibrary, usePreferences } from './resourceData'
 import ResourceComparison from './ResourceComparison.vue'
 import ResourceGrade from './ResourceGrade.vue'
+import SourceDetails from './SourceDetails.vue'
 import ResourceModal from './ResourceModal.vue'
 import ResourceProfile from './ResourceProfile.vue'
 import ResourceScore from './ResourceScore.vue'
@@ -54,8 +54,8 @@ type Results = {
 }
 const route = useRoute()
 const router = useRouter()
+const returnToWork = !!window.history.state?.returnToWork && window.history.state.returnToWork===window.history.state.back
 const id = computed(() => String(route.params.id))
-const classicPath = computed(() => 'search?search_id=' + id.value)
 const { data, error, isFetching, refetch } = useQuery({
   queryKey: ['resources', id],
   queryFn: ({ signal, queryKey }) => request<Results>('searches/' + queryKey[1], signal),
@@ -127,6 +127,7 @@ async function stop() {
   }
 }
 const expanded = ref<number>()
+const sourceItem = ref<Candidate>()
 const limit = ref(30)
 const rows = computed(() => data.value?.items.map((r) => evaluate(r, preferences.value)) || [])
 const lookup = computed(() => new Map(rows.value.map((c) => [c.id, c])))
@@ -273,6 +274,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', keydown)
 })
 watch(id, () => {
+  sourceItem.value = undefined
   if (id.value !== preserveFor) {
     clearFilters()
     sort.value = 'rank'
@@ -336,7 +338,8 @@ function weight(n: Preferences['weight']) {
           @error="($event.target as HTMLImageElement).hidden = true"
         />
         <div>
-          <RouterLink v-if="!comparing" :to="{ path: '/resources', query: route.query }"
+          <button v-if="!comparing&&returnToWork" class="link" @click="router.back()"><ArrowLeft/>返回原作品</button>
+          <RouterLink v-else-if="!comparing" :to="{ path: '/resources', query: route.query }"
             ><ArrowLeft />搜索历史</RouterLink
           >
           <span v-else class="step">版本比较</span>
@@ -359,7 +362,7 @@ function weight(n: Preferences['weight']) {
             <button v-if="!data?.by_name" class="link" :disabled="resubmitting" @click="repeat()">
               <RefreshCw />重搜
             </button>
-            <a :href="classic(classicPath)">原版结果 <ArrowUpRight /></a>
+            <RouterLink v-if="returnToWork" to="/resources">搜索历史 <ArrowRight /></RouterLink>
           </div>
         </div>
         <button
@@ -559,7 +562,11 @@ function weight(n: Preferences['weight']) {
             >
               <Download /><span>确认下载</span>
             </button>
+            <button v-if="expanded === c.id" class="source-action link" @click="sourceItem = c">
+              种子详情 <ChevronRight />
+            </button>
           </article>
+          <SourceDetails v-if="sourceItem" :key="sourceItem.id" :search="id" :item="sourceItem" @close="sourceItem = undefined" />
           <button v-if="matches.length > limit" class="more link" @click="limit += 30">
             显示更多 · 还有 {{ matches.length - limit }} 条 <ChevronDown />
           </button>
@@ -827,6 +834,7 @@ resource-titles {
   order: 2;
   margin-left: auto;
 }
+.source-action {grid-column: 2 / -1; justify-self: start; padding: 4px 0 12px; color:var(--signal);font-size:13px}
 .results {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) 12% 88px 65px 76px 40px;

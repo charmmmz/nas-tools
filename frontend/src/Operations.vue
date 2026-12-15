@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   Download,
@@ -12,11 +11,12 @@ import {
   RefreshCw,
   Search,
 } from '@lucide/vue'
-import { allowed, classic, session } from './api'
+import { allowed, session } from './api'
 import { bytes } from './queue'
 import { tabs, type Entry, type Tab, useManagement } from './management'
 import ManagementConfirm from './ManagementConfirm.vue'
 import ResourceModal from './ResourceModal.vue'
+import StorageBar from './StorageBar.vue'
 import Notice from './Notice.vue'
 
 const { tab } = defineProps<{ tab: Tab }>()
@@ -30,6 +30,33 @@ const { data, isPending, error, refetch, isFetching, rows, pending, result, fail
 const archive = ref<Entry>()
 const sys = useManagement('system', ref(''), ref(false), system)
 const service = sys.data
+async function uploadBackup(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || pending.value) return
+  input.value = ''
+  pending.value = true
+  failure.value = ''
+  result.value = undefined
+  try {
+    if (file.size > 128 * 1024 ** 2) throw new Error('请选择不超过 128 MB 的 ZIP 备份')
+    const res = await fetch('/api/web/backup-upload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/zip', 'X-UI-CSRF': session.csrf },
+      body: file,
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.msg || '上传失败')
+    result.value = body
+    archive.value = { name: body.id, id: body.id, detail: '上传备份', value: '', size: file.size }
+    await refetch()
+  } catch (e) {
+    failure.value = (e as Error).message
+  } finally {
+    pending.value = false
+  }
+}
 function prepare() {
   confirm.value = {
     action: 'prepare',
@@ -95,20 +122,20 @@ function download() {
     <h1>运行与维护</h1>
     <button class="alternate" @click="system = true">系统操作<ChevronDown /></button>
   </div>
-  <div class="mg-tools">
-    <div class="tabs mg-grow" aria-label="维护分组">
-      <button
-        v-for="(label, id) in tabs"
-        :key="id"
-        :aria-pressed="tab === id"
-        @click="$router.push({ path: '/operations', query: { tab: id } })"
-      >
-        {{ label }}
+  <div class="r9-section-tabs ops-tabs" role="group" aria-label="维护分组">
+    <button
+      v-for="(label, id) in tabs"
+      :key="id"
+      :aria-pressed="tab === id"
+      @click="$router.push({ path: '/operations', query: { tab: id } })"
+    >
+      {{ label }}
+    </button>
+    <div class="r9-tab-tools">
+      <button aria-label="刷新" :disabled="isFetching || pending" @click="refetch()">
+        <RefreshCw />
       </button>
     </div>
-    <button class="link" aria-label="刷新" :disabled="isFetching || pending" @click="refetch()">
-      <RefreshCw />
-    </button>
   </div>
   <div v-if="pending || failure || result" :class="['mg-alert', { warn: failure }]" role="status">
     {{ pending ? '正在处理…' : failure || result?.message }}
@@ -125,7 +152,7 @@ function download() {
       </div>
       <h2>存储空间</h2>
       <template v-if="usage.total">
-        <progress class="mg-total" :value="usage.used" :max="usage.total" aria-label="总用量" />
+        <StorageBar class="mg-total" :used="usage.used" :total="usage.total" aria-label="总用量" />
         <div class="mg-tools">
           <small>已用 {{ bytes(usage.used) }}</small
           ><small class="mg-grow">总容量 {{ bytes(usage.total) }}</small
@@ -137,7 +164,7 @@ function download() {
             ><small>{{ disk.kinds.join(' · ') }}</small></span
           >
           <small>{{ bytes(disk.used) }} / {{ bytes(disk.total) }}</small>
-          <progress :value="disk.used" :max="disk.total || 1" :aria-label="disk.path + ' 使用量'" />
+          <StorageBar :used="disk.used" :total="disk.total" :aria-label="disk.path + ' 使用量'" />
         </div>
       </template>
       <p v-else class="mg-note">暂未读取到可用的媒体盘。</p>
@@ -160,19 +187,19 @@ function download() {
       </RouterLink>
     </template>
     <template v-if="tab === 'logs'">
-      <div class="mg-tools">
-        <div class="tabs mg-grow">
+      <div class="mg-tools ops-log-tools">
+        <label class="r9-search">
+          <Search /><input v-model="term" type="search" placeholder="检索日志" aria-label="检索日志" />
+        </label>
+        <div class="ops-levels" role="group" aria-label="日志级别">
           <button v-for="(name, id) in levels" :key="id" :aria-pressed="level === id" @click="level = id">
             {{ name }}
           </button>
         </div>
-        <button class="link" @click="pause = !pause">
+        <button class="link" :aria-pressed="pause" @click="pause = !pause">
           <Play v-if="pause" /><Pause v-else />{{ pause ? '继续更新' : '暂停更新' }}
         </button>
       </div>
-      <label class="mg-search"
-        ><Search /><input v-model="term" type="search" placeholder="检索日志" aria-label="检索日志"
-      /></label>
       <div v-for="(row, i) in visible" :key="i" class="mg-line mg-log">
         <small>{{ row.value }}</small
         ><strong :class="{ warn: row.level !== 'INFO' }"
@@ -204,7 +231,9 @@ function download() {
     <template v-if="tab === 'schedule'">
       <div class="mg-tools">
         <h2 class="mg-grow">服务调度</h2>
-        <a :href="classic('service')" class="link">全部服务<ArrowUpRight /></a>
+        <RouterLink class="link" to="/manage?item=basic&edit=1&editor=schedule"
+          >编辑调度周期<ChevronRight
+        /></RouterLink>
       </div>
       <div v-for="row in rows" :key="row.id" class="mg-line">
         <span class="mg-grow"
@@ -268,7 +297,45 @@ function download() {
           <Plus />创建备份
         </button>
       </div>
-      <p class="mg-note">打开备份可检查文件清单与完整性。恢复需在原版操作，可能导致服务短暂重启。</p>
+      <div v-if="data?.scheduled" class="mg-line">
+        <strong class="mg-grow">下次重启时将恢复备份</strong
+        ><button
+          class="alternate"
+          @click="
+            confirm = {
+              title: '撤销恢复？',
+              description: '保留当前配置和回退备份。',
+              action: 'cancel-restore',
+            }
+          "
+        >
+          撤销恢复
+        </button>
+      </div>
+      <div v-else-if="result?.ticket" class="mg-line">
+        <span class="mg-grow"
+          ><strong>{{ result.target }}</strong
+          ><small>重启后所有账号将回到备份时的状态，此后的变更会丢失。</small></span
+        >
+        <button
+          class="alternate"
+          @click="
+            confirm = {
+              title: '安排下次启动时恢复？',
+              description:
+                result.target + ' · 覆盖当前配置和用户数据库，所有账号可能需要重新登录。不会立即重启。',
+              action: 'restore',
+              body: { ticket: result.ticket },
+            }
+          "
+        >
+          确认恢复范围
+        </button>
+      </div>
+      <label v-else class="mg-line"
+        ><span class="mg-grow">上传备份<small>仅接收本站保留校验值的 ZIP，最大 128 MB。</small></span
+        ><input type="file" accept=".zip" :disabled="pending" @change="uploadBackup"
+      /></label>
       <button v-for="row in rows" :key="row.id" class="mg-line" :disabled="pending" @click="preview(row)">
         <FileArchive /><span class="mg-grow"
           ><strong>{{ row.name }}</strong
@@ -276,7 +343,6 @@ function download() {
         >查看与校验<ChevronRight />
       </button>
       <p v-if="!rows.length" class="mg-note">没有本地备份。</p>
-      <a class="link" :href="classic('service')">原版备份与恢复<ArrowUpRight /></a>
     </template>
   </div>
   <ResourceModal v-if="archive" title="恢复预览" @close="archive = undefined">
@@ -285,11 +351,11 @@ function download() {
       <p>{{ result?.message }}</p>
       <p class="mg-note">{{ result?.files?.join(' · ') }}</p>
       <small>SHA-256 · {{ result?.checksum }}</small>
-      <p>恢复会覆盖当前配置与数据库。请先创建回退备份，再下载选中的文件，在原版恢复。</p>
-      <button class="alternate" @click="prepare">创建回退备份</button>
+      <p v-if="data?.scheduled">已有待恢复任务。请先撤销当前任务，再选择其他备份。</p>
+      <p v-else>恢复会覆盖所有账号的配置和数据库。请先创建回退备份，再确认恢复。</p>
       <div class="mg-tools">
-        <a class="alternate" :href="classic('service')">前往原版<ArrowUpRight /></a
-        ><button class="primary" @click="download"><Download />下载备份</button>
+        <button v-if="!data?.scheduled" class="alternate" @click="prepare">创建回退备份</button>
+        <button class="primary" @click="download"><Download />下载备份</button>
       </div>
     </div>
   </ResourceModal>
@@ -320,12 +386,14 @@ function download() {
       <p v-if="sys.failure.value || sys.result.value || sys.pending.value" role="status">
         {{ sys.pending.value ? '正在请求…' : sys.failure.value || sys.result.value?.message }}
       </p>
-      <RouterLink class="mg-line" to="/release">入口切换评审<ChevronRight /></RouterLink>
+      <RouterLink class="mg-line" to="/manage?item=basic">基础设置<ChevronRight /></RouterLink>
       <RouterLink class="mg-line" to="/manage?item=tmdbcache">TMDB 缓存<ChevronRight /></RouterLink>
+      <RouterLink class="mg-line" to="/operations?tab=schedule" @click="system = false"
+        >服务调度<ChevronRight
+      /></RouterLink>
       <RouterLink class="mg-line" to="/operations?tab=backups" @click="system = false"
         >备份与恢复<ChevronRight
       /></RouterLink>
-      <a class="mg-line" :href="classic('service')">原版服务与工具<ArrowUpRight /></a>
       <p class="mg-note">更新或重启可能中断正在执行的任务。容器部署请从原编排工具操作。</p>
     </div>
   </ResourceModal>

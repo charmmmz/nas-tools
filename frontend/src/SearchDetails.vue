@@ -13,7 +13,7 @@ import {
   Play,
   ChevronRight,
 } from '@lucide/vue'
-import { allowed, detailLink, playLink, progress, serverName, subtitle, type Download } from './api'
+import { allowed, playLink, progress, serverName, subtitle, type Download } from './api'
 import {
   collection,
   target,
@@ -125,7 +125,7 @@ function change(sub?: FilmSubscription) {
       </div>
     </template>
     <div v-else-if="allowed('订阅管理') && film.tmdbid.startsWith('DB:')" class="fact">
-      <Bookmark /><a :href="detailLink(film)">在原版查看订阅 <ArrowUpRight /></a>
+      <Bookmark /><button @click="$emit('details', film)">查看关联订阅 <ChevronRight /></button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <button class="more" @click="$emit('details', film)">影片详情 <ChevronRight /></button>

@@ -2,8 +2,9 @@
 import { computed, nextTick, ref, useId } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { BookmarkPlus, Check, ChevronDown, Pencil, UsersRound } from '@lucide/vue'
-import { classic, request } from './api'
+import { request } from './api'
 import { labels, seasonLabel, type Rules, type Sub, type Work } from './following'
+import LegacySubscription from './LegacySubscription.vue'
 const props = defineProps<{ work: Work; sub?: Sub; busy: boolean; seasons: number[]; adding: boolean }>()
 const emit = defineEmits<{ back: []; save: [rules: Rules]; season: [n: number] }>()
 // A background refresh must never change the revision associated with this draft.
@@ -83,8 +84,8 @@ function escape(event: KeyboardEvent) {
     </select></label
   >
   <template v-if="original?.rules === null">
-    <p>这条订阅使用原版条件。请在原版编辑，以保留现有规则。</p>
-    <a class="list-link" :href="classic(work.type === 'TV' ? 'tv_rss' : 'movie_rss')">前往原版订阅</a>
+    <LegacySubscription :kind="original.type" :rid="original.rid" :revision="original.revision"/>
+    <button class="f-soft" :disabled="busy" @click="emit('back')">返回</button>
   </template>
   <template v-else-if="data">
     <div class="rules" @keydown.esc="escape">

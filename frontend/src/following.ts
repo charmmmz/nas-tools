@@ -52,7 +52,7 @@ export const ruleLabel = (r?: Rules | null) =>
         .filter(Boolean)
         .map((k) => labels[k] || k)
         .join(' · ') || '不限'
-    : '原版条件'
+    : '条件只读'
 export const numbers = (eps: Episode[]) => eps.map((ep) => 'E' + pad(ep.n)).join('、') || '无'
 export const iso = (d: Date) => d.toISOString().slice(0, 10)
 export const dayName = (d: string) => '一二三四五六日'[(new Date(d).getUTCDay() + 6) % 7]

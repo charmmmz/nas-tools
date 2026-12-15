@@ -359,7 +359,7 @@ function label(f: ShelfItem) {
       <div v-else class="up-body">
         <section v-if="!mobile || !selected" class="up-list">
           <p class="up-alert" role="status" v-if="missingTarget">片库中已找不到原作品，请重新选择。</p>
-          <label class="up-search"
+          <label class="r9-search up-search"
             ><Search /><input
               v-model="text"
               type="search"
@@ -560,7 +560,6 @@ function label(f: ShelfItem) {
 <style src="./resourceControls.css"></style>
 <style scoped>
 .up-head,
-.up-search,
 .work,
 .up-candidate,
 .up-baseline,
@@ -601,24 +600,14 @@ function label(f: ShelfItem) {
   min-width: 0;
 }
 .up-search {
-  padding: 0 14px;
-  background: var(--wash);
-  height: 46px;
-  border-radius: 12px;
-  color: var(--quiet);
   margin-bottom: 14px;
-}
-.up-search input {
-  flex: 1;
-  min-width: 0;
-  font-size: 16px;
 }
 .up-list input[type='checkbox'] {
   vertical-align: middle;
   margin-right: 7px;
   accent-color: var(--signal);
 }
-.up-list label {
+.up-head label {
   font-size: 13px;
   color: var(--quiet);
 }
