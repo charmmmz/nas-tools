@@ -80,7 +80,15 @@ class LibrarySubtitleService:
             filenames = sorted(os.listdir(directory))
         except OSError:
             return []
+        # Movie.4K.zh.srt belongs to Movie.4K.mkv, even if Movie.mkv is also present.
+        other_versions = tuple(
+            os.path.splitext(name)[0] + "." for name in filenames
+            if name.startswith(media_stem + ".") and os.path.splitext(name)[1].lower() in VIDEO_EXTENSIONS
+            and os.path.splitext(name)[0] != media_stem
+        )
         for filename in filenames:
+            if filename.startswith(other_versions):
+                continue
             subtitle = self.__subtitle_info(directory, filename, media_stem)
             if subtitle:
                 subtitles.append(subtitle)
@@ -174,7 +182,7 @@ class LibrarySubtitleService:
             return path
         fallback = ""
         for media_path in self.media_paths:
-            mapped_path = self.__map_to_media_root(path, media_path)
+            mapped_path = self.map_to_media_root(path, media_path)
             if not mapped_path:
                 continue
             if os.path.isfile(mapped_path):
@@ -184,7 +192,7 @@ class LibrarySubtitleService:
         return fallback or path
 
     @classmethod
-    def __map_to_media_root(cls, media_server_path, media_root):
+    def map_to_media_root(cls, media_server_path, media_root):
         server_parts = cls.__split_path(media_server_path)
         root_parts = cls.__split_path(media_root)
         if not server_parts or not root_parts:

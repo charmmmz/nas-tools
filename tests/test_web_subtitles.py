@@ -1,0 +1,344 @@
+import io
+import os
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+
+from app.helper.assrt import Assrt, AssrtError
+from app.subtitle_candidates import _fetch, _episode_matches
+from app.subtitle_files import SubtitleError, local_video
+from web.backend.film_detail import _versions
+from web.backend.user import User
+from web.main import App
+
+
+class WebSubtitles(TestCase):
+    content = b"1\n00:00:02,000 --> 00:00:04,000\nTest\n"
+
+    def mock(self, name):
+        stub = patch(name)
+        self.addCleanup(stub.stop)
+        return stub.start()
+
+    def setUp(self):
+        self.client = App.test_client()
+        self.user = User({"id": 81, "account_key": "viewer-a", "name": "viewer",
+                          "pris": "我的媒体库,下载管理,媒体整理"})
+        users = self.mock("web.main.User").return_value
+        users.get.return_value = users.get_user.return_value = self.user
+        self.login()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "library" / "movies"
+        self.root.mkdir(parents=True)
+        self.video = self.root / "Demo.2024.2160p.Remux.mkv"
+        self.video.write_bytes(b"video")
+        self.old = self.video.with_suffix(".zh-CN.assrt.srt")
+        self.other = self.root / "Demo.2024.1080p.mkv"
+        self.other.write_bytes(b"second")
+        self.settings = {"server": "assrt", "assrt": {"token": "never-expose"}}
+        self.media_roots = {"movie_path": [str(self.root)], "tv_path": str(self.root)}
+        self.mock("app.subtitle_files.Config").return_value.get_config.return_value = self.media_roots
+        self.mock("app.subtitle_candidates.Config").return_value.get_config.return_value = self.settings
+        self.row = SimpleNamespace(ITEM_ID="item", TITLE="Demo", ORGIN_TITLE="Demo", YEAR="2024",
+                                   SERVER="Jellyfin", PATH=str(self.video))
+        self.db = self.mock("web.backend.subtitles.MediaDb").return_value
+        self.db.film_rows.return_value = [self.row]
+        self.media = self.mock("web.backend.subtitles.MediaServer").return_value
+        self.media.get_type.return_value.value = "Jellyfin"
+        self.streams = [{"Type": "Subtitle", "Language": "eng", "Codec": "subrip",
+                         "DisplayTitle": "English", "IsDefault": True}]
+        self.info = {"Id": "item", "MediaSources": [
+            {"Path": str(self.video), "Id": "a", "MediaStreams": self.streams},
+            {"Path": str(self.other), "Id": "b", "MediaStreams": []}]}
+        self.media.get_iteminfo.return_value = self.info
+        self.a, self.b = _versions(self.info, "", "", False)
+        self.target = dict(kind="MOV", item="item", mid="12", season=0, episode=0, key=self.a["file_key"])
+        self.search = self.mock("app.helper.assrt.Assrt.search_candidates")
+        self.search.return_value = [dict(id=42, name="Demo", video_name=self.video.name,
+                                         language="简体中文", format="SRT")]
+        self.downloads = self.mock("app.helper.assrt.Assrt.get_downloads")
+        self.downloads.return_value = [dict(filename="Demo.chs.srt", url="https://files.assrt.net/s?token=private")]
+        self.fetch = self.mock("app.subtitle_candidates._fetch")
+        self.fetch.return_value = self.content
+
+    def login(self):
+        with self.client.session_transaction() as sess:
+            sess["_user_id"] = self.user.id
+            sess["account_key"] = self.user.account_key
+            sess["_ui_csrf"] = "csrf"
+
+    def call(self, operation, expected=200, csrf="csrf", **args):
+        result = self.client.post("/api/web/library/subtitles/" + operation, json={**self.target, **args},
+                                  headers={"X-UI-CSRF": csrf})
+        self.assertEqual(result.status_code, expected, result.text[:120])
+        for secret in (str(self.root), "never-expose", "token=private"):
+            self.assertNotIn(secret, result.text)
+        return result.json
+
+    def candidate(self):
+        return self.call("search")["results"][0]["candidate"]
+
+    def plan(self):
+        return self.call("preview", candidate=self.candidate())["options"][0]
+
+    def save(self, plan, expected=200, replace=False, **args):
+        return self.call("save", expected, ticket=plan["ticket"], mode="replace" if replace else "copy",
+                         confirmed=replace, **args)
+
+    def test_merge_existing_sidecar_and_embedded_without_mutating_files(self):
+        self.old.write_bytes(b"original")
+        self.streams.append({"Type": "Subtitle", "Language": "zho", "IsExternal": True,
+                             "Path": str(self.old), "Codec": "subrip"})
+        listing = self.call("list")
+        self.assertEqual(len(listing["tracks"]), 2)
+        self.assertEqual(listing["tracks"][0]["file"], self.old.name)
+        self.assertTrue(listing["tracks"][1]["default"])
+        self.assertFalse(self.call("list", key=self.b["file_key"])["known"])
+        self.assertEqual(self.call("list", key=self.b["file_key"])["tracks"], [])
+        self.fetch.assert_not_called()
+
+    def test_version_with_longer_shared_prefix_does_not_leak_its_sidecar(self):
+        self.video.with_suffix(".Extended.mkv").write_bytes(b"extended edition")
+        self.video.with_suffix(".Extended.zh-CN.assrt.srt").write_bytes(b"extended subtitles")
+        self.assertEqual(len(self.call("list")["tracks"]), 1)
+        self.old.write_bytes(self.content)
+        self.assertEqual(len(self.call("list")["tracks"]), 2)
+
+    def test_copy_uses_next_filename_and_does_not_overwrite_or_replay(self):
+        self.old.write_bytes(b"preserve")
+        plan = self.plan()
+        self.assertTrue(plan["can_replace"])
+        self.assertEqual(plan["replace"], self.old.name)
+        self.assertTrue(plan["copy"].endswith(".assrt.1.srt"))
+        self.fetch.assert_not_called()
+        self.info["MediaSources"].reverse()
+        saved = self.save(plan)
+        self.assertEqual(self.old.read_bytes(), b"preserve")
+        self.assertEqual((self.root / saved["file"]).read_bytes(), self.content)
+        self.assertEqual(len(self.call("list")["tracks"]), 3)
+        self.save(plan, 409)
+        self.assertEqual(self.fetch.call_count, 1)
+
+    def test_confirmed_atomic_replacement_does_not_modify_other_links(self):
+        self.old.write_bytes(b"old")
+        duplicate = self.root / "backup"
+        os.link(self.old, duplicate)
+        plan = self.plan()
+        self.call("save", 400, ticket=plan["ticket"], mode="replace", confirmed="yes")
+        self.call("save", 400, ticket=plan["ticket"], mode="replace", confirmed=False)
+        self.user.pris = "我的媒体库,下载管理"
+        self.save(plan, 403, True)
+        self.user.pris += ",媒体整理"
+        self.assertTrue(self.save(plan, replace=True)["replaced"])
+        self.assertEqual(self.old.read_bytes(), self.content)
+        self.assertEqual(duplicate.read_bytes(), b"old")
+        self.assertEqual(self.video.read_bytes(), b"video")
+        self.assertFalse(list(self.root.glob(".row9-*")))
+
+    def test_permissions_csrf_and_untrusted_inputs(self):
+        self.call("list", 403, csrf="wrong")
+        self.call("list", 400, path=str(self.video))
+        self.call("list", 400, item="../abc")
+        self.call("list", 400, season=True)
+        self.call("preview", 409, candidate="42")
+        self.call("save", 409, mode="copy", ticket="fake", confirmed=False)
+        self.user.pris = "我的媒体库"
+        self.assertIn("只能查看", self.call("list")["reason"])
+        self.call("search", 403)
+        self.user.pris = "下载管理,媒体整理"
+        self.call("list", 403)
+        self.search.assert_not_called()
+        self.fetch.assert_not_called()
+
+    def test_video_account_and_confirmation_cannot_be_swapped(self):
+        plan = self.plan()
+        self.save(plan, 409, key=self.b["file_key"])
+        self.user.account_key = "viewer-b"
+        self.login()
+        self.save(plan, 409)
+        self.user.account_key = "viewer-a"
+        self.login()
+        self.video.write_bytes(b"new video")
+        self.save(plan, 409)
+        self.fetch.assert_not_called()
+
+    def test_preview_expires_and_non_conflict_cannot_be_changed_to_replace(self):
+        plan = self.plan()
+        self.save(plan, 409, True)
+        with patch("itsdangerous.timed.TimestampSigner.get_timestamp", return_value=int(time.time()) + 310):
+            self.save(plan, 409)
+        self.fetch.assert_not_called()
+
+    def test_download_permission_without_organize_can_only_add_a_copy(self):
+        self.user.pris = "我的媒体库,下载管理"
+        self.old.write_bytes(b"original")
+        plan = self.plan()
+        self.assertFalse(plan["can_replace"])
+        self.save(plan, 403, True)
+        self.save(plan)
+        self.assertEqual(self.old.read_bytes(), b"original")
+
+    def test_unconfirmed_episode_or_unsupported_file_does_not_produce_a_ticket(self):
+        self.target.update(kind="TV", season=1, episode=9)
+        self.info.update(ParentIndexNumber=1, IndexNumber=9)
+        self.media.server.film_episodes.return_value = {"Items": [self.info]}
+        self.search.return_value = [dict(id=7, name="Demo.S01")]
+        self.downloads.return_value = [{"url": "https://files.assrt.net/sub", "filename": "Demo.S01E08.srt"}]
+        self.call("preview", 422, candidate=self.candidate())
+        self.fetch.assert_not_called()
+
+    def test_files_changed_during_confirmation_are_protected(self):
+        plan = self.plan()
+        self.old.write_bytes(b"newly created")
+        self.save(plan, 409)
+        plan = self.plan()
+        self.old.write_bytes(b"changed after review")
+        self.save(plan, 409, True)
+        self.fetch.assert_not_called()
+        plan = self.plan()
+
+        def conflict(*_):
+            self.old.write_bytes(b"changed during transfer")
+            return self.content
+
+        self.fetch.side_effect = conflict
+        self.save(plan, 409, True)
+        self.assertEqual(self.old.read_bytes(), b"changed during transfer")
+
+    def test_ambiguous_mapping_symlinks_and_unavailable_files(self):
+        server_path = "/server/movies/" + self.video.name
+        self.assertEqual(local_video(server_path, "MOV"), self.video)
+        other_root = self.root.parent / "second" / "movies"
+        other_root.mkdir(parents=True)
+        (other_root / self.video.name).write_bytes(b"other")
+        self.media_roots["movie_path"].append(str(other_root))
+        self.assertIsNone(local_video(server_path, "MOV"))
+        self.assertEqual(local_video(str(self.video), "MOV"), self.video)
+        self.old.symlink_to(self.other)
+        self.call("preview", 409, candidate=self.candidate())
+        self.video.unlink()
+        self.video.symlink_to(self.other)
+        self.assertIn("无法定位", self.call("list")["reason"])
+        self.call("search", 409)
+
+    def test_tv_pack_only_saves_the_selected_language_and_episode(self):
+        self.target.update(kind="TV", season=1, episode=9)
+        self.info.update(ParentIndexNumber=1, IndexNumber=9)
+        self.media.server.film_episodes.return_value = {"Items": [self.info]}
+        self.search.return_value = [dict(id=2, name="Demo S01E08"), dict(id=3, name="Demo S01E09")]
+        self.downloads.return_value = [dict(filename="pack.zip", url="https://files.assrt.net/sub")]
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as z:
+            z.writestr("Demo.S01E08.chs.srt", b"wrong")
+            z.writestr("dir/Demo.S01E09.chs.srt", self.content)
+            z.writestr("dir/Demo.S01E09.cht.srt", self.content + b"other")
+            z.writestr("other.txt", b"ignore")
+        self.fetch.return_value = data.getvalue()
+        results = self.call("search")["results"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(self.search.call_args.args[0]["episode_code"], "S01E09")
+        options = self.call("preview", candidate=results[0]["candidate"])["options"]
+        self.assertEqual([o["file"] for o in options], ["Demo.S01E09.chs.srt", "Demo.S01E09.cht.srt"])
+        self.save(options[0], 409, episode=8)
+        self.save(options[0])
+        self.assertEqual(self.old.read_bytes(), self.content)
+        self.assertEqual(len(list(self.root.glob("*.srt"))), 1)
+
+    def test_malformed_payload_or_changed_provider_file_is_not_written(self):
+        plan = self.plan()
+        self.fetch.return_value = b"<html>unavailable</html>"
+        self.save(plan, 422)
+        self.downloads.return_value[0]["filename"] = "other.srt"
+        self.save(plan, 409)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(self.video.read_bytes(), b"video")
+
+    def test_provider_offline_and_unconfigured(self):
+        self.search.side_effect = AssrtError()
+        self.call("search", 503)
+        self.settings["server"] = "opensubtitles"
+        self.assertIn("Assrt", self.call("list")["reason"])
+        self.call("search", 409)
+        self.db.film_rows.return_value = []
+        self.call("list", 409)
+
+    def test_provider_host_and_episode_matching(self):
+        with self.assertRaises(SubtitleError):
+            _fetch("https://invalid.example/file", None)
+        self.assertTrue(_episode_matches("Title.S01E09.chs.srt", "S01E09"))
+        self.assertFalse(_episode_matches("Title.S01E08.chs.srt", "S01E09", "Title.S01E09"))
+        self.assertFalse(_episode_matches("Title.S02E09.chs.srt", "S01E09"))
+        self.assertFalse(_episode_matches("Title.chs.srt", "S01E09"))
+        self.assertTrue(_episode_matches("第1季第9集.chs.srt", "S01E09"))
+        self.assertTrue(_episode_matches("09.chs.srt", "S01E09", "Show.S01"))
+        self.assertFalse(_episode_matches("08.chs.srt", "S01E09", "Show.S01E09"))
+        self.assertTrue(_episode_matches("Show_S01_E09.chs.srt", "S01E09"))
+
+
+class AssrtEpisodeTest(TestCase):
+    def test_missing_assrt_member_after_redirect_suggests_another_candidate(self):
+        with patch("app.subtitle_candidates.requests.get") as get:
+            first = SimpleNamespace(is_redirect=True, headers={"Location": "https://assrt.net/member"})
+            missing = SimpleNamespace(is_redirect=False, status_code=404)
+            get.return_value.__enter__.side_effect = [first, missing]
+            with self.assertRaisesRegex(SubtitleError, "换一个候选") as error:
+                _fetch("http://file1.assrt.net/link", None)
+            self.assertEqual(error.exception.status, 502)
+            self.assertEqual(get.call_count, 2)
+
+    def test_assrt_file_links_are_upgraded_before_contact(self):
+        with patch("app.subtitle_candidates.requests.get") as get:
+            response = get.return_value.__enter__.return_value
+            response.is_redirect = False
+            response.status_code = 200
+            response.iter_content.return_value = [b"subtitle"]
+            self.assertEqual(_fetch("http://file0.assrt.net/a%20b?sig=x%2By", None), b"subtitle")
+            self.assertEqual(get.call_args.args[0], "https://file0.assrt.net/a%20b?sig=x%2By")
+            for host in ("file0.assrt.net.invalid", "user@file0.assrt.net", "file1.assrt.net:88", "other.assrt.net"):
+                with self.assertRaises(SubtitleError):
+                    _fetch(f"http://{host}/a", None)
+            self.assertEqual(get.call_count, 1)
+
+    def test_skip_unusable_archives_but_keep_exposed_members(self):
+        api = Assrt("test")
+        archive = {"filename": "demo.rar", "url": "https://file0.assrt.net/a"}
+        member = {"f": "demo.srt", "url": "http://file1.assrt.net/b"}
+        with patch.object(api, "search_subtitles", return_value=[{"id": 1}, {"id": 2}]), \
+                patch.object(api, "get_subtitle_detail", side_effect=[[archive], [{**archive, "filelist": [member]}]]):
+            rows = api.search_candidates({"name": "demo"}, downloadable_only=True)
+        self.assertEqual([r["id"] for r in rows], [2])
+
+    def test_transport_checks_download_origin_after_redirect(self):
+        with patch("app.subtitle_candidates.requests.get") as get:
+            response = get.return_value.__enter__.return_value
+            response.is_redirect = True
+            response.headers = {"Location": "https://invalid.example/file"}
+            with self.assertRaises(SubtitleError):
+                _fetch("https://files.assrt.net/sample.srt", None)
+            self.assertEqual(get.call_count, 1)
+            response.is_redirect = False
+            response.status_code = 200
+            response.iter_content.return_value = [b"one", b"two"]
+            self.assertEqual(_fetch("https://files.assrt.net/sample.srt", None), b"onetwo")
+
+    def test_filelist_after_eighth_episode_is_available_for_tv(self):
+        request = SimpleNamespace(get_res=lambda **kw: SimpleNamespace(
+            status_code=200, json=lambda: {"status": 0, "sub": {"subs": [{
+                "id": 1, "sub_name": "Demo S01",
+                "filelist": [{"f": f"Demo.S01E{n:02}.srt"} for n in range(1, 12)]
+            }]}}
+        ))
+        api = Assrt("test", request=request, strict=True)
+        self.assertEqual(len(api.search_candidates({"name": "Demo"})[0]["files"]), 8)
+        self.assertIn("Demo.S01E09.srt", api.search_candidates({"name": "Demo", "episode_code": "S01E09"})[0]["files"])
+
+    def test_failed_provider_is_distinct_from_no_results_in_new_workflow(self):
+        request = SimpleNamespace(get_res=lambda **kw: None)
+        with self.assertRaises(AssrtError):
+            Assrt("test", request=request, strict=True).search_candidates({"name": "Example"})
+        self.assertEqual(Assrt("test", request=request).search_candidates({"name": "Example"}), [])

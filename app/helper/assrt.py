@@ -7,14 +7,19 @@ from app.utils import RequestUtils
 from config import Config, RMT_MEDIAEXT, RMT_SUBEXT
 
 
+class AssrtError(Exception):
+    """The provider was unavailable or did not accept the request."""
+
+
 class Assrt:
     _default_base_url = "https://api.assrt.net"
     _search_count = 5
 
-    def __init__(self, token=None, base_url=None, request=None):
+    def __init__(self, token=None, base_url=None, request=None, *, strict=False):
         self._token = token
         self._base_url = (base_url or self._default_base_url).rstrip("/")
         self._request = request
+        self._strict = strict
 
     def is_configured(self):
         return bool(self._token)
@@ -48,7 +53,7 @@ class Assrt:
                 return subtitles
         return []
 
-    def search_candidates(self, item):
+    def search_candidates(self, item, *, downloadable_only=False):
         subtitles = self.search_subtitles(item)
         candidates = []
         for subtitle in subtitles[:self._search_count]:
@@ -56,7 +61,11 @@ class Assrt:
             if not subtitle_id:
                 continue
             details = self.get_subtitle_detail(subtitle_id)
-            candidates.append(self.__candidate_from_subtitle(subtitle, details[0] if details else None))
+            if downloadable_only and not self.__downloads(details):
+                continue
+            # A selected episode can occur after the first eight filenames in a season pack.
+            limit = 512 if item.get("episode_code") else 8
+            candidates.append(self.__candidate_from_subtitle(subtitle, details[0] if details else None, limit))
         return candidates
 
     def get_subtitle_detail(self, subtitle_id):
@@ -73,7 +82,9 @@ class Assrt:
     def get_downloads(self, subtitle_id):
         if not self.is_configured() or not subtitle_id:
             return []
-        subs = self.get_subtitle_detail(subtitle_id)
+        return self.__downloads(self.get_subtitle_detail(subtitle_id))
+
+    def __downloads(self, subs):
         downloads = []
         for subtitle in subs:
             language = self.__language_metadata(subtitle)
@@ -106,13 +117,13 @@ class Assrt:
 
     def __get_json(self, path, params):
         response = self.__request().get_res(url="%s%s" % (self._base_url, path), params=params)
-        if not response or response.status_code != 200:
-            return None
         try:
-            payload = response.json()
-        except Exception:
-            return None
-        if not payload or payload.get("status") != 0:
+            payload = response.json() if response and response.status_code == 200 else None
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict) or payload.get("status") != 0:
+            if self._strict:
+                raise AssrtError()
             return None
         return payload
 
@@ -136,6 +147,8 @@ class Assrt:
         name = item.get("name") or ""
         title = item.get("title") or ""
         year = (item or {}).get("year") or ""
+        if item.get("episode_code"):
+            queries.extend((f"{t} {item['episode_code']}", False) for t in (name, title) if t)
         for title_item in [name, title]:
             if not title_item:
                 continue
@@ -254,7 +267,7 @@ class Assrt:
         return sorted(downloads, key=lambda download: cls.__text_rank(download.get("filename")))
 
     @classmethod
-    def __candidate_from_subtitle(cls, subtitle, detail):
+    def __candidate_from_subtitle(cls, subtitle, detail, file_limit=8):
         subtitle = subtitle or {}
         detail = detail or {}
         combined = dict(subtitle)
@@ -284,7 +297,7 @@ class Assrt:
             "view_count": combined.get("view_count") or 0,
             "vote_score": combined.get("vote_score") or 0,
             "release_site": combined.get("release_site") or "",
-            "files": files[:8],
+            "files": files[:file_limit],
         }
 
     @staticmethod

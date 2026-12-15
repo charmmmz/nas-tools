@@ -23,14 +23,17 @@ from app.db.media_db import MediaDb
 from app.downloader import Downloader
 from app.filetransfer import FileTransfer, MoviePreviewError
 from app.helper import DbHelper, ProgressHelper, ThreadHelper
+from app.helper.assrt import AssrtError
 from app.library_specs import video_specs
 from app.mediaserver import MediaServer
 from app.subscribe import Subscribe
+from app.subtitle_files import SubtitleError
 from app.utils.types import MediaType
 from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow
+from web.backend import subtitles
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
@@ -632,6 +635,30 @@ def film_subscription():
     if code:
         return {"msg": message}, 409 if code == 9 else 400
     return {"added": True}, 201
+
+
+@ui.post("/api/web/library/subtitles/<operation>")
+@access(LIBRARY)
+def library_subtitles(operation):
+    owner = account_key()
+    if not owner:
+        return {"msg": "请使用个人账号登录"}, 401
+    rights = permissions(current_user)
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt=f"subtitle:{owner}:{session['_ui_csrf']}")
+    try:
+        return subtitles.handle(operation, request.json, LIBRARY_TYPES, signer, DOWNLOAD in rights,
+                                ORGANIZE in rights)
+    except SubtitleError as error:
+        return {"msg": str(error)}, error.status
+    except AssrtError:
+        return {"msg": "Assrt 请求失败，请检查服务连接、密钥或请求额度"}, 503
+    except PermissionError:
+        return {"msg": "目录不可写，请核对媒体库权限"}, 403
+    except FileExistsError:
+        return {"msg": "同名文件已变更，请重新确认"}, 409
+    except Exception as error:
+        log.warn(f"【片库字幕】{operation} 失败：{type(error).__name__}")
+        return {"msg": "未能核对视频文件或字幕服务，请稍后重试"}, 503
 
 
 @ui.get("/api/web/library/shelf")

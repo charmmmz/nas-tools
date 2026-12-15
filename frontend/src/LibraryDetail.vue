@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ArrowUpRight,
   BookmarkPlus,
   BookmarkCheck,
-  Captions,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Ellipsis,
   FolderOpen,
+  FileVideo,
+  ChevronsUpDown,
   Search,
-  ScanLine,
-  AudioLines,
   X,
   RefreshCw,
 } from '@lucide/vue'
@@ -22,7 +21,6 @@ import {
   badges,
   canIdentify,
   editionText,
-  markName,
   matches,
   pick,
   seasonList,
@@ -31,13 +29,17 @@ import {
   type Edition,
   type Choice,
 } from './library'
+import LibraryStreams from './LibraryStreams.vue'
 import FormatMark from './FormatMark.vue'
 import Poster from './Poster.vue'
+
+const LibrarySubtitles = defineAsyncComponent(() => import('./LibrarySubtitles.vue'))
 
 const props = defineProps<{
   item: ShelfItem
   filters: Filters
   mobile: boolean
+  managing: boolean
   busy: boolean
   start?: Choice
   part?: Pick<Choice, 'season' | 'episode'>
@@ -45,6 +47,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   close: []
+  subtitles: []
   more: [event: MouseEvent]
   overview: []
   find: [season: number, episode: number]
@@ -79,6 +82,15 @@ const versions = computed<Edition[]>(() =>
 )
 const index = ref(props.version)
 const active = computed(() => versions.value[index.value])
+const expanded = ref(false)
+const subtitleMode = computed(
+  () => !!props.item.item_id && ['jellyfin', 'emby'].includes(stock.value?.server || ''),
+)
+const targetKey = computed(() => [season.value, episode.value, active.value?.file_key].join(':'))
+watch(
+  () => props.managing,
+  () => (expanded.value = false),
+)
 const preview = computed(
   () =>
     active.value ||
@@ -89,25 +101,6 @@ const preview = computed(
 const guide = computed(() => badges(preview.value, true))
 const noBackdrop = ref(false)
 const art = computed(() => (noBackdrop.value ? '' : backdrop(film.value)))
-const audioOpen = ref(false),
-  subtitleOpen = ref(false)
-const audio = computed(() => active.value?.audio || [])
-const languages: Record<string, string> = {
-  en: '英语',
-  eng: '英语',
-  zh: '中文',
-  chi: '中文',
-  zho: '中文',
-  jpn: '日语',
-  ja: '日语',
-  kor: '韩语',
-  ko: '韩语',
-  fra: '法语',
-  fre: '法语',
-  yue: '粤语',
-}
-const language = computed(() => languages[active.value?.languages?.[0] || ''])
-const subsList = computed(() => active.value?.subtitles)
 const canSearch = allowed('资源搜索') && canIdentify(props.item)
 const episodeCount = computed(() => episodes.value.length || props.item.seasons[season.value])
 const meta = computed(() =>
@@ -119,23 +112,22 @@ const meta = computed(() =>
       ].filter(Boolean)
     : facts(film.value).slice(0, 2),
 )
-const carriers = computed(() => active.value?.carrier || active.value?.sound)
-const trackLabel = computed(() =>
-  audio.value.length > 1
-    ? audio.value.length + ' 条音轨'
-    : audio.value[0] || markName(carriers.value) || '暂无信息',
-)
-const subLabel = computed(() =>
-  subsList.value?.length
-    ? subsList.value.length > 2
-      ? subsList.value.length + ' 条字幕'
-      : subsList.value.map((s) => s.label).join(' · ')
-    : subsList.value
-      ? '未发现字幕'
-      : '暂无信息',
-)
+const compareSpecs = computed(() => new Set(versions.value.map((v) => editionText(v) || v.codec)).size > 1)
 const versionLabel = (v: Edition, i: number) =>
   [v.resolution, v.source].filter(Boolean).join(' ') || '版本 ' + (i + 1)
+const fileSummary = computed(() => {
+  const v = active.value
+  const source = versions.value.length === 1 ? v?.source : ''
+  const inferredSource = source && v?.inference_note === '片源'
+  return {
+    label: [inferredSource ? source + '（推断）' : source, v?.size].filter(Boolean).join(' · '),
+    note: inferredSource ? '' : v?.inference_note,
+  }
+})
+function selectVersion(i: number) {
+  index.value = i
+  expanded.value = false
+}
 function selectSeason(e: Event) {
   season.value = Number((e.target as HTMLSelectElement).value)
   episode.value = 0
@@ -176,7 +168,6 @@ watch(
 watch(
   [preview, season, episode, index],
   () => {
-    audioOpen.value = subtitleOpen.value = false
     const v = preview.value
     emit(
       'change',
@@ -196,10 +187,27 @@ watch(
 </script>
 <template>
   <section class="lib-detail" aria-label="作品详情">
-    <div class="lib-still" :class="{ blurred: !art }">
+    <button
+      v-if="managing && mobile"
+      class="cc-banner"
+      aria-label="切换版本或集数"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+    >
+      <span class="cc-mini"><Poster :src="film.image" /></span>
+      <span
+        ><strong>{{ title(film) }}</strong>
+        <small>{{
+          tv ? '第 ' + season + ' 季' + (episode ? ' · 第 ' + episode + ' 集' : '') : meta.join(' · ')
+        }}</small>
+        <small v-if="active">{{ versionLabel(active, index) }} · {{ active.size }}</small> </span
+      ><ChevronsUpDown />
+    </button>
+    <div v-else class="lib-still" :class="{ blurred: !art }">
       <img v-if="art" class="lib-scenery" :src="art" alt="" @error="noBackdrop = true" />
       <div v-else class="lib-scenery"><Poster :src="film.image" /></div>
       <button
+        v-if="!managing"
         class="lib-icon lib-exit"
         :aria-label="mobile ? '更多操作' : '收起详情'"
         @click="mobile ? emit('more', $event) : emit('close')"
@@ -227,8 +235,12 @@ watch(
         <ChevronRight />
       </button>
     </div>
-    <div class="lib-inside">
-      <div class="lib-flex lib-subhead">
+    <div
+      v-show="!managing || !mobile || expanded || !active"
+      class="lib-inside"
+      :class="{ 'lib-single': !tv && !managing && versions.length === 1 }"
+    >
+      <div v-if="tv || versions.length > 1 || !active" class="lib-flex lib-subhead">
         <template v-if="tv">
           <label
             >第 {{ season }} 季<ChevronDown /><select
@@ -250,7 +262,7 @@ watch(
           >
         </template>
         <strong v-else>版本与文件</strong>
-        <small v-if="versions.length">{{ versions.length }} 个版本</small>
+        <small v-if="versions.length > 1">{{ versions.length }} 个版本</small>
       </div>
       <div
         v-if="library.isLoading.value"
@@ -268,90 +280,82 @@ watch(
       <p v-else-if="!versions.length" class="lib-hint">
         {{ tv ? '本季暂无可核对的分集' : '暂无可核对的文件' }}
       </p>
-      <div v-if="active" class="lib-versions">
-        <button v-for="(v, i) in versions" :key="i" :aria-pressed="i === index" @click="index = i">
+      <div v-if="active && versions.length > 1" class="lib-versions">
+        <button v-for="(v, i) in versions" :key="i" :aria-pressed="i === index" @click="selectVersion(i)">
           <span class="lib-radio"></span>
           <span
             ><strong>{{ versionLabel(v, i) }}</strong
-            ><small v-if="editionText(v) || v.codec">{{ editionText(v) || v.codec }}</small></span
+            ><small v-if="compareSpecs && (editionText(v) || v.codec)">{{
+              editionText(v) || v.codec
+            }}</small></span
           >
           <small>{{ v.size }}</small>
         </button>
       </div>
-      <div v-if="active" class="lib-info" :key="episode + ':' + index" aria-live="polite">
-        <div class="lib-row">
-          <ScanLine />视频<span>{{
-            [active.codec, active.resolution === '4K' ? '2160p' : active.resolution]
-              .filter(Boolean)
-              .join(' · ') || '暂无信息'
-          }}</span>
-        </div>
-        <button
-          class="lib-row"
-          :disabled="!audio.length"
-          :aria-expanded="audioOpen"
-          @click="audioOpen = !audioOpen"
-        >
-          <AudioLines />音轨
-          <span v-if="carriers" class="lib-track"
-            ><small v-if="audio.length > 1">{{ audio.length }} 条</small
-            ><small v-else-if="language">{{ language }}</small
-            ><FormatMark :name="carriers"
-          /></span>
-          <span v-else>{{ trackLabel }}</span
-          ><ChevronDown v-if="audio.length" />
-        </button>
-        <div v-if="audioOpen" class="lib-track-list">
-          <span v-for="(track, i) in audio" :key="i">{{ track }}</span>
-        </div>
-        <button
-          class="lib-row"
-          :disabled="!subsList?.length"
-          :aria-expanded="subtitleOpen"
-          @click="subtitleOpen = !subtitleOpen"
-        >
-          <Captions />字幕<span>{{ subLabel }}</span
-          ><ChevronDown v-if="subsList?.length" />
-        </button>
-        <div v-if="subtitleOpen" class="lib-track-list">
-          <span v-for="(sub, i) in subsList" :key="i"
-            >{{ sub.label }} · {{ sub.external ? '外挂' : '内嵌' }}</span
-          >
-        </div>
+      <div v-if="managing && active" class="cc-file lib-flex">
+        <FileVideo />{{ active.file || '未提供文件名' }}
       </div>
-      <button v-if="active" class="lib-action" :aria-expanded="files" @click="files = !files">
-        <FolderOpen />{{ files ? '收起文件' : '查看文件' }}<small>{{ active.size }}</small
-        ><ChevronUp v-if="files" /><ChevronDown v-else />
-      </button>
-      <div v-if="files && active" class="lib-path">
-        <strong>{{ active.file || '未提供本地文件名' }}</strong>
-        <small v-if="allowed('媒体整理') && active.folder">{{ active.folder }}</small>
-        <a
-          v-if="playLink({ ...film, media_server_url: active.url })"
-          :href="active.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          >在 {{ serverName(film) }} 中打开条目<ArrowUpRight
-        /></a>
-      </div>
-      <button
-        v-if="canFollow && (currentSub || canSearch)"
-        class="lib-action"
-        @click="emit('subscribe', tv ? season : 0)"
-      >
-        <BookmarkCheck v-if="currentSub" /><BookmarkPlus v-else />{{
-          currentSub ? '订阅条件' : tv ? '订阅本季' : '订阅'
-        }}<small>{{ currentSub ? '已订阅' : subs.error.value ? '待核对' : '' }}</small
-        ><ChevronRight />
-      </button>
-      <button
-        v-if="canSearch"
-        :disabled="busy"
-        class="lib-primary lib-find"
-        @click="emit('find', tv ? season : 0, tv ? episode : 0)"
-      >
-        <Search />{{ busy ? '正在搜索…' : tv && episode ? '查找本集' : '找资源' }}
-      </button>
+      <template v-if="!managing">
+        <button
+          v-if="active"
+          class="lib-action lib-file-toggle"
+          :aria-expanded="files"
+          @click="files = !files"
+        >
+          <FolderOpen />{{ versions.length === 1 ? '版本与文件' : '查看文件'
+          }}<small>{{ fileSummary.label }}</small
+          ><ChevronUp v-if="files" /><ChevronDown v-else />
+        </button>
+        <div v-if="files && active" class="lib-path">
+          <strong>{{ active.file || '未提供本地文件名' }}</strong>
+          <small v-if="active.video_detail">{{ active.video_detail }}</small>
+          <small v-if="allowed('媒体整理') && active.folder">{{ active.folder }}</small>
+          <a
+            v-if="playLink({ ...film, media_server_url: active.url })"
+            :href="active.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            >在 {{ serverName(film) }} 中打开条目<ArrowUpRight
+          /></a>
+        </div>
+        <LibraryStreams
+          v-if="active"
+          :key="targetKey + ':' + index"
+          :version="active"
+          :inference-note="fileSummary.note"
+          :can-manage="!!(subtitleMode && active.file_key)"
+          @subtitles="emit('subtitles')"
+        />
+        <button
+          v-if="canFollow && (currentSub || canSearch)"
+          class="lib-action"
+          @click="emit('subscribe', tv ? season : 0)"
+        >
+          <BookmarkCheck v-if="currentSub" /><BookmarkPlus v-else />{{
+            currentSub ? '订阅条件' : tv ? '订阅本季' : '订阅'
+          }}<small>{{ currentSub ? '已订阅' : subs.error.value ? '待核对' : '' }}</small
+          ><ChevronRight />
+        </button>
+        <button
+          v-if="canSearch"
+          :disabled="busy"
+          class="lib-primary lib-find"
+          @click="emit('find', tv ? season : 0, tv ? episode : 0)"
+        >
+          <Search />{{ busy ? '正在搜索…' : tv && episode ? '查找本集' : '找资源' }}
+        </button>
+      </template>
     </div>
   </section>
+  <LibrarySubtitles
+    v-if="managing && active?.file_key && subtitleMode"
+    :key="targetKey"
+    :film="item"
+    :version="active"
+    :season="tv ? season : 0"
+    :episode="tv ? episode : 0"
+  />
+  <p v-else-if="managing" class="lib-hint" role="status">
+    {{ library.isLoading.value ? '正在核对版本…' : '请先选择能核对文件的 Jellyfin 或 Emby 版本' }}
+  </p>
 </template>

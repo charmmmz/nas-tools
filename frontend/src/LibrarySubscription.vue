@@ -53,7 +53,10 @@ async function save(rules: Rules) {
 <template>
   <div class="follow-page">
     <div class="follow-body lib-editor">
-      <strong>{{ work.title }}{{ season ? ' · 第 ' + season + ' 季' : '' }}</strong>
+      <h3 class="lib-work-title">
+        {{ work.title }}
+        <span>{{ [work.year, season && '第 ' + season + ' 季'].filter(Boolean).join(' · ') }}</span>
+      </h3>
       <p v-if="isLoading">正在核对订阅…</p>
       <button v-else-if="isError" class="f-soft" @click="refetch()">读取订阅失败，重试</button>
       <p v-else-if="!existing && !allowed('资源搜索')">没有可编辑的订阅</p>

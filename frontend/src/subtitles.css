@@ -1,0 +1,419 @@
+.cc-breadcrumb {
+  gap: 12px;
+  margin-bottom: 22px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.cc-breadcrumb span {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-breadcrumb button,
+.cc-breadcrumb svg,
+.cc-panel svg,
+.cc-file svg {
+  flex: none;
+}
+.cc-breadcrumb button {
+  min-height: 36px;
+}
+.lib .cc-breadcrumb > svg {
+  width: 13px;
+}
+.cc-board {
+  display: grid;
+  grid-template-columns: minmax(280px, 37%) minmax(0, 1fr);
+  gap: 5%;
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  align-items: start;
+}
+.cc-board > .lib-detail {
+  background: var(--panel);
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--line);
+  min-width: 0;
+  overflow: hidden;
+}
+.cc-board .lib-still {
+  height: clamp(245px, 25vw, 310px);
+}
+.cc-file {
+  border-top: 1px solid var(--line);
+  padding: 15px 0 5px;
+  font-size: 12.5px;
+  color: var(--quiet);
+  align-items: flex-start;
+}
+.cc-panel {
+  min-width: 0;
+  animation: lib-rise var(--lib-motion) var(--ease);
+}
+.cc-heading {
+  min-height: 45px;
+}
+.cc-heading h1 {
+  font-size: clamp(28px, 3.1vw, 36px);
+  letter-spacing: -0.045em;
+  flex: 1;
+  outline: none;
+}
+.cc-heading em {
+  color: var(--quiet);
+  font: italic 18px var(--latin);
+}
+.cc-heading .lib-icon {
+  margin-left: -8px;
+}
+.cc-panel .lib-primary,
+.cc-panel .cc-cancel {
+  min-height: 42px;
+  padding: 10px 17px;
+  font-weight: 600;
+}
+.cc-tabs,
+.cc-filters {
+  gap: 20px;
+  margin-top: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.cc-tabs button {
+  position: relative;
+  font-size: 14px;
+  color: var(--quiet);
+  gap: 5px;
+  min-height: 54px;
+}
+.cc-tabs button[aria-pressed='true'] {
+  font-weight: 620;
+  color: var(--ink);
+}
+.cc-tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--red);
+}
+.cc-tabs button[aria-pressed='true'] small,
+.cc-panel .cc-out {
+  color: var(--signal);
+}
+.cc-panel .cc-input {
+  margin: 16px 0 6px;
+  width: 100%;
+  max-width: none;
+  min-height: 40px;
+}
+.cc-panel .cc-row {
+  width: 100%;
+  min-height: 63px;
+  justify-content: flex-start;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  padding: 9px 0;
+  gap: 16px;
+}
+.cc-name {
+  min-width: 0;
+  flex: 1;
+}
+.cc-name strong {
+  font-weight: 590;
+}
+.cc-row .cc-name > small {
+  display: inline;
+  margin-left: 10px;
+}
+.cc-row > svg,
+.cc-row .cc-format {
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 450;
+}
+.cc-type,
+.cc-match,
+.cc-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--quiet);
+  font-weight: 450;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+.cc-busy {
+  margin-top: 26px;
+  gap: 10px;
+  font-size: 14px;
+}
+.cc-type svg.lucide,
+.cc-match svg.lucide,
+.cc-row > svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.cc-type {
+  min-width: 54px;
+}
+.cc-pages {
+  margin-top: 16px;
+  gap: 7px;
+}
+.cc-pages small:first-child {
+  margin-right: auto;
+}
+.cc-panel button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cc-toast,
+.cc-warn {
+  margin-top: 16px;
+  color: var(--signal);
+  font-size: 13px;
+}
+.cc-warn button {
+  margin-left: 8px;
+}
+.cc-toast,
+.cc-match {
+  color: #337956;
+}
+:root[data-theme='dark'] :is(.cc-toast, .cc-match) {
+  color: #95d3ab;
+}
+.cc-toast .lib-icon {
+  margin-left: auto;
+}
+.cc-toast span {
+  min-width: 0;
+}
+.cc-panel .lib-hint {
+  padding: 0;
+  margin-top: 15px;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.cc-panel .lib-hint.cc-warn {
+  color: var(--signal);
+}
+.cc-empty {
+  text-align: center;
+  color: var(--quiet);
+  padding: 40px 0;
+}
+.cc-empty button {
+  display: flex;
+  margin: 10px auto;
+  color: var(--ink);
+}
+.cc-lines {
+  margin: 17px 0 0;
+  border-top: 1px solid var(--line);
+}
+.cc-lines > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 16px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cc-lines dt {
+  color: var(--quiet);
+  font-size: 13px;
+}
+.cc-lines dd {
+  margin: 0;
+  font-weight: 510;
+}
+.cc-lines small {
+  margin-top: 4px;
+}
+.cc-confirm {
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+.cc-cancel {
+  background: var(--wash);
+}
+.cc-panel .cc-danger {
+  background: var(--signal);
+  color: var(--paper);
+}
+.cc-filters {
+  gap: 10px;
+  padding: 10px 0 15px;
+}
+.cc-filters small {
+  margin-left: auto;
+  flex: none;
+}
+.cc-panel select {
+  max-width: 40%;
+  border: 0;
+  border-radius: 9px;
+  background: var(--wash);
+  color: var(--ink);
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  min-height: 37px;
+}
+.cc-lines select {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 9px;
+}
+.cc-panel .cc-candidate {
+  min-height: 86px;
+  padding: 13px 0;
+  gap: 12px;
+}
+.cc-candidate .lib-flex {
+  flex-wrap: wrap;
+  gap: 5px 11px;
+  font-size: 15px;
+}
+.cc-candidate .cc-name > small {
+  display: block;
+  margin: 5px 0 0;
+  font-size: 12.5px;
+}
+.cc-get {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+  background: var(--wash);
+  flex: none;
+}
+.cc-ack {
+  min-height: 42px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cc-ack input {
+  accent-color: var(--signal);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+@media (hover: hover) {
+  .cc-panel .cc-row:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  .cc-row:hover .cc-get {
+    color: var(--paper);
+    background: var(--ink);
+  }
+  .cc-back:hover {
+    color: var(--ink);
+  }
+}
+@media (max-width: 800px) {
+  /* File confirmation takes the full phone screen, including the bottom action area. */
+  #app:has(.cc-board) .mast nav,
+  body:has(.cc-board)::after {
+    display: none;
+  }
+  #app:has(.cc-board) footer.frame {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  .cc-board {
+    display: block;
+  }
+  .cc-board > .lib-detail {
+    box-shadow: none;
+    background: var(--wash);
+    border-radius: 12px;
+    margin-bottom: 20px;
+  }
+  .cc-board .lib-inside {
+    padding: 4px 12px 12px;
+  }
+  .cc-board .lib-versions button:not([aria-pressed='true']) {
+    background: var(--panel);
+  }
+  .cc-breadcrumb {
+    margin-bottom: 10px;
+    gap: 7px;
+  }
+  .lib .cc-back {
+    min-height: 42px;
+  }
+  .cc-banner {
+    width: 100%;
+    gap: 12px;
+    padding: 11px 13px 11px 11px;
+  }
+  .cc-banner strong {
+    font: 700 20px/1.35 var(--serif);
+  }
+  .cc-banner span:nth-child(2) {
+    flex: 1;
+    min-width: 0;
+  }
+  .cc-banner small {
+    margin-top: 3px;
+  }
+  .cc-banner svg {
+    flex: none;
+  }
+  .cc-mini,
+  .cc-mini img {
+    display: block;
+    flex: none;
+    width: 48px;
+    height: 72px;
+    object-fit: cover;
+    overflow: hidden;
+    border-radius: 5px;
+  }
+  .cc-panel .cc-row {
+    gap: 9px;
+    min-height: 61px;
+  }
+  .cc-panel .cc-candidate {
+    min-height: 84px;
+  }
+  .cc-row .cc-name > small {
+    display: block;
+    margin: 2px 0 0;
+  }
+  .cc-panel .cc-input {
+    min-height: 43px;
+  }
+  .cc-panel .cc-input input {
+    font-size: 16px;
+  }
+  .cc-panel .lib-primary {
+    padding: 10px 13px;
+  }
+  .cc-heading {
+    gap: 6px;
+  }
+  .cc-tabs {
+    gap: 16px;
+  }
+  .cc-lines > div {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 9px;
+    padding: 12px 0;
+    font-size: 13px;
+  }
+  .cc-filters {
+    gap: 8px;
+  }
+  .cc-panel select,
+  .cc-panel .lib-icon,
+  .cc-ack {
+    min-height: 44px;
+  }
+}

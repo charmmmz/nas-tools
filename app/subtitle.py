@@ -15,6 +15,36 @@ from app.utils.types import MediaType
 from config import Config, RMT_SUBEXT
 
 
+def subtitle_language_tag(sub_file, language=None):
+    file_name = os.path.basename(sub_file or "").lower()
+    file_stem = os.path.splitext(file_name)[0]
+    if any(keyword in file_name for keyword in ["langchs", "zh-cn", "zh_cn", "chs", "简", "简中", "简体"]):
+        return ".zh-CN"
+    if any(keyword in file_name for keyword in ["langcht", "zh-tw", "zh_tw", "cht", "繁", "繁中", "繁体", "台湾", "台灣", "香港"]):
+        return ".zh-TW"
+    if file_stem in ["台", "港"] \
+            or re.search(r"(^|[._\-\[\]() ])(tw|hk|tc)([._\-\[\]() ]|$)", file_name):
+        return ".zh-TW"
+    if re.search(r"(^|[._\-\[\]() ])(eng|en|english)([._\-\[\]() ]|$)", file_name) \
+            or any(keyword in file_name for keyword in ["英文", "英语"]):
+        return ".eng"
+    if any(keyword in file_name for keyword in ["中文", "中字", "chinese", "zh", "中"]):
+        return ".zh-CN"
+    flags = {
+        str(flag).lower()
+        for flag in (language or {}).get("flags", [])
+        if flag
+    }
+    description = str((language or {}).get("desc") or "").lower()
+    if "langchs" in flags or any(keyword in description for keyword in ["简", "简中", "简体"]):
+        return ".zh-CN"
+    if "langcht" in flags or any(keyword in description for keyword in ["繁", "繁中", "繁体"]):
+        return ".zh-TW"
+    if "langeng" in flags or any(keyword in description for keyword in ["英", "英文", "英语"]):
+        return ".eng"
+    return ""
+
+
 @singleton
 class Subtitle:
     opensubtitles = None
@@ -423,40 +453,10 @@ class Subtitle:
 
     @classmethod
     def __assrt_subtitle_tags(cls, sub_file, language=None):
-        lang_tag = cls.__subtitle_language_tag(sub_file, language=language)
+        lang_tag = subtitle_language_tag(sub_file, language=language)
         if lang_tag:
             return ["%s.assrt" % lang_tag] + ["%s.assrt.%s" % (lang_tag, index) for index in range(1, 6)]
         return [".assrt"] + [".assrt.%s" % index for index in range(1, 6)]
-
-    @classmethod
-    def __subtitle_language_tag(cls, sub_file, language=None):
-        file_name = os.path.basename(sub_file or "").lower()
-        file_stem = os.path.splitext(file_name)[0]
-        if any(keyword in file_name for keyword in ["langchs", "zh-cn", "zh_cn", "chs", "简", "简中", "简体"]):
-            return ".zh-CN"
-        if any(keyword in file_name for keyword in ["langcht", "zh-tw", "zh_tw", "cht", "繁", "繁中", "繁体", "台湾", "台灣", "香港"]):
-            return ".zh-TW"
-        if file_stem in ["台", "港"] \
-                or re.search(r"(^|[._\-\[\]() ])(tw|hk|tc)([._\-\[\]() ]|$)", file_name):
-            return ".zh-TW"
-        if re.search(r"(^|[._\-\[\]() ])(eng|en|english)([._\-\[\]() ]|$)", file_name) \
-                or any(keyword in file_name for keyword in ["英文", "英语"]):
-            return ".eng"
-        if any(keyword in file_name for keyword in ["中文", "中字", "chinese", "zh", "中"]):
-            return ".zh-CN"
-        flags = {
-            str(flag).lower()
-            for flag in (language or {}).get("flags", [])
-            if flag
-        }
-        description = str((language or {}).get("desc") or "").lower()
-        if "langchs" in flags or any(keyword in description for keyword in ["简", "简中", "简体"]):
-            return ".zh-CN"
-        if "langcht" in flags or any(keyword in description for keyword in ["繁", "繁中", "繁体"]):
-            return ".zh-TW"
-        if "langeng" in flags or any(keyword in description for keyword in ["英", "英文", "英语"]):
-            return ".eng"
-        return ""
 
     @staticmethod
     def __is_transfer_success(ret):

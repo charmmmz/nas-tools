@@ -6,6 +6,7 @@ import {
   Grid2X2,
   List,
   ChevronDown,
+  ChevronRight,
   ArrowLeft,
   ArrowRight,
   Search,
@@ -15,6 +16,7 @@ import {
   ArrowDownWideNarrow,
   ListFilter,
   BookmarkPlus,
+  Captions,
   FolderOpen,
   PanelsTopLeft,
   X,
@@ -29,6 +31,7 @@ import {
   effects,
   fileChoices,
   formats,
+  formatGroups,
   filterCount,
   emptyFilters,
   pick,
@@ -48,7 +51,9 @@ import LibraryDialog from './LibraryDialog.vue'
 import LibrarySubscription from './LibrarySubscription.vue'
 import FormatMark from './FormatMark.vue'
 import Notice from './Notice.vue'
+import { lookup, searchNotice, type LibraryHits } from './filmLookup'
 import './library.css'
+import './subtitles.css'
 
 const emit = defineEmits<{ details: [film: Film]; select: [film: Film | undefined] }>()
 const client = useQueryClient(),
@@ -94,20 +99,75 @@ const { data, error, isLoading, refetch } = useQuery({
   refetchOnWindowFocus: true,
 })
 const items = computed(() => data.value?.items || [])
-const matching = computed(() => subset(items.value, ui.query, ui.filters))
-const results = computed(() => order(matching.value, ui.kind, ui.sort))
+const term = computed(() => ui.query.trim())
+const settled = ref('')
+const searching = computed(() => !!term.value)
+const searchSort = ref(3)
+const activeSort = computed(() => (searching.value ? searchSort.value : ui.sort))
+const sortOptions = computed(() => (searching.value ? [...sorts, '相关性'] : sorts))
+watch(
+  () => route.query.q,
+  (q) => {
+    if (typeof q === 'string') {
+      router.replace({ path: '/library', query: { ...route.query, q: undefined } })
+      ui.query = q
+      ui.kind = 'all'
+      ui.filters = emptyFilters()
+      ui.page = 1
+      searchSort.value = 3
+    }
+  },
+  { immediate: true },
+)
+watch(
+  term,
+  (q, old, cleanup) => {
+    if (!old) searchSort.value = 3
+    settled.value = ''
+    if (!q) return
+    const wait = window.setTimeout(() => (settled.value = q), 200)
+    cleanup(() => clearTimeout(wait))
+  },
+  { immediate: true },
+)
+const hits = useQuery({
+  queryKey: ['library', 'matches', settled] as const,
+  enabled: computed(() => !!settled.value),
+  queryFn: ({ signal, queryKey: [, , q] }) =>
+    lookup<Omit<LibraryHits, 'items'> & { keys: string[] }>('library', { q, view: 'keys' }, signal),
+  staleTime: 0,
+  gcTime: 30000,
+})
+const pendingSearch = computed(() => searching.value && (!settled.value || hits.isLoading.value))
+const notice = computed(() => (searching.value ? searchNotice(hits.data.value) : ''))
+const candidates = computed(() => {
+  if (!searching.value) return items.value
+  const keys = hits.data.value?.keys || []
+  if (activeSort.value !== 3) {
+    const included = new Set(keys)
+    return items.value.filter((item) => included.has(item.key))
+  }
+  const byKey = new Map(items.value.map((item) => [item.key, item]))
+  return keys.flatMap((key) => byKey.get(key) || [])
+})
+const matching = computed(() => subset(candidates.value, '', ui.filters))
+const results = computed(() => order(matching.value, ui.kind, activeSort.value))
 const count = (kind: Kind) =>
   kind === 'all' ? matching.value.length : matching.value.filter((f) => f.type === kind).length
 const pageSize = 30
 const pages = computed(() => Math.max(1, Math.ceil(results.value.length / pageSize)))
 const visible = computed(() => results.value.slice((ui.page - 1) * pageSize, ui.page * pageSize))
 const phoneDetail = computed(() => mobile.value && typeof route.query.item === 'string')
-const selected = computed(() =>
-  phoneDetail.value
+const editing = computed(() => items.value.find((f) => f.key === route.query.subtitles))
+const selected = computed(() => {
+  if (editing.value) return editing.value
+  return phoneDetail.value
     ? items.value.find((f) => f.key === route.query.item)
-    : visible.value.find((f) => f.key === ui.key) || visible.value[0],
+    : visible.value.find((f) => f.key === ui.key) || visible.value[0]
+})
+const showing = computed(
+  () => !!editing.value || (!!selected.value && (mobile.value ? phoneDetail.value : ui.show)),
 )
-const showing = computed(() => !!selected.value && (mobile.value ? phoneDetail.value : ui.show))
 const one = computed(() => mobile.value && showing.value)
 const live = ref<Choice>()
 const choice = (item: ShelfItem) =>
@@ -134,10 +194,10 @@ watch([selected, showing], () => emit('select', showing.value ? selected.value :
   immediate: true,
 })
 watch(pages, (n) => {
-  if (ui.page > n) ui.page = n
+  if (!pendingSearch.value && ui.page > n) ui.page = n
 })
 watch(
-  () => [ui.query, ui.kind, ui.sort, ui.filters],
+  () => [ui.query, ui.kind, activeSort.value, ui.filters],
   () => {
     ui.page = 1
     resetPick()
@@ -159,7 +219,7 @@ const subSeason = ref(0)
 const draft = ref<Filters>(emptyFilters())
 const draftTotal = computed(
   () =>
-    subset(items.value, ui.query, draft.value).filter((f) => ui.kind === 'all' || ui.kind === f.type).length,
+    subset(candidates.value, '', draft.value).filter((f) => ui.kind === 'all' || ui.kind === f.type).length,
 )
 const filtersActive = computed(() => filterCount(ui.filters))
 function filters() {
@@ -192,12 +252,32 @@ function open(f: ShelfItem, files = false) {
   popup.value = undefined
   if (mobile.value && !phoneDetail.value) {
     ui.offset = window.scrollY
-    router.push({ path: '/library', query: { item: f.key }, state: { fromShelf: true } })
+    router.push({ path: '/library', query: { ...route.query, item: f.key }, state: { fromShelf: true } })
   } else if (files) {
     nextTick(() => rail.value?.querySelector<HTMLElement>('.lib-path')?.scrollIntoView({ block: 'nearest' }))
   }
 }
+function subtitles(f: ShelfItem) {
+  popup.value = undefined
+  ui.key = f.key
+  ui.show = true
+  router.push({ path: '/library', query: { ...route.query, subtitles: f.key }, state: { fromLibrary: true } })
+}
+function leaveSubtitles() {
+  if (history.state?.fromLibrary) router.back()
+  else router.replace({ path: '/library', query: { ...route.query, subtitles: undefined } })
+}
+watch(editing, async (next, previous) => {
+  await nextTick()
+  if (next) area.value?.querySelector<HTMLElement>('.cc-back')?.focus({ preventScroll: true })
+  else if (previous) {
+    const button = area.value?.querySelector<HTMLElement>('[data-subtitles]')
+    if (button) button.focus({ preventScroll: true })
+    else returnToItem()
+  }
+})
 function close() {
+  if (editing.value) return leaveSubtitles()
   if (mobile.value) {
     if (history.state?.fromShelf) router.back()
     else router.replace('/library')
@@ -216,7 +296,7 @@ watch(one, (now, was) => {
     })
 })
 function resize() {
-  if (!media.matches && phoneDetail.value) {
+  if (!media.matches && phoneDetail.value && !editing.value) {
     ui.key = selected.value?.key || ''
     ui.show = true
     router.replace('/library')
@@ -229,6 +309,14 @@ function focusSearch() {
 }
 function keys(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || popup.value || document.querySelector('dialog[open]')) return
+  if (editing.value) {
+    if (e.key === 'Escape' && !(e.target instanceof HTMLSelectElement)) {
+      const back = area.value?.querySelector<HTMLButtonElement>('[data-cc-back]')
+      if (back) back.click()
+      else leaveSubtitles()
+    }
+    return
+  }
   if (e.key === 'Escape') {
     if (e.target === field.value) {
       if (ui.query) ui.query = ''
@@ -277,7 +365,8 @@ function clearAll() {
   ui.query = ''
 }
 function sortBy(i: number) {
-  ui.sort = i
+  if (searching.value) searchSort.value = i
+  else ui.sort = i
   popup.value = undefined
 }
 function checkSync() {
@@ -383,7 +472,7 @@ const options = [
     :class="{ 'lib-reduce': !display.motion, 'lib-single': one }"
     :data-density="display.density"
   >
-    <Teleport to="#library-tools">
+    <Teleport v-if="!editing" to="#library-tools">
       <button
         class="small lib-tool"
         title="影音规格图例"
@@ -396,7 +485,13 @@ const options = [
         <SlidersHorizontal />
       </button>
     </Teleport>
-    <button v-if="one" class="lib-return" @click="close"><ArrowLeft />片库</button>
+    <div v-if="editing" class="cc-breadcrumb lib-flex">
+      <button class="cc-back" @click="leaveSubtitles"><ArrowLeft />片库</button>
+      <ChevronRight />
+      <span>{{ title(editing) }}</span>
+      <ChevronRight />字幕
+    </div>
+    <button v-else-if="one" class="lib-return" @click="close"><ArrowLeft />片库</button>
     <template v-else>
       <div class="lib-head lib-flex">
         <h1>片库</h1>
@@ -412,6 +507,8 @@ const options = [
           </button>
         </div>
         <div class="lib-flex lib-sync">
+          <RouterLink v-if="allowed('媒体整理')" class="lib-icon" title="文件与整理" aria-label="文件与整理" to="/files"><FolderOpen/></RouterLink>
+          <RouterLink v-if="allowed('资源搜索')" class="lib-icon" title="版本升级" aria-label="版本升级" to="/upgrade"><Layers/></RouterLink>
           <small
             >{{ data?.server
             }}<template v-if="data">
@@ -440,7 +537,9 @@ const options = [
           <ListFilter /><span v-if="!mobile">筛选</span><b v-if="filtersActive">{{ filtersActive }}</b>
         </button>
         <button aria-label="排序" class="lib-filter" @click="popup = '排序'">
-          <ArrowDownWideNarrow /><template v-if="!mobile">{{ sorts[ui.sort] }}<ChevronDown /></template>
+          <ArrowDownWideNarrow /><template v-if="!mobile"
+            >{{ sortOptions[activeSort] }}<ChevronDown
+          /></template>
         </button>
         <div class="lib-toggle lib-flex" role="group" aria-label="浏览方式">
           <button aria-label="海报墙" :aria-pressed="!display.list" @click="switchView(false)">
@@ -453,12 +552,14 @@ const options = [
         <RefreshCw />{{ syncing ? '正在同步片库…' : '部分影音规格待补全，点此同步' }}
       </button>
     </template>
-    <div class="lib-body" :class="{ 'lib-split': showing && !mobile }">
-      <div v-if="!one" class="lib-browser">
-        <div v-if="isLoading" class="lib-wall" role="status" aria-label="正在加载片库">
+    <div class="lib-body" :class="{ 'lib-split': showing && !mobile && !editing }">
+      <div v-if="!one && !editing" class="lib-browser">
+        <p v-if="notice" class="lib-hint" role="status">{{ notice }}</p>
+        <div v-if="isLoading || pendingSearch" class="lib-wall" role="status" aria-label="正在加载片库">
           <div class="lib-skeleton lib-skeleton-poster" v-for="i in 6" :key="i"></div>
         </div>
         <Notice v-else-if="error" :error="error" @retry="refetch()" />
+        <Notice v-else-if="searching && hits.error.value" :error="hits.error.value" @retry="hits.refetch()" />
         <div v-else-if="!visible.length" class="lib-empty">
           <p>{{ items.length ? '没有符合条件的作品' : '暂无同步条目' }}</p>
           <button v-if="items.length" @click="clearAll">清除筛选</button>
@@ -490,18 +591,20 @@ const options = [
           </div>
         </template>
       </div>
-      <aside v-if="showing && selected" ref="rail" class="lib-railbox">
+      <aside v-if="showing && selected" ref="rail" :class="editing ? 'cc-board' : 'lib-railbox'">
         <LibraryDetail
           :key="selected.key + ':' + epoch"
           :item="selected"
           :filters="ui.filters"
           :mobile="mobile"
+          :managing="!!editing"
           :busy="busy"
           v-model:files="ui.files"
           :version="ui.version"
           :start="live"
           :part="ui.part"
           @close="close"
+          @subtitles="subtitles(selected!)"
           @overview="emit('details', selected)"
           @more="(e) => quick(selected!, e.currentTarget as HTMLElement, e.clientX, e.clientY)"
           @subscribe="(n) => subscribe(selected!, n)"
@@ -518,12 +621,20 @@ const options = [
       :title="panelTitle"
       :motion="display.motion"
       :anchor="popup === '快捷操作' ? anchor : undefined"
-      :class="{ 'lib-guide': popup === '影音规格图例' }"
+      :class="{ 'lib-guide': popup === '影音规格图例', 'lib-conditions': popup === '订阅条件' }"
       @close="popup = undefined"
     >
       <template v-if="popup === '快捷操作' && target">
+        <button v-if="allowed('资源搜索')&&canIdentify(target)" class="lib-action" @click="router.push({path:'/upgrade',query:{key:target.key,season:choice(target)?.season||undefined,episode:choice(target)?.episode||undefined}})"><Layers/>版本升级</button>
         <button class="lib-action" @click="open(target)"><PanelsTopLeft />查看详情</button>
         <button class="lib-action" @click="open(target, true)"><FolderOpen />查看文件</button>
+        <button
+          v-if="target.item_id && ['jellyfin', 'emby'].includes(target.media_server || '')"
+          class="lib-action"
+          @click="subtitles(target)"
+        >
+          <Captions />字幕管理
+        </button>
         <button
           class="lib-action"
           v-if="allowed('资源搜索') && canIdentify(target)"
@@ -566,12 +677,12 @@ const options = [
       <template v-if="popup === '排序'">
         <button
           class="lib-action"
-          v-for="(name, i) in sorts"
+          v-for="(name, i) in sortOptions"
           :key="i"
-          :aria-pressed="ui.sort === i"
+          :aria-pressed="activeSort === i"
           @click="sortBy(i)"
         >
-          {{ name }}<small></small><Check v-if="ui.sort === i" />
+          {{ name }}<small></small><Check v-if="activeSort === i" />
         </button>
       </template>
       <template v-if="popup === '筛选'">
@@ -599,6 +710,7 @@ const options = [
         </div>
         <small>文件</small>
         <div class="lib-options">
+          <button :aria-pressed="draft.lossless" @click="draft.lossless = !draft.lossless">无损环绕声</button>
           <button :aria-pressed="draft.copies" @click="draft.copies = !draft.copies">多版本</button>
           <button
             v-for="(name, k) in fileChoices"
@@ -609,6 +721,7 @@ const options = [
             {{ name }}
           </button>
         </div>
+        <p v-if="draft.lossless" class="lib-hint">同一音轨须为无损编码且至少 6 声道，可为非默认音轨。</p>
         <p v-if="draft.subtitles" class="lib-hint">字幕信息不明确的版本不参与筛选。</p>
         <div class="lib-done lib-flex">
           <button @click="draft = emptyFilters()">清空</button
@@ -635,15 +748,10 @@ const options = [
         </template>
       </template>
       <template v-if="popup === '影音规格图例'">
-        <div class="lib-key">
-          <small>画面</small><small>声音</small>
-          <div
-            v-for="([name, desc], k) in formats"
-            :key="k"
-            :title="name"
-            :class="{ marked: activeMarks.has(k) }"
-          >
-            <FormatMark :name="k" /><small>{{ desc }}</small>
+        <div v-for="(marks, category) in formatGroups" :key="category" class="lib-key">
+          <small>{{ category }}</small>
+          <div v-for="k in marks" :key="k" :class="{ marked: activeMarks.has(k) }">
+            <FormatMark :name="k" /><small>{{ formats[k][1] }}</small>
           </div>
         </div>
         <small v-if="activeMarks.size && selected" class="lib-key-title"

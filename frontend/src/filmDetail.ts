@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { allowed, request, type Download, type Film } from './api'
 import { useDownloadFeed } from './downloadFeed'
 import type { FilmSubscription, Specs } from './filmStatus'
+import type { Caption } from './subtitles'
 
 // The search list and the phone sheet can be mounted at the same time.
 const filmFeed: InjectionKey<{ feed: ReturnType<typeof useDownloadFeed>; viewers: Ref<number> }> =
@@ -79,7 +80,7 @@ export type Version = Specs & {
   folder: string
   range: string
   audio: string[]
-  subtitles: { label: string; external: boolean }[] | null
+  subtitles: Caption[] | null
   url: string
 }
 export type Holdings = {
