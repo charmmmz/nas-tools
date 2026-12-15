@@ -3,9 +3,11 @@ import { computed, ref } from 'vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { ChevronDown, ArrowUpRight, Play, Pause } from '@lucide/vue'
 import { allowed, request, type Download } from './api'
-import { status, day, time, type Inbox } from './activity'
+import { status, day, time, task, type Inbox } from './activity'
 import { taskLabel } from './filmStatus'
 import DownloadRing from './DownloadRing.vue'
+import ActivityTimeline from './ActivityTimeline.vue'
+import DeliveryInfo from './DeliveryInfo.vue'
 const props = defineProps<{
   filmKey: string
   tasks: Download[]
@@ -79,15 +81,11 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
         ><ChevronDown />
       </button>
       <template v-if="selected === record.id">
-        <dl class="fd-data">
-          <template v-for="(event, n) in record.events" :key="n">
-            <dt>{{ day(event.time) }} {{ time(event.time) }}</dt>
-            <dd>{{ status[event.kind][0] }} {{ event.detail }}</dd>
-          </template>
-          <template v-if="record.files?.length"
-            ><dt>文件</dt>
-            <dd class="fd-path">{{ record.files.join(' · ') }}</dd></template
-          >
+        <DeliveryInfo v-if="record.plan" :plan="record.plan" />
+        <ActivityTimeline :events="record.events" :live="record.live ? task(record) : undefined" />
+        <dl v-if="record.files?.length" class="fd-data">
+          <dt>文件</dt>
+          <dd class="fd-path">{{ record.files.join(' · ') }}</dd>
         </dl>
         <RouterLink
           class="fd-link"

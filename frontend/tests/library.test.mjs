@@ -44,13 +44,21 @@ test('combined filters must match a single file and episode, never count episode
   assert.deepEqual(seasonList(tv), [1, 2])
   assert.equal(pick(tv, { ...filters, effect: 'hdr' }).season, 2)
 })
-test('format marks come from one selected source, including separate Atmos carrier', () => {
-  assert.deepEqual(badges(movie.choices[0]), ['vision', 'atmos'])
+test('shelf and detail show one Atmos badge with the selected carrier when known', () => {
+  assert.deepEqual(badges(movie.choices[0]), ['vision', 'thdatmos'])
+  assert.deepEqual(badges(movie.choices[0], true), ['uhd', 'vision', 'thdatmos'])
+  assert.deepEqual(guideMarks(movie.choices[0]), new Set(['uhd', 'vision', 'atmos', 'thd', 'thdatmos']))
+  assert.deepEqual(badges({ sound: 'atmos', carrier: 'ddp' }), ['ddpatmos'])
+  assert.deepEqual(badges({ sound: 'atmos' }), ['atmos'])
+  assert.deepEqual(badges({ sound: 'thd', carrier: 'thd' }), ['thd'])
+  assert.deepEqual(badges({ sound: 'dtsx', carrier: 'ma' }), ['dtsx'])
   assert.deepEqual(badges(movie.choices[1], true), ['ma'])
   assert.deepEqual(badges(tv.choices[0], true), ['uhd', 'plus', 'dtsx'])
   assert.deepEqual(badges(tv.choices[1]), ['hdr', 'ddp'])
-  assert.deepEqual([...guideMarks(movie.choices[0])], ['uhd', 'vision', 'atmos', 'thd', 'thdatmos'])
   assert.deepEqual(badges(undefined), [])
+})
+
+test('format groups cover all available badges and use self-contained SVGs', () => {
   assert.equal(Object.keys(formats).length, 13)
   assert.deepEqual(Object.values(formatGroups).flat().sort(), Object.keys(formats).sort())
   for (const id of Object.keys(formats)) {
@@ -93,6 +101,40 @@ test('tracks with matching specs share a row, but keep their names and separate 
   assert.deepEqual(groups[0].map(t => t.title), ['Original', 'Doublage'])
   assert.deepEqual(comments.map(t => t.id), [2])
   assert.equal(groupAudio({ audio: ['Legacy track'] }).primary.title, 'Legacy track')
+})
+
+test('track-only logos stay out of the collapsed summary and the library guide', () => {
+  for (const codec of ['FLAC', 'AAC', 'PCM', 'Opus', 'MP3']) {
+    const { primary } = groupAudio({ audio: [], audio_tracks: [{ id: 0, codec, is_default: true }] })
+    assert.equal(primary.mark, undefined)
+    assert.equal(primary.codec, codec)
+    assert.ok(!Object.values(formats).some(([name]) => name === codec))
+    const svg = readFileSync(new URL('../src/assets/formats/tracks/' + codec.toLowerCase() + '.svg', import.meta.url), 'utf8')
+    assert.match(svg, /<svg[^>]*viewBox=/)
+    assert.doesNotMatch(svg, /<(image|script|foreignObject|animate)\b|\bon(load|error)\s*=|\bhref=["'](?!#)/i)
+  }
+})
+
+test('lossless labels stay with the confirmed tracks, even when the spatial logo and channels match', () => {
+  const base = { codec: 'DTS-HD MA', spatial: 'DTS:X', channels: 8, lossless: true }
+  const { groups, comments } = groupAudio({
+    audio: [],
+    audio_tracks: [
+      { ...base, id: 0, language: 'eng' },
+      { ...base, id: 1, language: 'fra', codec: 'DTS', lossless: null },
+      { ...base, id: 2, language: 'jpn' },
+      { ...base, id: 3, language: 'deu', lossless: false },
+      { id: 4, codec: 'TrueHD', spatial: 'Dolby Atmos', lossless: true, channels: 8 },
+      { id: 5, codec: 'DD+', spatial: 'Dolby Atmos', lossless: false, channels: 8 },
+      { id: 6, codec: 'FLAC', channels: 2, lossless: true, commentary: true },
+    ],
+  })
+  assert.deepEqual(groups.map(g => g.map(t => t.id)), [[0, 2], [1, 3], [4], [5]])
+  assert.deepEqual(groups.map(([t]) => [t.mark, t.lossless]), [
+    ['dtsx', true], ['dtsx', false], ['thdatmos', true], ['ddpatmos', false],
+  ])
+  assert.equal(comments[0].lossless, true)
+  assert.equal(groupAudio({ audio: ['TrueHD Atmos 7.1'], lossless_surround: true }).primary.lossless, false)
 })
 
 test('lossless surround and 4K must be present on one version', () => {

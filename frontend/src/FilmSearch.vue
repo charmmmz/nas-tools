@@ -23,7 +23,7 @@ import { useFilmFeed } from './filmDetail'
 import DownloadRing from './DownloadRing.vue'
 import Notice from './Notice.vue'
 
-const emit = defineEmits<{ details: [film: Film] }>()
+const emit = defineEmits<{ details: [film: Film];select:[film?:Film] }>()
 const route = useRoute()
 const router = useRouter()
 const mobile = matchMedia('(max-width: 800px)')
@@ -163,6 +163,7 @@ if (savedTop > 0) {
 const selected = computed(
   () => rows.value.find((f) => f.key === route.query.pick) || (narrow.value ? undefined : rows.value[0]),
 )
+watch([selected,summaryOnly,narrow],([film])=>emit('select',film),{immediate:true})
 const libraryId = computed(() => selected.value?.library_id)
 const { data: specs } = useQuery({
   queryKey: ['film-version', libraryId] as const,
@@ -393,6 +394,7 @@ function keys(e: KeyboardEvent) {
         inline
         :key="selected.key"
         :film="selected"
+        @target="emit('select',$event)"
         @close="closeDetail"
         @resolution="selected.library_id && (resolutions[selected.library_id] = $event)"
       />

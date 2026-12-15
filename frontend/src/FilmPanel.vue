@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import ProviderMark from './ProviderMark.vue'
+import FilmRatings from './FilmRatings.vue'
+import FormatMark from './FormatMark.vue'
+import { badges, type Edition } from './library'
+import { useQuery } from '@tanstack/vue-query'
+import { filmScores, type Score } from './providerMarks'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -25,8 +31,6 @@ import {
 } from '@lucide/vue'
 import {
   allowed,
-  classic,
-  detailLink,
   facts,
   playLink,
   request,
@@ -47,6 +51,7 @@ import { taskLabel } from './filmStatus'
 import Art from './Art.vue'
 import Poster from './Poster.vue'
 import DownloadRing from './DownloadRing.vue'
+import FilmRules from './FilmRules.vue'
 import FilmFiles from './FilmFiles.vue'
 import FilmTasks from './FilmTasks.vue'
 import DiscoveryCredits from './DiscoveryCredits.vue'
@@ -70,10 +75,11 @@ const emit = defineEmits<{
   related: [film: Film]
   dismiss: []
   resolution: [value: string]
+  target:[film:Film]
 }>()
 const router = useRouter()
 const tv = props.seed.type === 'TV'
-const tag = props.seed.episode?.match(/^S(\d{1,3})(?:E(\d{1,4}))?$/i)
+const tag = props.seed.episode?.match(/^S(\d{1,3})(?:\s*E(\d{1,4}))?$/i)
 const season = ref(seasonNumber(tag?.[1] || props.seed.season) || 1)
 const selected = ref(Number(tag?.[2]) || 0)
 const onlyMissing = ref(false)
@@ -84,28 +90,42 @@ const { data: stock, error: libraryError, isFetching: syncing } = library
 const { data: followData, error: followError } = subs
 const { saving, error: saveError, change } = useSubscriptionChange()
 const canSearch = allowed('资源搜索') && valid
-const canEdit = canSearch && canFollow
+const canEdit = canSearch && canFollow && numeric
+const editingRules = ref(false)
+const fullInfo = ref(false)
+const selectedFile = ref<string>()
 const canReadTasks = allowed('订阅管理') || allowed('下载管理') || allowed('媒体整理')
 const canReadFiles = allowed('我的媒体库')
 const feed = useFilmFeed(() => canSearch && numeric)
 const { submitted, failure, controlError, waiting, control } = feed
 const tasks = computed(() => [...feed.tasks.values()].filter((t) => t.film_key === key))
 const active = computed(() => tasks.value.find((t) => !tv || t.season === season.value))
-const ratings = computed(() => {
-  const all = film.value.rating?.display ? [film.value.rating] : []
-  const vote = Number(catalog.value?.vote)
-  if (vote > 0 && vote <= 10) {
-    const label = numeric ? 'TMDB' : '豆瓣'
-    if (!all.some((x) => x?.label === label)) all.push({ label, display: vote.toFixed(1) })
-  }
-  return all.map((r) => {
-    let href = r.url?.startsWith('https://') ? r.url : undefined
-    if (r.label === 'TMDB' && numeric) href = 'https://www.themoviedb.org/' + (tv ? 'tv/' : 'movie/') + id
-    if (r.label === '豆瓣' && valid && !numeric)
-      href = 'https://movie.douban.com/subject/' + id.slice(3) + '/'
-    if (r.label === '媒体库') href = playLink(film.value) || undefined
-    return { ...r, href }
-  })
+const externalScores = useQuery({
+  queryKey: computed(() => ['film-ratings', film.value.type, catalog.value?.imdb_id] as const),
+  enabled: computed(() => !!catalog.value?.imdb_id),
+  queryFn: ({ queryKey: [, kind, imdb], signal }) =>
+    request<{ ratings: Score[] }>('films/' + kind + '/ratings/' + imdb, signal),
+  staleTime: 600000,
+  retry: false,
+})
+const ratings = computed(() => filmScores({
+  seed: film.value.rating,
+  vote: catalog.value?.vote,
+  extra: externalScores.data.value?.ratings,
+  id: valid ? id : '',
+  tv,
+  media: playLink(film.value),
+  server: film.value.media_server,
+}))
+const editions = computed(() => {
+  if (tv || !canReadFiles || !stock.value?.local) return []
+  return stock.value.versions.map((v: Edition) => ({
+    fileKey: v.file_key,
+    marks: badges(v, true),
+    notes: [v.resolution !== '4K' && v.resolution, !v.effect && v.range, v.effect === 'sdr' && 'SDR',
+      v.codec, v.size].filter(Boolean).join(' · '),
+    inferred: v.inference_note,
+  }))
 })
 const tabs = computed<FilmTab[]>(() => {
   const list: FilmTab[] = ['概览']
@@ -116,6 +136,9 @@ const tabs = computed<FilmTab[]>(() => {
 })
 const tab = ref<FilmTab>(props.start && tabs.value.includes(props.start) ? props.start : '概览')
 const manage = ref(false)
+watch([film,season,selected],([item,s,e])=>{
+  emit('target',tv?{...item,season:s,episode:e?'S'+s+'E'+e:undefined}:item)
+},{immediate:true})
 const canPlay = computed(() => playLink(film.value))
 const server = computed(() => serverName(film.value))
 const version = computed(
@@ -223,6 +246,7 @@ async function find(ep?: number) {
 }
 function open(next: FilmTab) {
   manage.value = false
+  selectedFile.value = undefined
   tab.value = next
   if (props.half) emit('expand', true)
 }
@@ -231,6 +255,7 @@ function missing() {
   open('季集')
 }
 function follow() {
+  editingRules.value = false
   manage.value = !manage.value
   if (props.half) emit('expand', true)
 }
@@ -238,16 +263,25 @@ async function update() {
   if (await change(film.value, tv ? season.value : undefined, currentSub.value)) manage.value = false
 }
 function back() {
+  if (editingRules.value) { editingRules.value = false; return true }
+  if (fullInfo.value && !manage.value) { fullInfo.value = false; return true }
   if (!manage.value) return false
   manage.value = false
   return true
 }
-defineExpose({ back })
+function manageSubscription(){
+  if(!canFollow)return
+  manage.value=true
+  editingRules.value=false
+  if(props.half)emit('expand',true)
+}
+defineExpose({ back,manageSubscription })
 function choose(value: number) {
   selected.value = value
   if (!gaps.value.some((e) => e.number === value)) onlyMissing.value = false
 }
 watch(season, () => {
+  editingRules.value = false
   selected.value = 0
   onlyMissing.value = false
 })
@@ -331,7 +365,8 @@ function finishSwipe(e: TouchEvent) {
             :class="{ focused: primary === 'play' }"
             :title="'在 ' + server + ' 中打开'"
             :aria-label="'在 ' + server + ' 中打开'"
-            ><Play />{{ tv ? server : version || server }}</a
+            ><ProviderMark v-if="film.media_server === 'jellyfin' || film.media_server === 'emby'" :name="server" />
+            <Play v-else />{{ tv ? server : version || server }}</a
           >
           <button
             v-if="canSearch"
@@ -396,7 +431,7 @@ function finishSwipe(e: TouchEvent) {
           ><ChevronRight />
         </button>
         <div class="fd-spread">
-          <small>{{ ratings.map((r) => r.label + ' ' + r.display).join(' · ') }}</small><button
+          <FilmRatings :ratings="ratings" compact /><button
             class="fd-link"
             @click="emit('expand', true)"
           >
@@ -406,8 +441,8 @@ function finishSwipe(e: TouchEvent) {
       </template>
       <template v-else-if="manage">
         <div class="fd-spread">
-          <button class="fd-link" @click="manage = false"><ArrowLeft />返回详情</button>
-          <label v-if="tv" class="fd-select"
+          <button class="fd-link" @click="back"><ArrowLeft />{{ editingRules ? '返回订阅' : '返回详情' }}</button>
+          <label v-if="tv&&!editingRules" class="fd-select"
             >第 {{ season }} 季<ChevronDown /><select aria-label="选择订阅季" v-model.number="season">
               <option v-for="n in seasons" :key="n" :value="n">第 {{ n }} 季</option>
             </select></label
@@ -417,6 +452,10 @@ function finishSwipe(e: TouchEvent) {
           无法读取订阅 <button class="fd-link" @click="subs.refetch()">重试</button>
         </p>
         <p v-else-if="!followData" role="status">正在核对订阅…</p>
+        <FilmRules v-else-if="editingRules && currentSub" :key="currentSub.id" :kind="tv ? 'TV' : 'MOV'"
+          :mid="followData.mid || id" :season="tv ? season : 0" :rid="currentSub.id"
+          @close="editingRules = false" />
+        <p v-else-if="!numeric && !followData.mid" class="fd-muted">未找到可核对的关联编号，订阅状态未知。</p>
         <template v-else>
           <dl class="fd-data">
             <dt>订阅</dt>
@@ -429,7 +468,8 @@ function finishSwipe(e: TouchEvent) {
             >
           </dl>
           <div class="fd-spread">
-            <a class="fd-link" :href="classic(tv ? 'tv_rss' : 'movie_rss')">订阅管理 <ArrowUpRight /></a>
+            <button v-if="currentSub" class="fd-link" @click="editingRules = true">订阅管理 <ChevronRight /></button>
+            <span v-else-if="!numeric" class="fd-muted">仅查看关联订阅 · TMDB {{ followData.mid }}</span>
             <button v-if="canEdit" class="fd-soft" :disabled="saving" @click="update">
               {{ currentSub ? '取消订阅' : '确认订阅' }}
             </button>
@@ -442,24 +482,41 @@ function finishSwipe(e: TouchEvent) {
           <button v-for="t of tabs" :key="t" :aria-pressed="tab === t" @click="open(t)">
             {{ t }}<i v-if="t === '任务记录' && tasks.length"></i>
           </button>
-          <div v-if="ratings.length" class="fd-ratings">
-            <component
-              v-for="r in ratings"
-              :key="r.label"
-              :is="r.href ? 'a' : 'span'"
-              :href="r.href"
-              target="_blank"
-              rel="noopener noreferrer"
-              ><b :class="{ 'fd-imdb': r.label === 'IMDb', 'fd-douban': r.label === '豆瓣' }">{{ r.label }}</b
-              >{{ r.display }}</component
-            >
-          </div>
         </div>
         <template v-if="tab === '概览'">
+          <FilmRatings :ratings="ratings" />
+          <section v-if="editions.length" class="fd-editions">
+            <h3 class="fd-heading">馆藏版本</h3>
+            <button v-for="(edition, index) in editions.slice(0, 2)" :key="index"
+              class="fd-edition" @click="open('版本与文件'); selectedFile = edition.fileKey">
+              <span><ProviderMark :name="server" />{{ server }}</span>
+              <span v-if="edition.marks.length" class="fd-marks">
+                <FormatMark v-for="mark in edition.marks" :key="mark" :name="mark" />
+              </span>
+              <small>{{ edition.notes }}<template v-if="edition.inferred"> · 推断项 {{ edition.inferred }}</template></small>
+              <ChevronRight />
+            </button>
+            <button v-if="editions.length > 2" class="fd-link" @click="open('版本与文件')">
+              全部 {{ editions.length }} 个版本<ChevronRight />
+            </button>
+          </section>
+          <dl v-if="fullInfo" class="fd-data" aria-label="作品资料">
+            <dt>来源</dt><dd>{{ numeric ? 'TMDB' : '豆瓣' }} · {{ numeric ? id : id.slice(3) }}</dd>
+            <template v-for="[label, value] of [
+              ['原名',film.original_title], ['首映',catalog?.premiere || film.year],
+              ['地区',catalog?.countries?.join('、')], ['语言',catalog?.languages?.join('、')],
+              ['类型',film.genres?.join('、')], [tv?'主创':'导演',catalog?.directors?.join('、')],
+              ['演员',catalog?.cast?.join('、')], ['片长',film.runtime_minutes ? film.runtime_minutes+' 分钟' : '']
+            ]" :key="String(label)">
+              <template v-if="value"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
+            </template>
+          </dl>
           <p v-if="film.reason && dismissible" class="fd-reason">{{ film.reason }}</p>
           <DiscoveryActions v-if="allowed('探索')" :film="film" />
+          <h3 v-if="film.overview" class="fd-heading">简介</h3>
           <p v-if="film.overview" class="fd-story">{{ film.overview }}</p>
           <p v-else class="fd-muted">{{ reading ? '正在读取简介…' : '暂无简介' }}</p>
+          <h3 v-if="catalog?.directors?.length || catalog?.cast?.length" class="fd-heading">主创与演员</h3>
           <DiscoveryCredits
             v-if="catalog?.directors?.length || catalog?.cast?.length"
             :catalog="catalog"
@@ -481,7 +538,9 @@ function finishSwipe(e: TouchEvent) {
             <button class="fd-link" @click="info.refetch()"><RefreshCw />重试</button>
           </p>
           <div class="fd-bottom">
-            <a v-if="detailLink(film)" class="fd-muted" :href="detailLink(film)">完整资料 <ArrowUpRight /></a>
+            <button v-if="valid" class="fd-link" :aria-expanded="fullInfo" @click="fullInfo = !fullInfo">
+              {{ fullInfo ? '收起资料' : '完整资料' }} <ChevronDown />
+            </button>
             <button v-if="dismissible" :disabled="pending" @click="emit('dismiss')">
               <ThumbsDown />不感兴趣
             </button>
@@ -507,6 +566,7 @@ function finishSwipe(e: TouchEvent) {
             v-if="tab === '版本与文件'"
             :film="film"
             :stock="stock"
+            :initial-file="selectedFile"
             :season="season"
             :episode="episode"
             :episodes="numbers"

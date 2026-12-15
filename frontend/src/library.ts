@@ -114,7 +114,8 @@ function describeTrack(track: AudioTrack, raw: string) {
     detail: track.label,
     name: language || '音轨 ' + (track.id + 1),
     mark: audioMark({ sound, carrier }),
-    codec: track.codec || track.spatial,
+    codec: track.codec || track.spatial || '',
+    lossless: track.lossless === true,
     channels: channelsOf(track),
     commentary: track.commentary ?? /commentary|评论音轨|解说音轨|講評/i.test(title),
     preferred: track.is_default,
@@ -128,7 +129,7 @@ export function groupAudio(version: Edition) {
     ? version.audio_tracks.map((track, i) => describeTrack(track, version.audio[i]))
     : version.audio.map((title, id): AudioRow => ({
         id, title, detail: '', name: title, mark: version.audio.length === 1 ? audioMark(version) : undefined,
-        codec: '', channels: '', commentary: /commentary|评论音轨/i.test(title),
+        codec: '', channels: '', lossless: false, commentary: /commentary|评论音轨/i.test(title),
         preferred: false, best: false,
       }))
   const main = rows.filter(t => !t.commentary)
@@ -137,7 +138,7 @@ export function groupAudio(version: Edition) {
   const groups = new Map<string, AudioRow[]>()
   for (const track of main) {
     const format = track.mark || track.codec
-    const key = format && track.channels ? format + ':' + track.channels : 'track:' + track.id
+    const key = format && track.channels ? [format, track.channels, track.lossless].join(':') : 'track:' + track.id
     const group = groups.get(key) || []
     group.push(track)
     groups.set(key, group)
@@ -154,15 +155,14 @@ export function badges(v?: Specs, full = false): Mark[] {
   if (full && v.resolution === '4K') result.push('uhd')
   if (v.effect && v.effect !== 'sdr') result.push(v.effect)
   if (v.enhanced && (full || !v.effect || v.effect === 'sdr')) result.push('imax')
-  if (v.sound) result.push(v.sound)
+  const audio = audioMark(v)
+  if (audio) result.push(audio)
   return result
 }
 export function guideMarks(v?: Specs) {
   const result = new Set(badges(v, true))
-  if (v?.enhanced) result.add('imax')
+  if (v?.sound) result.add(v.sound)
   if (v?.carrier) result.add(v.carrier)
-  const combined = v && audioMark(v)
-  if (combined) result.add(combined)
   return result
 }
 export function editionText(v: Edition) {

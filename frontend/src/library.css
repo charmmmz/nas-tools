@@ -1,5 +1,4 @@
 .lib {
-  --format-tone: 0;
   --lib-motion: 0.215s;
   --lib-gap: clamp(13px, 1.4vw, 22px);
   font:
@@ -11,9 +10,6 @@
   font-variant-numeric: tabular-nums;
   min-height: 64vh;
   overflow-wrap: anywhere;
-}
-:root[data-theme='dark'] .lib {
-  --format-tone: 1;
 }
 .lib button {
   font-size: 13px;
@@ -58,43 +54,28 @@
   min-width: 34px;
 }
 .lib-head {
-  min-height: 105px;
-  gap: 34px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 12px;
 }
 .lib-head h1 {
-  font-size: clamp(34px, 3.2vw, 44px);
+  font-size: 35px;
   letter-spacing: -0.05em;
 }
 .lib-types {
-  gap: 24px;
+  grid-column: 1/-1;
 }
-.lib-types button {
-  gap: 5px;
-  font-size: 14px;
-  color: var(--quiet);
-  position: relative;
-  min-height: 38px;
-}
-.lib-types [aria-pressed='true'] {
-  font-weight: 650;
-  color: var(--ink);
-}
-.lib-types [aria-pressed='true'] small {
-  color: var(--signal);
-}
-.lib-types [aria-pressed='true']:after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 2px;
-  right: 2px;
-  height: 2px;
-  border-radius: 9px;
-  background: var(--red);
+.lib .r9-section-tabs > button {
+  font-size: inherit;
 }
 .lib-sync {
   margin-left: auto;
   white-space: nowrap;
+}
+.lib-sync small {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .lib-bar {
   padding-bottom: 20px;
@@ -102,28 +83,11 @@
 }
 .lib-input {
   margin-right: auto;
-  width: clamp(198px, 25vw, 320px);
-  min-height: 38px;
-  padding: 0 11px;
-  border-radius: 10px;
-  background: var(--wash);
-  color: var(--quiet);
+  width: min(356px, 100%);
 }
 .lib .lib-input .lib-icon {
   width: 24px;
   min-height: 28px;
-}
-.lib-input input {
-  width: 0;
-  flex: 1;
-  outline: none;
-  color: var(--ink);
-}
-.lib-input input::placeholder {
-  color: var(--quiet);
-}
-.lib-input:focus-within {
-  box-shadow: 0 0 0 1.5px var(--red);
 }
 .lib-filter {
   min-height: 36px;
@@ -302,27 +266,33 @@
   line-height: 1;
 }
 .lib-cover .lib-stamps {
-  --format-tone: 1;
+  --mark-ink: #f3f1e9;
   position: absolute;
   inset: auto 0 0;
   padding: 40px 12px 12px;
   background: linear-gradient(0deg, #030608dc, #040607a3 48%, transparent);
 }
 .lib-cover .format-mark {
+  max-width: 100%;
   filter: drop-shadow(0 1px 2px #080a0c55);
 }
+.lib-cover .lib-stamps:has(:is(.fmt-thdatmos, .fmt-ddpatmos)) {
+  font-size: clamp(8px, 7.3cqw, 13px);
+}
+.lib-stamps:has(:is(.fmt-thdatmos, .fmt-ddpatmos)),
 .lib-stamps:has(.fmt-vision):has(:is(.fmt-atmos, .fmt-thd, .fmt-dd, .fmt-ddp)) {
   flex-direction: column;
-  align-items: flex-start;
+  align-items: var(--stamp-align, flex-start);
   gap: 5px;
 }
 .lib-end .lib-stamps {
+  --stamp-align: flex-end;
   justify-content: flex-end;
   font-size: 12px;
   margin-bottom: 8px;
 }
-.lib-end .lib-stamps:has(.fmt-vision):has(:is(.fmt-atmos, .fmt-thd, .fmt-dd, .fmt-ddp)) {
-  align-items: flex-end;
+.lib-end .lib-stamps:has(:is(.fmt-thdatmos, .fmt-ddpatmos)) {
+  font-size: min(3.15cqw, 12px);
 }
 .lib-end small {
   text-align: right;
@@ -542,18 +512,22 @@
   font-size: 12px;
 }
 .lib-still .lib-rail {
-  --format-tone: 1;
+  --mark-ink: #f3f1e9;
   display: flex;
   width: 100%;
   min-height: 44px;
   justify-content: flex-start;
-  gap: 14px;
+  gap: min(14px, 2.5cqw);
   color: #fff;
   font-weight: 650;
   font-size: min(4.1cqw, 17px);
-  flex-wrap: wrap;
+}
+.lib-still .lib-rail .format-mark {
+  flex-shrink: 1;
+  min-width: 0;
 }
 .lib-rail svg.lucide {
+  flex: none;
   width: 15px;
   margin-left: auto;
 }
@@ -1149,9 +1123,6 @@
   }
 }
 @media (max-width: 900px) {
-  .lib-head {
-    gap: 22px;
-  }
   .lib .lib-wall {
     column-gap: 12px;
   }
@@ -1161,27 +1132,16 @@
 }
 @media (max-width: 800px) {
   .lib-head {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 12px;
-    padding: 17px 0 15px;
-    min-height: unset;
+    padding-top: 17px;
   }
   .lib-head h1 {
     font-size: 30px;
   }
   .lib-types {
-    grid-column: 1/-1;
-    grid-row: 2;
-    gap: 23px;
-    border-bottom: 1px solid var(--line);
-  }
-  .lib-types button {
-    min-height: 39px;
+    gap: 19px;
+    font-size: 13px;
   }
   .lib-sync {
-    grid-column: 2;
-    grid-row: 1;
     gap: 4px;
   }
   .lib-bar {
@@ -1190,12 +1150,8 @@
   }
   .lib-input {
     flex: 1;
-    min-height: 40px;
     gap: 5px;
     padding: 0 9px;
-  }
-  .lib-input input {
-    font-size: 16px;
   }
   .lib-filter {
     min-width: 36px;
@@ -1277,15 +1233,17 @@
     min-height: 44px;
   }
 }
+@media (max-width: 400px) {
+  .lib-sync small:not(.sync-progress) {
+    display: none;
+  }
+}
 @media (max-width: 360px) {
   .lib-wall {
     gap: 16px 10px;
   }
   .lib-tools .small {
     width: 34px;
-  }
-  .lib-types {
-    gap: 18px;
   }
   .lib .lib-key {
     column-gap: 10px;
@@ -1304,11 +1262,9 @@
 @media (pointer: coarse) {
   .lib .lib-dialog button,
   .lib .lib-primary,
-  .lib .lib-types button,
   .lib .lib-action,
   .lib .lib-row,
   .lib .lib-filter,
-  .lib .lib-input,
   .lib .lib-toggle button {
     min-height: 44px;
   }

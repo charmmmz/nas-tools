@@ -13,6 +13,18 @@ import {
 const film = (id) => ({ key: 'local:' + id, tmdbid: id, local: true, title: 'Film ' + id, genres: ['Drama'] })
 const section = (id, items) => ({ id, title: id, subtitle: '', items })
 const now = new Date(2026, 11, 15)
+test('personal queue shows no artificial progress and gives real playback priority', () => {
+  const queue = [
+    { ...film(1), item_id: 'a' },
+    { ...film(2), item_id: 'b' },
+  ]
+  const preferences = { queue, layout: baseLayout() }
+  assert.deepEqual(homeRows([], preferences)[0].items, queue)
+  const playing = { ...film(2), item_id: 'b', progress_percent: 12 }
+  const rows = homeRows([section('continue', [playing])], preferences)
+  assert.deepEqual(rows[0].items, [queue[0], playing])
+  assert.equal(queue[0].progress_percent, undefined)
+})
 test('episode removal is per episode while saving keeps the series identity', () => {
   const show = {
     key: 'local:ep',

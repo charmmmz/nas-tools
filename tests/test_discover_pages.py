@@ -1,4 +1,5 @@
 """Row 9 discovery. Providers and account storage are isolated from the operator's media library."""
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -70,6 +71,87 @@ class DiscoveryPagesTest(TestCase):
         self.assertEqual(rebound["saved"], [])
         self.assertEqual(rebound["removed"], {})
         self.assertEqual(self.post(mark).status_code, 409)
+
+    def test_subtitle_preferences_are_independent_and_never_enable_overwrite(self):
+        path = "library/subtitle-preferences"
+        read = lambda: self.web.client.get("/api/web/" + path)
+        wanted = {"language": "zh-CN", "duplicate": "ask"}
+        self.assertEqual(self.web.post(path, wanted, csrf="bad").status_code, 403)
+        for values in (dict(wanted, duplicate="replace"), dict(wanted, language="unknown"),
+                       dict(wanted, token="invalid"), dict(wanted, confirmed=True)):
+            self.assertEqual(self.web.post(path, values).status_code, 400)
+        self.assertEqual(self.web.post(path, wanted).get_json(), wanted)
+        self.assertEqual(read().get_json(), wanted)
+        self.web.user.account_key = "other-viewer"
+        self.web.login()
+        self.assertEqual(read().get_json(), {"language": "all", "duplicate": "copy"})
+        self.assertEqual(self.web.post(path, dict(wanted, duplicate="skip")).status_code, 200)
+        self.web.user.account_key = "test-viewer"
+        self.web.user.pris = "我的媒体库"
+        self.web.login()
+        self.assertEqual(read().get_json(), wanted)
+        self.web.user.pris = "探索"
+        self.assertEqual(read().status_code, 403)
+        self.assertEqual(self.web.post(path, wanted).status_code, 403)
+        self.assertEqual(self.web.post(path + "/match", {}).status_code, 403)
+
+    @patch("web.backend.subtitles.CandidateSource")
+    def test_sample_reads_only_names_and_checks_episode_and_source(self, provider):
+        sample = lambda data: self.web.post("library/subtitle-preferences/match", data)
+        data = {"video": "Sample.S02E01.2160p.23.976fps.WEB-DL.mkv",
+                "subtitle": "Sample.S02E01.4K.24fps.WEB-DL.zh-TW.srt"}
+        result = sample(data).get_json()
+        self.assertTrue(result["source_ok"])
+        self.assertTrue(result["episode_ok"])
+        self.assertEqual(result["language"], "繁体中文")
+        self.assertEqual(result["video_rate"], "23.976 fps")
+        self.assertEqual(result["subtitle_rate"], "24 fps")
+        mismatch = sample(dict(data, subtitle="Sample.S02E02.1080p.BluRay.ass")).get_json()
+        self.assertFalse(mismatch["source_ok"])
+        self.assertFalse(mismatch["episode_ok"])
+        for invalid in ("../dir/sub.srt", "https://example.org/test.srt", "", "a" * 256):
+            self.assertEqual(sample(dict(data, subtitle=invalid)).status_code, 400)
+        provider.assert_not_called()
+
+    @patch.object(discover_pages, "MediaDb")
+    @patch.object(discover_pages, "WebAction")
+    def test_jellyfin_queue_is_personal_and_never_forges_playback(self, action, media):
+        profiles = ViewingProfiles()
+        profiles.kind = "jellyfin"
+        owner = self.web.user.account_key
+        row = SimpleNamespace(ITEM_TYPE="Movie", TITLE="Local movie", YEAR=2027, TMDBID=770)
+        media.return_value.film_rows.return_value = [row]
+        with patch.object(discover_pages, "ViewingProfiles", return_value=profiles), patch.object(
+                profiles, "users", return_value={"one": "A", "two": "B"}):
+            payload = {"action": "queue", "key": "local:abc", "revision": profiles.revision(owner)}
+            self.assertEqual(self.post(payload).status_code, 422)
+            profiles.assign(owner, "one")
+            payload["revision"] = profiles.revision(owner)
+            self.assertEqual(self.post(dict(payload, progress=5)).status_code, 400)
+            queued = self.post(payload).get_json()["queue"]
+            self.assertEqual(len(queued), 1)
+            self.assertEqual(queued[0]["title"], "Local movie")
+            self.assertEqual(queued[0]["item_id"], "abc")
+            self.assertNotIn("progress_percent", queued[0])
+            self.assertEqual(self.post(payload).get_json()["queue"], queued)
+            self.web.user.pris = "探索"
+            self.assertEqual(self.post(payload).status_code, 403)
+            self.assertEqual(self.get("preferences").get_json()["queue"], [])
+            self.web.user.pris = "我的媒体库,探索"
+            self.web.user.account_key = "other"
+            self.web.login()
+            self.assertEqual(self.get("preferences").get_json()["queue"], [])
+            self.web.user.account_key = owner
+            self.web.login()
+            self.assertEqual(self.get("preferences").get_json()["queue"], queued)
+            self.assertEqual(self.post(dict(payload, action="dequeue")).get_json()["queue"], [])
+            self.post(payload)
+            profiles.assign(owner, "two")
+            self.assertEqual(self.post(payload).status_code, 409)
+            self.assertEqual(self.get("preferences").get_json()["queue"], [])
+            media.return_value.film_rows.return_value = []
+            self.assertEqual(self.post(dict(payload, revision=profiles.revision(owner))).status_code, 422)
+        action.add_library_featured_to_continue.assert_not_called()
 
     @patch.object(discover_pages, "WebAction")
     def test_permissions_and_input_do_not_reach_providers(self, action):

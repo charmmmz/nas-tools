@@ -190,9 +190,11 @@ watch(
   },
   { flush: 'sync' },
 )
-watch([selected, showing], () => emit('select', showing.value ? selected.value : undefined), {
-  immediate: true,
-})
+watch([selected,showing,live],([film,visible])=>{
+  if(!film||!visible)return emit('select',undefined)
+  const part=choice(film)
+  emit('select',part?.season?{...film,season:part.season,episode:part.episode?'S'+part.season+'E'+part.episode:undefined}:film)
+},{immediate:true})
 watch(pages, (n) => {
   if (!pendingSearch.value && ui.page > n) ui.page = n
 })
@@ -493,9 +495,22 @@ const options = [
     </div>
     <button v-else-if="one" class="lib-return" @click="close"><ArrowLeft />片库</button>
     <template v-else>
-      <div class="lib-head lib-flex">
+      <div class="lib-head">
         <h1>片库</h1>
-        <div class="lib-types lib-flex" role="group" aria-label="片库分类">
+        <div class="lib-flex lib-sync">
+          <RouterLink v-if="allowed('媒体整理')" class="lib-icon" title="文件与整理" aria-label="文件与整理" to="/files"><FolderOpen/></RouterLink>
+          <RouterLink v-if="allowed('资源搜索')" class="lib-icon" title="版本升级" aria-label="版本升级" to="/upgrade"><Layers/></RouterLink>
+          <small :class="{ 'sync-progress': syncing }"
+            >{{ data?.server
+            }}<template v-if="data">
+              · {{ syncing ? (status?.percent || 0) + '%' : data.items.length.toLocaleString('zh-CN') + ' 部' }}</template
+            ></small
+          >
+          <button class="lib-icon" title="同步片库" aria-label="同步片库" @click="popup = '同步片库'">
+            <RefreshCw :class="{ 'lib-spinning': syncing }" />
+          </button>
+        </div>
+        <div class="lib-types r9-section-tabs" role="group" aria-label="片库分类">
           <button
             v-for="(name, k) in types"
             :key="k"
@@ -503,25 +518,12 @@ const options = [
             :aria-pressed="ui.kind === k"
             @click="ui.kind = k"
           >
-            {{ name }}<small v-if="data">{{ count(k) }}</small>
-          </button>
-        </div>
-        <div class="lib-flex lib-sync">
-          <RouterLink v-if="allowed('媒体整理')" class="lib-icon" title="文件与整理" aria-label="文件与整理" to="/files"><FolderOpen/></RouterLink>
-          <RouterLink v-if="allowed('资源搜索')" class="lib-icon" title="版本升级" aria-label="版本升级" to="/upgrade"><Layers/></RouterLink>
-          <small
-            >{{ data?.server
-            }}<template v-if="data">
-              · {{ syncing ? (status?.percent || 0) + '%' : data.items.length + ' 部' }}</template
-            ></small
-          >
-          <button class="lib-icon" title="同步片库" aria-label="同步片库" @click="popup = '同步片库'">
-            <RefreshCw :class="{ 'lib-spinning': syncing }" />
+            {{ name }}<small v-if="data">{{ count(k).toLocaleString('zh-CN') }}</small>
           </button>
         </div>
       </div>
       <div class="lib-bar lib-flex">
-        <div class="lib-input lib-flex">
+        <div class="lib-input r9-search">
           <Search /><input
             v-model="ui.query"
             ref="field"

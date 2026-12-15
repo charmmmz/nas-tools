@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProviderMark from './ProviderMark.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ArrowUpRight,
@@ -15,7 +16,8 @@ import {
   X,
   RefreshCw,
 } from '@lucide/vue'
-import { allowed, backdrop, facts, playLink, serverName, subtitle, title } from './api'
+import { allowed, facts, playLink, serverName, subtitle, title } from './api'
+import { useLibraryBackdrop } from './artwork'
 import { useFilmDetail } from './filmDetail'
 import {
   badges,
@@ -32,6 +34,7 @@ import {
 import LibraryStreams from './LibraryStreams.vue'
 import FormatMark from './FormatMark.vue'
 import Poster from './Poster.vue'
+import DiscoveryActions from './DiscoveryActions.vue'
 
 const LibrarySubtitles = defineAsyncComponent(() => import('./LibrarySubtitles.vue'))
 
@@ -99,8 +102,11 @@ const preview = computed(
       : undefined),
 )
 const guide = computed(() => badges(preview.value, true))
-const noBackdrop = ref(false)
-const art = computed(() => (noBackdrop.value ? '' : backdrop(film.value)))
+const { art, reject } = useLibraryBackdrop(props.item, catalog)
+const showPoster = computed(() => !art.value && !info.isLoading.value)
+function backdropFailed(event: Event) {
+  reject((event.currentTarget as HTMLImageElement).getAttribute('src') || '')
+}
 const canSearch = allowed('资源搜索') && canIdentify(props.item)
 const episodeCount = computed(() => episodes.value.length || props.item.seasons[season.value])
 const meta = computed(() =>
@@ -203,9 +209,9 @@ watch(
         <small v-if="active">{{ versionLabel(active, index) }} · {{ active.size }}</small> </span
       ><ChevronsUpDown />
     </button>
-    <div v-else class="lib-still" :class="{ blurred: !art }">
-      <img v-if="art" class="lib-scenery" :src="art" alt="" @error="noBackdrop = true" />
-      <div v-else class="lib-scenery"><Poster :src="film.image" /></div>
+    <div v-else class="lib-still" :class="{ blurred: showPoster }">
+      <img v-if="art" :key="art" class="lib-scenery" :src="art" alt="" @error="backdropFailed" />
+      <div v-else-if="showPoster" class="lib-scenery"><Poster :src="film.image" /></div>
       <button
         v-if="!managing"
         class="lib-icon lib-exit"
@@ -215,7 +221,7 @@ watch(
         <Ellipsis v-if="mobile" /><X v-else />
       </button>
       <button class="lib-title" aria-label="影片详情" @click="emit('overview')">
-        <span v-if="!art" class="lib-mini"><Poster :src="film.image" /></span>
+        <span v-if="showPoster" class="lib-mini"><Poster :src="film.image" /></span>
         <span
           ><em v-if="subtitle(film)">{{ subtitle(film) }}</em
           ><strong>{{ title(film) }}</strong
@@ -315,7 +321,7 @@ watch(
             :href="active.url"
             target="_blank"
             rel="noopener noreferrer"
-            >在 {{ serverName(film) }} 中打开条目<ArrowUpRight
+            ><ProviderMark :name="serverName(film)" />在 {{ serverName(film) }} 中打开条目<ArrowUpRight
           /></a>
         </div>
         <LibraryStreams
@@ -326,6 +332,7 @@ watch(
           :can-manage="!!(subtitleMode && active.file_key)"
           @subtitles="emit('subtitles')"
         />
+        <DiscoveryActions v-if="allowed('探索') && film.media_server === 'jellyfin'" :film="film" library-only />
         <button
           v-if="canFollow && (currentSub || canSearch)"
           class="lib-action"

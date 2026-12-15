@@ -11,6 +11,7 @@ import DownloadRing from './DownloadRing.vue'
 const props = defineProps<{
   film: Film
   stock?: Holdings
+  initialFile?: string
   season: number
   episode: number
   episodes: number[]
@@ -23,7 +24,7 @@ const tv = computed(() => props.film.type === 'TV')
 const versions = computed(() =>
   tv.value ? props.stock?.episodes[props.episode] || [] : props.stock?.versions || [],
 )
-const pick = ref(0)
+const pick = ref(props.initialFile ? Math.max(0, versions.value.findIndex(v => v.file_key === props.initialFile)) : 0)
 const showSubs = ref(false)
 function chooseVersion(index: number) {
   pick.value = index

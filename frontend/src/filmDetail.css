@@ -65,7 +65,7 @@ dialog.drawer:has(.detail-wide) {
     linear-gradient(180deg, #12151716 12%, #10141300 30%, #0b0d10a1 71%, #0c0e10e8);
 }
 .film-detail
-  :is(.fd-corners, .fd-actions, .fd-metadata, .fd-tabs, .fd-ratings, .fd-row, .fd-bottom, .fd-spread) {
+  :is(.fd-corners, .fd-actions, .fd-metadata, .fd-tabs, .fd-row, .fd-bottom, .fd-spread) {
   display: flex;
   align-items: center;
 }
@@ -88,6 +88,7 @@ dialog.drawer:has(.detail-wide) {
 }
 .film-detail .fd-hero .fd-icon,
 .film-detail .fd-pill {
+  --mark-ink: currentColor;
   color: inherit;
   background: #ffffff20;
   backdrop-filter: blur(14px);
@@ -110,7 +111,7 @@ dialog.drawer:has(.detail-wide) {
   text-shadow: 0 1px 7px #0004;
 }
 .film-detail .fd-title h2 {
-  font: 650 clamp(35px, 7.5cqw, 52px)/1.23 var(--serif);
+  font: 650 clamp(35px, 7.5cqw, 52px)/1.15 var(--latin), var(--serif);
   letter-spacing: -0.04em;
   margin: 4px 0 9px;
   text-wrap: balance;
@@ -122,7 +123,21 @@ dialog.drawer:has(.detail-wide) {
   color: #f2f0eae8;
   gap: 3px 8px;
 }
-.film-detail .fd-metadata span + span:before {
+.film-detail .fd-metadata span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #ff9c77;
+  font-weight: 650;
+  letter-spacing: .12em;
+}
+.film-detail .fd-metadata span:first-child::after {
+  content: '';
+  width: 20px;
+  height: 1px;
+  background: currentColor;
+}
+.film-detail .fd-metadata span:nth-child(n+3):before {
   content: '·';
   margin-right: 8px;
 }
@@ -199,30 +214,48 @@ dialog.drawer:has(.detail-wide) {
   border-radius: 50%;
   background: var(--fd-blue);
 }
-.film-detail .fd-ratings {
-  margin-left: auto;
-  gap: 12px;
-  font-size: 13px;
-}
-.film-detail .fd-ratings b {
-  font:
-    650 11px/16px 'Helvetica Neue',
-    Arial,
-    sans-serif;
-  display: inline-block;
-  margin-right: 5px;
-  border-radius: 3px;
-  padding: 0 3px;
-  background: var(--wash);
+.film-detail .fd-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 21px 0 10px;
+  font: 700 20px/1.4 var(--serif);
   color: var(--ink);
 }
-.film-detail .fd-ratings .fd-imdb {
-  color: #18150e;
-  background: #efc655;
+.film-detail .fd-heading::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed color-mix(in srgb, var(--quiet) 45%, transparent);
 }
-.film-detail .fd-ratings .fd-douban {
-  background: light-dark(#268555, #77c998);
-  color: light-dark(#fff, #142e25);
+.film-detail .fd-edition {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 13px 0;
+  text-align: left;
+  color: var(--mark-ink);
+  border-bottom: 1px solid var(--line);
+}
+.fd-edition > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.fd-edition > span:first-child { min-width: 94px; }
+.fd-edition .fd-marks { font-size: 14px; flex-wrap: wrap; gap: 10px 16px; }
+.fd-edition small { font-size: 12px; color: var(--quiet); justify-self: end; }
+.fd-edition svg { grid-row: 1; grid-column: 3; width: 15px; color: var(--quiet); }
+.fd-edition:has(.fd-marks) { grid-template-columns: auto minmax(0,1fr) minmax(0,auto) auto; }
+.fd-edition:has(.fd-marks) svg { grid-column: 4; }
+.fd-edition:hover > span:first-child { color: var(--signal); }
+@container detailbody (max-width:555px) {
+  .fd-edition:has(.fd-marks) { grid-template-columns:auto minmax(0,1fr) auto; }
+  .fd-edition:has(.fd-marks) svg { grid-column:3; }
+  .fd-edition .fd-marks { grid-row:2; grid-column:1/-1; font-size:13px; }
 }
 .film-detail .fd-story {
   font-size: 15px;
@@ -439,9 +472,6 @@ dialog.drawer:has(.detail-wide) {
   .film-detail .fd-tabs button {
     font-size: 13px;
   }
-  .film-detail .fd-ratings {
-    margin: 0 0 7px auto;
-  }
   .film-detail .fd-story {
     font-size: 14px;
   }
@@ -474,7 +504,6 @@ dialog.drawer:has(.detail-wide) {
     background: #fff4;
   }
   .film-detail .fd-recs button:hover,
-  .film-detail .fd-ratings a:hover,
   .film-detail .fd-tabs button:hover,
   .film-detail .fd-bottom a:hover {
     color: var(--signal);

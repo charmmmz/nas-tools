@@ -20,9 +20,27 @@ import {
   X,
 } from '@lucide/vue'
 import { request } from './api'
+import SubtitlePreferences from './SubtitlePreferences.vue'
+import { useSubtitlePreferences } from './useSubtitlePreferences'
+import {
+  defaults,
+  initialChoice,
+  languageMatches,
+  languages,
+  mayWrite,
+  type SaveChoice,
+} from './subtitleChoices'
 import type { ShelfItem, Edition } from './library'
 import type { Holdings } from './filmDetail'
-import { filterTracks, language, trackNote, type Candidate, type Output, type SubtitleListing, type Track } from './subtitles'
+import {
+  filterTracks,
+  language,
+  trackNote,
+  type Candidate,
+  type Output,
+  type SubtitleListing,
+  type Track,
+} from './subtitles'
 
 const props = defineProps<{ film: ShelfItem; version: Edition; season: number; episode: number }>()
 // The parent remounts this panel for every file, including a different episode of one video.
@@ -35,6 +53,8 @@ const target = {
   key: props.version.file_key,
 }
 const cache = useQueryClient()
+const { preferences, pending: loadingPrefs } = useSubtitlePreferences()
+const duplicate = ref(defaults.duplicate)
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
 const screens = { list: '字幕管理', detail: '字幕详情', search: '搜索字幕', review: '确认下载' }
@@ -67,11 +87,19 @@ watch(screen, async () => {
 
 const candidates = ref<Candidate[]>([])
 const candidate = ref<Candidate>()
-const lang = ref('')
+const lang = ref('all')
 const format = ref('')
+function resetFilters() {
+  lang.value='all'
+  format.value=''
+}
 const results = computed(() =>
   candidates.value.filter(
-    (c) => (!lang.value || c.language === lang.value) && (!format.value || c.format === format.value),
+    (c) =>
+      (lang.value.startsWith('exact:')
+        ? c.language === lang.value.slice(6)
+        : languageMatches(c.language, lang.value)) &&
+      (!format.value || c.format === format.value),
   ),
 )
 const options = ref<Output[]>([])
@@ -83,16 +111,25 @@ function candidateSummary(row: Candidate) {
   return row.release ? [code, row.release, row.rate || '帧率未知'].filter(Boolean).join(' · ') : row.name
 }
 const plan = computed(() => options.value[slot.value])
-const replace = ref(false)
+const choice = ref<SaveChoice>('copy')
+const replace = computed(() => choice.value === 'replace')
 const confirmed = ref(false)
 const checkAgain = ref(false)
-watch(slot, () => {
-  replace.value = false
-  confirmed.value = false
-})
-watch(replace, () => {
-  confirmed.value = false
-})
+watch(
+  plan,
+  (value) => {
+    choice.value = initialChoice(value, duplicate.value)
+    confirmed.value = false
+  },
+  { flush: 'sync' },
+)
+watch(
+  choice,
+  () => {
+    confirmed.value = false
+  },
+  { flush: 'sync' },
+)
 function inspect(track: Track) {
   selected.value = track
   screen.value = 'detail'
@@ -149,7 +186,9 @@ async function load() {
 async function search() {
   notice.value = ''
   screen.value = 'search'
-  lang.value = format.value = ''
+  format.value = ''
+  lang.value = preferences.value?.language || defaults.language
+  duplicate.value = preferences.value?.duplicate || defaults.duplicate
   candidates.value = []
   const data = await action<{ results: Candidate[] }>('search')
   if (data) candidates.value = data.results
@@ -160,11 +199,12 @@ async function review(row: Candidate) {
   if (!data) return
   options.value = data.options
   slot.value = 0
-  replace.value = confirmed.value = checkAgain.value = false
+  choice.value = initialChoice(plan.value, duplicate.value)
+  confirmed.value = checkAgain.value = false
   screen.value = 'review'
 }
 async function save() {
-  if (!plan.value || checkAgain.value || (replace.value && !confirmed.value)) return
+  if (!plan.value || checkAgain.value || !mayWrite(plan.value, choice.value, confirmed.value)) return
   const saved = await action<{ file: string; replaced: boolean }>('save', {
     ticket: plan.value.ticket,
     mode: replace.value ? 'replace' : 'copy',
@@ -201,7 +241,7 @@ load()
       <button
         v-if="screen === 'list' && ready && !reason"
         class="lib-primary"
-        :disabled="!!pending"
+        :disabled="!!pending || loadingPrefs"
         @click="search"
       >
         <Search />搜索字幕
@@ -227,7 +267,8 @@ load()
       }}
     </div>
     <template v-else-if="screen === 'list' && ready">
-      <div class="cc-tabs lib-flex" role="group" aria-label="字幕来源">
+      <SubtitlePreferences :video="version.file" />
+      <div class="cc-tabs r9-section-tabs" role="group" aria-label="字幕来源">
         <button
           v-for="(name, i) of ['全部', '外挂', '内嵌']"
           :key="i"
@@ -237,7 +278,7 @@ load()
           {{ name }}<small>{{ counts[i] }}</small>
         </button>
       </div>
-      <div class="lib-input lib-flex cc-input">
+      <div class="lib-input r9-search cc-input">
         <ListFilter /><input
           v-model="keyword"
           type="search"
@@ -319,14 +360,22 @@ load()
         </div>
       </dl>
       <div v-if="!reason" class="cc-confirm lib-flex">
-        <button class="lib-primary" @click="search"><Search />搜索其他字幕</button>
+        <button class="lib-primary" :disabled="loadingPrefs" @click="search"><Search />搜索其他字幕</button>
       </div>
     </template>
     <template v-else-if="screen === 'search'">
       <div class="cc-filters lib-flex">
         <select v-model="lang" aria-label="字幕语言">
-          <option value="">全部语言</option>
-          <option v-for="name of new Set(candidates.map((c) => c.language))" :key="name">{{ name }}</option>
+          <option v-for="(label, value) of languages" :key="value" :value="value">{{ label }}</option>
+          <option
+            v-for="name of new Set(
+              candidates.map((c) => c.language).filter((name) => !Object.values(languages).includes(name)),
+            )"
+            :key="name"
+            :value="'exact:' + name"
+          >
+            {{ name }}
+          </option>
         </select>
         <select v-model="format" aria-label="字幕格式">
           <option value="">全部格式</option>
@@ -360,7 +409,12 @@ load()
       </button>
       <p v-if="!results.length && !error" class="cc-empty">
         {{ candidates.length ? '没有符合条件的字幕' : 'Assrt 没有找到可用字幕' }}
-        <button v-if="candidates.length" @click="lang = format = ''">清空筛选</button>
+        <button
+          v-if="candidates.length"
+          @click="resetFilters"
+        >
+          清空筛选
+        </button>
         <button v-else @click="search"><RefreshCw />重新搜索</button>
       </p>
       <p v-if="results.length" class="lib-hint">按发布名核对片源，时间轴可能有偏差。</p>
@@ -394,16 +448,21 @@ load()
       <template v-if="plan.replace">
         <p class="cc-warn lib-flex"><Files />已有同名外挂字幕</p>
         <div class="lib-versions" role="group" aria-label="处理同名文件">
-          <button :aria-pressed="!replace" :disabled="!!pending" @click="replace = false">
+          <button :aria-pressed="choice === 'copy'" :disabled="!!pending" @click="choice = 'copy'">
             <span class="lib-radio" /><span
               ><strong>另存一份</strong><small>{{ plan.copy }}</small></span
+            >
+          </button>
+          <button :aria-pressed="choice === 'skip'" :disabled="!!pending" @click="choice = 'skip'">
+            <span class="lib-radio" /><span
+              ><strong>跳过</strong><small>返回搜索结果，不写入文件</small></span
             >
           </button>
           <button
             v-if="plan.can_replace"
             :aria-pressed="replace"
             :disabled="!!pending"
-            @click="replace = true"
+            @click="choice = 'replace'"
           >
             <span class="lib-radio" /><span
               ><strong>替换已有外挂</strong><small>{{ plan.replace }}</small></span
@@ -414,15 +473,19 @@ load()
           ><input v-model="confirmed" type="checkbox" :disabled="!!pending" />我确认覆盖这个字幕文件</label
         >
       </template>
-      <p v-if="!replace" class="lib-hint">保留已有字幕，视频和内嵌轨道不变。</p>
+      <p v-if="!choice" class="lib-hint">请选择同名文件的处理方式。</p>
+      <p v-else-if="choice === 'copy'" class="lib-hint">保留已有字幕，视频和内嵌轨道不变。</p>
       <div class="cc-confirm lib-flex">
         <button class="cc-cancel" :disabled="!!pending" @click="back">取消</button>
         <button v-if="checkAgain" class="lib-primary" @click="recheck">重新核对文件</button>
+        <button v-else-if="choice === 'skip'" class="lib-primary" :disabled="!!pending" @click="back">
+          跳过该文件
+        </button>
         <button
           v-else
           class="lib-primary"
           :class="{ 'cc-danger': replace }"
-          :disabled="!!pending || (replace && !confirmed)"
+          :disabled="!!pending || !mayWrite(plan, choice, confirmed)"
           @click="save"
         >
           <RefreshCw v-if="pending" class="lib-spinning" /><Replace v-else-if="replace" /><Download v-else />

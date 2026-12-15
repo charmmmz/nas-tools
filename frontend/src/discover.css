@@ -261,6 +261,14 @@
   color: var(--quiet);
   margin: 12px 0 18px;
 }
+.r9-discover > .db-listing + h2,
+.r9-discover > .db-heading + h2 {
+  margin-top:26px;
+}
+.row9-compact .r9-discover .db-resume button,
+.row9-compact .r9-discover .db-listing {
+  padding-block: 7px;
+}
 .db-listing {
   gap: 16px;
   padding: 12px 0;

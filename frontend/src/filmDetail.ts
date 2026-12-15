@@ -1,6 +1,6 @@
 import { computed, ref, inject, provide, watch, type InjectionKey, type Ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { allowed, request, type Download, type Film } from './api'
+import { allowed, request, validFilmId, type Download, type Film } from './api'
 import { useDownloadFeed } from './downloadFeed'
 import type { FilmSubscription, Specs } from './filmStatus'
 import type { Caption } from './subtitles'
@@ -33,11 +33,15 @@ export function useFilmFeed(enabled: () => boolean) {
 
 export type FilmTab = '概览' | '季集' | '版本与文件' | '任务记录'
 export type Catalog = Film & {
+  premiere?: string
+  countries?: string[]
+  languages?: string[]
   last_aired?: { season: number; episode: number }
   cast?: string[]
   directors?: string[]
   seasons?: { number: number; total?: number; date?: string }[]
   related?: Film[]
+  imdb_id?: string
   vote?: number
 }
 export type VersionSpecs = {
@@ -111,7 +115,7 @@ export function useFilmDetail(seed: Film, season: Ref<number>) {
   const kind = seed.type || 'MOV'
   const id = String(seed.tmdbid || '')
   const numeric = /^[1-9]\d{0,15}$/.test(id)
-  const valid = /^(DB:)?[1-9]\d{0,15}$/.test(id)
+  const valid = validFilmId(id)
   const key = kind + ':' + id
   const info = useQuery({
     queryKey: ['film-info', key],
@@ -132,12 +136,12 @@ export function useFilmDetail(seed: Film, season: Ref<number>) {
     staleTime: 30000,
     refetchOnWindowFocus: true,
   })
-  const canFollow = numeric && allowed('订阅管理')
+  const canFollow = valid && allowed('订阅管理')
   const subs = useQuery({
     queryKey: ['film-subscriptions', key],
     enabled: canFollow,
     queryFn: ({ signal }) =>
-      request<{ items: FilmSubscription[] }>('films/' + kind + '/' + id + '/subscriptions', signal),
+      request<{ items: FilmSubscription[]; mid?: string }>('films/' + kind + '/' + id + '/subscriptions', signal),
     staleTime: 15000,
   })
   const film = computed<Film>(() => {

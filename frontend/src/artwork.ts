@@ -1,0 +1,36 @@
+import { computed, ref, type Ref } from 'vue'
+import type { Film } from './api'
+
+export function imageUrl(url?: string) {
+  if (!url) return ''
+  if (/^\/(?:mediaserver|tmdb|douban)\/image\?/.test(url)) return url
+  if (/^https?:\/\/image\.tmdb\.org\//i.test(url)) return '/tmdb/image?url=' + encodeURIComponent(url)
+  if (/^https?:\/\/[\w.-]+\.doubanio\.com\//i.test(url)) return '/douban/image?url=' + encodeURIComponent(url)
+  return ''
+}
+
+function serverBackdrop(item: Film) {
+  if (item.local && ['jellyfin', 'emby'].includes(item.media_server || '') && item.item_id)
+    return '/mediaserver/image?item_id=' + encodeURIComponent(item.item_id) + '&image_type=Backdrop'
+  return ''
+}
+
+export function backdrop(item: Film) {
+  return item.backdrop ? imageUrl(item.backdrop) : serverBackdrop(item)
+}
+
+// LibraryDetail is keyed by work. Keep the current image until it fails, even
+// when the catalog fills in a different URL or the holdings query refreshes.
+export function useLibraryBackdrop(item: Film, catalog: Ref<Film | undefined>) {
+  const primary = serverBackdrop(item)
+  const failed = ref(new Set<string>())
+  const art = computed<string>((current) => {
+    if (current && !failed.value.has(current)) return current
+    const candidates = [primary, imageUrl(item.backdrop), imageUrl(catalog.value?.backdrop)]
+    return candidates.find((url) => url && !failed.value.has(url)) || ''
+  })
+  function reject(url: string) {
+    if (url) failed.value.add(url)
+  }
+  return { art, reject }
+}

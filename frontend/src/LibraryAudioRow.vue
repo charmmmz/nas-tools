@@ -1,21 +1,33 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { markURL } from './providerMarks'
+import { computed } from 'vue'
 import type { AudioRow } from './library'
 import FormatMark from './FormatMark.vue'
 
-defineProps<{ tracks: AudioRow[] }>()
-const tip = ref<AudioRow>()
-function reveal(event: MouseEvent, track: AudioRow) {
-  if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus({ preventScroll: true })
-  tip.value = track
+const props = defineProps<{ tracks: AudioRow[] }>()
+// These codec marks belong only to the expanded track list.
+const codecIcons = import.meta.glob<string>('./assets/formats/tracks/*.svg', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+})
+const spec = computed(() => props.tracks[0])
+const codecId = computed(() => spec.value.codec.toLowerCase())
+const codecIcon = computed(() => codecIcons[`./assets/formats/tracks/${codecId.value}.svg`])
+const tipId = defineModel<number>('tipId')
+const tip = computed(() => props.tracks.find((track) => track.id === tipId.value))
+function focus(event: FocusEvent, id: number) {
+  if (event.currentTarget instanceof HTMLElement && event.currentTarget.matches(':focus-visible')) {
+    tipId.value = id
+  }
 }
-function hide(track: AudioRow) {
-  if (tip.value === track) tip.value = undefined
+function reveal(event: MouseEvent, id: number) {
+  // Mouse hover already opened the tip before the click. A second tap toggles it off.
+  const mouse = event instanceof PointerEvent && event.pointerType === 'mouse'
+  tipId.value = !mouse && tipId.value === id ? undefined : id
 }
-function dismiss(event: KeyboardEvent) {
-  if (!tip.value) return
-  event.stopPropagation()
-  tip.value = undefined
+function hide(id: number) {
+  if (tipId.value === id) tipId.value = undefined
 }
 function note(track: AudioRow) {
   const status = [track.preferred && '默认', track.best && '最佳'].filter(Boolean).join(' · ')
@@ -31,35 +43,59 @@ function note(track: AudioRow) {
         :key="track.id"
         type="button"
         :aria-label="track.name + '，' + note(track)"
-        @pointerenter="$event.pointerType === 'mouse' && (tip = track)"
-        @pointerleave="$event.pointerType === 'mouse' && hide(track)"
-        @focus="tip = track"
-        @click="reveal($event, track)"
-        @blur="hide(track)"
-        @keydown.esc="dismiss"
+        @pointerenter="$event.pointerType === 'mouse' && (tipId = track.id)"
+        @pointerleave="$event.pointerType === 'mouse' && hide(track.id)"
+        @focus="focus($event, track.id)"
+        @click="reveal($event, track.id)"
+        @blur="hide(track.id)"
       >
         {{ track.name }}
         <small v-if="track.preferred">默认</small>
         <small v-else-if="track.best">最佳</small>
       </button>
     </div>
-    <FormatMark v-if="tracks[0].mark" :name="tracks[0].mark" />
-    <span v-else class="lib-plain-codec">{{ tracks[0].codec }}</span>
-    <span class="lib-channels">{{ tracks[0].channels }}</span>
-    <small v-if="tracks[0].commentary" class="lib-comment-title">{{ tracks[0].title }}</small>
+    <span class="lib-audio-spec">
+      <span class="lib-audio-format">
+        <FormatMark v-if="spec.mark" :name="spec.mark" />
+        <span
+          v-else-if="codecIcon"
+          class="lib-codec-icon"
+          :class="'fmt-' + codecId"
+          role="img"
+          :aria-label="spec.codec"
+          :style="{ '--mask': markURL(codecIcon) }"
+        />
+        <span v-else class="lib-plain-codec">{{ spec.codec }}</span>
+      </span>
+      <small v-if="spec.lossless" class="lib-lossless">无损</small>
+      <span class="lib-channels" :class="{ wide: spec.channels.length > 3 }">{{ spec.channels }}</span>
+    </span>
+    <small v-if="spec.commentary" class="lib-comment-title">{{ spec.title }}</small>
     <span v-if="tip" class="lib-track-tip" aria-hidden="true">{{ note(tip) }}</span>
   </div>
 </template>
 
 <style scoped>
 .lib-audio-row {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   position: relative;
-  grid-template-columns: minmax(0, 1fr) auto max-content;
   align-items: center;
   column-gap: 16px;
   min-height: 45px;
   padding: 0 14px;
+}
+/* Keep all three columns together when a long language name needs its own line. */
+.lib-audio-spec {
+  display: grid;
+  grid-template-columns: auto var(--quality-width, 28px) var(--channel-width, 30px);
+  column-gap: inherit;
+  align-items: center;
+  margin-left: auto;
+  min-height: 36px;
+}
+.lib-track-list:has(.lib-channels.wide) .lib-audio-row {
+  --channel-width: 4.25em;
 }
 .lib-languages {
   display: flex;
@@ -81,20 +117,55 @@ function note(track: AudioRow) {
   font-size: 11px;
   white-space: nowrap;
 }
-.lib-audio-row .format-mark {
+.lib-audio-format {
+  display: flex;
+  align-items: center;
   font-size: 15px;
 }
+.lib-lossless {
+  justify-self: center;
+  color: var(--quiet);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.lib-codec-icon {
+  display: block;
+  height: 1em;
+  background-color: var(--mark-ink);
+  -webkit-mask: var(--mask) center / contain no-repeat;
+  mask: var(--mask) center / contain no-repeat;
+  transform: translateY(-0.065em);
+}
+.fmt-aac {
+  width: 4.12em;
+}
+.fmt-flac {
+  width: 3.1em;
+  transform: translateY(-0.08em);
+}
+.fmt-pcm {
+  width: 4.02em;
+}
+.fmt-opus {
+  width: 2.96em;
+  transform: translateY(-0.025em);
+}
+.fmt-mp3 {
+  width: 2.49em;
+  transform: translateY(-0.09em);
+}
 .lib-channels {
-  min-width: 30px;
+  grid-column: 3;
   text-align: right;
   white-space: nowrap;
 }
 .lib-plain-codec {
   color: var(--quiet);
+  font-size: 13px;
   max-width: 26cqw;
 }
 .lib-comment-title {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   margin: -4px 0 11px;
 }
 .lib-track-tip {
@@ -124,18 +195,13 @@ function note(track: AudioRow) {
 }
 @container edition (max-width: 490px) {
   .lib-audio-row {
+    --channel-width: 24px;
     column-gap: 9px;
     padding-inline: 10px;
   }
-  .lib-audio-row.grouped {
-    padding-block: 4px 11px;
-  }
   .grouped .lib-languages {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
     gap: 0 4px;
-  }
-  .grouped .lib-languages + * {
-    grid-column: 2;
   }
   .grouped .lib-languages button {
     min-width: 44px;
@@ -144,11 +210,8 @@ function note(track: AudioRow) {
   .grouped .lib-languages button::before {
     display: none;
   }
-  .lib-channels {
-    min-width: 24px;
-  }
   .lib-audio-row :is(.fmt-thdatmos, .fmt-ddpatmos) {
-    font-size: min(15px, 3.85cqw);
+    font-size: min(15px, 3.75cqw);
   }
 }
 @container edition (max-width: 346px) {
@@ -158,8 +221,10 @@ function note(track: AudioRow) {
     font-size: 12px;
   }
   .lib-audio-row {
+    --quality-width: 26px;
+    --channel-width: 20px;
     padding-inline: 8px;
-    column-gap: 6px;
+    column-gap: 5px;
   }
 }
 </style>

@@ -13,7 +13,7 @@ const props = defineProps<{
   pending?: boolean
   message?: string
 }>()
-const emit = defineEmits<{ close: []; dismiss: []; resolution: [value: string] }>()
+const emit = defineEmits<{ close: []; dismiss: []; resolution: [value: string];target:[film:Film] }>()
 const media = matchMedia('(max-width:800px)')
 const mobile = ref(media.matches)
 const expanded = ref(!!props.full)
@@ -56,7 +56,7 @@ function back() {
   else if (expanded.value) expand(false)
   else emit('close')
 }
-defineExpose({ back })
+defineExpose({ back, manageSubscription:()=>panel.value?.manageSubscription() })
 </script>
 <template>
   <div
@@ -81,6 +81,7 @@ defineExpose({ back })
       @close="emit('close')"
       @previous="previous"
       @related="related"
+      @target="emit('target',$event)"
       @dismiss="emit('dismiss')"
       @resolution="!trail.length && emit('resolution', $event)"
     />

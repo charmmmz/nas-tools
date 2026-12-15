@@ -20,7 +20,7 @@ export type Film = {
   genres?: string[]
   reason?: string
   overview?: string
-  rating?: { label: string; display: string; url?: string }
+  rating?: { source?: string; label: string; display: string; url?: string }
 }
 
 export type Section = { id: string; title: string; subtitle: string; items: Film[] }
@@ -49,6 +49,7 @@ export const session: {
   source: string
   admin: boolean
   username: string
+  home?: string
   scope: string
 } = JSON.parse(document.getElementById('app')!.dataset.session!)
 export const allowed = (permission: string) => session.permissions.includes(permission)
@@ -97,11 +98,8 @@ export async function request<T>(
   }
 }
 
-export const classic = (route: string) => '/?next=' + encodeURIComponent(route)
-export function detailLink(film: Film) {
-  const id = String(film.tmdbid || '')
-  if (!/^(DB:)?\d+$/.test(id)) return ''
-  return classic('media_detail?type=' + (film.type === 'TV' ? 'TV' : 'MOV') + '&id=' + encodeURIComponent(id))
+export function validFilmId(id: unknown) {
+  return /^(DB:)?[1-9]\d{0,15}$/.test(String(id || ''))
 }
 export function playLink(film: Film) {
   const href = film.media_server_url || ''
@@ -114,19 +112,7 @@ export function serverName(film: Film) {
     ] || '媒体服务器'
   )
 }
-export function imageUrl(url?: string) {
-  if (!url) return ''
-  if (/^\/(?:mediaserver|tmdb|douban)\/image\?/.test(url)) return url
-  if (/^https?:\/\/image\.tmdb\.org\//i.test(url)) return '/tmdb/image?url=' + encodeURIComponent(url)
-  if (/^https?:\/\/[\w.-]+\.doubanio\.com\//i.test(url)) return '/douban/image?url=' + encodeURIComponent(url)
-  return ''
-}
-export function backdrop(item: Film) {
-  if (item.backdrop) return imageUrl(item.backdrop)
-  if (item.local && ['jellyfin', 'emby'].includes(item.media_server || '') && item.item_id)
-    return '/mediaserver/image?item_id=' + encodeURIComponent(item.item_id) + '&image_type=Backdrop'
-  return ''
-}
+export { imageUrl, backdrop } from './artwork'
 export const title = (item: Film) => item.display_title || item.title
 export function subtitle(item: Film) {
   const original = item.original_title || item.title

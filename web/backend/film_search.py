@@ -6,7 +6,7 @@ from collections import defaultdict
 from app.library_specs import resolution, synced_movie_spec
 from app.conf import ModuleConf
 from app.db.media_db import MediaDb
-from app.download_media_identity import build_download_identity_index, find_download_identity_for_torrent
+from app.download_media_identity import build_download_identity_index, download_lookup_id, find_download_identity_for_torrent
 from app.helper import DbHelper
 from app.mediaserver import MediaServer
 from app.search_result_scope import normalize_media_type
@@ -80,7 +80,8 @@ def add_library(items):
 def add_subscriptions(items, details=False):
     db = DbHelper()
     for kind in ("MOV", "TV"):
-        selected = {f["tmdbid"]: f for f in items if f["type"] == kind and f["tmdbid"].isdigit()}
+        selected = {f["tmdbid"]: f for f in items if f["type"] == kind and
+                    (f["tmdbid"].isdigit() or (details and re.fullmatch("DB:[1-9][0-9]{0,15}", f["tmdbid"])))}
         if not selected:
             continue
         for item in selected.values():
@@ -110,7 +111,7 @@ def add_task_identity(tasks):
     for start in range(0, len(tasks), 400):
         batch = tasks[start:start + 400]
         records.extend(db.get_download_media_identities(
-            download_ids=[t["id"] for t in batch], torrent_names=[t.get("name") for t in batch],
+            download_ids=[download_lookup_id(t) for t in batch], torrent_names=[t.get("name") for t in batch],
         ))
     index = build_download_identity_index(records)
     # Automatic subscriptions can have a history entry but no search-result mapping.
@@ -124,9 +125,10 @@ def add_task_identity(tasks):
         name = task.get("name") or ""
         record = find_download_identity_for_torrent(task, index)
         if record:
-            if record.DOWNLOAD_ID and str(record.DOWNLOAD_ID).lower() != str(task["id"]).lower():
+            lookup_id = download_lookup_id(task)
+            if record.DOWNLOAD_ID and str(record.DOWNLOAD_ID).lower() != lookup_id.lower():
                 continue
-            if str(task["id"]).isdigit() and record.TORRENT_NAME != name:
+            if lookup_id.isdigit() and len(lookup_id) < 40 and record.TORRENT_NAME != name:
                 # Transmission can reuse numeric queue ids.
                 continue
             kind, mid = normalize_media_type(record.TYPE), record.TMDBID

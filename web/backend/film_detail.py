@@ -14,7 +14,9 @@ from app.version_specs import library_comparison
 
 
 def _names(values, limit):
-    names = [v if isinstance(v, str) else v.get("name") for v in values or []]
+    if isinstance(values, str):
+        values = [values]
+    names = [v if isinstance(v, str) else v.get("name") for v in values or [] if isinstance(v,str) or hasattr(v,"get")]
     return list(dict.fromkeys(n for n in names if isinstance(n, str) and n))[:limit]
 
 
@@ -52,13 +54,15 @@ def catalog(kind, mid):
         return {
             "title": info.get("title"), "original_title": info.get("original_title"),
             "year": info.get("year"), "overview": info.get("intro"),
+            "countries": _names(info.get("countries"), 6), "languages": _names(info.get("languages"), 6),
             "genres": _names(info.get("genres"), 3), "directors": _names(info.get("directors"), 3),
             "cast": _names(info.get("actors"), 5), "vote": (info.get("rating") or {}).get("value"),
         }
     info = Media().get_tmdb_info(mtype=media_type, tmdbid=mid,
-                                 append_to_response="credits,recommendations,alternative_titles")
+                                 append_to_response="credits,recommendations,alternative_titles,external_ids")
     if not info or str(info.get("id")) != mid:
         return None
+    imdb_id = (info.get("external_ids") or {}).get("imdb_id") or info.get("imdb_id")
     credits = info.get("credits") or {}
     creators = info.get("created_by") or [r for r in credits.get("crew") or [] if r.get("job") == "Director"]
     people = [{"id": str(person.get("id")), "name": person.get("name"), "role": role}
@@ -76,6 +80,10 @@ def catalog(kind, mid):
         "year": (info.get("release_date") or info.get("first_air_date") or "")[:4],
         "overview": info.get("overview"), "genres": _names(info.get("genres"), 3),
         "runtime_minutes": info.get("runtime") or (info.get("episode_run_time") or [None])[0],
+        "premiere": info.get("release_date") or info.get("first_air_date"),
+        "countries": _names(info.get("production_countries"), 6),
+        "languages": _names(info.get("spoken_languages"), 6),
+        "imdb_id": imdb_id if re.fullmatch(r"tt[0-9]{7,12}", str(imdb_id)) else None,
         "vote": info.get("vote_average"), "directors": _names(creators, 3),
         "cast": _names(credits.get("cast"), 5), "seasons": seasons, "people": people,
         "last_aired": {"season": last.get("season_number"), "episode": last.get("episode_number")} if last else None,

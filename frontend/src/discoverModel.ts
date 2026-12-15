@@ -25,6 +25,7 @@ export type DiscoverySettings = {
   layout: Layout
   revision: string
   saved: Film[]
+  queue?: Film[]
   removed: Record<string, number>
 }
 export type BrowseFilm = Film & {
@@ -92,6 +93,12 @@ export function festival(sections: Section[], now = new Date()): Section | undef
   }
 }
 
+export function progressItems(items: Film[], settings?: DiscoverySettings) {
+  return items.filter(
+    (f) => settings?.removed?.[f.key] == null || settings.removed[f.key] !== f.progress_percent,
+  )
+}
+
 export function homeRows(sections: Section[], settings?: DiscoverySettings, now = new Date()) {
   const layout = settings?.layout || baseLayout()
   const indexed = new Map(sections.map((s) => [s.id, s]))
@@ -105,13 +112,18 @@ export function homeRows(sections: Section[], settings?: DiscoverySettings, now 
       items: settings.saved,
     })
   const resume = indexed.get('continue')
-  if (resume)
+  if (resume || settings?.queue?.length) {
+    const playing = progressItems(resume?.items || [], settings)
+    const queued = (settings?.queue || []).filter(
+      (f) => !playing.some((p) => p.item_id === f.item_id || bookmarkKey(p) === bookmarkKey(f)),
+    )
     indexed.set('continue', {
-      ...resume,
-      items: resume.items.filter(
-        (f) => settings?.removed?.[f.key] == null || settings.removed[f.key] !== f.progress_percent,
-      ),
+      id: 'continue',
+      title: shelfNames.continue,
+      subtitle: '',
+      items: [...queued, ...playing],
     })
+  }
   return layout.order
     .filter((key) => !layout.hidden.includes(key))
     .map((key) => indexed.get(key))

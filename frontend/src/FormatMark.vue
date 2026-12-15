@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { markURL } from './providerMarks'
 import { formats, type Mark } from './library'
 
 defineProps<{ name: Mark }>()
@@ -10,11 +11,11 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
 </script>
 <template>
   <span class="format-mark" :class="'fmt-' + name">
-    <img
-      :src="icons['./assets/formats/' + name + '.svg']"
-      :alt="formats[name][0]"
+    <span
+      role="img"
+      :aria-label="formats[name][0]"
       :title="formats[name][0]"
-      draggable="false"
+      :style="{ '--mask': markURL(icons['./assets/formats/' + name + '.svg']) }"
     />
   </span>
 </template>
@@ -29,13 +30,13 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
   width: var(--format-width);
   line-height: 1;
 }
-.format-mark img {
+.format-mark > span {
   display: block;
   width: 100%;
-  height: auto;
-  object-fit: contain;
-  max-width: none;
-  filter: brightness(0) invert(var(--format-tone, 0));
+  height: 100%;
+  background-color: var(--mark-ink);
+  -webkit-mask: var(--mask) center / contain no-repeat;
+  mask: var(--mask) center / contain no-repeat;
 }
 .fmt-vision {
   --format-width: 6.74em;
@@ -58,13 +59,16 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
 .fmt-ddpatmos {
   --format-width: 12.93em;
 }
+/* Align the visible lettering with Dolby Vision at each badge size. */
 .fmt-dtsx {
   --format-width: 4.15em;
   height: 1.56em;
   overflow: hidden;
+  transform: translateY(-0.14em);
 }
-.fmt-dtsx img {
+.fmt-dtsx > span {
   width: 119%;
+  height: 4.94em;
   flex: none;
 }
 .fmt-plus {
@@ -72,9 +76,13 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
 }
 .fmt-ma {
   --format-width: 5.06em;
+  height: 1.75em;
+  transform: translateY(0.05em);
 }
 .fmt-imax {
   --format-width: 4.4em;
+  height: 2.5em;
+  transform: translateY(0.08em);
 }
 .fmt-hdr {
   --format-width: 3.2em;

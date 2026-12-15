@@ -17,8 +17,9 @@ from app.media.upnext import UP_NEXT_DAY_OPTIONS, UP_NEXT_REGIONS
 from app.mediaserver import MediaServer
 from app.viewing_profiles import ViewingProfiles
 from web.action import WebAction
+from web.backend import subtitle_preferences
 from web.backend.film_detail import _art
-from web.security import account_key, is_admin
+from web.security import account_key, is_admin, request_user
 
 SHELVES = ["continue", "festival", "recent", "trending", "because_watched", "high_rated", "saved"]
 DEFAULT = {"order": SHELVES, "hidden": [], "density": "standard"}
@@ -58,17 +59,38 @@ def _put(db, owner, scope, item, value):
         index_elements=[table.ACCOUNT, table.SCOPE, table.ITEM], set_=fields))
 
 
+def _library_allowed():
+    return "我的媒体库" in (request_user().pris or "").split(",")
+
+
+def _queue_card(profiles, owner, item_id):
+    """Resolve an actual synced title. This never sends a playback event or stores a position."""
+    if profiles.kind != "jellyfin" or not profiles.resolve(owner).media_user:
+        return None
+    rows = MediaDb().film_rows("Jellyfin", ["Movie", "movie", "Series", "series", "show"], item_id=item_id)
+    if not rows:
+        return None
+    row = rows[0]
+    return _saved_card({
+        "type": "MOV" if row.ITEM_TYPE in ("Movie", "movie") else "TV",
+        "title": row.TITLE or row.ORGIN_TITLE, "year": row.YEAR,
+        "tmdbid": row.TMDBID if re.fullmatch(r"[1-9][0-9]{0,15}", str(row.TMDBID or "")) else "",
+    }, "local:" + item_id)
+
+
 def _preferences(db, owner, revision):
     prefs = db.get(DiscoveryOption, (owner, "account", "layout"))
     layout = json.loads(prefs.VALUE) if prefs else DEFAULT
     marks = db.query(DiscoveryOption).filter_by(ACCOUNT=owner, SCOPE=revision).order_by(DiscoveryOption.UPDATED.desc())
-    saved, removed = [], {}
+    saved, removed, queue = [], {}, []
     for mark in marks:
         if mark.ITEM.startswith("resume:"):
             removed[mark.ITEM[7:]] = json.loads(mark.VALUE)
         elif mark.ITEM.startswith("save:"):
             saved.append(json.loads(mark.VALUE))
-    return {"layout": layout, "saved": saved, "removed": removed, "revision": revision}
+        elif mark.ITEM.startswith("queue:") and _library_allowed():
+            queue.append({**json.loads(mark.VALUE), "local": True, "media_server": "jellyfin"})
+    return {"layout": layout, "saved": saved, "removed": removed, "revision": revision, "queue": queue}
 
 
 def _image(url):
@@ -98,7 +120,7 @@ def _saved_card(raw, key):
     return saved
 
 
-def _update(db, owner, revision, data):
+def _update(db, owner, revision, data, profiles):
     if data.get("revision") != revision:
         return {"msg": "观看账号已变更，请刷新后重试"}, 409
     action = data.get("action")
@@ -115,7 +137,19 @@ def _update(db, owner, revision, data):
     key = data.get("key")
     if not isinstance(key, str) or not re.fullmatch(r"(?:local:[\w-]{1,100}|tmdb:\d{1,16}|(?:MOV|TV):(?:BG:|DB:)?\d{1,16})", key):
         return {"msg": "无效的作品"}, 400
-    if action == "remove" and key.startswith("local:"):
+    if action in ("queue", "dequeue"):
+        if not _library_allowed():
+            return {"msg": "需要片库权限"}, 403
+        if not re.fullmatch(r"local:[a-zA-Z0-9-]{1,100}", key) or set(data) != {"key", "action", "revision"}:
+            return {"msg": "请选择馆藏条目"}, 400
+        if action == "dequeue":
+            rows.filter_by(ITEM="queue:" + key).delete()
+            return
+        card = _queue_card(profiles, owner, key[6:])
+        if not card:
+            return {"msg": "请核对 Jellyfin 观看账号和馆藏条目"}, 422
+        _put(db, owner, revision, "queue:" + key, card)
+    elif action == "remove" and key.startswith("local:"):
         progress = data.get("progress")
         if type(progress) not in (float, int) or not 0 <= progress <= 100:
             return {"msg": "续播进度无效"}, 400
@@ -245,6 +279,8 @@ def _episodes(viewer):
 
 
 def register(ui, access):
+    subtitle_preferences.register(ui, access, _put)
+
     @ui.get("/api/web/discover/episodes")
     @access("探索")
     def discovery_episodes():
@@ -268,7 +304,7 @@ def register(ui, access):
         revision = profiles.revision(owner)
         with Session(profiles.engine) as db, db.begin():
             if request.method == "POST":
-                error = _update(db, owner, revision, request.json)
+                error = _update(db, owner, revision, request.json, profiles)
                 if error:
                     return error
             return _preferences(db, owner, revision)

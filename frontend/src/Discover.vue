@@ -15,7 +15,8 @@ import {
   type Film,
   type Discovery,
 } from './api'
-import { homeRows, withEpisodes } from './discoverModel'
+import { homeRows, progressItems, withEpisodes } from './discoverModel'
+import { ratingLabel } from './providerMarks'
 import { useDiscoverySettings } from './discoverySettings'
 import DiscoveryCustomize from './DiscoveryCustomize.vue'
 import DiscoverBrowse from './DiscoverBrowse.vue'
@@ -25,12 +26,15 @@ import Art from './Art.vue'
 import Notice from './Notice.vue'
 
 const emit = defineEmits<{ details: [film: Film, section: string]; select: [film?: Film] }>()
+const props = defineProps<{ preview?: boolean }>()
 const route = useRoute(),
   router = useRouter()
 const tabs = { today: '今日', ranking: '榜单', upcoming: '即将上映', sources: '来源' }
-const tab = computed(() => (Object.hasOwn(tabs, String(route.query.tab)) ? String(route.query.tab) : 'today'))
-const custom = computed(() => route.query.customize === '1')
-const mode = computed(() => route.query.list)
+const tab = computed(() =>
+  !props.preview && Object.hasOwn(tabs, String(route.query.tab)) ? String(route.query.tab) : 'today',
+)
+const custom = computed(() => !props.preview && route.query.customize === '1')
+const mode = computed(() => (props.preview ? undefined : route.query.list))
 const home = computed(() => tab.value === 'today' && !custom.value)
 const {
   settings,
@@ -77,6 +81,12 @@ const available = computed(() =>
   homeRows(sections.value, settings.value && { ...settings.value, layout: { ...layout.value, hidden: [] } }),
 )
 const activeList = computed(() => available.value.find((s) => s.id === mode.value))
+const queue = computed(() => settings.value?.queue || [])
+const listItems = computed(() =>
+  mode.value === 'continue'
+    ? progressItems(sections.value.find((s) => s.id === 'continue')?.items || [], settings.value)
+    : activeList.value?.items || [],
+)
 const resumeHidden = computed(() => Object.keys(settings.value?.removed || {}).length > 0)
 const pick = ref(0)
 const count = computed(() => main.value?.items.length || 0)
@@ -86,6 +96,7 @@ const detailFor = (f: Film, id: string) =>
   emit('details', f, ['saved', 'browse', 'continue'].includes(id) ? '' : id)
 const closeList = () => router.replace({ path: '/discover' })
 function remaining(film: Film) {
+  if (queue.value.includes(film)) return '个人清单 · 手动加入'
   if (film.episode) return film.episode
   const minutes =
     film.runtime_minutes && film.progress_percent
@@ -136,11 +147,13 @@ function swipe(e: TouchEvent) {
   const dy = e.changedTouches[0].clientY - start.clientY
   if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) choose(pick.value + (dx < 0 ? 1 : -1))
 }
-onMounted(() => document.addEventListener('keydown', keys))
+onMounted(() => {
+  if (!props.preview) document.addEventListener('keydown', keys)
+})
 onUnmounted(() => document.removeEventListener('keydown', keys))
 </script>
 <template>
-  <div class="r9-discover" :data-density="layout.density">
+  <div class="r9-discover" :data-density="layout.density" :inert="preview">
     <DiscoveryCustomize v-if="custom" :rows="shelves" :available="available" @done="closeList" />
     <template v-else-if="mode === 'festival' || mode === 'continue' || mode === 'saved'">
       <button class="link" @click="closeList"><ChevronLeft />返回发现</button>
@@ -158,14 +171,36 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
       <p v-if="mode === 'festival'" class="db-note">
         从片库推荐中选取至少三部同类型影片，每周轮换。{{ activeList?.subtitle }}
       </p>
-      <p v-if="mode === 'continue'" class="db-note">
-        仅展示绑定账号的续播记录。移除后保留播放进度，下次进度变化时重新显示。
-      </p>
+      <template v-if="mode === 'continue'">
+        <template v-if="queue.length">
+          <h2>个人清单</h2>
+          <p class="db-note">从片库手动加入。移出清单不会改变 Jellyfin 观看记录。</p>
+          <div class="db-listing" v-for="f in queue" :key="'queue:' + f.key">
+            <button @click="detailFor(f, 'continue')">
+              <Poster :src="f.image" /><span
+                >{{ title(f)
+                }}<small>{{
+                  [f.year, f.type === 'TV' ? '剧集' : '电影'].filter(Boolean).join(' · ')
+                }}</small></span
+              ><ChevronRight />
+            </button>
+            <button class="link" :disabled="busy" @click="change('dequeue', { key: f.key })">移出清单</button>
+          </div>
+          <h2>播放记录</h2>
+        </template>
+        <p class="db-note">仅显示绑定账号的续播记录。移除后保留播放进度，下次进度变化时重新显示。</p>
+        <p
+          v-if="queue.length && !listItems.length && !isFetching && !episodes.isFetching.value"
+          class="db-note"
+        >
+          暂无播放记录
+        </p>
+      </template>
       <p v-if="mode === 'continue' && episodes.error.value" class="error" role="alert">
         {{ episodes.error.value.message }} <button class="link" @click="episodes.refetch()">重试</button>
       </p>
       <p v-if="message" role="alert" class="error">{{ message }}</p>
-      <div v-for="(f, n) of activeList?.items" :key="f.key" class="db-listing">
+      <div v-for="(f, n) of listItems" :key="f.key" class="db-listing">
         <button @click="detailFor(f, String(mode))">
           <em v-if="mode === 'festival'">{{ n + 1 }}</em>
           <Poster :src="f.image" />
@@ -192,7 +227,13 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         :busy="isFetching || (mode === 'continue' && episodes.isFetching.value)"
         :error="error"
         empty="暂无内容"
-        @retry="() => { refetch(); retry(); if (wantsEpisodes) episodes.refetch() }"
+        @retry="
+          () => {
+            refetch()
+            retry()
+            if (wantsEpisodes) episodes.refetch()
+          }
+        "
       />
     </template>
     <template v-else>
@@ -244,7 +285,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
                   <span v-if="subtitle(current)">{{ subtitle(current) }}</span>
                   <span v-for="fact in facts(current)" :key="fact">{{ fact }}</span>
                   <span v-if="current.rating?.display"
-                    >{{ current.rating.label }} {{ current.rating.display }}</span
+                    >{{ ratingLabel(current.rating) }} {{ current.rating.display }}</span
                   >
                 </div>
               </div>
@@ -301,6 +342,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
                   ><strong>{{ title(f) }}</strong
                   ><small>{{ remaining(f) }}</small
                   ><progress
+                    v-if="f.progress_percent"
                     :value="f.progress_percent"
                     max="100"
                     :aria-label="title(f) + ' 的观看进度'"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { AudioLines, Captions, ChevronDown, ChevronRight, Languages, Mic, ScanLine } from '@lucide/vue'
 import { audioMark, groupAudio, type Edition } from './library'
 import { groupCaptions } from './subtitles'
@@ -35,6 +35,39 @@ const hasCaptions = computed(
 )
 const audioOpen = ref(true)
 const subtitleOpen = ref(true)
+
+// Share one tip across regular and commentary rows. Hover doesn't move keyboard focus.
+const tipId = ref<number>()
+function dismissTip() {
+  tipId.value = undefined
+}
+function toggleAudio() {
+  dismissTip()
+  audioOpen.value = !audioOpen.value
+}
+watch(tipId, (id, _, cleanup) => {
+  if (id === undefined) return
+  const controller = new AbortController()
+  const options = { capture: true, signal: controller.signal }
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      dismissTip()
+    },
+    options,
+  )
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!(event.target instanceof Element && event.target.closest('.lib-languages button'))) dismissTip()
+    },
+    options,
+  )
+  window.addEventListener('blur', dismissTip, { signal: controller.signal })
+  cleanup(() => controller.abort())
+})
 </script>
 
 <template>
@@ -49,7 +82,7 @@ const subtitleOpen = ref(true)
       class="lib-row"
       :disabled="!canExpand"
       :aria-expanded="canExpand && audioOpen"
-      @click="audioOpen = !audioOpen"
+      @click="toggleAudio"
     >
       <AudioLines />音轨
       <small v-if="audioOpen && version.audio_tracks?.length && !primary?.preferred">未确定默认音轨</small>
@@ -63,12 +96,22 @@ const subtitleOpen = ref(true)
       <ChevronDown v-if="canExpand" />
     </button>
     <div v-if="audioOpen && canExpand" class="lib-track-list">
-      <LibraryAudioRow v-for="group in audio.groups" :tracks="group" :key="group[0].id" />
+      <LibraryAudioRow
+        v-for="group in audio.groups"
+        v-model:tip-id="tipId"
+        :tracks="group"
+        :key="group[0].id"
+      />
       <details v-if="audio.comments.length">
-        <summary>
+        <summary @click="dismissTip">
           <Mic />评论音轨<small>{{ audio.comments.length }} 条</small><ChevronDown />
         </summary>
-        <LibraryAudioRow v-for="track in audio.comments" :tracks="[track]" :key="track.id" />
+        <LibraryAudioRow
+          v-for="track in audio.comments"
+          v-model:tip-id="tipId"
+          :tracks="[track]"
+          :key="track.id"
+        />
       </details>
     </div>
 
