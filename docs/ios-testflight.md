@@ -6,29 +6,29 @@
 再次推送时，系统会取消同一分支上仍在排队或运行的同类自动构建。
 
 - 工作流使用最新正式版 Xcode 和 macOS，打开仓库中的
-  `ios/NASTOOLMobile/NASTOOLMobile.xcodeproj`，按共享方案 `NASTOOLMobile` 执行 Release 归档。
+  `ios/Row9/Row9.xcodeproj`，按共享方案 `Row9` 执行 Release 归档。
 - `Archive - iOS` 的分发选项为 `App Store Connect`。归档上传后，打开下方的
-  `NASTool Companion` 应用记录，在 TestFlight → iOS 中查看处理结果。
+  `Row 9` 应用记录，在 TestFlight → iOS 中查看处理结果。
 - 构建成功并通过 Apple 处理后，`TestFlight Internal Testing - iOS` 会把
-  `Archive - iOS` 的构建分发给 `Row 9 Internal` 组。此流程不涉及外部测试或 App Store 审核。
+  `Archive - iOS` 的构建分发给新应用的 `Row 9 Internal` 组。此流程不涉及外部测试或 App Store 审核。
   如需排查未收到的构建，请检查 `Main` 的 Post-Actions 是否仍关联该组。
   [Xcode Cloud 的自动分发](https://developer.apple.com/documentation/xcode/distributing-your-xcode-cloud-builds-through-testflight)
   需要这一步，仅打开测试组的自动分发开关无法覆盖云构建。
-- 如需补跑，在 App Store Connect 的 Xcode Cloud 中选择 `NASTOOLMobile` → Builds →
+- 如需补跑，在 App Store Connect 的 Xcode Cloud 中选择 `Row9` → Builds →
   Start Build，选择 `Main` 和 `main`，无需推送空提交。
 
 服务端镜像仍由 GitHub Actions 独立构建。
 
-## 首个构建身份
+## 应用标识
 
-设备上显示的名称为 Row 9。App Store Connect 仍使用原有的 NASTool Companion 记录和应用标识。
+新应用和 [Row 9 Legacy](https://appstoreconnect.apple.com/apps/6847016643/distribution/info) 是两条独立的记录。原有构建和测试组留在旧记录下。测试者需要在 TestFlight 中接受新组的邀请，安装新版后重新登录并授权通知。新应用无法直接读取旧版钥匙串。切换推送配置前请查看 [APNs 部署说明](../docker/readme.md#ios-live-activity--apns-推送配置)。
 
 | 项目 | 值 |
 | --- | --- |
-| App Store Connect | [NASTool Companion](https://appstoreconnect.apple.com/apps/6847016643/distribution/info)（Apple ID `6847016643`） |
-| App Bundle ID | `com.charm.nastool.mobile` |
-| SKU | `com.charm.nastool.mobile` |
-| Widget Bundle ID | `com.charm.nastool.mobile.widgets` |
+| App Store Connect | [Row 9](https://appstoreconnect.apple.com/apps/6847510458/distribution/info)（Apple ID `6847510458`） |
+| App Bundle ID | `com.charm.row9` |
+| SKU | `row9-ios` |
+| Widget Bundle ID | `com.charm.row9.widgets` |
 | App 版本 | `0.1.0` |
 | 首个构建号 | `1` |
 | 最低系统版本 | iOS 17.0 |
@@ -37,30 +37,30 @@
 `MARKETING_VERSION` 决定 TestFlight 显示的 App 版本。
 [Xcode Cloud 自动递增构建号](https://developer.apple.com/documentation/xcode/setting-the-next-build-number-for-xcode-cloud-builds)，
 无需为每次推送修改 `CURRENT_PROJECT_VERSION`。本地导出使用工程里的构建号，手动上传前要确认
-该版本下的构建号尚未使用。修改 `ios/NASTOOLMobile/project.yml` 后，请重新运行 XcodeGen
+该版本下的构建号尚未使用。修改 `ios/Row9/project.yml` 后，请重新运行 XcodeGen
 并提交生成的工程和共享方案。
 
 ## 本地验证
 
 ```bash
-cd ios/NASTOOLMobile
+cd ios/Row9
 xcodegen generate
 
 xcodebuild test \
-  -project NASTOOLMobile.xcodeproj \
-  -scheme NASTOOLMobile \
+  -project Row9.xcodeproj \
+  -scheme Row9 \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5'
 
 xcodebuild archive \
-  -project NASTOOLMobile.xcodeproj \
-  -scheme NASTOOLMobile \
+  -project Row9.xcodeproj \
+  -scheme Row9 \
   -configuration Release \
   -destination 'generic/platform=iOS' \
-  -archivePath /tmp/NASTOOLMobile-0.1.0-1.xcarchive
+  -archivePath /tmp/Row9-0.1.0-1.xcarchive
 
 xcodebuild -exportArchive \
-  -archivePath /tmp/NASTOOLMobile-0.1.0-1.xcarchive \
-  -exportPath /tmp/NASTOOLMobile-0.1.0-1-export \
+  -archivePath /tmp/Row9-0.1.0-1.xcarchive \
+  -exportPath /tmp/Row9-0.1.0-1-export \
   -exportOptionsPlist ExportOptions-TestFlight.plist
 ```
 
@@ -70,10 +70,10 @@ App 与 Widget 的签名来自同一 Team，并确认分发归档的 `aps-enviro
 
 ## 签名与测试分发
 
-1. 在 Apple Developer 中确认 App ID `com.charm.nastool.mobile` 已启用 Push
-   Notifications，并为 Widget ID `com.charm.nastool.mobile.widgets` 建立对应标识。
-2. 在 App Store Connect 选择已有的 `NASTool Companion` 记录，核对主 App 的
-   Bundle ID。该记录于 2026-12-14 创建，主要语言为简体中文，采用受限访问。
+1. 在 Apple Developer 中确认 App ID `com.charm.row9` 已启用 Push
+   Notifications，并为 Widget ID `com.charm.row9.widgets` 建立对应标识。
+2. 在 App Store Connect 选择已有的 `Row 9` 记录，核对主 App 的
+   Bundle ID。该记录于 2026-12-15 创建，主要语言为简体中文，采用受限访问。
 3. Xcode 根据分发描述文件写入生产环境的 `aps-environment`，无需手改工程。
    云端已上传的归档无需在 Organizer 重复上传。
 4. 在 TestFlight → Internal Testing → `Row 9 Internal` 中核对成员和构建。
@@ -108,13 +108,15 @@ App 与 Widget 的签名来自同一 Team，并确认分发归档的 `aps-enviro
 
 Feedback Email、审核联系人电话和临时账号必须在 App Store Connect 中人工填写。
 
-## 2026-12-15 首次云构建验证
+## 旧版 Row 9 Legacy 的构建记录
+
+### 2026-12-15 旧版首次云构建验证
 
 手动从 `main` 的 `b9143373` 启动 `Main`，Xcode Cloud 的 Build 1 归档成功。
 首包 `0.1.0 (1)` 在配置自动分发前已上传，手动加入 `Row 9 Internal` 后显示
 `Ready to Test`。随后核对了 `Main` 保存的内测组设置，未重复构建同一提交。
 
-## 2026-07-28 本地首包验证记录
+### 2026-07-28 旧版本地首包验证记录
 
 - Xcode 26.6、iOS 26.5 SDK 满足当前 App Store Connect 的 iOS 26 SDK 要求。
 - 完整测试通过：177 个单元测试和 2 个 UI 测试，0 失败。

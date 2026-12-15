@@ -11,11 +11,11 @@ class IOSQueryTabSourceTest(TestCase):
     def test_search_tab_supports_commands_and_history(self):
         app_root = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/AppRootView.swift"
+            / "ios/Row9/Row9App/AppRootView.swift"
         ).read_text(encoding="utf-8")
         search_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Search/SearchView.swift"
+            / "ios/Row9/Row9App/Features/Search/SearchView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn('case .search: "搜索"', app_root)

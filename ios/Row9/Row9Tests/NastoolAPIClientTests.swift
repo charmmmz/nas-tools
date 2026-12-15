@@ -1,0 +1,1532 @@
+import XCTest
+@testable import Row9
+
+final class NastoolAPIClientTests: XCTestCase {
+    @MainActor
+    func testDiscoveryChecksIdentityWithoutCredentials() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let txt = ["id": "0123456789abcdef", "host": "row9-0123456789abcdef.local",
+                   "port": "3000", "scheme": "http", "url": "https://media.example:8443/path"]
+        let item = try XCTUnwrap(NearbyServer(name: "影院", txt: txt))
+        defer { MockURLProtocol.requestHandler = nil }
+        for id in [item.id, "another-server"] {
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.absoluteString, "https://media.example:8443/path/api/web/discovery")
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+                XCTAssertNil(request.httpBody)
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, try JSONEncoder().encode(["id": id]))
+            }
+            let matches = await item.matchesPreferred(configuration: config)
+            XCTAssertEqual(matches, item.id == id)
+        }
+    }
+
+    func testMakeFormRequestUsesNastoolTokenHeaderAndEncodedBody() throws {
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com/nastool/")),
+            token: "jwt-token"
+        )
+
+        let request = try client.makeFormRequest(
+            path: "/api/v1/download/info",
+            fields: ["ids": "abc 123", "empty": nil]
+        )
+
+        XCTAssertEqual(request.url?.absoluteString, "https://nas.example.com/nastool/api/v1/download/info")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded; charset=utf-8")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-cache")
+        XCTAssertEqual(String(data: try XCTUnwrap(request.httpBody), encoding: .utf8), "ids=abc%20123")
+    }
+
+    func testMakeWebSocketRequestUsesWebSocketSchemeBasePathAndToken() throws {
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com/nastool/")),
+            token: "jwt-token"
+        )
+
+        let request = try client.makeWebSocketRequest(path: "/api/v1/mobile/downloads/ws")
+
+        XCTAssertEqual(request.url?.absoluteString, "wss://nas.example.com/nastool/api/v1/mobile/downloads/ws")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
+    }
+
+    func testMakeWebSocketRequestMapsHttpToWs() throws {
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "http://nas.example.com")),
+            token: "jwt-token"
+        )
+
+        let request = try client.makeWebSocketRequest(path: "/api/v1/mobile/downloads/ws")
+
+        XCTAssertEqual(request.url?.scheme, "ws")
+    }
+
+    func testFetchDownloadHistoryPostsFirstPage() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/history")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "page=1")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "Items": [
+                {
+                  "id": "278",
+                  "title": "Movie",
+                  "type": "MOV",
+                  "date": "2026-06-29 16:40:00"
+                }
+              ]
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchDownloadHistory(page: 1)
+
+        XCTAssertEqual(response.items.first?.id, "278")
+    }
+
+    func testLoginPostsCredentialsAndDecodesResponse() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/user/login")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "password=p%40ss&username=admin")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "data": {
+                "token": "jwt-token",
+                "apikey": "api-key",
+                "userinfo": {
+                  "userid": "8",
+                  "username": "admin",
+                  "userpris": ["admin"]
+                }
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let login = try await client.login(username: "admin", password: "p@ss")
+
+        XCTAssertEqual(login.data.token, "jwt-token")
+        XCTAssertEqual(login.data.apiKey, "api-key")
+        XCTAssertEqual(login.data.user.id, "8")
+    }
+
+    func testFetchMediaCandidatesPostsKeywordAndTMDBSource() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/media/search")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "keyword=Arrival&searchtype=tmdb")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "data": {
+                "result": [
+                  {
+                    "id": 101,
+                    "title": "Arrival",
+                    "type": "电影",
+                    "tmdb_id": 101
+                  }
+                ]
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchMediaCandidates(keyword: "Arrival", source: "tmdb")
+
+        XCTAssertEqual(response.result.map(\.title), ["Arrival"])
+    }
+
+    func testSearchKeywordWithCandidateSubmitsAsyncTaskAndPostsTMDBIdentity() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/keyword")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "async=1&media_type=%E7%94%B5%E5%BD%B1&search_word=Arrival&tmdbid=101"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "search_id": "search-123"
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.searchKeyword("Arrival", quickMode: false, tmdbID: "101", mediaType: "电影")
+
+        XCTAssertTrue(response.isSuccess)
+        XCTAssertEqual(response.searchID, "search-123")
+    }
+
+    func testSearchKeywordCanReuseExistingSearchID() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/keyword")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "async=1&media_type=MOV&search_id=search-1&search_word=Obsession%20%282026%29"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "msg": "搜索任务已提交",
+              "search_id": "search-1"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.searchKeyword(
+            "Obsession (2026)",
+            quickMode: false,
+            tmdbID: nil,
+            mediaType: "MOV",
+            searchID: "search-1"
+        )
+
+        XCTAssertEqual(response.searchID, "search-1")
+    }
+
+    func testFetchSearchResultsPostsSearchIDWhenAvailable() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/result")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "ordered=1&search_id=search-123")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "total": 0,
+                "result": {}
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchSearchResults(searchID: "search-123")
+
+        XCTAssertEqual(response.total, 0)
+    }
+
+    func testFetchSearchHistoryPostsHistoryEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/history")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "total": 1,
+                "result": [
+                  {
+                    "search_id": "search-123",
+                    "title": "Arrival (2016)",
+                    "media_count": 1,
+                    "torrent_count": 12,
+                    "site_count": 2,
+                    "search_time": "2026-06-09 20:10:00",
+                    "latest_id": 99,
+                    "poster": "/arrival.jpg"
+                  }
+                ]
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchSearchHistory()
+
+        XCTAssertEqual(response.result.first?.searchID, "search-123")
+        XCTAssertEqual(response.result.first?.searchTime, "2026-06-09 20:10:00")
+        XCTAssertEqual(response.result.first?.torrentCount, 12)
+    }
+
+    func testDeleteSearchHistoryPostsSearchID() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/search/history/delete")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "search_id=search-123")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "deleted"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.deleteSearchHistory(searchID: "search-123")
+
+        XCTAssertTrue(response.isSuccess)
+    }
+
+    func testDownloadSearchResultPostsSearchIDWhenAvailable() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "id=202&search_id=search-123"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": ""
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+
+        XCTAssertTrue(response.isSuccess)
+    }
+
+    func testDownloadSearchResultAcceptsSuccessfulCommandBodyFromHTTP500() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            let data = Data("""
+            {
+              "retcode": 0,
+              "retmsg": "添加下载成功"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 500, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+
+        XCTAssertTrue(response.isSuccess)
+        XCTAssertEqual(response.retmsg, "添加下载成功")
+    }
+
+    func testDownloadSearchResultStillThrowsWhenHTTP500BodyIsCommandFailure() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            let data = Data("""
+            {
+              "retcode": 1,
+              "retmsg": "添加下载失败"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 500, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        do {
+            _ = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+            XCTFail("Expected HTTP status error.")
+        } catch let error as NastoolAPIError {
+            XCTAssertEqual(error, .httpStatus(500))
+        }
+    }
+
+    func testDownloadSearchResultDoesNotRetryFallbackTokenAfterCommandFailure() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "api-key",
+            fallbackToken: "stale-jwt-token"
+        )
+
+        var authorizations: [String?] = []
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/download/search")
+            authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+            let data = Data("""
+            {
+              "code": -1,
+              "success": false,
+              "message": "请检查下载任务是否已存在"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        do {
+            _ = try await client.downloadSearchResult(id: "202", searchID: "search-123")
+            XCTFail("Expected downloader command failure.")
+        } catch let error as NastoolAPIError {
+            XCTAssertEqual(error, .serverMessage("请检查下载任务是否已存在"))
+        }
+
+        XCTAssertEqual(authorizations, ["api-key"])
+    }
+
+    func testFetchMobileSettingsPostsSettingsEndpointAndDecodesSections() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/settings")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "service_status": [
+                  {
+                    "id": "downloader.qbittorrent",
+                    "group": "downloaders",
+                    "name": "Qbittorrent",
+                    "subtitle": "127.0.0.1:8080",
+                    "configured": true,
+                    "test_command": "app.downloader.client.qbittorrent|Qbittorrent"
+                  }
+                ],
+                "download_settings": [
+                  {
+                    "id": "1",
+                    "name": "Movies",
+                    "downloader": "Qbittorrent",
+                    "category": "movie",
+                    "is_default": true
+                  }
+                ],
+                "notification_clients": [
+                  {
+                    "id": "7",
+                    "name": "TG",
+                    "type": "telegram",
+                    "type_name": "Telegram",
+                    "enabled": true,
+                    "interactive": false,
+                    "switch_count": 2
+                  }
+                ],
+                "mobile_push": {
+                  "enabled": true,
+                  "push_available": true,
+                  "bundle_id": "com.charm.row9",
+                  "environment": "development",
+                  "completion_notifications_enabled": false,
+                  "live_activity_updates_enabled": true,
+                  "poll_interval_seconds": 15
+                },
+                "external_services": [
+                  {
+                    "id": "trakt",
+                    "name": "Trakt",
+                    "configured": true,
+                    "authorized": true
+                  }
+                ]
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchMobileSettings()
+
+        XCTAssertEqual(response.settings.serviceStatus.map(\.name), ["Qbittorrent"])
+        XCTAssertEqual(response.settings.downloadSettings.first?.isDefault, true)
+        XCTAssertEqual(response.settings.notificationClients.first?.switchCount, 2)
+        XCTAssertEqual(response.settings.mobilePush.completionNotificationsEnabled, false)
+        XCTAssertEqual(response.settings.mobilePush.liveActivityUpdatesEnabled, true)
+        XCTAssertEqual(response.settings.externalServices.first?.id, "trakt")
+    }
+
+    func testSettingsActionsPostExpectedForms() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+        var requests: [String] = []
+
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            let body = String(data: try requestBodyData(from: request), encoding: .utf8) ?? ""
+            requests.append("\(path)|\(body)")
+            let data = Data("""
+            {"code": 0, "success": true, "message": "", "data": {}}
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        _ = try await client.testConfig(command: "app.indexer.client.jackett|Jackett")
+        _ = try await client.setDefaultDownloadSetting(id: "2")
+        _ = try await client.setMessageClientEnabled(id: "7", type: "telegram", enabled: true)
+        _ = try await client.setMobilePushPreference(.completionNotifications, enabled: false)
+
+        XCTAssertEqual(requests, [
+            "/api/v1/config/test|command=app.indexer.client.jackett%7CJackett",
+            "/api/v1/mobile/settings/default-download|id=2",
+            "/api/v1/message/client/status|checked=1&cid=7&flag=enable&type=telegram",
+            "/api/v1/mobile/settings/push|completion_notifications_enabled=0"
+        ])
+    }
+
+    func testFetchHomeFeedPostsFilterRegionAndPage() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "filter=streaming&group=popular&language=zh-CN&page=2&region=CN"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "group": "popular",
+                "filter": "streaming",
+                "region": "CN",
+                "page": 2,
+                "has_more": false,
+                "items": []
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeFeed(group: .popular, filter: .streaming, region: "CN", language: "zh-CN", page: 2)
+
+        XCTAssertEqual(response.data.group, .popular)
+        XCTAssertEqual(response.data.filter, .streaming)
+        XCTAssertEqual(response.data.page, 2)
+    }
+
+    func testFetchHomeFeedPostsRecommendTraktFilter() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "filter=trakt&group=recommend&language=zh-CN&page=1"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "group": "recommend",
+                "filter": "trakt",
+                "region": null,
+                "page": 1,
+                "has_more": false,
+                "items": []
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+
+        XCTAssertEqual(response.data.group, .recommend)
+        XCTAssertEqual(response.data.filter, .trakt)
+    }
+
+    func testFetchLibraryFeaturedMoviePostsOffsetAndDecodesOriginalLanguageItem() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home/featured")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "offset=2"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "personalized": true,
+                "index": 2,
+                "total": 20,
+                "item": {
+                  "id": "movie-1",
+                  "tmdbid": 10404,
+                  "imdbid": "tt0101640",
+                  "title": "大红灯笼高高挂",
+                  "original_title": "大红灯笼高高挂",
+                  "year": 1991,
+                  "overview": "改编自苏童小说《妻妾成群》。",
+                  "genres": ["剧情"],
+                  "runtime_minutes": 125,
+                  "poster_proxy": "/tmdb/image?url=poster",
+                  "backdrop_proxy": "/tmdb/image?url=backdrop",
+                  "reason": "因为你常看剧情 · 高分未看",
+                  "playback_position_ticks": 123456,
+                  "ratings": [
+                    {
+                      "source": "tmdb",
+                      "label": "TMDB",
+                      "value": 7.9,
+                      "max": 10,
+                      "display": "7.9",
+                      "url": "https://www.themoviedb.org/movie/10404"
+                    }
+                  ],
+                  "tmdb_url": "https://www.themoviedb.org/movie/10404",
+                  "media_server_url": "https://emby.example.com/web/index.html#!/item?id=movie-1&serverId=server-1"
+                }
+              }
+            }
+            """.utf8)
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchLibraryFeaturedMovie(offset: 2)
+
+        XCTAssertTrue(response.data.personalized)
+        XCTAssertEqual(response.data.index, 2)
+        XCTAssertEqual(response.data.total, 20)
+        XCTAssertEqual(response.data.item.tmdbID, "10404")
+        XCTAssertEqual(response.data.item.title, "大红灯笼高高挂")
+        XCTAssertEqual(response.data.item.year, "1991")
+        XCTAssertEqual(response.data.item.genres, ["剧情"])
+        XCTAssertEqual(response.data.item.ratings.first?.url?.absoluteString,
+                       "https://www.themoviedb.org/movie/10404")
+        XCTAssertEqual(
+            response.data.item.mediaServerURL?.absoluteString,
+            "https://emby.example.com/web/index.html#!/item?id=movie-1&serverId=server-1"
+        )
+        XCTAssertEqual(response.data.item.playbackPositionTicks, 123456)
+    }
+
+    func testAddLibraryFeaturedMovieToContinuePostsItemID() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(
+                request.url?.path,
+                "/api/v1/mobile/home/featured/continue"
+            )
+            XCTAssertEqual(
+                String(
+                    data: try requestBodyData(from: request),
+                    encoding: .utf8
+                ),
+                "item_id=movie-1"
+            )
+            let data = Data(
+                """
+                {"code":0,"added":true,"msg":"已加入继续播放"}
+                """.utf8
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.addLibraryFeaturedMovieToContinue(
+            itemID: "movie-1"
+        )
+
+        XCTAssertTrue(response.isSuccess)
+    }
+
+    func testFetchForYouPostsLimitAndDecodesSections() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/for-you")
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "Authorization"),
+                "jwt-token"
+            )
+            XCTAssertEqual(
+                String(
+                    data: try requestBodyData(from: request),
+                    encoding: .utf8
+                ),
+                "limit=6"
+            )
+
+            let data = Data(
+                """
+                {
+                  "code": 0,
+                  "success": true,
+                  "message": "",
+                  "data": {
+                    "personalized": true,
+                    "sections": [{
+                      "id": "top_picks",
+                      "title": "馆内精选",
+                      "subtitle": "优先从你的媒体库中挑选",
+                      "items": [{
+                        "key": "local:movie-1",
+                        "local": true,
+                        "item_id": "movie-1",
+                        "tmdbid": 10404,
+                        "title": "大红灯笼高高挂",
+                        "year": 1991,
+                        "overview": "改编自苏童小说《妻妾成群》。",
+                        "genres": ["Drama", "Romance"],
+                        "runtime_minutes": 125,
+                        "image": "/mediaserver/image?item_id=movie-1&image_type=Primary",
+                        "backdrop": "",
+                        "rating": {
+                          "source": "vote",
+                          "label": "媒体库",
+                          "value": 8.2,
+                          "max": 10,
+                          "display": "8.2"
+                        },
+                        "reason": "因为你常看剧情",
+                        "media_server": "emby",
+                        "media_server_url": "https://emby.example.com/web/index.html#!/item?id=movie-1",
+                        "progress_percent": 12.5,
+                        "playback_position_ticks": 123456
+                      }]
+                    }]
+                  }
+                }
+                """.utf8
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchForYou(limit: 6)
+
+        XCTAssertTrue(response.data.personalized)
+        XCTAssertEqual(response.data.sections.first?.id, "top_picks")
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.key,
+            "local:movie-1"
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.tmdbID,
+            "10404"
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.progressPercent,
+            12.5
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.genres,
+            ["Drama", "Romance"]
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.runtimeMinutes,
+            125
+        )
+        XCTAssertEqual(
+            response.data.sections.first?.items.first?.rating?.displayText,
+            "8.2"
+        )
+    }
+
+    func testHideForYouItemPostsSectionAndDecodesUndoToken() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/for-you/hide")
+            XCTAssertEqual(
+                String(
+                    data: try requestBodyData(from: request),
+                    encoding: .utf8
+                ),
+                "item_key=local%3Amovie-1&section=top_picks"
+            )
+            let data = Data(
+                """
+                {
+                  "code": 0,
+                  "success": true,
+                  "message": "",
+                  "data": {"undo_token": "undo-1"}
+                }
+                """.utf8
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!,
+                data
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.hideForYouItem(
+            itemKey: "local:movie-1",
+            section: "top_picks"
+        )
+
+        XCTAssertEqual(response.data.undoToken, "undo-1")
+    }
+
+    func testFetchAuthenticatedImageUsesGetAndTokenForSameOrigin() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+        let imageURL = try XCTUnwrap(
+            URL(
+                string:
+                    "https://nas.example.com/mediaserver/image?item_id=movie-1&image_type=Primary"
+            )
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url, imageURL)
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "Authorization"),
+                "jwt-token"
+            )
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "image/jpeg"]
+                )!,
+                Data([0xFF, 0xD8, 0xFF])
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let data = try await client.fetchAuthenticatedImage(from: imageURL)
+
+        XCTAssertEqual(data, Data([0xFF, 0xD8, 0xFF]))
+    }
+
+    func testFetchAuthenticatedImageDoesNotLeakTokenToAnotherOrigin() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+        let imageURL = try XCTUnwrap(
+            URL(string: "https://images.example.com/poster.jpg")
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "image/jpeg"]
+                )!,
+                Data([0xFF, 0xD8, 0xFF])
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        _ = try await client.fetchAuthenticatedImage(from: imageURL)
+    }
+
+    func testFetchAuthenticatedImageRetriesFallbackForAuthEnvelope() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "expired-jwt",
+            fallbackToken: "api-key"
+        )
+        let imageURL = try XCTUnwrap(
+            URL(
+                string:
+                    "https://nas.example.com/mediaserver/image?item_id=movie-1&image_type=Primary"
+            )
+        )
+        var authorizations: [String?] = []
+
+        MockURLProtocol.requestHandler = { request in
+            let authorization = request.value(
+                forHTTPHeaderField: "Authorization"
+            )
+            authorizations.append(authorization)
+            if authorization == "expired-jwt" {
+                return (
+                    HTTPURLResponse(
+                        url: try XCTUnwrap(request.url),
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: ["Content-Type": "application/json"]
+                    )!,
+                    Data(
+                        """
+                        {
+                          "code": 403,
+                          "success": false,
+                          "message": "安全认证未通过，请检查Token"
+                        }
+                        """.utf8
+                    )
+                )
+            }
+            return (
+                HTTPURLResponse(
+                    url: try XCTUnwrap(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "image/jpeg"]
+                )!,
+                Data([0xFF, 0xD8, 0xFF])
+            )
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let data = try await client.fetchAuthenticatedImage(from: imageURL)
+
+        XCTAssertEqual(authorizations, ["expired-jwt", "api-key"])
+        XCTAssertEqual(data, Data([0xFF, 0xD8, 0xFF]))
+    }
+
+    func testFetchHomeMediaDetailPostsMediaDetailEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/media/detail")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "tmdbid=278&type=MOV"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "data": {
+                "tmdbid": 278,
+                "title": "The Shawshank Redemption",
+                "vote": 8.7,
+                "background": ["https://image.tmdb.org/t/p/original/backdrop.jpg"],
+                "genres": ["Drama"],
+                "runtime": "2h 22m",
+                "actors": [
+                  {"id": 1, "name": "Tim Robbins", "role": "Andy", "image": "/actor.jpg"}
+                ],
+                "ratings": [
+                  {
+                    "source": "imdb",
+                    "label": "IMDb",
+                    "value": 9.3,
+                    "max": 10,
+                    "display": "9.3",
+                    "url": "https://www.imdb.com/title/tt0111161/"
+                  }
+                ]
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeMediaDetail(tmdbID: "278", mediaType: "MOV")
+
+        XCTAssertEqual(response.data?.tmdbID, "278")
+        XCTAssertEqual(response.data?.ratings.first?.source, "imdb")
+        XCTAssertEqual(response.data?.genres, ["Drama"])
+        XCTAssertEqual(response.data?.runtime, "2h 22m")
+        XCTAssertEqual(response.data?.actors.first?.name, "Tim Robbins")
+    }
+
+    func testRegisterDevicePostsMobileDeviceEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/device/register")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "app_version=0.1&bundle_id=com.charm.row9&device_id=device-1&device_token=0aff&environment=development"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "data": {
+                "device_registered": true,
+                "push_available": false,
+                "environment": "development",
+                "bundle_id": "com.charm.row9"
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.registerDevice(
+            deviceID: "device-1",
+            deviceToken: "0aff",
+            bundleID: "com.charm.row9",
+            environment: "development",
+            appVersion: "0.1"
+        )
+
+        XCTAssertTrue(response.data.deviceRegistered)
+        XCTAssertFalse(response.data.pushAvailable)
+    }
+
+    func testRegisterLiveActivityPostsMobileActivityEndpoint() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/live-activity/register")
+            XCTAssertEqual(
+                String(data: try requestBodyData(from: request), encoding: .utf8),
+                "activity_id=activity-1&device_id=device-1&download_id=hash-1&environment=development&progress=42.5&push_token=beef&speed=down%201MB/s&state=Downloading&title=Movie"
+            )
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "data": {
+                "activity_registered": true,
+                "push_available": true,
+                "environment": "development",
+                "bundle_id": "com.charm.row9"
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.registerLiveActivity(
+            deviceID: "device-1",
+            downloadID: "hash-1",
+            activityID: "activity-1",
+            pushToken: "beef",
+            environment: "development",
+            title: "Movie",
+            state: "Downloading",
+            progress: 42.5,
+            speed: "down 1MB/s"
+        )
+
+        XCTAssertTrue(response.data.activityRegistered)
+        XCTAssertTrue(response.data.pushAvailable)
+    }
+
+    func testFetchCurrentPlaybackPostsPlaybackEndpointAndDecodesSessions() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/playback/now")
+            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "")
+
+            let data = Data("""
+            {
+              "code": 0,
+              "result": [
+                {
+                  "server": "emby",
+                  "session_id": "session-1",
+                  "user": "Charm",
+                  "device": "Apple TV",
+                  "client": "Emby",
+                  "title": "Movie",
+                  "subtitle": "",
+                  "state": "playing",
+                  "position_seconds": 60,
+                  "duration_seconds": 120,
+                  "progress": 50,
+                  "image": "poster-url",
+                  "updated_at": "2026-06-10 12:00:00"
+                }
+              ]
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchCurrentPlayback()
+
+        XCTAssertEqual(response.result.first?.sessionID, "session-1")
+        XCTAssertEqual(response.result.first?.progress, 50)
+        XCTAssertEqual(response.result.first?.positionSeconds, 60)
+        XCTAssertEqual(response.result.first?.durationSeconds, 120)
+    }
+
+    func testFetchHomeFeedThrowsServerMessageForFailedEnvelopeWithoutData() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "jwt-token"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            let data = Data("""
+            {
+              "code": 1,
+              "success": false,
+              "msg": "首页分组无效"
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        do {
+            _ = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+            XCTFail("Expected server message error")
+        } catch let error as NastoolAPIError {
+            XCTAssertEqual(error, .serverMessage("首页分组无效"))
+        }
+    }
+
+    @MainActor
+    func testCompanionExpiresOnlyInvalidSessionsAndNeverRetriesAsSharedKey() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let url = try XCTUnwrap(URL(string: "https://nas.example.com"))
+        var expired = 0
+        let client = NastoolAPIClient(baseURL: url, session: URLSession(configuration: config),
+                                      token: "user", fallbackToken: "shared", onSessionExpired: { expired += 1 })
+        defer { MockURLProtocol.requestHandler = nil }
+        for (status, json, expected) in [
+            (403, #"{"msg":"没有访问权限"}"#, 0),
+            (200, #"{"code":403,"message":"没有访问权限"}"#, 0),
+            (503, #"{"msg":"服务暂不可用"}"#, 0),
+            (200, #"{"code":403,"message":"安全认证未通过，请检查Token"}"#, 1),
+            (200, #"{"code":403,"error":"invalid_session"}"#, 2),
+            (401, #"{"msg":"请使用个人账号登录"}"#, 3)
+        ] {
+            MockURLProtocol.requestHandler = { request in
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "user")
+                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status,
+                                        httpVersion: nil, headerFields: nil)!, Data(json.utf8))
+            }
+            do {
+                let _: NastoolCommandResponse = try await client.companion("capabilities")
+                XCTFail("Expected a rejected request")
+            } catch is NastoolAPIError { }
+            XCTAssertEqual(expired, expected)
+        }
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/system/logout")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "user")
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, Data(#"{"code":0,"success":true}"#.utf8))
+        }
+        try await client.revokeSession()
+    }
+
+    func testPersonalEndpointsNeverRetryWithSharedKey() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: URLSession(configuration: configuration),
+            token: "expired-jwt", fallbackToken: "shared-key"
+        )
+        var authorizations: [String?] = []
+        MockURLProtocol.requestHandler = { request in
+            authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+            let data = Data(#"{"code":403,"success":false,"message":"安全认证未通过，请检查Token"}"#.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+        let paths = ["mobile/viewing", "mobile/for-you", "mobile/for-you/hide",
+                     "mobile/home/featured/continue", "mobile/playback/now", "search/history", "download/search"]
+        for path in paths {
+            do {
+                let _: NastoolCommandResponse = try await client.postForm(path: "/api/v1/" + path)
+                XCTFail("Expected an authentication failure")
+            } catch NastoolAPIError.authorizationFailure { }
+        }
+        XCTAssertEqual(authorizations, Array(repeating: "expired-jwt", count: paths.count))
+    }
+
+    func testFetchHomeFeedRetriesFallbackTokenAfterAuthorizationFailureEnvelope() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = NastoolAPIClient(
+            baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+            session: session,
+            token: "api-key",
+            fallbackToken: "jwt-token"
+        )
+
+        var authorizations: [String?] = []
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
+            authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+
+            if authorizations.count == 1 {
+                let data = Data("""
+                {
+                  "code": 403,
+                  "success": false,
+                  "message": "安全认证未通过，请检查Token"
+                }
+                """.utf8)
+                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+            }
+
+            let data = Data("""
+            {
+              "code": 0,
+              "success": true,
+              "message": "",
+              "data": {
+                "group": "trending",
+                "filter": "today",
+                "region": null,
+                "page": 1,
+                "has_more": false,
+                "items": []
+              }
+            }
+            """.utf8)
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let response = try await client.fetchHomeFeed(group: .trending, filter: .today, region: nil, language: "zh-CN", page: 1)
+
+        XCTAssertEqual(response.code, 0)
+        XCTAssertEqual(response.data.group, .trending)
+        XCTAssertEqual(authorizations, ["api-key", "jwt-token"])
+    }
+}
+
+private final class MockURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let requestHandler = Self.requestHandler else {
+            XCTFail("Missing request handler")
+            return
+        }
+
+        do {
+            let (response, data) = try requestHandler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private func requestBodyData(from request: URLRequest) throws -> Data {
+    if let body = request.httpBody {
+        return body
+    }
+    guard let stream = request.httpBodyStream else {
+        return Data()
+    }
+
+    stream.open()
+    defer { stream.close() }
+
+    var data = Data()
+    let bufferSize = 1024
+    let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+    defer { buffer.deallocate() }
+
+    while stream.hasBytesAvailable {
+        let count = stream.read(buffer, maxLength: bufferSize)
+        if count < 0 {
+            throw stream.streamError ?? NastoolAPIError.invalidResponse
+        }
+        if count == 0 {
+            break
+        }
+        data.append(buffer, count: count)
+    }
+    return data
+}

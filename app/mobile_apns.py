@@ -3,6 +3,8 @@
 import time
 from dataclasses import dataclass
 
+from app.mobile_push import DEFAULT_MOBILE_PUSH_CONFIG
+
 
 SANDBOX_URL = "https://api.sandbox.push.apple.com"
 PRODUCTION_URL = "https://api.push.apple.com"
@@ -28,7 +30,7 @@ class APNsClient:
         self.config = config or {}
         self.http_client = http_client
         self.jwt_factory = jwt_factory
-        self.bundle_id = self.config.get("bundle_id") or "com.charm.nastool.mobile"
+        self.bundle_id = self.config.get("bundle_id") or DEFAULT_MOBILE_PUSH_CONFIG["bundle_id"]
         self.environment = self.config.get("environment") or "development"
         self.base_url = PRODUCTION_URL if self.environment == "production" else SANDBOX_URL
 

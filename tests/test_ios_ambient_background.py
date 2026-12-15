@@ -2,7 +2,7 @@ from pathlib import Path
 from unittest import TestCase
 
 
-APP = Path(__file__).resolve().parents[1] / "ios/NASTOOLMobile/NASTOOLMobileApp"
+APP = Path(__file__).resolve().parents[1] / "ios/Row9/Row9App"
 
 
 class IOSAppearanceSourceTest(TestCase):
@@ -11,7 +11,7 @@ class IOSAppearanceSourceTest(TestCase):
         palette = (APP / "Cinema.swift").read_text()
         settings = (APP / "Features/Settings/SettingsView.swift").read_text()
         for source in (root, settings):
-            self.assertIn('@AppStorage("nastool.appearance")', source)
+            self.assertIn('@AppStorage("row9.appearance")', source)
         for mode in ("system", "light", "dark"):
             self.assertIn(f'.tag("{mode}")', settings)
         self.assertIn('appearance == "system" ? nil : appearance == "dark" ? .dark : .light', root)

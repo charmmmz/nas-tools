@@ -97,11 +97,13 @@ docker run -d --name row9 --restart unless-stopped \
 
 ## iOS Live Activity / APNs 推送配置
 
+新版 App 使用 `com.charm.row9`。如果已为旧版显式配置推送，请同步更新 `MobilePush.bundle_id` 或 `NASTOOL_MOBILE_PUSH_BUNDLE_ID`，并确认 APNs 密钥允许新主题。TestFlight 使用 `production`。安装新 App 后重新登录并允许通知，新旧应用的设备令牌不可互换。
+
 如需让 NAS 后端持续推送 iOS Live Activity 下载进度，需要在 Apple Developer 后台创建 APNs Auth Key，并把下载到的 `AuthKey_XXXXXXXXXX.p8` 放到 `compose.yml` 同目录，然后启用 [Compose 示例](compose.yml) 中的推送环境变量、服务级 secrets 和顶层 secrets。
 
 - `NASTOOL_MOBILE_PUSH_TEAM_ID`：Apple Developer Team ID。
 - `NASTOOL_MOBILE_PUSH_KEY_ID`：APNs Auth Key 的 Key ID。
-- `NASTOOL_MOBILE_PUSH_BUNDLE_ID`：iOS App Bundle ID，当前为 `com.charm.nastool.mobile`。
+- `NASTOOL_MOBILE_PUSH_BUNDLE_ID`：iOS App Bundle ID，当前为 `com.charm.row9`。
 - `NASTOOL_MOBILE_PUSH_ENVIRONMENT`：Xcode 直接部署的 Debug 包使用 `development`；TestFlight/App Store/Release 包使用 `production`。
 - `NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE`：容器内 `.p8` 密钥文件路径，推荐使用 `/run/secrets/nastool_apns_auth_key`。
 - `NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS`：NAS 查询下载进度并推送 Live Activity 的间隔，默认 `15` 秒。

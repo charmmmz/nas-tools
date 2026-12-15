@@ -52,7 +52,7 @@ docker run -d --name row9 \
 
 ## iPhone 和 iPad
 
-[SwiftUI 客户端](ios/NASTOOLMobile)支持 iOS 17 和 iPadOS 17 及以上版本。自行构建时，请在 Xcode 中配置签名。
+[SwiftUI 客户端](ios/Row9)支持 iOS 17 和 iPadOS 17 及以上版本。自行构建时，请在 Xcode 中配置签名。
 
 <p align="center">
   <img src="docs/images/screenshots/row9-phone-light.webp" alt="iPhone 登录页" width="30%">

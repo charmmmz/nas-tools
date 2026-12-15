@@ -5,7 +5,7 @@ import json
 from app.download_media_identity import build_download_identity_index, find_download_identity_for_torrent, \
     merge_download_identity
 from app.mobile_push import build_live_activity_media_info_text, build_live_activity_payload, \
-    live_activity_display_title, now_text
+    live_activity_display_title, matches_push_app, now_text
 from app.search_result_scope import normalize_media_type
 from app.utils import ExceptionUtils
 
@@ -41,7 +41,7 @@ class MobileDownloadMonitor:
                 return
             if not self.config.get("live_activity_updates_enabled", False):
                 return
-        activities = self.store.list_active_activities()
+        activities = [item for item in self.store.list_active_activities() if matches_push_app(item, self.config)]
         if not activities:
             return
         tasks = self._tasks_by_id()
@@ -236,7 +236,7 @@ class MobileDownloadMonitor:
             self.store.mark_activity_ended(activity.get("device_id"), activity.get("activity_id"), "removed")
             return
 
-        title = activity.get("title") or "NASTOOL 下载"
+        title = activity.get("title") or "Row 9 下载"
         end_payload = build_live_activity_payload(
             event="end",
             title=title,

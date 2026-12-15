@@ -34,7 +34,7 @@ class MobilePushTest(TestCase):
             device_id="phone-1",
             user_name="admin",
             device_token="aaa",
-            bundle_id="com.charm.nastool.mobile",
+            bundle_id="com.charm.row9",
             environment="development",
             app_version="0.1",
         )
@@ -42,7 +42,7 @@ class MobilePushTest(TestCase):
             device_id="phone-1",
             user_name="admin",
             device_token="bbb",
-            bundle_id="com.charm.nastool.mobile",
+            bundle_id="com.charm.row9",
             environment="development",
             app_version="0.2",
         )
@@ -132,7 +132,7 @@ class MobilePushTest(TestCase):
             "enabled": True,
             "team_id": "TEAM",
             "key_id": "KEY",
-            "bundle_id": "com.charm.nastool.mobile",
+            "bundle_id": "com.charm.row9",
             "environment": "development",
             "private_key": "secret",
         })
@@ -146,7 +146,7 @@ class MobilePushTest(TestCase):
             "enabled": True,
             "team_id": "TEAM",
             "key_id": "KEY",
-            "bundle_id": "com.charm.nastool.mobile",
+            "bundle_id": "com.charm.row9",
             "environment": "production",
             "private_key": "secret",
         })
@@ -167,7 +167,7 @@ class MobilePushTest(TestCase):
                 "NASTOOL_MOBILE_PUSH_ENABLED": "true",
                 "NASTOOL_MOBILE_PUSH_TEAM_ID": "TEAM",
                 "NASTOOL_MOBILE_PUSH_KEY_ID": "KEY",
-                "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "com.charm.nastool.mobile",
+                "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "com.charm.row9",
                 "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "development",
                 "NASTOOL_MOBILE_PUSH_PRIVATE_KEY_FILE": str(key_path),
                 "NASTOOL_MOBILE_PUSH_POLL_INTERVAL_SECONDS": "30",
@@ -193,7 +193,7 @@ class MobilePushTest(TestCase):
             "NASTOOL_MOBILE_PUSH_ENABLED": "1",
             "NASTOOL_MOBILE_PUSH_TEAM_ID": "NEWTEAM",
             "NASTOOL_MOBILE_PUSH_KEY_ID": "NEWKEY",
-            "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "com.charm.nastool.mobile",
+            "NASTOOL_MOBILE_PUSH_BUNDLE_ID": "com.charm.row9",
             "NASTOOL_MOBILE_PUSH_ENVIRONMENT": "development",
             "NASTOOL_MOBILE_PUSH_PRIVATE_KEY": "line1\\nline2",
             "NASTOOL_MOBILE_PUSH_LIVE_ACTIVITY_UPDATES_ENABLED": "true",
@@ -203,7 +203,7 @@ class MobilePushTest(TestCase):
         self.assertTrue(config["enabled"])
         self.assertEqual(config["team_id"], "NEWTEAM")
         self.assertEqual(config["key_id"], "NEWKEY")
-        self.assertEqual(config["bundle_id"], "com.charm.nastool.mobile")
+        self.assertEqual(config["bundle_id"], "com.charm.row9")
         self.assertEqual(config["environment"], "development")
         self.assertEqual(config["private_key"], "line1\nline2")
         self.assertFalse(config["live_activity_updates_enabled"])
@@ -214,7 +214,7 @@ class MobilePushTest(TestCase):
             registered=True,
             config={
                 "enabled": False,
-                "bundle_id": "com.charm.nastool.mobile",
+                "bundle_id": "com.charm.row9",
                 "environment": "development",
             }
         )
@@ -231,7 +231,7 @@ class MobilePushTest(TestCase):
                 "enabled": True,
                 "team_id": "TEAM",
                 "key_id": "KEY",
-                "bundle_id": "com.charm.nastool.mobile",
+                "bundle_id": "com.charm.row9",
                 "environment": "development",
                 "private_key": "secret",
             }
@@ -266,7 +266,7 @@ class MobilePushTest(TestCase):
         push_source = (Path(__file__).resolve().parents[1] / "app" / "mobile_push.py").read_text(encoding="utf-8")
 
         self.assertIn('"MobilePush": DEFAULT_MOBILE_PUSH_CONFIG', config_source)
-        self.assertIn('"bundle_id": "com.charm.nastool.mobile"', push_source)
+        self.assertIn('"bundle_id": "com.charm.row9"', push_source)
         self.assertIn('"poll_interval_seconds": 15', push_source)
 
     def test_scheduler_registers_mobile_download_monitor(self):
@@ -281,7 +281,7 @@ class MobilePushTest(TestCase):
         client = APNsClient({
             "team_id": "TEAM",
             "key_id": "KEY",
-            "bundle_id": "com.charm.nastool.mobile",
+            "bundle_id": "com.charm.row9",
             "environment": "development",
             "private_key": "-----BEGIN PRIVATE KEY-----\\nkey\\n-----END PRIVATE KEY-----",
         }, jwt_factory=lambda: "jwt-token")
@@ -290,8 +290,8 @@ class MobilePushTest(TestCase):
         alert_headers = client.build_headers(push_type="alert")
         live_headers = client.build_headers(push_type="liveactivity")
         self.assertEqual(alert_headers["authorization"], "bearer jwt-token")
-        self.assertEqual(alert_headers["apns-topic"], "com.charm.nastool.mobile")
-        self.assertEqual(live_headers["apns-topic"], "com.charm.nastool.mobile.push-type.liveactivity")
+        self.assertEqual(alert_headers["apns-topic"], "com.charm.row9")
+        self.assertEqual(live_headers["apns-topic"], "com.charm.row9.push-type.liveactivity")
 
     def test_apns_response_marks_permanent_token_errors(self):
         response = APNsResponse(status_code=410, reason="Unregistered")
@@ -338,7 +338,7 @@ class MobilePushTest(TestCase):
         MobileDownloadMonitor(store=store, downloader=downloader, sender=sender).run_once()
 
         content_state = sender.live_activity_payloads[0]["aps"]["content-state"]
-        self.assertEqual(content_state["title"], "NASTOOL 下载")
+        self.assertEqual(content_state["title"], "Row 9 下载")
         self.assertNotIn("Raw.File.Name", content_state["title"])
         self.assertEqual(content_state["mediaInfoText"], "2026 · 2160p · WEB-DL · Atmos TrueHD 7.1")
         self.assertEqual(content_state["posterURLString"], "https://image.example/poster.jpg")
@@ -492,6 +492,23 @@ class MobilePushTest(TestCase):
         self.assertEqual(notifier.events[0]["event_type"], "download_completed")
         self.assertEqual(notifier.events[0]["event_key"], "hash-1")
         self.assertEqual(store.ended_reasons, ["finished"])
+
+    def test_push_migration_skips_other_app_tokens_without_disabling_them(self):
+        devices = [{"device_token": "previous", "bundle_id": "com.charm.nastool.mobile"},
+                   {"device_token": "current", "bundle_id": "com.charm.row9"}]
+        for topic, token in [(None, "current"), ("com.charm.nastool.mobile", "previous")]:
+            sender = FakeAPNsSender()
+            notifier = MobileEventNotifier(store=FakeNotificationStore(devices), sender=sender,
+                                           config={"enabled": True, "bundle_id": topic})
+            notifier.notify("download_completed", "hash", "下载完成")
+            self.assertEqual(sender.alert_tokens, [token])
+
+    def test_live_activities_for_previous_app_are_not_sent_or_ended(self):
+        store = FakeActivityStore([{**activity_record(), "bundle_id": "com.charm.nastool.mobile"}])
+        sender = FakeAPNsSender()
+        MobileDownloadMonitor(store=store, sender=sender, downloader=FakeDownloader([])).run_once()
+        self.assertEqual(sender.live_activity_events, [])
+        self.assertEqual(store.ended_activity_ids, [])
 
     def test_mobile_event_notifier_sends_alert_to_registered_devices_once(self):
         store = FakeNotificationStore([

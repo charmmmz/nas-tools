@@ -52,7 +52,8 @@ class MemoryMobilePushStore:
         return self.activities[key]
 
     def list_active_activities(self):
-        return [activity for activity in self.activities.values() if not activity.get("ended")]
+        return [{**activity, "bundle_id": self.devices.get(activity["device_id"], {}).get("bundle_id")}
+                for activity in self.activities.values() if not activity.get("ended")]
 
     def list_enabled_devices(self):
         return [device for device in self.devices.values() if device.get("enabled") and device.get("device_token")]
@@ -167,6 +168,7 @@ class MobilePushStore:
                 "download_id": activity.DOWNLOAD_ID,
                 "push_token": activity.PUSH_TOKEN,
                 "device_token": device.DEVICE_TOKEN if device else "",
+                "bundle_id": device.BUNDLE_ID if device else "",
                 "environment": activity.ENVIRONMENT,
                 "title": activity.TITLE,
                 "state": activity.STATE,

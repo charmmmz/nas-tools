@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from app.mobile_push import build_push_availability
+from app.mobile_push import build_push_availability, matches_push_app
 
 
 class MobileEventNotifier:
@@ -25,7 +25,7 @@ class MobileEventNotifier:
         if self.store.notification_event_exists(event_type, event_key):
             return {"sent": 0, "failed": 0, "skipped": "duplicate"}
 
-        devices = self.store.list_enabled_devices()
+        devices = [device for device in self.store.list_enabled_devices() if matches_push_app(device, self.config)]
         if not devices:
             return {"sent": 0, "failed": 0, "skipped": "no_devices"}
         if not self.store.mark_notification_event_sent(
@@ -68,8 +68,8 @@ class MobileEventNotifier:
         return {
             "aps": {
                 "alert": {
-                    "title": title or "NASTOOL",
-                    "body": body or title or "NASTOOL 通知"
+                    "title": title or "Row 9",
+                    "body": body or title or "Row 9 通知"
                 },
                 "sound": "default"
             },

@@ -11,7 +11,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_featured_hero_opens_configured_media_server(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("movie.mediaServerURL", home_view)
@@ -23,7 +23,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_featured_hero_uses_authenticated_image_loader(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("imageAPI: authenticatedImageAPI", home_view)
@@ -36,7 +36,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_authenticated_image_is_constrained_to_parent_geometry(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         loader = home_view.split(
@@ -55,7 +55,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_for_you_teaser_remains_visible_and_can_retry(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn('forYouStore.errorMessage != nil && forYouStore.cards.isEmpty ? "重新加载馆内推荐"', home_view)
@@ -70,7 +70,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_for_you_draw_uses_preferences_and_three_hidden_cards(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
         deck = home_view.split(
             "private struct ForYouDeckView: View",
@@ -92,11 +92,11 @@ class IOSHomeViewSourceTest(TestCase):
     def test_featured_hero_adds_movie_to_continue_watching(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
         api_client = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/API/NastoolAPIClient.swift"
+            / "ios/Row9/Row9App/API/NastoolAPIClient.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("onAddToContinue", home_view)
@@ -113,7 +113,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_detail_rating_badges_open_urls_explicitly(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         badge = home_view.split("struct HomeDetailRatingBadgeView: View", 1)[1].split(
@@ -129,7 +129,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_detail_rating_badges_do_not_use_horizontal_scroll(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("HomeRatingFlowLayout", home_view)
@@ -138,7 +138,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_detail_rating_badges_wait_for_lazy_detail(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("isLoadingDetail, hydratedItem == nil", home_view)
@@ -147,7 +147,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_detail_rating_badges_prefer_loaded_detail_and_keep_fallback_on_failure(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("hydratedItem ?? item", home_view)
@@ -163,7 +163,7 @@ class IOSHomeViewSourceTest(TestCase):
     def test_detail_view_uses_in_memory_detail_cache(self):
         home_view = (
             ROOT_DIR
-            / "ios/NASTOOLMobile/NASTOOLMobileApp/Features/Home/HomeView.swift"
+            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
         ).read_text(encoding="utf-8")
 
         self.assertIn("@State private var detailCache = HomeMediaDetailCache()", home_view)

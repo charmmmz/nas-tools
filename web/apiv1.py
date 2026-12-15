@@ -5,7 +5,7 @@ from app.brushtask import BrushTask
 from app.conf import SystemConfig
 from app.mobile_playback import build_mobile_playback
 from app.mobile_push import build_device_registration_response, build_live_activity_registration_response, \
-    build_push_availability, update_mobile_push_preferences
+    build_push_availability, update_mobile_push_preferences, DEFAULT_MOBILE_PUSH_CONFIG
 from app.mobile_push_store import MobilePushStore
 from app.rsschecker import RssChecker
 from app.sites import Sites
@@ -1509,7 +1509,7 @@ class MobileDeviceRegister(ClientResource):
             device_id=args.get("device_id"),
             user_name=_mobile_username(),
             device_token=args.get("device_token"),
-            bundle_id=args.get("bundle_id") or config.get("bundle_id") or "com.charm.nastool.mobile",
+            bundle_id=args.get("bundle_id") or config.get("bundle_id") or DEFAULT_MOBILE_PUSH_CONFIG["bundle_id"],
             environment=args.get("environment") or config.get("environment") or "development",
             app_version=args.get("app_version") or ""
         )

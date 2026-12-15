@@ -30,8 +30,9 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ### Changed
 
+- Row 9 的 Apple 客户端改用 `com.charm.row9`，Widget 改用 `com.charm.row9.widgets`。原测试版保留为 Row 9 Legacy。请从新版 TestFlight 邀请安装并重新登录。已配置 APNs 的服务器请更新推送 Bundle ID，详情见[部署说明](docker/readme.md#ios-live-activity--apns-推送配置)。
 - Web、iPhone 和 iPad 登录页的电影票去掉了英文副标题，保留放映员 99 和第 9 排第 9 座。
-- 项目更名为 Row 9，源码、版本检查和文档迁至 [charmmmz/row9](https://github.com/charmmmz/row9)。iOS 应用标识不变。
+- 项目更名为 Row 9，源码、版本检查和文档迁至 [charmmmz/row9](https://github.com/charmmmz/row9)。
 - Docker 镜像迁至 `ghcr.io/charmmmz/row9`。新版 Compose 示例使用开发版 `edge`。已有开发版请[更换镜像地址](docker/readme.md#迁移已有部署)，保留原服务名、挂载和 `NASTOOL_*` 环境变量。稳定版 4.0.0 继续从旧地址获取，新地址的 `latest` 从下一次正式发布开始提供。
 - 新版 Web「发现」页隐藏横向滚动条，保留海报上的观看进度。点击箭头按整张海报翻页，滑动后自动对齐。到达首尾时对应箭头变淡，整排可见时隐藏翻页按钮。
 - 发现页采用「片库精选」「最近入库」「高分电影」「本周热门」等简短标题。

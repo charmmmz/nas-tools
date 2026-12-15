@@ -1,0 +1,1198 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Row9
+
+@MainActor
+final class HomeStoreTests: XCTestCase {
+    func testCinemaLineupKeepsSourceOrderAndTitlesThroughHideAndUndo() async throws {
+        let api = ForYouAPISpy()
+        api.response = makeForYouResponse()
+        let store = ForYouStore(api: api)
+        await store.loadIfNeeded()
+        XCTAssertEqual(store.lineupTitle, "馆内精选")
+        XCTAssertEqual(store.lineup.map(\.title), ["大红灯笼高高挂", "霸王别姬"])
+        let last = try XCTUnwrap(store.lineup.last)
+        store.select(last)
+        await store.hideCurrent()
+        XCTAssertEqual(store.lineup.map(\.title), ["大红灯笼高高挂"])
+        XCTAssertFalse(store.localPicks.contains(last))
+        await store.undoLastFeedback()
+        XCTAssertEqual(store.lineup.last, last)
+        XCTAssertEqual(store.localPicks.count, 2)
+    }
+
+    func testCinemaTitleArtworkAndLinksSupportOldAndNewServers() throws {
+        let data = Data(#"{"key":"k","title":"Arrival","display_title":"降临","media_server":"jellyfin","local":true,"item_id":"42","media_server_url":"javascript:void(0)"}"#.utf8)
+        let film = try JSONDecoder().decode(ForYouItem.self, from: data)
+        XCTAssertEqual(film.headline, "降临")
+        XCTAssertEqual(film.secondTitle, "Arrival")
+        XCTAssertEqual(film.heroPath, "/mediaserver/image?item_id=42&image_type=Backdrop")
+        XCTAssertNil(film.playbackLink)
+        let old = makeForYouItem(id: "7", title: "Arrival")
+        XCTAssertEqual(old.headline, "Arrival")
+        XCTAssertNil(old.secondTitle)
+    }
+
+    func testSubscriptionsFallbackToServerArtworkAndEpisodeTotal() throws {
+        let data = Data(#"{"id":"7","name":"Show","total":10,"lack":3,"image":"/poster.jpg"}"#.utf8)
+        let subscription = try JSONDecoder().decode(SubscriptionItem.self, from: data)
+        XCTAssertEqual(subscription.posterPath, "/poster.jpg")
+        XCTAssertEqual(subscription.totalEpisodes, 10)
+        XCTAssertEqual(subscription.missingEpisodes, 3)
+    }
+
+    func testPendingFileDecodesDisplayModeAndKeepsOriginalPath() throws {
+        let data = Data(#"{"code":0,"data":{"items":[{"id":5,"path":"/in/a.mkv","to":"/movies","sync_mode":"硬链接"}]}}"#.utf8)
+        let response = try JSONDecoder().decode(ReviewResponse.self, from: data)
+        let file = try XCTUnwrap(response.data?.items.first)
+        XCTAssertEqual(file.filename, "a.mkv")
+        XCTAssertEqual(file.syncMode, "硬链接")
+        XCTAssertEqual(file.path, "/in/a.mkv")
+    }
+
+    func testForYouDeckBuilderKeepsUniqueLocalNonContinueCards() {
+        let duplicate = makeForYouItem(id: "movie-1", title: "馆内电影")
+        let sections = [
+            ForYouSection(
+                id: "continue",
+                title: "继续观看",
+                subtitle: nil,
+                items: [makeForYouItem(id: "continue-1", title: "未看完")]
+            ),
+            ForYouSection(
+                id: "top_picks",
+                title: "馆内精选",
+                subtitle: nil,
+                items: [
+                    duplicate,
+                    ForYouItem(
+                        key: "tmdb:2",
+                        local: false,
+                        itemID: "",
+                        tmdbID: "2",
+                        title: "未入库热门"
+                    )
+                ]
+            ),
+            ForYouSection(
+                id: "high_rated",
+                title: "高分未看",
+                subtitle: nil,
+                items: [
+                    duplicate,
+                    makeForYouItem(id: "movie-3", title: "另一部电影")
+                ]
+            )
+        ]
+        let date = Date(timeIntervalSince1970: 1_775_000_000)
+
+        let first = ForYouDeckBuilder.cards(from: sections, date: date)
+        let second = ForYouDeckBuilder.cards(from: sections, date: date)
+
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(Set(first.map(\.item.key)), ["local:movie-1", "local:movie-3"])
+        XCTAssertFalse(first.contains { $0.sectionID == "continue" })
+        XCTAssertTrue(first.allSatisfy(\.item.local))
+    }
+
+    func testForYouStoreLoadsAdvancesHidesAndUndoes() async throws {
+        let api = ForYouAPISpy()
+        api.response = makeForYouResponse()
+        let store = ForYouStore(api: api)
+
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.fetchLimits, [20])
+        XCTAssertEqual(store.cards.count, 2)
+        let firstCard = try XCTUnwrap(store.currentCard)
+
+        store.advance()
+
+        XCTAssertNotEqual(store.currentCard?.id, firstCard.id)
+
+        let hiddenCard = try XCTUnwrap(store.currentCard)
+        await store.hideCurrent()
+
+        XCTAssertEqual(api.hiddenItemKeys, [hiddenCard.item.key])
+        XCTAssertEqual(api.hiddenSections, [hiddenCard.sectionID])
+        XCTAssertEqual(store.cards.count, 1)
+        XCTAssertTrue(store.canUndoFeedback)
+
+        await store.undoLastFeedback()
+
+        XCTAssertEqual(api.undoTokens, ["undo-token"])
+        XCTAssertEqual(store.cards.count, 2)
+        XCTAssertEqual(store.currentCard, hiddenCard)
+        XCTAssertFalse(store.canUndoFeedback)
+    }
+
+    func testForYouDrawBuilderPrioritizesTonightPreferences() {
+        let cards = [
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy-short",
+                    title: "轻松喜剧",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 96
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy-standard",
+                    title: "标准喜剧",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 118
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy-long",
+                    title: "喜剧长片",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 150
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "drama",
+                    title: "疤面煞星",
+                    genres: ["Drama", "Crime"],
+                    runtimeMinutes: 170
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            )
+        ]
+        let preferences = ForYouDrawPreferences(
+            duration: .short,
+            genre: .comedy,
+            mood: .relax
+        )
+
+        let hand = ForYouDrawBuilder.draw(
+            from: cards,
+            preferences: preferences,
+            seed: 42
+        )
+
+        XCTAssertEqual(hand.count, 3)
+        XCTAssertEqual(hand.first?.item.itemID, "comedy-short")
+        XCTAssertTrue(
+            hand.allSatisfy {
+                $0.item.genres.contains("Comedy")
+            }
+        )
+        XCTAssertFalse(hand.map(\.item.itemID).contains("drama"))
+        XCTAssertEqual(Set(hand.map(\.id)).count, 3)
+    }
+
+    func testForYouDrawBuilderDoesNotFillAcrossSelectedGenre() {
+        let cards = [
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "comedy",
+                    title: "唯一喜剧",
+                    genres: ["Comedy"],
+                    runtimeMinutes: 96
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            ),
+            ForYouDeckCard(
+                item: makeForYouItem(
+                    id: "crime",
+                    title: "犯罪剧情",
+                    genres: ["Drama", "Crime"],
+                    runtimeMinutes: 170
+                ),
+                sectionID: "top_picks",
+                sectionTitle: "馆内精选"
+            )
+        ]
+
+        let hand = ForYouDrawBuilder.draw(
+            from: cards,
+            preferences: ForYouDrawPreferences(genre: .comedy),
+            seed: 42
+        )
+
+        XCTAssertEqual(hand.map(\.item.itemID), ["comedy"])
+    }
+
+    func testForYouStoreAddsCurrentCardToContinueWatching() async throws {
+        let api = ForYouAPISpy()
+        api.response = makeForYouResponse()
+        let store = ForYouStore(api: api)
+
+        await store.loadIfNeeded()
+        let itemID = try XCTUnwrap(store.currentCard?.item.itemID)
+        XCTAssertFalse(store.isCurrentInContinueWatching)
+
+        await store.addCurrentToContinueWatching()
+
+        XCTAssertEqual(api.continueItemIDs, [itemID])
+        XCTAssertTrue(store.isCurrentInContinueWatching)
+    }
+
+    func testFeaturedHeroKeepsFixedLoadingHeight() {
+        XCTAssertEqual(HomeFeaturedHeroLayout.height, 330)
+    }
+
+    func testFeaturedStoreRestoresOffsetAndPersistsNextMovie() async {
+        let api = HomeFeaturedAPISpy()
+        api.responses = [
+            makeFeaturedResponse(index: 2, total: 4, title: "大红灯笼高高挂"),
+            makeFeaturedResponse(index: 3, total: 4, title: "霸王别姬")
+        ]
+        let storage = InMemoryHomeFeaturedPositionStorage(offset: 2)
+        let store = HomeFeaturedStore(api: api, positionStorage: storage)
+
+        XCTAssertTrue(store.isLoading)
+
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.offsets, [2])
+        XCTAssertEqual(store.movie?.title, "大红灯笼高高挂")
+        XCTAssertEqual(store.index, 2)
+        XCTAssertEqual(storage.offset, 2)
+        XCTAssertTrue(store.canLoadNext)
+
+        await store.loadNext()
+
+        XCTAssertEqual(api.offsets, [2, 3])
+        XCTAssertEqual(store.movie?.title, "霸王别姬")
+        XCTAssertEqual(store.index, 3)
+        XCTAssertEqual(storage.offset, 3)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertFalse(store.isSwitching)
+    }
+
+    func testFeaturedStoreLoadsInitialMovieOnlyOnce() async {
+        let api = HomeFeaturedAPISpy()
+        api.responses = [
+            makeFeaturedResponse(index: 0, total: 2, title: "The Straight Story")
+        ]
+        let store = HomeFeaturedStore(
+            api: api,
+            positionStorage: InMemoryHomeFeaturedPositionStorage(offset: 0)
+        )
+
+        await store.loadIfNeeded()
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.offsets, [0])
+    }
+
+    func testFeaturedStoreAddsCurrentMovieToContinueWatching() async {
+        let api = HomeFeaturedAPISpy()
+        api.responses = [
+            makeFeaturedResponse(
+                index: 0,
+                total: 2,
+                title: "The Straight Story"
+            )
+        ]
+        let store = HomeFeaturedStore(
+            api: api,
+            positionStorage: InMemoryHomeFeaturedPositionStorage(offset: 0)
+        )
+
+        await store.loadIfNeeded()
+        XCTAssertFalse(store.isCurrentInContinueWatching)
+
+        await store.addCurrentToContinueWatching()
+
+        XCTAssertEqual(api.continueItemIDs, ["featured-0"])
+        XCTAssertTrue(store.isCurrentInContinueWatching)
+        XCTAssertFalse(store.isAddingToContinue)
+    }
+
+    func testFeaturedMovieMapsToExistingMediaDetailSurface() {
+        let movie = LibraryFeaturedMovie(
+            id: "movie-1",
+            tmdbID: "10404",
+            title: "大红灯笼高高挂",
+            year: "1991",
+            overview: "中文简介",
+            genres: ["剧情"],
+            runtimeMinutes: 125,
+            posterPath: "/poster",
+            backdropPath: "/backdrop",
+            ratings: [
+                HomeMediaRating(
+                    source: "tmdb",
+                    label: "TMDB",
+                    value: 7.9,
+                    maxValue: 10,
+                    displayText: "7.9"
+                )
+            ],
+            mediaServerURL: URL(
+                string: "https://emby.example.com/web/index.html#!/item?id=movie-1"
+            )
+        )
+
+        let item = movie.mediaDetailItem
+
+        XCTAssertEqual(item.tmdbID, "10404")
+        XCTAssertEqual(item.mediaType, "MOV")
+        XCTAssertEqual(item.title, "大红灯笼高高挂")
+        XCTAssertEqual(item.voteText, "7.9")
+        XCTAssertEqual(item.backdropPath, "/backdrop")
+        XCTAssertTrue(item.isFavorite)
+        XCTAssertEqual(
+            movie.mediaServerURL?.host,
+            "emby.example.com"
+        )
+    }
+
+    func testCompactDetailActionsUseVerticalLayout() {
+        XCTAssertEqual(HomeDetailActionLayout.preferred(for: .compact), .vertical)
+    }
+
+    func testRegularDetailActionsUseHorizontalLayout() {
+        XCTAssertEqual(HomeDetailActionLayout.preferred(for: .regular), .horizontal)
+    }
+
+    func testUnspecifiedDetailActionsUseVerticalLayout() {
+        XCTAssertEqual(HomeDetailActionLayout.preferred(for: nil), .vertical)
+    }
+
+    func testHomeDetailSearchActionDoesNotShowLongRunningSpinner() {
+        XCTAssertFalse(HomeDetailSearchActionPresentation.showsSubmittingSpinner(isSubmitting: true))
+        XCTAssertFalse(HomeDetailSearchActionPresentation.showsSubmittingSpinner(isSubmitting: false))
+        XCTAssertTrue(HomeDetailSearchActionPresentation.isDisabled(isSubmitting: true))
+        XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(isSubmitting: false))
+    }
+
+    func testHomeDetailSearchActionShowsSubmittedSuccessStateInline() {
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .idle), "搜索")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .idle), "magnifyingglass")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .idle), .normal)
+        XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .idle))
+
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .submitted), "已提交")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .submitted), "checkmark.circle.fill")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .submitted), .success)
+        XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .submitted))
+        XCTAssertFalse(HomeDetailSearchActionPresentation.showsSuccessAlert)
+    }
+
+    func testDetailPaddedContentWidthStaysInsideContainer() {
+        XCTAssertEqual(HomeDetailLayout.contentWidth(for: 390), 358)
+        XCTAssertEqual(HomeDetailLayout.contentWidth(for: 31), 0)
+    }
+
+    func testDetailCompactActionButtonWidthFitsTwoButtons() {
+        XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 358), 174)
+        XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 8), 0)
+    }
+
+    func testDetailHeroFitsImagesToAvoidBackdropCropping() {
+        XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: true), .fit)
+        XCTAssertEqual(HomeDetailLayout.heroImageContentMode(hasBackdrop: false), .fit)
+    }
+
+    func testDetailBackdropHeroHeightUsesWideAspectRatio() {
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: true), 201.375, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 200, hasBackdrop: true), 180, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 800, hasBackdrop: true), 260, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: false), 260, accuracy: 0.001)
+    }
+
+    func testDetailHeroKeepsInitialBackdropWhenRatingsHydrate() {
+        let initial = makeItem(
+            id: "278",
+            title: "Initial",
+            posterPath: "/poster.jpg",
+            backdropPath: "/initial-backdrop.jpg"
+        )
+        let hydrated = HomePosterItem(
+            id: "278",
+            tmdbID: "278",
+            title: "Hydrated",
+            type: "MOV",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 8.7, maxValue: 10, displayText: "8.7")
+            ],
+            posterPath: "/detail-poster.jpg",
+            backdropPath: "/detail-backdrop.jpg"
+        )
+
+        let selection = HomeDetailHeroMedia.selection(for: initial, hydratedItem: hydrated)
+
+        XCTAssertEqual(selection.path, "/initial-backdrop.jpg")
+        XCTAssertTrue(selection.hasBackdrop)
+        XCTAssertEqual(HomeDetailHeroMedia.themeImageKey(for: initial, hydratedItem: hydrated),
+                       "/initial-backdrop.jpg|278")
+    }
+
+    func testDetailHeroUsesHydratedBackdropWhenInitialBackdropIsMissing() {
+        let initial = makeItem(id: "278", title: "Initial", posterPath: "/poster.jpg")
+        let hydrated = HomePosterItem(
+            id: "278",
+            tmdbID: "278",
+            title: "Hydrated",
+            type: "MOV",
+            posterPath: "/detail-poster.jpg",
+            backdropPath: "/detail-backdrop.jpg"
+        )
+
+        let selection = HomeDetailHeroMedia.selection(for: initial, hydratedItem: hydrated)
+
+        XCTAssertEqual(selection.path, "/detail-backdrop.jpg")
+        XCTAssertTrue(selection.hasBackdrop)
+    }
+
+    func testDetailThemeSeedIsStableAndPosterSpecific() {
+        let first = makeItem(id: "1", title: "First", posterPath: "/first.jpg")
+        let same = makeItem(id: "1", title: "First", posterPath: "/first.jpg")
+        let second = makeItem(id: "2", title: "Second", posterPath: "/second.jpg")
+
+        XCTAssertEqual(HomeDetailTheme.seed(for: first), HomeDetailTheme.seed(for: same))
+        XCTAssertNotEqual(HomeDetailTheme.seed(for: first), HomeDetailTheme.seed(for: second))
+    }
+
+    func testDetailThemeSamplesAverageColorFromImageData() throws {
+        let data = try XCTUnwrap(makePNGData(red: 0.82, green: 0.12, blue: 0.10))
+        let color = try XCTUnwrap(HomeDetailTheme.averageColor(from: data))
+
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        XCTAssertTrue(color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha))
+        XCTAssertTrue(hue < 0.05 || hue > 0.95)
+        XCTAssertGreaterThan(saturation, 0.6)
+        XCTAssertGreaterThan(brightness, 0.7)
+    }
+
+    func testHomeDetailRatingUsesExplicitRatingBadges() {
+        let item = makeItem(
+            id: "1",
+            title: "Rated",
+            ratings: [
+                HomeMediaRating(
+                    source: "tmdb",
+                    label: "TMDB",
+                    value: 7.4,
+                    maxValue: 10,
+                    displayText: "7.4",
+                    url: URL(string: "https://www.themoviedb.org/movie/1")
+                ),
+                HomeMediaRating(
+                    source: "rotten_tomatoes",
+                    label: "RT",
+                    value: 86,
+                    maxValue: 100,
+                    displayText: "86%",
+                    url: URL(string: "https://www.rottentomatoes.com/m/rated")
+                ),
+                HomeMediaRating(source: "trakt", label: "Trakt", value: 8.2, maxValue: 10, displayText: "8.2")
+            ]
+        )
+
+        let badges = HomeDetailRating.badges(for: item)
+
+        XCTAssertEqual(badges.map(\.source), ["tmdb", "rotten_tomatoes", "trakt"])
+        XCTAssertEqual(badges.map(\.title), ["TMDB 7.4", "RT 86%", "Trakt 8.2"])
+        XCTAssertEqual(badges.map(\.displayText), ["7.4", "86%", "8.2"])
+        XCTAssertEqual(badges.map { $0.url?.absoluteString }, [
+            "https://www.themoviedb.org/movie/1",
+            "https://www.rottentomatoes.com/m/rated",
+            "https://trakt.tv/search/tmdb/1?id_type=movie"
+        ])
+        XCTAssertEqual(badges.map(\.logoAssetName), [
+            "rating-tmdb",
+            "rating-rotten_tomatoes",
+            "rating-trakt"
+        ])
+    }
+
+    func testHomeDetailRatingShowsAllExplicitBadgesByDefault() {
+        let ratings = [
+            HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.5, maxValue: 10, displayText: "7.5"),
+            HomeMediaRating(source: "trakt", label: "Trakt", value: 75, maxValue: 100, displayText: "75%"),
+            HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
+            HomeMediaRating(source: "rotten_popcorn", label: "Popcorn", value: 84, maxValue: 100, displayText: "84%"),
+            HomeMediaRating(source: "imdb", label: "IMDb", value: 7.5, maxValue: 10, displayText: "7.5"),
+            HomeMediaRating(source: "metacritic", label: "MC", value: 71, maxValue: 100, displayText: "71%"),
+            HomeMediaRating(source: "letterboxd", label: "Letterboxd", value: 3.7, maxValue: 5, displayText: "3.7"),
+            HomeMediaRating(source: "mdblist", label: "MDBList", value: 78, maxValue: 100, displayText: "78%")
+        ]
+        let item = makeItem(id: "1", title: "Rated", ratings: ratings)
+
+        let badges = HomeDetailRating.badges(for: item)
+        let limitedBadges = HomeDetailRating.badges(for: item, limit: 1)
+
+        XCTAssertEqual(badges.map(\.source), ratings.map(\.source))
+        XCTAssertEqual(limitedBadges.map(\.source), ["tmdb"])
+    }
+
+    func testHomeDetailRatingDoesNotBuildSearchFallbackURLsForExternalRatings() {
+        let item = makeItem(
+            id: "1",
+            title: "Collateral",
+            voteText: nil,
+            ratings: [
+                HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
+                HomeMediaRating(source: "rotten_popcorn", label: "Popcorn", value: 84, maxValue: 100, displayText: "84%"),
+                HomeMediaRating(source: "metacritic", label: "MC", value: 71, maxValue: 100, displayText: "71%"),
+                HomeMediaRating(source: "imdb", label: "IMDb", value: 7.5, maxValue: 10, displayText: "7.5")
+            ]
+        )
+
+        let urls = HomeDetailRating.badges(for: item).map { $0.url?.absoluteString }
+
+        XCTAssertEqual(urls, [nil, nil, nil, nil])
+    }
+
+    func testHomeDetailRatingMapsKnownLogoAssets() {
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "imdb"), "rating-imdb")
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "tomatoes"), "rating-rotten_tomatoes")
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "popcorn"), "rating-rotten_popcorn")
+        XCTAssertEqual(HomeRatingLogo.assetName(for: "mdblist"), "rating-mdblist")
+        XCTAssertNil(HomeRatingLogo.assetName(for: "unknown"))
+    }
+
+    func testHomeDetailRatingFallsBackToLegacyVote() {
+        let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
+
+        let badges = HomeDetailRating.badges(for: item)
+
+        XCTAssertEqual(badges.map(\.source), ["vote"])
+        XCTAssertEqual(badges.map(\.title), ["8.1"])
+    }
+
+    func testHomeDetailRatingHidesEmptyOrZeroScores() {
+        XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "1", title: "Zero", voteText: "0")).isEmpty)
+        XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "2", title: "Empty", voteText: "")).isEmpty)
+        XCTAssertTrue(HomeDetailRating.badges(for: makeItem(id: "3", title: "Missing", voteText: nil)).isEmpty)
+    }
+
+    func testHomePosterRatingUsesOnlyRequestedSource() {
+        let item = makeItem(
+            id: "1",
+            title: "Mixed",
+            voteText: nil,
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.4, maxValue: 10, displayText: "7.4"),
+                HomeMediaRating(source: "trakt", label: "Trakt", value: 82, maxValue: 100, displayText: "82%")
+            ]
+        )
+
+        let tmdbBadge = HomePosterRating.badge(for: item, source: "tmdb")
+        let traktBadge = HomePosterRating.badge(for: item, source: "trakt")
+
+        XCTAssertEqual(tmdbBadge?.source, "tmdb")
+        XCTAssertEqual(tmdbBadge?.displayText, "7.4")
+        XCTAssertEqual(tmdbBadge?.logoAssetName, "rating-tmdb")
+        XCTAssertEqual(traktBadge?.source, "trakt")
+        XCTAssertEqual(traktBadge?.displayText, "82%")
+        XCTAssertEqual(traktBadge?.logoAssetName, "rating-trakt")
+    }
+
+    func testHomePosterRatingFallsBackToRequestedSourceVote() {
+        let item = makeItem(id: "1", title: "Legacy", voteText: "8.1", ratings: [])
+
+        let badge = HomePosterRating.badge(for: item, source: "tmdb")
+
+        XCTAssertEqual(badge?.source, "tmdb")
+        XCTAssertEqual(badge?.title, "TMDB 8.1")
+        XCTAssertEqual(badge?.displayText, "8.1")
+        XCTAssertEqual(badge?.logoAssetName, "rating-tmdb")
+    }
+
+    func testHomePosterRatingDoesNotShowMismatchedSourceWithoutVoteFallback() {
+        let item = makeItem(
+            id: "1",
+            title: "External",
+            voteText: nil,
+            ratings: [
+                HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%")
+            ]
+        )
+
+        XCTAssertNil(HomePosterRating.badge(for: item, source: "tmdb"))
+    }
+
+    func testHomeFeedGroupPosterRatingSourcesMatchFeedProvider() {
+        XCTAssertEqual(HomeFeedGroup.recommend.posterRatingSource, "trakt")
+        XCTAssertEqual(HomeFeedGroup.trending.posterRatingSource, "tmdb")
+        XCTAssertEqual(HomeFeedGroup.popular.posterRatingSource, "tmdb")
+    }
+
+    func testHomeFeedGroupDisplayOrderPutsRecommendThird() {
+        XCTAssertEqual(HomeFeedGroup.allCases, [.trending, .popular, .recommend])
+    }
+
+    func testHomeDetailSubtitleOmitsLegacyRating() {
+        let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
+
+        XCTAssertEqual(HomeDetailSubtitle.text(for: item), "Movie / 2026")
+    }
+
+    func testHomeMediaDetailCacheStoresSuccessfulDetailsByTypeAndTMDBID() {
+        var cache = HomeMediaDetailCache()
+        let movieKey = HomeMediaDetailCacheKey(tmdbID: "278", mediaType: "MOV")
+        let tvKey = HomeMediaDetailCacheKey(tmdbID: "278", mediaType: "TV")
+        let movieDetail = HomeMediaDetail(
+            tmdbID: "278",
+            title: "The Shawshank Redemption",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 8.7, maxValue: 10, displayText: "8.7")
+            ]
+        )
+        let tvDetail = HomeMediaDetail(
+            tmdbID: "278",
+            title: "Different TV",
+            ratings: [
+                HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.1, maxValue: 10, displayText: "7.1")
+            ]
+        )
+
+        XCTAssertTrue(cache.store(movieDetail, for: movieKey))
+        XCTAssertTrue(cache.store(tvDetail, for: tvKey))
+
+        XCTAssertEqual(cache.detail(for: movieKey)?.title, "The Shawshank Redemption")
+        XCTAssertEqual(cache.detail(for: tvKey)?.title, "Different TV")
+    }
+
+    func testHomeMediaDetailCacheIgnoresEmptyPayloads() {
+        var cache = HomeMediaDetailCache()
+        let key = HomeMediaDetailCacheKey(tmdbID: "278", mediaType: "MOV")
+
+        XCTAssertFalse(cache.store(HomeMediaDetail(tmdbID: ""), for: key))
+
+        XCTAssertNil(cache.detail(for: key))
+    }
+
+    func testPosterLayoutUsesFullPosterAspectRatio() {
+        XCTAssertEqual(HomePosterLayout.posterAspectRatio, 2.0 / 3.0)
+    }
+
+    func testPosterLoadingPresentationOverlaysOnlyRefreshingExistingItems() {
+        XCTAssertTrue(HomePosterLoadingPresentation.showsRefreshOverlay(isRefreshingItems: true, itemCount: 2))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsRefreshOverlay(isRefreshingItems: true, itemCount: 0))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsRefreshOverlay(isRefreshingItems: false, itemCount: 2))
+    }
+
+    func testPosterLoadingPresentationKeepsPaginationSpinnerForLoadMore() {
+        XCTAssertTrue(HomePosterLoadingPresentation.showsPaginationSpinner(isLoading: true, isRefreshingItems: false, itemCount: 2))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsPaginationSpinner(isLoading: true, isRefreshingItems: true, itemCount: 2))
+        XCTAssertFalse(HomePosterLoadingPresentation.showsPaginationSpinner(isLoading: true, isRefreshingItems: false, itemCount: 0))
+    }
+
+    func testPlaybackDisplayNormalizesProgress() {
+        XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: -4)), 0)
+        XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: 52.5)), 0.525)
+        XCTAssertEqual(PlaybackDisplay.progressValue(for: makePlaybackSession(progress: 145)), 1)
+    }
+
+    func testPlaybackDisplayPrefersServerSubtitleForTimeText() {
+        let session = makePlaybackSession(subtitle: "12:00 / 52:00", positionSeconds: 120, durationSeconds: 600)
+
+        XCTAssertEqual(PlaybackDisplay.timeText(for: session), "12:00 / 52:00")
+    }
+
+    func testPlaybackDisplayFormatsDurationFallback() {
+        let session = makePlaybackSession(subtitle: nil, positionSeconds: 65, durationSeconds: 3661)
+
+        XCTAssertEqual(PlaybackDisplay.timeText(for: session), "1:05 / 1:01:01")
+    }
+
+    func testInitialLoadUsesTrendingTodayWithoutRegion() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "Trending Movie")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        store.select(group: .trending)
+        await store.loadInitial()
+
+        XCTAssertEqual(api.requests, [
+            HomeAPISpy.Request(group: .trending, filter: .today, region: nil, language: "zh-CN", page: 1)
+        ])
+        XCTAssertEqual(store.items.map(\.id), ["1"])
+        XCTAssertNil(store.errorMessage)
+    }
+
+    func testInitialLoadDefaultsToTrendingWithoutRegion() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "Trending Movie")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+
+        XCTAssertEqual(store.selectedGroup, .trending)
+        XCTAssertEqual(store.selectedFilter, .today)
+        XCTAssertEqual(store.filters, [.today, .week])
+        XCTAssertEqual(api.requests, [
+            HomeAPISpy.Request(group: .trending, filter: .today, region: nil, language: "zh-CN", page: 1)
+        ])
+        XCTAssertEqual(store.items.map(\.title), ["Trending Movie"])
+    }
+
+    func testLoadIfNeededSkipsAlreadyLoadedCurrentFeed() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "Recommended Movie")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadIfNeeded()
+        await store.loadIfNeeded()
+        store.select(group: .recommend)
+        await store.loadIfNeeded()
+
+        XCTAssertEqual(api.requests.map(\.group), [.trending, .recommend])
+        XCTAssertEqual(api.requests.map(\.page), [1, 1])
+    }
+
+    func testPopularStreamingUsesAutomaticSystemRegion() async {
+        let api = HomeAPISpy()
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        store.select(group: .popular)
+        store.select(filter: .streaming)
+        await store.loadInitial()
+
+        XCTAssertEqual(api.requests.last, HomeAPISpy.Request(group: .popular, filter: .streaming, region: "CN", language: "zh-CN", page: 1))
+    }
+
+    func testHomeFeedLanguageUsesSystemLanguageNotSelectedRegion() async {
+        let api = HomeAPISpy()
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "US" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        store.regionSelection = .region("JP")
+        store.select(group: .popular)
+        store.select(filter: .theaters)
+        await store.loadInitial()
+
+        XCTAssertEqual(api.requests.last, HomeAPISpy.Request(group: .popular, filter: .theaters, region: "JP", language: "zh-CN", page: 1))
+    }
+
+    func testExplicitRegionPersistsAndOverridesAutomaticRegion() async {
+        let api = HomeAPISpy()
+        let storage = InMemoryHomeRegionStorage()
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: storage
+        )
+
+        store.regionSelection = .region("US")
+        store.select(group: .popular)
+        await store.loadInitial()
+
+        XCTAssertEqual(storage.storedRegionCode, "US")
+        XCTAssertEqual(api.requests.last?.region, "US")
+    }
+
+    func testLoadMoreAppendsNextPage() async {
+        let api = HomeAPISpy()
+        api.pages = [
+            [makeItem(id: "1", title: "First")],
+            [makeItem(id: "2", title: "Second")]
+        ]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+        await store.loadMore()
+
+        XCTAssertEqual(api.requests.map(\.page), [1, 2])
+        XCTAssertEqual(store.items.map(\.id), ["1", "2"])
+    }
+
+    func testRefreshingExistingItemsKeepsOldPostersVisibleWhileLoading() async {
+        let api = HomeAPISpy()
+        api.pages = [[makeItem(id: "1", title: "First")]]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+        api.requestDelayNanoseconds = 120_000_000
+
+        let task = Task {
+            await store.loadInitial()
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertTrue(store.isLoading)
+        XCTAssertTrue(store.isRefreshingItems)
+        XCTAssertEqual(store.items.map(\.id), ["1"])
+
+        await task.value
+        XCTAssertFalse(store.isRefreshingItems)
+    }
+
+    func testLoadMoreDoesNotMarkExistingPostersAsRefreshing() async {
+        let api = HomeAPISpy()
+        api.pages = [
+            [makeItem(id: "1", title: "First")],
+            [makeItem(id: "2", title: "Second")]
+        ]
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+        api.requestDelayNanoseconds = 120_000_000
+
+        let task = Task {
+            await store.loadMore()
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertTrue(store.isLoading)
+        XCTAssertFalse(store.isRefreshingItems)
+
+        await task.value
+        XCTAssertEqual(store.items.map(\.id), ["1", "2"])
+    }
+
+    func testCancelledInitialLoadDoesNotSurfaceError() async {
+        let api = HomeAPISpy()
+        api.error = URLError(.cancelled)
+        let store = HomeStore(
+            api: api,
+            localeRegionProvider: { "CN" },
+            localeLanguageProvider: { "zh-CN" },
+            regionStorage: InMemoryHomeRegionStorage()
+        )
+
+        await store.loadInitial()
+
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertTrue(store.items.isEmpty)
+    }
+}
+
+private final class HomeAPISpy: HomeAPI, @unchecked Sendable {
+    struct Request: Equatable {
+        let group: HomeFeedGroup
+        let filter: HomeFeedFilter
+        let region: String?
+        let language: String?
+        let page: Int
+    }
+
+    var requests: [Request] = []
+    var pages: [[HomePosterItem]] = [[]]
+    var error: Error?
+    var requestDelayNanoseconds: UInt64?
+
+    func fetchHomeFeed(
+        group: HomeFeedGroup,
+        filter: HomeFeedFilter,
+        region: String?,
+        language: String?,
+        page: Int
+    ) async throws -> HomeFeedResponse {
+        if let requestDelayNanoseconds {
+            try await Task.sleep(nanoseconds: requestDelayNanoseconds)
+        }
+        if let error {
+            throw error
+        }
+        requests.append(Request(group: group, filter: filter, region: region, language: language, page: page))
+        let index = max(0, min(page - 1, pages.count - 1))
+        return HomeFeedResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            data: HomeFeedPayload(
+                group: group,
+                filter: filter,
+                region: region,
+                page: page,
+                hasMore: page < pages.count,
+                items: pages[index]
+            )
+        )
+    }
+}
+
+private final class HomeFeaturedAPISpy: HomeFeaturedAPI, @unchecked Sendable {
+    var offsets: [Int] = []
+    var continueItemIDs: [String] = []
+    var responses: [LibraryFeaturedMovieResponse] = []
+    var error: Error?
+
+    func fetchLibraryFeaturedMovie(offset: Int) async throws -> LibraryFeaturedMovieResponse {
+        offsets.append(offset)
+        if let error {
+            throw error
+        }
+        return responses[min(offsets.count - 1, responses.count - 1)]
+    }
+
+    func addLibraryFeaturedMovieToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        continueItemIDs.append(itemID)
+        if let error {
+            throw error
+        }
+        return NastoolCommandResponse(
+            code: 0,
+            retcode: nil,
+            success: true,
+            message: nil,
+            msg: "已加入继续播放",
+            retmsg: nil
+        )
+    }
+}
+
+private final class ForYouAPISpy: ForYouAPI, @unchecked Sendable {
+    var response = makeForYouResponse()
+    var fetchLimits: [Int] = []
+    var hiddenItemKeys: [String] = []
+    var hiddenSections: [String] = []
+    var undoTokens: [String] = []
+    var continueItemIDs: [String] = []
+
+    func fetchForYou(limit: Int) async throws -> ForYouResponse {
+        fetchLimits.append(limit)
+        return response
+    }
+
+    func hideForYouItem(
+        itemKey: String,
+        section: String
+    ) async throws -> ForYouFeedbackResponse {
+        hiddenItemKeys.append(itemKey)
+        hiddenSections.append(section)
+        return ForYouFeedbackResponse(
+            code: 0,
+            success: true,
+            message: nil,
+            data: ForYouFeedbackPayload(undoToken: "undo-token")
+        )
+    }
+
+    func undoForYouFeedback(
+        token: String
+    ) async throws -> NastoolCommandResponse {
+        undoTokens.append(token)
+        return successfulCommandResponse()
+    }
+
+    func addForYouItemToContinue(
+        itemID: String
+    ) async throws -> NastoolCommandResponse {
+        continueItemIDs.append(itemID)
+        return successfulCommandResponse()
+    }
+}
+
+private final class InMemoryHomeFeaturedPositionStorage: HomeFeaturedPositionStorage {
+    var offset: Int
+
+    init(offset: Int) {
+        self.offset = offset
+    }
+
+    func loadOffset() -> Int {
+        offset
+    }
+
+    func saveOffset(_ offset: Int) {
+        self.offset = offset
+    }
+}
+
+private final class InMemoryHomeRegionStorage: HomeRegionStorage {
+    var storedRegionCode: String?
+
+    func loadRegionCode() -> String? {
+        storedRegionCode
+    }
+
+    func saveRegionCode(_ regionCode: String?) {
+        storedRegionCode = regionCode
+    }
+}
+
+private func makeFeaturedResponse(
+    index: Int,
+    total: Int,
+    title: String
+) -> LibraryFeaturedMovieResponse {
+    LibraryFeaturedMovieResponse(
+        code: 0,
+        success: true,
+        message: nil,
+        data: LibraryFeaturedMoviePayload(
+            personalized: true,
+            index: index,
+            total: total,
+            item: LibraryFeaturedMovie(
+                id: "featured-\(index)",
+                tmdbID: "\(10404 + index)",
+                title: title,
+                year: "1991",
+                overview: "Overview",
+                genres: ["Drama"],
+                runtimeMinutes: 125,
+                posterPath: "/poster-\(index)",
+                backdropPath: "/backdrop-\(index)",
+                ratings: [
+                    HomeMediaRating(
+                        source: "tmdb",
+                        label: "TMDB",
+                        value: 7.9,
+                        maxValue: 10,
+                        displayText: "7.9"
+                    )
+                ],
+                reason: "Library pick"
+            )
+        )
+    )
+}
+
+private func makeForYouResponse() -> ForYouResponse {
+    ForYouResponse(
+        code: 0,
+        success: true,
+        message: nil,
+        data: ForYouPayload(
+            personalized: true,
+            sections: [
+                ForYouSection(
+                    id: "top_picks",
+                    title: "馆内精选",
+                    subtitle: nil,
+                    items: [
+                        makeForYouItem(id: "movie-1", title: "大红灯笼高高挂"),
+                        makeForYouItem(id: "movie-2", title: "霸王别姬")
+                    ]
+                )
+            ]
+        )
+    )
+}
+
+private func makeForYouItem(
+    id: String,
+    title: String,
+    genres: [String] = [],
+    runtimeMinutes: Int = 0
+) -> ForYouItem {
+    ForYouItem(
+        key: "local:\(id)",
+        local: true,
+        itemID: id,
+        tmdbID: id.replacingOccurrences(of: "movie-", with: ""),
+        title: title,
+        year: "1993",
+        overview: "Overview",
+        genres: genres,
+        runtimeMinutes: runtimeMinutes,
+        imagePath: "/mediaserver/image?item_id=\(id)&image_type=Primary",
+        reason: "馆内精选"
+    )
+}
+
+private func successfulCommandResponse() -> NastoolCommandResponse {
+    NastoolCommandResponse(
+        code: 0,
+        retcode: nil,
+        success: true,
+        message: nil,
+        msg: nil,
+        retmsg: nil
+    )
+}
+
+private func makeItem(
+    id: String,
+    title: String,
+    voteText: String? = "8.1",
+    ratings: [HomeMediaRating] = [],
+    posterPath: String? = "/poster.jpg",
+    backdropPath: String? = nil
+) -> HomePosterItem {
+    HomePosterItem(
+        id: id,
+        title: title,
+        type: "MOV",
+        mediaType: "电影",
+        year: "2026",
+        voteText: voteText,
+        ratings: ratings,
+        posterPath: posterPath,
+        backdropPath: backdropPath,
+        overview: "Overview"
+    )
+}
+
+private func makePlaybackSession(
+    subtitle: String? = nil,
+    positionSeconds: Int = 0,
+    durationSeconds: Int = 0,
+    progress: Double = 0
+) -> MobilePlaybackSession {
+    MobilePlaybackSession(
+        sessionID: "session",
+        title: "Movie",
+        subtitle: subtitle,
+        positionSeconds: positionSeconds,
+        durationSeconds: durationSeconds,
+        progress: progress
+    )
+}
+
+private func makePNGData(red: CGFloat, green: CGFloat, blue: CGFloat) -> Data? {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+    let image = renderer.image { context in
+        UIColor(red: red, green: green, blue: blue, alpha: 1).setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+    }
+    return image.pngData()
+}

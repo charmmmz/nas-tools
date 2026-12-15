@@ -9,7 +9,7 @@ DEFAULT_MOBILE_PUSH_CONFIG = {
     "enabled": False,
     "team_id": "",
     "key_id": "",
-    "bundle_id": "com.charm.nastool.mobile",
+    "bundle_id": "com.charm.row9",
     "environment": "development",
     "private_key": "",
     "completion_notifications_enabled": False,
@@ -124,6 +124,13 @@ def _read_private_key_file(path):
         return ""
 
 
+def matches_push_app(record, config):
+    """Keep registrations for a previous app usable if the server rolls back."""
+    registered = record.get("bundle_id") or record.get("BUNDLE_ID")
+    topic = config.get("bundle_id") or DEFAULT_MOBILE_PUSH_CONFIG["bundle_id"]
+    return not registered or registered == topic
+
+
 def normalize_apns_token(token):
     """
     Normalize APNs token strings from Swift Data descriptions or hex input.
@@ -209,13 +216,13 @@ def live_activity_display_title(task):
     Live Activities should prefer recognized media names and avoid raw torrent filenames.
     """
     if not isinstance(task, dict):
-        return "NASTOOL 下载"
-    return str(task.get("title") or "").strip() or "NASTOOL 下载"
+        return "Row 9 下载"
+    return str(task.get("title") or "").strip() or "Row 9 下载"
 
 
 def build_content_state(title, speed, state, progress, media_info_text="", poster_url=""):
     return {
-        "title": title or "NASTOOL 下载",
+        "title": title or "Row 9 下载",
         "speedText": speed or "",
         "state": state or "",
         "progress": clamp_progress(progress),
