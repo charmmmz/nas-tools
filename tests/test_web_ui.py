@@ -61,6 +61,29 @@ class WebUiTest(TestCase):
         self.assertIn("no-store", response.cache_control)
         self.assertNotIn("layout-navbar", response.text)
 
+    def test_remembered_session_is_renewed_by_navigation_not_background_responses(self):
+        with (
+            patch.object(self.user, "verify_password", return_value=True),
+            patch("web.ui.ui_assets", return_value={"file": "main.js", "css": ["main.css"]}),
+            patch("web.ui.ViewingProfiles.revision", return_value="same-account"),
+        ):
+            login = self.client.post("/", data={"username": "viewer", "password": "test",
+                                                "remember": "on", "next": "ui/"})
+            self.assertIn("Expires=", login.headers["Set-Cookie"])
+            for _ in range(2):
+                page = self.client.get("/ui/")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("Expires=", page.headers["Set-Cookie"])
+            for url in ("/api/web/account-version", "/static/js/account-session.js"):
+                with self.client.get(url) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertNotIn("Set-Cookie", response.headers)
+            with self.client.session_transaction() as session:
+                csrf = session["_ui_csrf"]
+            logout = self.post("logout", {}, csrf=csrf)
+            self.assertIn("Max-Age=0", logout.headers["Set-Cookie"])
+            self.assertEqual(self.client.get("/api/web/account-version").status_code, 401)
+
     def test_missing_or_incomplete_build_keeps_classic_available(self):
         self.login()
         with (
@@ -81,6 +104,34 @@ class WebUiTest(TestCase):
             self.assertIn('href="/"', response.text)
             (root / "ui.css").touch()
             self.assertTrue(can_preview(self.user))
+
+    def test_incomplete_lazy_page_keeps_classic_fallback(self):
+        self.login()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(App, "_static_folder", folder),
+            patch("web.ui.ViewingProfiles.revision", return_value="ok"),
+        ):
+            root = Path(folder) / "ui"
+            root.mkdir()
+            manifest = {"src/main.ts": {"file": "ui.js", "css": ["ui.css"], "dynamicImports": ["page.vue"]}}
+            path = root / "manifest.json"
+            path.write_text(json.dumps(manifest))
+            for file in ("ui.js", "ui.css", "page.js"):
+                (root / file).touch()
+            self.assertEqual(self.client.get("/ui/").status_code, 503)
+            manifest["page.vue"] = {"file": "page.js", "css": ["page.css"], "assets": ["logo.svg"]}
+            path.write_text(json.dumps(manifest))
+            (root / "logo.svg").touch()
+            response = self.client.get("/ui/")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn('href="/"', response.text)
+            (root / "page.css").touch()
+            response = self.client.get("/ui/")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("page.css", response.text)
+            (root / "logo.svg").unlink()
+            self.assertEqual(self.client.get("/ui/").status_code, 503)
 
     def test_combined_navigation_does_not_expand_permissions(self):
         self.login()
@@ -114,6 +165,14 @@ class WebUiTest(TestCase):
         self.assertEqual(self.post("unknown/preview", {}).status_code, 403)
         self.user.pris = "媒体整理"
         self.assertEqual(self.post("unknown/preview", {}).status_code, 403)
+
+    def test_sign_out_checks_csrf_and_invalidates_browser_login(self):
+        self.login()
+        self.assertEqual(self.client.post("/api/web/logout", json={}).status_code, 403)
+        self.assertEqual(self.post("logout", {}).status_code, 200)
+        self.assertEqual(self.client.get("/api/web/history").status_code, 401)
+        with self.client.session_transaction() as session:
+            self.assertFalse({"account_key", "_ui_csrf", "_user_id"}.intersection(session))
 
     @patch("web.ui.DbHelper")
     def test_recent_history_only_returns_display_fields(self, helper):

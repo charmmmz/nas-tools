@@ -8,16 +8,28 @@
     location.reload();
   };
   let checking = false;
+  let checkAgain = false;
   async function check() {
-    if (document.hidden || checking) return;
+    if (document.hidden) return;
+    if (checking) {
+      // A logout or account change can arrive after this request was sent.
+      checkAgain = true;
+      return;
+    }
     checking = true;
     try {
       const response = await fetch("/api/web/account-version", {cache: "no-store"});
-      if (response.status === 401 || (response.ok && (await response.json()).version !== version)) refresh();
+      if (response.status === 401 && document.querySelector('#app[data-session] main, #app[data-session] .r9-state')) {
+        window.dispatchEvent(new Event('row9:expired'));
+      } else if (response.status === 401 || (response.ok && (await response.json()).version !== version)) refresh();
     } catch {
       // Retry when the browser reconnects.
     } finally {
       checking = false;
+      if (checkAgain) {
+        checkAgain = false;
+        check();
+      }
     }
   }
   if (channel) {

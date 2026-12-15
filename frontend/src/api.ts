@@ -43,9 +43,14 @@ export type Download = {
 }
 export type Feed = { cursor: string; reset: boolean; changed: Download[]; removed: string[] }
 
-export const session: { permissions: string[]; csrf: string; source: string; admin: boolean } = JSON.parse(
-  document.getElementById('app')!.dataset.session!,
-)
+export const session: {
+  permissions: string[]
+  csrf: string
+  source: string
+  admin: boolean
+  username: string
+  scope: string
+} = JSON.parse(document.getElementById('app')!.dataset.session!)
 export const allowed = (permission: string) => session.permissions.includes(permission)
 
 export async function request<T>(
@@ -53,6 +58,7 @@ export async function request<T>(
   signal?: AbortSignal,
   body?: Record<string, unknown>,
 ): Promise<T> {
+  if (body && !navigator.onLine) throw new Error('网络已断开，未提交修改。请在重新连接后核对。')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 35000)
   const cancel = () => controller.abort()
@@ -71,8 +77,11 @@ export async function request<T>(
         : {}),
     })
     if (res.status === 401) {
-      window.location.replace('/?next=ui/')
+      window.dispatchEvent(new Event('row9:expired'))
       throw new Error('登录已过期')
+    }
+    if (res.status === 500) {
+      window.dispatchEvent(new CustomEvent('row9:server-error', { detail: { write: !!body } }))
     }
     const data = await res.json().catch(() => null)
     if (!res.ok || !data)

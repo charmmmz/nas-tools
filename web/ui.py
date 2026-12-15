@@ -9,8 +9,8 @@ from copy import deepcopy
 from functools import wraps
 from pathlib import Path
 
-from flask import Blueprint, current_app, render_template, request, session
-from flask_login import current_user, login_required
+from flask import Blueprint, current_app, g, render_template, request, session
+from flask_login import current_user, login_required, logout_user
 from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
@@ -63,8 +63,16 @@ def ui_assets():
     try:
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
         entry = manifest["src/main.ts"]
-        files = [chunk["file"] for chunk in manifest.values()]
-        if entry["css"] and all((root / name).is_file() for name in files + entry["css"]):
+        # A partial deployment can leave the shell intact but break a lazy page.
+        files = set()
+        for chunk in manifest.values():
+            for key in ("imports", "dynamicImports"):
+                if any(ref not in manifest for ref in chunk.get(key, [])):
+                    return None
+            files.add(chunk["file"])
+            files.update(chunk.get("css", []))
+            files.update(chunk.get("assets", []))
+        if entry["css"] and all((root / name).is_file() for name in files):
             return entry
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
@@ -75,7 +83,9 @@ def can_preview(user):
     return bool(permissions(user) & PAGE_PERMISSIONS and ui_assets())
 
 
-def browser_identity():
+def browser_identity(*, renew=False):
+    if renew and session.permanent:
+        session.modified = True
     if "_ui_csrf" not in session:
         session["_ui_csrf"] = secrets.token_urlsafe(32)
     revision = ViewingProfiles().revision(account_key())
@@ -97,7 +107,7 @@ def index():
     entry = ui_assets()
     if not entry:
         return render_template("ui.html", bootstrap={}, error="新版界面的资源尚未构建，请先使用原版"), 503
-    identity = browser_identity()
+    identity = browser_identity(renew=True)
     source = "douban" if (Config().get_config("laboratory") or {}).get("use_douban_titles") else "tmdb"
     return render_template(
         "ui.html",
@@ -105,6 +115,8 @@ def index():
         AccountVersion=identity,
         bootstrap={
             "admin": is_admin(),
+            "username": current_user.username,
+            "scope": hashlib.sha256(str(account_key()).encode()).hexdigest()[:24],
             "permissions": sorted(allowed),
             "csrf": session["_ui_csrf"],
             "source": source,
@@ -161,6 +173,14 @@ def result(payload, *keys):
 @access()
 def account_version():
     return {"version": browser_identity()}
+
+
+@ui.post("/api/web/logout")
+@access()
+def end_browser_session():
+    session.clear()
+    logout_user()
+    return {"signed_out": True}
 
 
 @ui.route("/api/web/viewing", methods=["GET", "POST"])

@@ -58,6 +58,8 @@ App = Flask(__name__)
 App.config['JSON_AS_ASCII'] = False
 App.secret_key = os.urandom(24)
 App.permanent_session_lifetime = datetime.timedelta(days=30)
+# Late polling and asset responses must not restore a previous browser login.
+App.config["SESSION_REFRESH_EACH_REQUEST"] = False
 
 # 启用压缩
 Compress(App)
@@ -268,7 +270,7 @@ def login():
         SearchSource = "douban" if Config().get_config("laboratory").get("use_douban_titles") else "tmdb"
         CustomScriptCfg = SystemConfig().get_system_config("CustomScript")
         return render_template('navigation.html',
-                               AccountVersion=browser_identity(),
+                               AccountVersion=browser_identity(renew=True),
                                GoPage=GoPage,
                                UIPreview=can_preview(userinfo),
                                UserName=userinfo.username,
