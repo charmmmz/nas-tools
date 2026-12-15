@@ -437,6 +437,7 @@ onUnmounted(() => {
               {{ label }}<span v-if="i === 1 && gaps.length" class="f-count">{{ gaps.length }}</span>
             </button>
           </div>
+          <RouterLink to="/subscriptions" class="link">高级追更<ChevronRight/></RouterLink>
           <button class="f-primary" v-if="allowed('资源搜索')" :disabled="busy" @click="open('pick')">
             <Plus />订阅
           </button>

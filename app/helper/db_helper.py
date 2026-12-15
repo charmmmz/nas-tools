@@ -880,7 +880,7 @@ class DbHelper:
                          desc=None,
                          note=None,
                          keyword=None,
-                         activity_owner=None, filter_include=None):
+                         activity_owner=None, filter_include=None, filter_exclude=None):
         """
         新增RSS电影
         """
@@ -909,6 +909,7 @@ class DbHelper:
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
             FILTER_INCLUDE=filter_include,
+            FILTER_EXCLUDE=filter_exclude,
             SAVE_PATH=save_path,
             DOWNLOAD_SETTING=download_setting,
             FUZZY_MATCH=fuzzy_match,
@@ -1083,7 +1084,7 @@ class DbHelper:
                       desc=None,
                       note=None,
                       keyword=None,
-                      activity_owner=None, filter_include=None):
+                      activity_owner=None, filter_include=None, filter_exclude=None):
         """
         新增RSS电视剧
         """
@@ -1117,6 +1118,7 @@ class DbHelper:
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
             FILTER_INCLUDE=filter_include,
+            FILTER_EXCLUDE=filter_exclude,
             SAVE_PATH=save_path,
             DOWNLOAD_SETTING=download_setting,
             FUZZY_MATCH=fuzzy_match,

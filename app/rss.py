@@ -524,11 +524,13 @@ class Rss:
             # 订阅无过滤规则应用站点设置
             filter_rule = match_rss_info.get('filter_rule') or site_filter_rule
             filter_dict = {
+                "episode_bounds": (match_rss_info.get("current_ep"), match_rss_info.get("total_ep")),
                 "restype": match_rss_info.get('filter_restype'),
                 "audio": match_rss_info.get('filter_audio'),
                 "pix": match_rss_info.get('filter_pix'),
                 "team": match_rss_info.get('filter_team'),
                 "include": re.escape(match_rss_info.get("filter_include") or ""),
+                "exclude": match_rss_info.get("filter_exclude") or "",
                 "rule": filter_rule
             }
             match_filter_flag, res_order, match_filter_msg = self.filter.check_torrent_filter(meta_info=media_info,

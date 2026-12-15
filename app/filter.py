@@ -251,6 +251,12 @@ class Filter:
         :param downloadvolumefactor: 种子的下载因子 传空不过滤
         :return: 是否匹配，匹配的优先值，匹配信息，值越大越优先
         """
+        first, last = filter_args.get("episode_bounds") or (None, None)
+        if first or last:
+            episodes = meta_info.get_episode_list()
+            if ((int(first or 1) > 1 and not episodes)
+                    or any(n < int(first or 1) or (last and n > int(last)) for n in episodes)):
+                return False, 0, "不在订阅集数范围内"
         # 过滤质量
         if filter_args.get("restype"):
             if not meta_info.get_edtion_string():

@@ -62,7 +62,7 @@ class Subscribe:
                           total_ep=None,
                           current_ep=None,
                           state="D",
-                          rssid=None, filter_include=None):
+                          rssid=None, filter_include=None, filter_exclude=None):
         """
         添加电影、电视剧订阅
         :param mtype: 类型，电影、电视剧、动漫
@@ -98,11 +98,12 @@ class Subscribe:
             if existing:
                 activity_owner = existing[0].ACTIVITY_OWNER or SHARED
                 filter_include = existing[0].FILTER_INCLUDE
+                filter_exclude = existing[0].FILTER_EXCLUDE
         year = int(year) if str(year).isdigit() else ""
         rss_sites = rss_sites or []
         search_sites = search_sites or []
         over_edition = 1 if over_edition else 0
-        filter_rule = int(filter_rule) if str(filter_rule).isdigit() else None
+        filter_rule = int(filter_rule) if str(filter_rule).isdigit() or str(filter_rule) == "-1" else None
         total_ep = int(total_ep) if str(total_ep).isdigit() else None
         current_ep = int(current_ep) if str(current_ep).isdigit() else None
         download_setting = int(download_setting) if str(download_setting).replace("-", "").isdigit() else ""
@@ -153,14 +154,14 @@ class Subscribe:
                 else:
                     total = media_info.total_episodes
                 if current_ep:
-                    lack = total - current_ep - 1
+                    lack = max(0, total - current_ep + 1)
                 else:
                     lack = total
                 if rssid:
                     self.dbhelper.delete_rss_tv(rssid=rssid)
                 code = self.dbhelper.insert_rss_tv(media_info=media_info,
                                                    activity_owner=activity_owner,
-                                                   filter_include=filter_include,
+                                                   filter_include=filter_include, filter_exclude=filter_exclude,
                                                    total=total,
                                                    lack=lack,
                                                    state=state,
@@ -186,7 +187,7 @@ class Subscribe:
                     self.dbhelper.delete_rss_movie(rssid=rssid)
                 code = self.dbhelper.insert_rss_movie(media_info=media_info,
                                                       activity_owner=activity_owner,
-                                                      filter_include=filter_include,
+                                                      filter_include=filter_include, filter_exclude=filter_exclude,
                                                       state=state,
                                                       rss_sites=rss_sites,
                                                       search_sites=search_sites,
@@ -214,7 +215,7 @@ class Subscribe:
                     self.dbhelper.delete_rss_movie(rssid=rssid)
                 code = self.dbhelper.insert_rss_movie(media_info=media_info,
                                                       activity_owner=activity_owner,
-                                                      filter_include=filter_include,
+                                                      filter_include=filter_include, filter_exclude=filter_exclude,
                                                       state="R",
                                                       rss_sites=rss_sites,
                                                       search_sites=search_sites,
@@ -233,7 +234,7 @@ class Subscribe:
                     self.dbhelper.delete_rss_tv(rssid=rssid)
                 code = self.dbhelper.insert_rss_tv(media_info=media_info,
                                                    activity_owner=activity_owner,
-                                                   filter_include=filter_include,
+                                                   filter_include=filter_include, filter_exclude=filter_exclude,
                                                    total=0,
                                                    lack=0,
                                                    state="R",
@@ -363,6 +364,7 @@ class Subscribe:
                 **({"_owner": rss_movie.ACTIVITY_OWNER,
                     "_revision": subscription_revision(rss_movie)} if with_owner else {}),
                 "filter_include": rss_movie.FILTER_INCLUDE,
+                "filter_exclude": rss_movie.FILTER_EXCLUDE,
                 "id": rss_movie.ID,
                 "name": rss_movie.NAME,
                 "year": rss_movie.YEAR,
@@ -440,6 +442,7 @@ class Subscribe:
                 **({"_owner": rss_tv.ACTIVITY_OWNER,
                     "_revision": subscription_revision(rss_tv)} if with_owner else {}),
                 "filter_include": rss_tv.FILTER_INCLUDE,
+                "filter_exclude": rss_tv.FILTER_EXCLUDE,
                 "id": rss_tv.ID,
                 "name": rss_tv.NAME,
                 "year": rss_tv.YEAR,
@@ -678,6 +681,7 @@ class Subscribe:
                 "pix": rss_info.get('filter_pix'),
                 "team": rss_info.get('filter_team'),
                 "include": re.escape(rss_info.get("filter_include") or ""),
+                "exclude": rss_info.get("filter_exclude") or "",
                 "rule": rss_info.get('filter_rule'),
                 "site": rss_info.get("search_sites")
             }
@@ -802,11 +806,13 @@ class Subscribe:
 
             # 开始检索
             filter_dict = {
+                "episode_bounds": (current_ep, rss_info.get("total_ep")),
                 "restype": rss_info.get('filter_restype'),
                 "audio": rss_info.get('filter_audio'),
                 "pix": rss_info.get('filter_pix'),
                 "team": rss_info.get('filter_team'),
                 "include": re.escape(rss_info.get("filter_include") or ""),
+                "exclude": rss_info.get("filter_exclude") or "",
                 "rule": rss_info.get('filter_rule'),
                 "site": rss_info.get("search_sites")
             }

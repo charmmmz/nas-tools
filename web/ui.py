@@ -33,7 +33,7 @@ from app.utils.types import MediaType
 from config import Config
 from web import security
 from web.action import WebAction, download_feed
-from web.backend import following as follow
+from web.backend import following as follow, subscriptions
 from web.backend import activity_review, subtitles, download_manager, file_manager
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
@@ -176,6 +176,7 @@ def result(payload, *keys):
 
 
 file_manager.register(ui, access)
+subscriptions.register(ui, access, permissions)
 
 
 @ui.get("/api/web/account-version")

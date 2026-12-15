@@ -17,6 +17,14 @@ class SubscriptionQualityFilterTest(TestCase):
         self.filter = object.__new__(filter_class)
         self.filter.check_rules = lambda meta_info, rulegroup=None: (True, 0, "不过滤")
 
+    def test_episode_range_excludes_mixed_packs_and_other_episodes(self):
+        for episodes, expected in (([1],False), ([2],True), ([2, 3],True), ([3, 4],False), ([],False)):
+            meta_info = self._meta(edition="WEB-DL", audio="DDP 5.1")
+            meta_info.get_episode_list = lambda: episodes
+            matched, _, _ = self.filter.check_torrent_filter(
+                meta_info=meta_info, filter_args={"episode_bounds": (2, 3), "rule": -1})
+            self.assertEqual(matched, expected, episodes)
+
     def test_video_quality_filter_accepts_any_selected_value(self):
         meta_info = self._meta(edition="WEB-DL DOVI", audio="DDP 5.1")
 
