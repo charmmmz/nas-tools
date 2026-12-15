@@ -1,13 +1,13 @@
 # Row 9 配置指南
 
-首次部署先看 [Docker 安装](../docker/readme.md)。本指南按「先看到片库，再接入自动化」的顺序配置。管理员可以从新版右上角的「管理与设置」进入经典设置页。
+首次部署先看 [Docker 安装](../docker/readme.md)。本指南按「先看到片库，再接入自动化」的顺序配置。登录后点右上角头像，进入「管理与设置」。
 
 ## 连接媒体库
 
 1. 在「基础设置」修改初始管理员密码，填入自己的 [TMDB API Key](https://www.themoviedb.org/settings/api)，保存后按页面提示重启。请勿把密钥、Cookie、数据库或完整配置发到公开仓库。
 2. 在「媒体服务器」里配置 Jellyfin、Emby 或 Plex，使用容器能访问的地址。例如，分开部署的两个容器通常不能用 `localhost` 互相访问。手机和浏览器用的外部访问地址可以单独配置。
 3. 在媒体服务器里选对电影和剧集目录。启用二级分类时，把分类目录也加到对应媒体库。进入 `/ui/#/library`，点击「同步片库」，确认一部电影和一季剧集能被找到。Jellyfin 和 Emby 的首次手动同步还会补全影音规格，Plex 只展示可确认的信息。
-4. 在「用户管理」为每个 Row 9 账号分配对应的 Jellyfin 或 Emby 用户。个人推荐和续播需要这项绑定，未绑定时仍可按权限浏览共享馆藏。详见[观看与推荐](../frontend/README.md#观看与推荐)。
+4. 在「用户与权限」为每个 Row 9 账号分配对应的 Jellyfin 或 Emby 用户。个人推荐和续播需要这项绑定，未绑定时仍可按权限浏览共享馆藏。详见[观看与推荐](../frontend/README.md#观看与推荐)。
 
 可选的媒体服务器回调路径分别为 `/jellyfin`、`/emby` 和 `/plex`。Jellyfin 开启 Webhook 插件后，可将 `ItemAdded` 和 `ItemDeleted` 事件以 JSON 发送到 Row 9 的 `/jellyfin`，让服务器增删媒体时更新馆藏索引。
 
@@ -39,7 +39,7 @@
 
 - 配置内建索引器，或填写 Jackett / Prowlarr 地址和 API Key。在站点维护里为有权访问的站点配置 RSS 和认证信息。
 - 先手动检索一个片名，核对年份、季集和本地已有版本。再在「追更」里按季订阅，设置分辨率、片源和站点。共享订阅的变更会影响其他账号。
-- 需要字幕时，可在字幕设置里配置 Assrt，在经典界面的字幕下载页按片名、年份和语言核对候选。
+- 需要字幕时，可在字幕设置里配置 Assrt，在「片库」选中作品，打开字幕管理，按片名、年份和语言核对候选。
 
 ## 消息与远程控制
 
@@ -50,7 +50,7 @@
 - **Slack 与 Synology Chat**　配置对应应用或机器人。服务与 Row 9 位于不同主机时，检查回调地址和访问限制。
 
 <details>
-<summary>经典界面支持的常用机器人命令</summary>
+<summary>常用机器人命令</summary>
 
 | 命令 | 操作 |
 | --- | --- |
@@ -70,7 +70,7 @@
 
 ## 整理已有文件
 
-已配置的同步规则可从经典界面手动运行。对于临时目录，也可以在容器内执行下列命令。它会实际创建硬链接，请先挑一个测试目录，并将 `row9` 换成实际容器名。
+管理员可在「运行与维护 → 调度」手动运行已配置的目录同步。对于临时目录，也可以在容器内执行下列命令。它会实际创建硬链接，请先挑一个测试目录，并将 `row9` 换成实际容器名。
 
 ```sh
 docker exec -it row9 python3 /nas-tools/app/filetransfer.py \
@@ -98,4 +98,4 @@ python run.py
 
 已有本地克隆可用 `git remote set-url origin https://github.com/charmmmz/row9.git` 更新远端。使用 SSH 的克隆可改为 `git@github.com:charmmmz/row9.git`。
 
-保留 `NASTOOL_CONFIG` 等环境变量原名。配置和数据库放在源码目录之外，勿提交到 Git。未构建前端时仍可使用经典界面。Windows 用户可通过 Docker Desktop 或 WSL2 运行，目前没有受支持的 Row 9 独立 EXE 或群晖安装包。
+保留 `NASTOOL_CONFIG` 等环境变量原名。配置和数据库放在源码目录之外，勿提交到 Git。首次运行或更新前端后，请在 `frontend/` 运行 `npm ci` 和 `npm run build`。缺少完整构建时，`/ui/` 会显示修复提示并返回 HTTP 503。Windows 用户可通过 Docker Desktop 或 WSL2 运行，目前没有受支持的 Row 9 独立 EXE 或群晖安装包。
