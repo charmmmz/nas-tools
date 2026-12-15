@@ -5,6 +5,7 @@ from unittest import TestCase
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+HOME_DIR = ROOT_DIR / "ios/Row9/Row9App/Features/Home"
 
 
 class IOSHomeViewSourceTest(TestCase):
@@ -16,7 +17,7 @@ class IOSHomeViewSourceTest(TestCase):
 
         self.assertIn("movie.mediaServerURL", home_view)
         self.assertIn('MediaServerBrandLabel(mediaServer: movie.mediaServer)', home_view)
-        self.assertIn('("Emby", "emby-logo")', home_view)
+        self.assertIn('("Emby", "mark-emby")', home_view)
         self.assertIn('("Jellyfin", "jellyfin-logo")', home_view)
         self.assertIn("onOpenMediaServer", home_view)
 
@@ -110,63 +111,58 @@ class IOSHomeViewSourceTest(TestCase):
             api_client
         )
 
-    def test_detail_rating_badges_open_urls_explicitly(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
-
-        badge = home_view.split("struct HomeDetailRatingBadgeView: View", 1)[1].split(
+    def test_rating_badges_link_only_when_a_url_is_available(self):
+        home = (HOME_DIR / "HomeView.swift").read_text(encoding="utf-8")
+        detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
+        badge = home.split("struct HomeDetailRatingBadgeView: View", 1)[1].split(
             "struct HomeRatingFlowLayout", 1
         )[0]
-        self.assertIn("UIApplication.shared.open(url, options: [:])", badge)
-        self.assertIn("[HomeDetailRating] tap", badge)
-        self.assertIn(".contentShape(Capsule())", badge)
-        self.assertIn(".accessibilityAddTraits(.isButton)", badge)
-        self.assertNotIn("Link(destination: url)", badge)
-        self.assertNotIn("openURL(url)", badge)
+        score = detail.split("struct DetailScore: View", 1)[1].split("struct DetailSection", 1)[0]
+        for view, content in ((badge, "content"), (score, "score")):
+            with self.subTest(content=content):
+                self.assertIn("if let url = badge.url", view)
+                self.assertIn("Link(destination: url) { " + content + " }", view)
+                self.assertRegex(view, r"else\s*\{\s*" + content + r"\s*\}")
+                self.assertIn(".contentShape(Rectangle())", view)
+                self.assertIn(".accessibilityLabel(", view)
+        self.assertIn('.accessibilityHint("打开评分网站")', score)
 
     def test_detail_rating_badges_do_not_use_horizontal_scroll(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
+        home = (HOME_DIR / "HomeView.swift").read_text(encoding="utf-8")
+        detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
+        ratings = detail.split("struct DetailRatings: View", 1)[1].split("struct DetailScore", 1)[0]
+        self.assertIn("HomeRatingFlowLayout", home)
+        self.assertIn("LazyVGrid", ratings)
+        self.assertIn("badges.prefix(4)", ratings)
+        self.assertIn("expanded.toggle()", ratings)
+        self.assertNotIn("ScrollView(.horizontal", ratings)
 
-        self.assertIn("HomeRatingFlowLayout", home_view)
-        self.assertNotIn("ScrollView(.horizontal, showsIndicators: false)", home_view)
-
-    def test_detail_rating_badges_wait_for_lazy_detail(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn("isLoadingDetail, hydratedItem == nil", home_view)
-        self.assertIn("HomeDetailRating.badges(for: displayItem)", home_view)
+    def test_detail_rating_badges_wait_for_lazy_detail_when_missing(self):
+        detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
+        self.assertIn(".task(id: item.id) { await loadDetail() }", detail)
+        self.assertIn("let badges = HomeDetailRating.badges(for: film)", detail)
+        self.assertIn("detail == nil && badges.isEmpty", detail)
+        self.assertIn('ProgressView("正在获取影片资料")', detail)
 
     def test_detail_rating_badges_prefer_loaded_detail_and_keep_fallback_on_failure(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn("hydratedItem ?? item", home_view)
-        self.assertIn("hydratedItem = item.merged(with: detail)", home_view)
-        self.assertIn("let detailLoadErrorMessage, !didLoadDetail, detailRatingBadges.isEmpty", home_view)
-        self.assertIn("暂时无法获取影片资料", home_view)
-        self.assertIn("暂无评分", home_view)
-        self.assertIn("@MainActor\n    private func loadMediaDetailIfNeeded()", home_view)
-        self.assertIn("loadMediaDetailIfNeeded()", home_view)
-        self.assertIn("[HomeDetail] appear", home_view)
-        self.assertIn("[HomeDetail] detail load start", home_view)
+        detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
+        self.assertIn("detail.map(item.merged) ?? item", detail)
+        self.assertIn("let film = displayItem", detail)
+        self.assertIn("detail = result", detail)
+        self.assertIn("loadFailed = true", detail)
+        ratings = detail.split("private func ratings(", 1)[1].split("private func actions(", 1)[0]
+        self.assertLess(ratings.index("DetailRatings(badges: badges"), ratings.index("if loadFailed"))
+        self.assertIn("Task { await loadDetail() }", ratings)
+        self.assertIn("影片资料加载失败，轻点重试", ratings)
+        self.assertIn("暂无评分", ratings)
 
     def test_detail_view_uses_in_memory_detail_cache(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn("@State private var detailCache = HomeMediaDetailCache()", home_view)
-        self.assertIn("detailCache: $detailCache", home_view)
-        self.assertIn("detailCache.detail(for: cacheKey)", home_view)
-        self.assertIn("detailCache.store(detail, for: cacheKey)", home_view)
+        home = (HOME_DIR / "HomeView.swift").read_text(encoding="utf-8")
+        detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
+        self.assertIn("@State private var detailCache = HomeMediaDetailCache()", home)
+        self.assertIn("detailCache: $detailCache", home)
+        self.assertIn("@Binding var detailCache: HomeMediaDetailCache", detail)
+        self.assertIn("let key = HomeMediaDetailCacheKey(item: item)", detail)
+        self.assertLess(detail.index("detailCache.detail(for: key)"), detail.index("api.fetchHomeMediaDetail("))
+        self.assertIn("detail = cached", detail)
+        self.assertIn("detailCache.store(result, for: key)", detail)

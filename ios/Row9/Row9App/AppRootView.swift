@@ -79,6 +79,7 @@ private struct CinemaWorkspace: View {
 
     var body: some View {
         tabs
+            .environment(companion)
             .focusedSceneValue(\.workspaceTab, $selected)
             .background(Cinema.paper.ignoresSafeArea())
             .sheet(isPresented: $settings) {

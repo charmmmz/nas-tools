@@ -8,6 +8,8 @@ output/
 frontend/node_modules/
 web/static/ui/
 docker/gorse/.env
+.DS_Store
+xcuserdata/
 
 ### IntelliJ IDEA ###
 .idea

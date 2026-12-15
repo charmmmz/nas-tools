@@ -1401,12 +1401,33 @@ enum HomePosterLoadingPresentation {
 
 struct HomeDetailRatingBadge: Equatable, Hashable, Identifiable {
     let source: String
+    let label: String
     let title: String
     let displayText: String
     let logoAssetName: String?
     let url: URL?
 
     var id: String { "\(source)-\(title)" }
+    var isWordmark: Bool { logoAssetName == "rating-imdb" }
+}
+
+struct HomeRatingMark: View {
+    let badge: HomeDetailRatingBadge
+    let size: CGFloat
+
+    var body: some View {
+        if let asset = badge.logoAssetName {
+            // Show just the lettering in the center of the square IMDb mark.
+            let side = badge.isWordmark ? size * 2.3 : size
+            Image(asset)
+                .renderingMode(.template)
+                .resizable().scaledToFit()
+                .frame(width: side, height: side)
+                .frame(width: badge.isWordmark ? size * 1.9 : size, height: size)
+                .clipped()
+                .accessibilityHidden(true)
+        }
+    }
 }
 
 enum HomeRatingLogo {
@@ -1447,9 +1468,15 @@ enum HomeRatingLogo {
 
     static func normalizedSource(for source: String) -> String {
         switch source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: " ", with: "_") {
-        case "tomatoes", "rt", "rottentomatoes":
+        case "豆瓣":
+            return "douban"
+        case "评分":
+            return "vote"
+        case "媒体库":
+            return "library"
+        case "tomatoes", "rt", "rottentomatoes", "烂番茄":
             return "rotten_tomatoes"
-        case "popcorn", "audience":
+        case "popcorn", "audience", "爆米花":
             return "rotten_popcorn"
         case "metacriticuser":
             return "metacritic_user"
@@ -1461,6 +1488,21 @@ enum HomeRatingLogo {
             return "rogerebert"
         default:
             return source.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: " ", with: "_")
+        }
+    }
+
+    static func displayName(for source: String, label: String = "") -> String {
+        let fallback = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return switch normalizedSource(for: source.nilIfEmpty ?? fallback) {
+        case "tmdb": "TMDB"
+        case "trakt": "Trakt"
+        case "douban": "Douban"
+        case "bangumi": "Bangumi"
+        case "rotten_tomatoes": "RT"
+        case "rotten_popcorn": "Popcorn"
+        case "library": "Library"
+        case "vote": normalizedSource(for: fallback) == "library" ? "Library" : "Rating"
+        default: fallback.nilIfEmpty ?? source.uppercased()
         }
     }
 }
@@ -1487,10 +1529,11 @@ enum HomePosterRating {
         guard !displayText.isEmpty, displayText != "0" else {
             return nil
         }
-        let label = rating.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = HomeRatingLogo.displayName(for: rating.source, label: rating.label)
         let title = label.isEmpty ? displayText : "\(label) \(displayText)"
         return HomeDetailRatingBadge(
             source: rating.source,
+            label: label,
             title: title,
             displayText: displayText,
             logoAssetName: HomeRatingLogo.assetName(for: rating.source),
@@ -1501,32 +1544,18 @@ enum HomePosterRating {
     private static func fallbackBadge(for item: HomePosterItem, source: String) -> HomeDetailRatingBadge? {
         guard let voteText = item.voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !voteText.isEmpty,
-              voteText != "0" else {
+              voteText.wholeMatch(of: /0(?:\.0+)?%?/) == nil else {
             return nil
         }
-        let label = displayName(for: source)
+        let label = HomeRatingLogo.displayName(for: source)
         return HomeDetailRatingBadge(
             source: source,
+            label: label,
             title: "\(label) \(voteText)",
             displayText: voteText,
             logoAssetName: HomeRatingLogo.assetName(for: source),
             url: nil
         )
-    }
-
-    private static func displayName(for source: String) -> String {
-        switch HomeRatingLogo.normalizedSource(for: source) {
-        case "tmdb":
-            "TMDB"
-        case "trakt":
-            "Trakt"
-        case "douban":
-            "Douban"
-        case "bangumi":
-            "Bangumi"
-        default:
-            source.uppercased()
-        }
     }
 }
 
@@ -1559,18 +1588,20 @@ enum HomeDetailRating {
         limit: Int?,
         fallbackURL: (HomeMediaRating) -> URL?
     ) -> [HomeDetailRatingBadge] {
+        var seen = Set<String>()
         let explicitBadges = ratings.compactMap { rating -> HomeDetailRatingBadge? in
             let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !displayText.isEmpty, displayText != "0" else {
-                return nil
-            }
-            let label = rating.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = HomeRatingLogo.normalizedSource(for: rating.source.nilIfEmpty ?? rating.label)
+            guard !displayText.isEmpty, displayText.wholeMatch(of: /0(?:\.0+)?%?/) == nil,
+                seen.insert(key).inserted else { return nil }
+            let label = HomeRatingLogo.displayName(for: key, label: rating.label)
             let title = label.isEmpty ? displayText : "\(label) \(displayText)"
             return HomeDetailRatingBadge(
                 source: rating.source,
+                label: label,
                 title: title,
                 displayText: displayText,
-                logoAssetName: HomeRatingLogo.assetName(for: rating.source),
+                logoAssetName: HomeRatingLogo.assetName(for: key),
                 url: rating.url ?? fallbackURL(rating)
             )
         }
@@ -1583,12 +1614,13 @@ enum HomeDetailRating {
 
         guard let voteText = voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !voteText.isEmpty,
-              voteText != "0" else {
+              voteText.wholeMatch(of: /0(?:\.0+)?%?/) == nil else {
             return []
         }
         return [
             HomeDetailRatingBadge(
                 source: "vote",
+                label: HomeRatingLogo.displayName(for: "vote"),
                 title: voteText,
                 displayText: voteText,
                 logoAssetName: HomeRatingLogo.assetName(for: "vote"),
@@ -1621,20 +1653,6 @@ enum HomeDetailRating {
         default:
             return nil
         }
-    }
-}
-
-enum HomeDetailSubtitle {
-    static func text(for item: HomePosterItem) -> String {
-        text(for: item.mediaDetailItem)
-    }
-
-    static func text(for item: MediaDetailItem) -> String {
-        var parts: [String] = [item.mediaType == "TV" ? "TV" : "Movie"]
-        if let year = item.year, !year.isEmpty {
-            parts.append(year)
-        }
-        return parts.joined(separator: " / ")
     }
 }
 
@@ -1733,15 +1751,7 @@ private struct HomePosterRatingBadgeView: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            if let logoAssetName = badge.logoAssetName {
-                Image(logoAssetName)
-                    .renderingMode(.original)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 13, height: 13)
-                    .padding(2)
-                    .background(.white.opacity(0.94), in: Circle())
-            }
+            HomeRatingMark(badge: badge, size: 15)
 
             Text(badge.logoAssetName == nil ? badge.title : badge.displayText)
                 .font(.caption2.weight(.bold))
@@ -1766,58 +1776,26 @@ private struct HomeDetailRatingBadgeView: View {
 
     var body: some View {
         if let url = badge.url {
-            Button {
-                print("[HomeDetailRating] tap source=\(badge.source) title=\"\(badge.title)\" url=\(url.absoluteString)")
-                UIApplication.shared.open(url, options: [:]) { success in
-                    print("[HomeDetailRating] open result source=\(badge.source) success=\(success) url=\(url.absoluteString)")
-                }
-            } label: {
-                content
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(badge.title)
-            .accessibilityHint("Open rating website")
-            .accessibilityAddTraits(.isButton)
+            Link(destination: url) { content }.buttonStyle(.plain)
         } else {
             content
-                .onTapGesture {
-                    print("[HomeDetailRating] tap ignored source=\(badge.source) title=\"\(badge.title)\" missing-url")
-                }
-                .accessibilityLabel(badge.title)
-                .opacity(0.78)
         }
     }
 
     private var content: some View {
         HStack(spacing: 6) {
-            if let logoAssetName = badge.logoAssetName {
-                Image(logoAssetName)
-                    .renderingMode(.original)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .padding(3)
-                    .background(.white.opacity(0.92), in: Circle())
-            }
-
+            HomeRatingMark(badge: badge, size: 17)
             Text(badge.logoAssetName == nil ? badge.title : badge.displayText)
                 .font(.caption.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
         }
-        .foregroundStyle(Cinema.ink)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(Cinema.surface, in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Cinema.line, lineWidth: 1)
-        )
-        .contentShape(Capsule())
+        .foregroundStyle(.white)
+        .frame(minHeight: 36)
+        .contentShape(Rectangle())
+        .accessibilityLabel(badge.title)
     }
 }
 
-private struct HomeRatingFlowLayout: Layout {
+struct HomeRatingFlowLayout: Layout {
     let spacing: CGFloat
 
     init(spacing: CGFloat = 8) {
@@ -1891,850 +1869,6 @@ enum HomeDetailActionLayout: Equatable {
 
     static func preferred(for horizontalSizeClass: UserInterfaceSizeClass?) -> HomeDetailActionLayout {
         horizontalSizeClass == .regular ? .horizontal : .vertical
-    }
-}
-
-enum HomeDetailSearchSubmissionState: Equatable {
-    case idle
-    case submitting
-    case submitted
-}
-
-enum HomeDetailSearchActionTintRole: Equatable {
-    case normal
-    case success
-}
-
-enum HomeDetailSearchActionPresentation {
-    static let showsSuccessAlert = false
-
-    static func showsSubmittingSpinner(isSubmitting: Bool) -> Bool {
-        false
-    }
-
-    static func showsSubmittingSpinner(state: HomeDetailSearchSubmissionState) -> Bool {
-        false
-    }
-
-    static func isDisabled(isSubmitting: Bool) -> Bool {
-        isSubmitting
-    }
-
-    static func isDisabled(state: HomeDetailSearchSubmissionState) -> Bool {
-        state == .submitting
-    }
-
-    static func title(for state: HomeDetailSearchSubmissionState) -> String {
-        state == .submitted ? "已提交" : "搜索"
-    }
-
-    static func systemImageName(for state: HomeDetailSearchSubmissionState) -> String {
-        state == .submitted ? "checkmark.circle.fill" : "magnifyingglass"
-    }
-
-    static func tintRole(for state: HomeDetailSearchSubmissionState) -> HomeDetailSearchActionTintRole {
-        state == .submitted ? .success : .normal
-    }
-
-    static func tintColor(for state: HomeDetailSearchSubmissionState) -> Color {
-        switch tintRole(for: state) {
-        case .normal:
-            return Cinema.ink
-        case .success:
-            return .green
-        }
-    }
-}
-
-enum HomeDetailLayout {
-    static let horizontalInset: CGFloat = 16
-    static let compactActionSpacing: CGFloat = 10
-    static let backdropAspectRatio: CGFloat = 16.0 / 9.0
-    static let posterHeroHeight: CGFloat = 260
-    static let minBackdropHeroHeight: CGFloat = 180
-    static let maxBackdropHeroHeight: CGFloat = 260
-
-    static func contentWidth(for containerWidth: CGFloat) -> CGFloat {
-        max(0, containerWidth - horizontalInset * 2)
-    }
-
-    static func compactActionButtonWidth(for contentWidth: CGFloat) -> CGFloat {
-        max(0, (contentWidth - compactActionSpacing) / 2)
-    }
-
-    static func heroImageContentMode(hasBackdrop: Bool) -> HomeRemoteImageContentMode {
-        .fit
-    }
-
-    static func heroHeight(for contentWidth: CGFloat, hasBackdrop: Bool) -> CGFloat {
-        guard hasBackdrop else {
-            return posterHeroHeight
-        }
-        guard contentWidth > 0 else {
-            return 0
-        }
-        return min(maxBackdropHeroHeight, max(minBackdropHeroHeight, contentWidth / backdropAspectRatio))
-    }
-}
-
-struct HomeDetailHeroImageSelection: Equatable {
-    let path: String?
-    let hasBackdrop: Bool
-}
-
-enum HomeDetailHeroMedia {
-    static func selection(for item: HomePosterItem, hydratedItem: HomePosterItem?) -> HomeDetailHeroImageSelection {
-        selection(for: item.mediaDetailItem, hydratedItem: hydratedItem?.mediaDetailItem)
-    }
-
-    static func selection(for item: MediaDetailItem, hydratedItem: MediaDetailItem?) -> HomeDetailHeroImageSelection {
-        if let initialBackdrop = nonEmpty(item.backdropPath) {
-            return HomeDetailHeroImageSelection(path: initialBackdrop, hasBackdrop: true)
-        }
-
-        if let hydratedBackdrop = nonEmpty(hydratedItem?.backdropPath) {
-            return HomeDetailHeroImageSelection(path: hydratedBackdrop, hasBackdrop: true)
-        }
-
-        if let initialPoster = nonEmpty(item.posterPath) {
-            return HomeDetailHeroImageSelection(path: initialPoster, hasBackdrop: false)
-        }
-
-        return HomeDetailHeroImageSelection(path: nonEmpty(hydratedItem?.posterPath), hasBackdrop: false)
-    }
-
-    static func themeImageKey(for item: HomePosterItem, hydratedItem: HomePosterItem?) -> String {
-        themeImageKey(for: item.mediaDetailItem, hydratedItem: hydratedItem?.mediaDetailItem)
-    }
-
-    static func themeImageKey(for item: MediaDetailItem, hydratedItem: MediaDetailItem?) -> String {
-        [
-            selection(for: item, hydratedItem: hydratedItem).path,
-            item.tmdbID
-        ]
-        .compactMap { $0 }
-        .joined(separator: "|")
-    }
-
-    private static func nonEmpty(_ value: String?) -> String? {
-        guard let value else {
-            return nil
-        }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : value
-    }
-}
-
-enum HomeDetailTheme {
-    static func seed(for item: HomePosterItem) -> Double {
-        seed(for: item.mediaDetailItem)
-    }
-
-    static func seed(for item: MediaDetailItem) -> Double {
-        let source = [
-            item.backdropPath,
-            item.posterPath,
-            item.tmdbID,
-            item.mediaType,
-            item.title
-        ]
-        .compactMap { $0 }
-        .joined(separator: "|")
-
-        let hash = source.unicodeScalars.reduce(5381) { partial, scalar in
-            ((partial << 5) &+ partial) &+ Int(scalar.value)
-        }
-        return Double(abs(hash % 360)) / 360
-    }
-
-    static func gradientColors(for item: HomePosterItem) -> [Color] {
-        gradientColors(for: item.mediaDetailItem)
-    }
-
-    static func gradientColors(for item: MediaDetailItem) -> [Color] {
-        let seed = seed(for: item)
-        let primary = Color(hue: seed, saturation: 0.58, brightness: 0.24)
-        let secondary = Color(hue: seed.rotated(by: 0.08), saturation: 0.46, brightness: 0.18)
-        let accent = Color(hue: seed.rotated(by: 0.18), saturation: 0.62, brightness: 0.13)
-        return [primary, secondary, accent, .black]
-    }
-
-    static func averageColor(from data: Data) -> UIColor? {
-        guard let image = UIImage(data: data), let cgImage = image.cgImage else {
-            return nil
-        }
-
-        var pixel = [UInt8](repeating: 0, count: 4)
-        guard let context = CGContext(
-            data: &pixel,
-            width: 1,
-            height: 1,
-            bitsPerComponent: 8,
-            bytesPerRow: 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
-        }
-
-        context.interpolationQuality = .medium
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-
-        return UIColor(
-            red: CGFloat(pixel[0]) / 255,
-            green: CGFloat(pixel[1]) / 255,
-            blue: CGFloat(pixel[2]) / 255,
-            alpha: 1
-        )
-    }
-
-    static func gradientColors(from data: Data) -> [Color]? {
-        guard let color = averageColor(from: data) else {
-            return nil
-        }
-
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        var alpha: CGFloat = 0
-        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
-            return nil
-        }
-
-        let adjustedSaturation = max(0.38, min(0.76, saturation))
-        let adjustedBrightness = max(0.12, min(0.30, brightness * 0.42))
-
-        return [
-            Color(hue: Double(hue), saturation: Double(adjustedSaturation), brightness: Double(adjustedBrightness + 0.08)),
-            Color(hue: Double(hue).rotated(by: 0.08), saturation: Double(adjustedSaturation * 0.82), brightness: Double(adjustedBrightness)),
-            Color(hue: Double(hue).rotated(by: 0.16), saturation: Double(adjustedSaturation), brightness: Double(max(0.10, adjustedBrightness - 0.04))),
-            .black
-        ]
-    }
-}
-
-private struct HomeDetailInfoChips: View {
-    let runtime: String?
-    let genres: [String]
-
-    private var chips: [String] {
-        ([runtime].compactMap { $0?.nilIfEmpty } + genres.compactMap(\.nilIfEmpty))
-    }
-
-    var body: some View {
-        if !chips.isEmpty {
-            HomeRatingFlowLayout(spacing: 8) {
-                ForEach(chips, id: \.self) { chip in
-                    Text(chip)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Cinema.ink)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Cinema.wash, in: Capsule())
-                }
-            }
-            .accessibilityLabel("Media information")
-        }
-    }
-}
-
-private struct HomeDetailFactsSection: View {
-    let facts: [HomeMediaFact]
-
-    var body: some View {
-        if !facts.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("影片资料")
-                    .font(.headline)
-
-                VStack(spacing: 8) {
-                    ForEach(facts, id: \.title) { fact in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(fact.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Cinema.quiet)
-                                .frame(width: 86, alignment: .leading)
-
-                            Text(fact.value)
-                                .font(.subheadline)
-                                .foregroundStyle(Cinema.ink)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-            }
-            .foregroundStyle(Cinema.ink)
-        }
-    }
-}
-
-private struct HomeDetailCrewSection: View {
-    let crews: [HomeMediaCrew]
-
-    var body: some View {
-        if !crews.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("主创")
-                    .font(.headline)
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], alignment: .leading, spacing: 10) {
-                    ForEach(crews) { crew in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(crew.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Cinema.ink)
-                                .lineLimit(2)
-                            Text(crew.name)
-                                .font(.caption)
-                                .foregroundStyle(Cinema.quiet)
-                                .lineLimit(2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(Cinema.wash, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                }
-            }
-            .foregroundStyle(Cinema.ink)
-        }
-    }
-}
-
-private struct HomeDetailActorsSection: View {
-    let actors: [HomeMediaActor]
-    let imageBaseURL: URL?
-
-    var body: some View {
-        if !actors.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("演员")
-                    .font(.headline)
-
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(actors) { actor in
-                            VStack(alignment: .leading, spacing: 7) {
-                                HomeRemoteImage(
-                                    path: actor.imagePath,
-                                    baseURL: imageBaseURL,
-                                    contentMode: .fill
-                                )
-                                .frame(width: 76, height: 104)
-                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                                Text(actor.name)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Cinema.ink)
-                                    .lineLimit(2)
-
-                                if let role = actor.role {
-                                    Text(role)
-                                        .font(.caption2)
-                                        .foregroundStyle(Cinema.quiet)
-                                        .lineLimit(2)
-                                }
-                            }
-                            .frame(width: 86, alignment: .topLeading)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .scrollIndicators(.hidden)
-            }
-            .foregroundStyle(Cinema.ink)
-        }
-    }
-}
-
-private struct HomeDetailExternalLinksSection: View {
-    let tmdbURL: URL?
-    let doubanURL: URL?
-
-    var body: some View {
-        let links = linkItems
-        if !links.isEmpty {
-            HStack(spacing: 10) {
-                ForEach(links) { link in
-                    Link(destination: link.url) {
-                        Label(link.title, systemImage: "safari")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Cinema.accent)
-                }
-            }
-        }
-    }
-
-    private var linkItems: [HomeDetailExternalLink] {
-        [
-            tmdbURL.map { HomeDetailExternalLink(id: "tmdb", title: "TMDB", url: $0) },
-            doubanURL.map { HomeDetailExternalLink(id: "douban", title: "Douban", url: $0) }
-        ]
-        .compactMap { $0 }
-    }
-}
-
-private struct HomeDetailExternalLink: Identifiable {
-    let id: String
-    let title: String
-    let url: URL
-}
-
-struct HomeMediaDetailView: View {
-    let item: MediaDetailItem
-    let api: any HomeDetailAPI
-    @Binding var detailCache: HomeMediaDetailCache
-    let imageBaseURL: URL?
-    @Binding var selectedDetent: PresentationDetent
-
-    @State private var searchSubmissionState: HomeDetailSearchSubmissionState = .idle
-    @State private var isSubscribing = false
-    @State private var alertTitle = ""
-    @State private var alertMessage = ""
-    @State private var isShowingAlert = false
-    @State private var sampledThemeColors: [Color]?
-    @State private var hydratedItem: MediaDetailItem?
-    @State private var hydratedDetail: HomeMediaDetail?
-    @State private var isLoadingDetail = false
-    @State private var didLoadDetail = false
-    @State private var detailLoadErrorMessage: String?
-
-    var body: some View {
-        GeometryReader { proxy in
-            let containerWidth = proxy.size.width
-
-            ZStack(alignment: .top) {
-                themedBackground
-                    .ignoresSafeArea()
-
-                ScrollView {
-                    detailContent(containerWidth: containerWidth)
-                        .frame(width: containerWidth, alignment: .leading)
-                }
-                .scrollIndicators(.hidden)
-            }
-        }
-        .alert(alertTitle, isPresented: $isShowingAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(alertMessage)
-        }
-        .task(id: themeImageKey) {
-            await loadThemeColors()
-        }
-        .task(id: detailTaskKey) {
-            await loadMediaDetailIfNeeded()
-        }
-        .onAppear {
-            print("[HomeDetail] appear tmdbID=\(item.tmdbID) id=\(item.id) type=\(item.mediaType) title=\"\(item.title)\"")
-            Task {
-                await loadMediaDetailIfNeeded()
-            }
-        }
-    }
-
-    private func detailContent(containerWidth: CGFloat) -> some View {
-        let item = displayItem
-        let contentWidth = HomeDetailLayout.contentWidth(for: containerWidth)
-        let heroSelection = HomeDetailHeroMedia.selection(for: self.item, hydratedItem: hydratedItem)
-
-        return VStack(alignment: .leading, spacing: 18) {
-            ZStack(alignment: .bottomLeading) {
-                Group {
-                    if let artAPI = api as? any AuthenticatedImageAPI,
-                       heroSelection.path?.hasPrefix("/mediaserver/image") == true {
-                        HomeAuthenticatedRemoteImage(path: heroSelection.path, baseURL: imageBaseURL, api: artAPI,
-                                                     fallbackPath: item.posterPath)
-                    } else {
-                        HomeRemoteImage(path: heroSelection.path, baseURL: imageBaseURL,
-                                        contentMode: HomeDetailLayout.heroImageContentMode(hasBackdrop: heroSelection.hasBackdrop))
-                    }
-                }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: HomeDetailLayout.heroHeight(for: contentWidth, hasBackdrop: heroSelection.hasBackdrop))
-                    .clipped()
-
-                LinearGradient(
-                    colors: [.black.opacity(0.05), .black.opacity(0.86)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(item.title)
-                        .font(Cinema.heading(34))
-                        .foregroundStyle(.white)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.72)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text(detailSubtitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .lineLimit(2)
-                }
-                .padding()
-            }
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(.horizontal, HomeDetailLayout.horizontalInset)
-
-            ratingBadges(contentWidth: contentWidth)
-
-            actionButtons(contentWidth: contentWidth)
-
-            if let overview = item.overview, !overview.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("简介")
-                        .font(.headline)
-                    Text(overview)
-                        .font(.body)
-                        .foregroundStyle(Cinema.quiet)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .foregroundStyle(Cinema.ink)
-                .frame(width: contentWidth, alignment: .leading)
-                .padding(.horizontal, HomeDetailLayout.horizontalInset)
-            }
-
-            if selectedDetent == .large {
-                richDetailSections(contentWidth: contentWidth)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 16)
-        .padding(.bottom, 24)
-    }
-
-    @ViewBuilder
-    private func richDetailSections(contentWidth: CGFloat) -> some View {
-        let detail = hydratedDetail
-
-        HomeDetailInfoChips(
-            runtime: detail?.runtime,
-            genres: detail?.genres ?? []
-        )
-        .frame(width: contentWidth, alignment: .leading)
-        .padding(.horizontal, HomeDetailLayout.horizontalInset)
-
-        HomeDetailFactsSection(facts: detail?.facts ?? [])
-            .frame(width: contentWidth, alignment: .leading)
-            .padding(.horizontal, HomeDetailLayout.horizontalInset)
-
-        HomeDetailCrewSection(crews: detail?.crews ?? [])
-            .frame(width: contentWidth, alignment: .leading)
-            .padding(.horizontal, HomeDetailLayout.horizontalInset)
-
-        HomeDetailActorsSection(
-            actors: detail?.actors ?? [],
-            imageBaseURL: imageBaseURL
-        )
-        .frame(width: contentWidth, alignment: .leading)
-        .padding(.horizontal, HomeDetailLayout.horizontalInset)
-
-        HomeDetailExternalLinksSection(
-            tmdbURL: detail?.link,
-            doubanURL: detail?.doubanLink
-        )
-        .frame(width: contentWidth, alignment: .leading)
-        .padding(.horizontal, HomeDetailLayout.horizontalInset)
-    }
-
-    private func actionButtons(contentWidth: CGFloat) -> some View {
-        let buttonWidth = HomeDetailLayout.compactActionButtonWidth(for: contentWidth)
-
-        return HStack(spacing: HomeDetailLayout.compactActionSpacing) {
-            searchButton
-                .frame(width: buttonWidth)
-            subscriptionButton
-                .frame(width: buttonWidth)
-        }
-        .frame(width: contentWidth)
-        .controlSize(.regular)
-        .padding(.horizontal, HomeDetailLayout.horizontalInset)
-    }
-
-    @ViewBuilder
-    private func ratingBadges(contentWidth: CGFloat) -> some View {
-        if isLoadingDetail, hydratedItem == nil {
-            ProgressView()
-                .tint(Cinema.accent)
-                .frame(width: contentWidth, alignment: .leading)
-                .padding(.horizontal, HomeDetailLayout.horizontalInset)
-        } else if let detailLoadErrorMessage, !didLoadDetail, detailRatingBadges.isEmpty {
-            Text(detailLoadErrorMessage)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Cinema.quiet)
-                .frame(width: contentWidth, alignment: .leading)
-                .padding(.horizontal, HomeDetailLayout.horizontalInset)
-        } else if didLoadDetail, detailRatingBadges.isEmpty {
-            Text("暂无评分")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Cinema.quiet)
-                .frame(width: contentWidth, alignment: .leading)
-                .padding(.horizontal, HomeDetailLayout.horizontalInset)
-        } else if !detailRatingBadges.isEmpty {
-            HomeRatingFlowLayout(spacing: 8) {
-                ForEach(detailRatingBadges) { badge in
-                    HomeDetailRatingBadgeView(badge: badge)
-                }
-            }
-            .frame(width: contentWidth, alignment: .leading)
-            .padding(.horizontal, HomeDetailLayout.horizontalInset)
-            .accessibilityLabel("Ratings")
-        }
-    }
-
-    private var themedBackground: some View {
-        LinearGradient(
-            colors: sampledThemeColors ?? HomeDetailTheme.gradientColors(for: displayItem),
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .opacity(0.065)
-        .background(Cinema.paper)
-    }
-
-    private var displayItem: MediaDetailItem {
-        hydratedItem ?? item
-    }
-
-    private var detailRatingBadges: [HomeDetailRatingBadge] {
-        HomeDetailRating.badges(for: displayItem)
-    }
-
-    private var themeImageKey: String {
-        HomeDetailHeroMedia.themeImageKey(for: item, hydratedItem: hydratedItem)
-    }
-
-    private var detailTaskKey: String {
-        [item.tmdbID, item.mediaType, item.id].joined(separator: "|")
-    }
-
-    private func loadThemeColors() async {
-        let heroSelection = HomeDetailHeroMedia.selection(for: item, hydratedItem: hydratedItem)
-        guard let url = HomeImageURLResolver.resolvedURL(
-            path: heroSelection.path,
-            baseURL: imageBaseURL
-        ) else {
-            return
-        }
-
-        do {
-            let data: Data
-            if let artAPI = api as? any AuthenticatedImageAPI {
-                data = try await artAPI.fetchAuthenticatedImage(from: url)
-            } else {
-                data = try await URLSession.shared.data(from: url).0
-            }
-            guard let colors = HomeDetailTheme.gradientColors(from: data) else {
-                return
-            }
-            await MainActor.run {
-                sampledThemeColors = colors
-            }
-        } catch {
-            return
-        }
-    }
-
-    @MainActor
-    private func loadMediaDetailIfNeeded() async {
-        guard !isLoadingDetail, !didLoadDetail, hydratedItem == nil else {
-            return
-        }
-
-        let cacheKey = HomeMediaDetailCacheKey(item: item)
-        if let cachedDetail = detailCache.detail(for: cacheKey) {
-            let ratingSummary = cachedDetail.ratings
-                .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
-                .joined(separator: ",")
-            print("[HomeDetail] detail cache hit tmdbID=\(item.tmdbID) type=\(item.mediaType) ratings=[\(ratingSummary)]")
-            hydratedDetail = cachedDetail
-            hydratedItem = item.merged(with: cachedDetail)
-            didLoadDetail = true
-            detailLoadErrorMessage = nil
-            return
-        }
-
-        isLoadingDetail = true
-        detailLoadErrorMessage = nil
-        defer { isLoadingDetail = false }
-
-        do {
-            print("[HomeDetail] detail load start tmdbID=\(item.tmdbID) type=\(item.mediaType)")
-            let response = try await api.fetchHomeMediaDetail(
-                tmdbID: item.tmdbID,
-                mediaType: item.mediaType
-            )
-            guard response.code == 0, let detail = response.data else {
-                print("[HomeDetail] detail response missing data code=\(response.code) message=\(response.message ?? response.msg ?? "nil") tmdbID=\(item.tmdbID)")
-                detailLoadErrorMessage = "暂时无法获取影片资料"
-                return
-            }
-            let ratingSummary = detail.ratings
-                .map { "\($0.source):\($0.url?.absoluteString ?? "nil")" }
-                .joined(separator: ",")
-            print("[HomeDetail] detail loaded tmdbID=\(item.tmdbID) type=\(item.mediaType) ratings=[\(ratingSummary)]")
-            detailCache.store(detail, for: cacheKey)
-            hydratedDetail = detail
-            hydratedItem = item.merged(with: detail)
-            didLoadDetail = true
-            detailLoadErrorMessage = nil
-        } catch {
-            print("[HomeDetail] detail load failed tmdbID=\(item.tmdbID) type=\(item.mediaType) error=\(error.localizedDescription)")
-            detailLoadErrorMessage = "暂时无法获取影片资料"
-            return
-        }
-    }
-
-    @ViewBuilder
-    private var searchButtonLabel: some View {
-        if HomeDetailSearchActionPresentation.showsSubmittingSpinner(state: searchSubmissionState) {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-        } else {
-            Label(
-                HomeDetailSearchActionPresentation.title(for: searchSubmissionState),
-                systemImage: HomeDetailSearchActionPresentation.systemImageName(for: searchSubmissionState)
-            )
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    @ViewBuilder
-    private var subscriptionButtonLabel: some View {
-        if isSubscribing {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-        } else {
-            Label(subscriptionButtonTitle, systemImage: "bookmark")
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var searchButton: some View {
-        Button {
-            guard searchSubmissionState != .submitted else {
-                return
-            }
-            Task {
-                await searchResources()
-            }
-        } label: {
-            searchButtonLabel
-        }
-        .buttonStyle(.plain)
-        .font(.subheadline.weight(.semibold))
-        .frame(minHeight: 44)
-        .foregroundStyle(Cinema.paper)
-        .background(HomeDetailSearchActionPresentation.tintColor(for: searchSubmissionState), in: RoundedRectangle(cornerRadius: 11))
-        .frame(maxWidth: .infinity)
-        .disabled(HomeDetailSearchActionPresentation.isDisabled(state: searchSubmissionState))
-    }
-
-    private var subscriptionButton: some View {
-        Button {
-            Task {
-                await addSubscription()
-            }
-        } label: {
-            subscriptionButtonLabel
-        }
-        .buttonStyle(.plain)
-        .font(.subheadline.weight(.semibold))
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .foregroundStyle(Cinema.ink)
-        .background(Cinema.surface, in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).stroke(Cinema.line) }
-        .disabled(isSubscribing || displayItem.rssID != nil)
-    }
-
-    private var detailSubtitle: String {
-        HomeDetailSubtitle.text(for: displayItem)
-    }
-
-    private var subscriptionButtonTitle: String {
-        displayItem.rssID == nil ? "订阅" : "已订阅"
-    }
-
-    private func searchResources() async {
-        guard searchSubmissionState != .submitting, searchSubmissionState != .submitted else {
-            return
-        }
-
-        searchSubmissionState = .submitting
-
-        do {
-            let response = try await api.searchKeyword(
-                displayItem.title,
-                quickMode: false,
-                tmdbID: displayItem.tmdbID,
-                mediaType: displayItem.mediaType,
-                searchID: nil
-            )
-            if response.isSuccess {
-                searchSubmissionState = .submitted
-            } else {
-                searchSubmissionState = .idle
-                showAlert(
-                    title: "Request Failed",
-                    message: response.message ?? response.msg ?? response.retmsg ?? "The server did not accept the request."
-                )
-            }
-        } catch {
-            searchSubmissionState = .idle
-            showAlert(title: "Search Failed", message: error.localizedDescription)
-        }
-    }
-
-    private func addSubscription() async {
-        guard let mediaType = AddSubscriptionRequest.MediaType(homeType: displayItem.mediaType) else {
-            showAlert(title: "Subscription Failed", message: "Unsupported media type.")
-            return
-        }
-
-        isSubscribing = true
-        defer { isSubscribing = false }
-
-        do {
-            let response = try await api.addSubscription(
-                AddSubscriptionRequest(
-                    name: displayItem.title,
-                    mediaType: mediaType,
-                    year: displayItem.year,
-                    keyword: nil,
-                    season: mediaType == .tv ? 1 : nil,
-                    mediaID: displayItem.tmdbID
-                )
-            )
-            showCommandResult(response, successMessage: "Subscription added.")
-        } catch {
-            showAlert(title: "Subscription Failed", message: error.localizedDescription)
-        }
-    }
-
-    private func showCommandResult(_ response: NastoolCommandResponse, successMessage: String) {
-        if response.isSuccess {
-            showAlert(title: "Done", message: successMessage)
-        } else {
-            showAlert(
-                title: "Request Failed",
-                message: response.message ?? response.msg ?? response.retmsg ?? "The server did not accept the request."
-            )
-        }
-    }
-
-    private func showAlert(title: String, message: String) {
-        alertTitle = title
-        alertMessage = message
-        isShowingAlert = true
     }
 }
 
@@ -2964,7 +2098,7 @@ struct MediaServerBrandLabel: View {
 
     private var brand: (name: String, logo: String)? {
         switch mediaServer {
-        case "emby": return ("Emby", "emby-logo")
+        case "emby": return ("Emby", "mark-emby")
         case "jellyfin": return ("Jellyfin", "jellyfin-logo")
         default: return nil
         }
@@ -2976,8 +2110,8 @@ struct MediaServerBrandLabel: View {
         } icon: {
             if let brand {
                 Image(brand.logo)
+                    .renderingMode(.template)
                     .resizable()
-                    .renderingMode(.original)
                     .scaledToFit()
                     .frame(width: 17, height: 17)
             } else {
@@ -3078,26 +2212,6 @@ private struct HomeRegionOption: Identifiable, Hashable {
         .sorted { lhs, rhs in
             lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
-}
-
-private extension AddSubscriptionRequest.MediaType {
-    init?(homeType: String) {
-        switch homeType.uppercased() {
-        case "MOV", "MOVIE":
-            self = .movie
-        case "TV", "SHOW":
-            self = .tv
-        default:
-            return nil
-        }
-    }
-}
-
-private extension Double {
-    func rotated(by offset: Double) -> Double {
-        let value = self + offset
-        return value - floor(value)
-    }
 }
 
 #Preview {

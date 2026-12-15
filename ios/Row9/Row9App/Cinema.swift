@@ -4,6 +4,7 @@ enum Cinema {
     static let paper = color(0xf7f6f1, 0x171817)
     static let surface = color(0xfdfcf8, 0x222321)
     static let wash = color(0xebeae3, 0x292a28)
+    static let mark = color(0x373730, 0xdfded5)
     static let ink = color(0x22221f, 0xf3f1e9)
     static let quiet = color(0x65645d, 0xb3b2aa)
     static let line = color(0xdeddd4, 0x3c3c37)

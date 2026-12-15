@@ -95,6 +95,10 @@ struct CompanionPage: Decodable {
 }
 
 struct FilmCatalog: Decodable {
+    let imdb_id: String?
+    let vote: Double?
+    let runtime_minutes: Int?
+    let directors, cast: [String]?
     struct Season: Decodable {
         let number: Int
         let total: Int?
@@ -103,6 +107,23 @@ struct FilmCatalog: Decodable {
     let backdrop: String?
     let genres: [String]?
     let overview: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case imdb_id, vote, runtime_minutes, directors, cast, seasons, backdrop, genres, overview
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        imdb_id = try fields.decodeIfPresent(String.self, forKey: .imdb_id)
+        vote = try fields.decodeFlexibleDoubleIfPresent(forKey: .vote)
+        runtime_minutes = try fields.decodeFlexibleIntIfPresent(forKey: .runtime_minutes)
+        directors = try fields.decodeIfPresent([String].self, forKey: .directors)
+        cast = try fields.decodeIfPresent([String].self, forKey: .cast)
+        seasons = try fields.decodeIfPresent([Season].self, forKey: .seasons)
+        backdrop = try fields.decodeIfPresent(String.self, forKey: .backdrop)
+        genres = try fields.decodeIfPresent([String].self, forKey: .genres)
+        overview = try fields.decodeIfPresent(String.self, forKey: .overview)
+    }
 }
 
 struct FilmHoldings: Decodable {
@@ -122,6 +143,8 @@ struct FilmHoldings: Decodable {
                 return badges.isEmpty ? label : badges.joined(separator: " / ") + " · " + label
             }
         }
+        let sound, carrier, effect: String?
+        let enhanced: Bool?
         let audio: [String]?
         let audio_tracks: [AudioTrack]?
         let default_audio, best_audio, video_detail, inference_note, source: String?

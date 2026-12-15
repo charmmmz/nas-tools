@@ -6,7 +6,10 @@ struct FilmSummary: View {
     let origin: String
     let wide: Bool
     let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var info: FilmCatalog?
+    @State private var extraRatings: [HomeMediaRating] = []
+    @State private var scoreWidth: CGFloat = 0
     @State private var firstBackdrop: String?
     @State private var backdropFailed = false
     @State private var holdings: FilmHoldings?
@@ -65,6 +68,25 @@ struct FilmSummary: View {
         return url
     }
 
+    private var runtime: String? {
+        guard let minutes = info?.runtime_minutes, minutes > 0 else { return nil }
+        if minutes < 60 { return "\(minutes) 分钟" }
+        let remainder = minutes % 60
+        return "\(minutes / 60) 小时" + (remainder == 0 ? "" : " \(remainder) 分")
+    }
+
+    private var scores: [HomeDetailRatingBadge] {
+        guard let id = film.mediaID else { return [] }
+        var ratings = extraRatings
+        if let vote = info?.vote, vote > 0 && vote <= 10 {
+            ratings.insert(HomeMediaRating(source: "tmdb", label: "TMDB", displayText: String(format: "%.1f", vote)), at: 0)
+        }
+        return HomeDetailRating.badges(for: MediaDetailItem(
+            tmdbID: id, mediaType: film.type, title: film.title, year: film.released,
+            posterPath: nil, backdropPath: nil, overview: nil, voteText: nil,
+            ratings: ratings, isFavorite: false, rssID: nil))
+    }
+
     var body: some View {
         Group {
             if let selected {
@@ -78,12 +100,21 @@ struct FilmSummary: View {
                         FilmBanner(
                             api: session.api, image: film.image, backdrop: backdrop,
                             original: film.original_title, title: film.title,
-                            subtitle: filmLine(film.released, film.kind, info?.genres?.first),
+                            subtitle: filmLine(film.released, runtime, HomeDetailSubtitle.genres(info?.genres)), kind: film.kind,
                             onBackdropFailure: { backdropFailed = true })
                         if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
                             Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
                                 ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
                             }.padding(.top, 5)
+                        }
+                        if session.can("资源搜索"), film.mediaID != nil {
+                            actions.padding(.top, 16)
+                        } else if session.can("订阅管理"), film.mediaID != nil {
+                            subscriptionLine
+                        }
+                        let badges = scores
+                        if !badges.isEmpty, scoreWidth > 0 {
+                            DetailRatings(badges: badges, width: scoreWidth).padding(.top, 16)
                         }
                         if session.can("我的媒体库") {
                             collection
@@ -121,27 +152,34 @@ struct FilmSummary: View {
                                 Text("任务状态暂不可用").font(.footnote).padding(.vertical)
                             }
                         }
-                        if session.can("订阅管理"), film.mediaID != nil {
-                            subscriptionLine
-                            Divider()
-                        }
-                        if session.can("资源搜索"), film.mediaID != nil {
-                            Button {
-                                resources = true
-                            } label: {
-                                Label("查找资源", systemImage: "magnifyingglass")
-                                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                            }.padding(.top, 8)
-                        }
                         if let message { Text(message).foregroundStyle(Cinema.accent).font(.footnote) }
                         if let overview = info?.overview?.filmText {
-                            Text(overview).font(.subheadline).lineSpacing(4).foregroundStyle(Cinema.quiet)
-                                .padding(.vertical)
+                            DetailSection("简介") {
+                                Text(overview).font(.callout).lineSpacing(5).foregroundStyle(Cinema.ink.opacity(0.82))
+                            }.padding(.vertical)
                         }
-                    }.padding(.horizontal, 20).padding(.top, wide ? 24 : 6).padding(.bottom, 20)
+                        if let info, info.directors?.isEmpty == false || info.cast?.isEmpty == false {
+                            DetailSection("主创与演员") {
+                                if let directors = info.directors, !directors.isEmpty {
+                                    Text((film.isTV ? "主创　" : "导演　") + directors.joined(separator: "、"))
+                                }
+                                if let cast = info.cast, !cast.isEmpty {
+                                    Text("演员　" + cast.joined(separator: "、"))
+                                }
+                            }.font(.callout)
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
+                    .padding(.horizontal, 20).padding(.top, wide ? 24 : 6).padding(.bottom, 20)
                 }
                 .refreshable { await load() }
                 .task(id: number) { await load() }
+                .task(id: info?.imdb_id) {
+                    struct Response: Decodable { let ratings: [HomeMediaRating] }
+                    guard let id = info?.imdb_id, id.wholeMatch(of: /tt[0-9]{7,12}/) != nil else { return }
+                    let data: Response? = try? await session.api.companion("films/\(film.type)/ratings/\(id)")
+                    if !Task.isCancelled { extraRatings = data?.ratings ?? [] }
+                }
             }
         }
         .fullScreenCover(isPresented: $resources) {
@@ -171,9 +209,12 @@ struct FilmSummary: View {
 
     private var collection: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Label("片库", systemImage: "books.vertical").font(.subheadline).foregroundStyle(Cinema.quiet)
             HStack {
-                Text(spec).font(.headline)
+                if let holdings, holdings.local, !film.isTV, !holdings.versions.isEmpty {
+                    Text("馆藏版本").font(Cinema.heading(22)).accessibilityAddTraits(.isHeader)
+                } else {
+                    Label(spec, systemImage: "books.vertical").font(.headline)
+                }
                 Spacer()
                 if let playback {
                     Button {
@@ -183,9 +224,13 @@ struct FilmSummary: View {
                     }
                 }
             }
-            if !description.isEmpty { Text(description).font(.caption).foregroundStyle(Cinema.quiet) }
+            if let holdings, !film.isTV, holdings.local, !holdings.versions.isEmpty {
+                FilmEditions(holdings: holdings)
+            } else if !description.isEmpty {
+                Text(description).font(.caption).foregroundStyle(Cinema.quiet)
+            }
             if let holdings, !holdings.versions.isEmpty || !holdings.episodes.isEmpty {
-                DisclosureGroup(film.isTV ? "查看已收录剧集" : "查看版本", isExpanded: $compare) {
+                DisclosureGroup(film.isTV ? "查看已收录剧集" : "查看文件与音轨", isExpanded: $compare) {
                     if compare {
                         ForEach(versions(holdings), id: \.self) { version in
                             Text(version).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
@@ -215,21 +260,40 @@ struct FilmSummary: View {
         return holdings.versions.enumerated().map { "版本 \($0.offset + 1) · " + label($0.element) }
     }
 
-    private var subscriptionLine: some View {
-        HStack {
-            let label =
-                subscriptions == nil ? (fetching ? "查询订阅中" : "订阅状态未知") : subscription == nil ? "未订阅" : "已订阅"
-            Label(
-                filmLine(label, film.isTV ? "第 \(number) 季" : nil),
-                systemImage: subscription == nil ? "bookmark" : "bookmark.fill"
-            )
-            .foregroundStyle(subscription == nil ? Cinema.quiet : Cinema.accent)
-            Spacer()
-            if subscriptions != nil && session.can("资源搜索") {
-                Button(subscription == nil ? "订阅" : "取消订阅") { confirm = true }
-                    .frame(minHeight: 44).disabled(saving || fetching)
+    private var actions: some View {
+        let layout = typeSize.isAccessibilitySize || scoreWidth < 280
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button { resources = true } label: {
+                Label("搜索资源", systemImage: "magnifyingglass")
+                    .frame(maxWidth: .infinity, minHeight: 47)
+                    .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Capsule())
             }
-        }.font(.subheadline).padding(.vertical, 8)
+            if session.can("订阅管理") {
+                Button { confirm = true } label: {
+                    Label(subscriptionTitle, systemImage: subscription == nil ? "bookmark" : "bookmark.fill")
+                        .frame(maxWidth: .infinity, minHeight: 47)
+                        .foregroundStyle(subscription == nil ? Cinema.ink : Cinema.accent)
+                        .background(Cinema.surface, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Cinema.line) }
+                }
+                .disabled(subscriptions == nil || fetching || saving)
+                .accessibilityHint(subscription == nil ? "确认订阅" : "管理订阅")
+            }
+        }.buttonStyle(.plain).font(.subheadline.weight(.semibold))
+    }
+
+    private var subscriptionTitle: String {
+        if subscriptions == nil { return fetching ? "查询订阅中" : "订阅状态未知" }
+        return subscription == nil ? "订阅" : "已订阅"
+    }
+
+    private var subscriptionLine: some View {
+        let label = subscriptions != nil && subscription == nil ? "未订阅" : subscriptionTitle
+        return Label(filmLine(label, film.isTV ? "第 \(number) 季" : nil),
+                     systemImage: subscription == nil ? "bookmark" : "bookmark.fill")
+            .font(.subheadline).foregroundStyle(subscription == nil ? Cinema.quiet : Cinema.accent)
+            .frame(minHeight: 44)
     }
 
     private func update(_ existing: FilmSubscription?) async {

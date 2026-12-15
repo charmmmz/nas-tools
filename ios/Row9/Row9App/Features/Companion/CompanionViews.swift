@@ -145,6 +145,7 @@ struct FilmBanner: View {
     let original: String?
     let title: String
     let subtitle: String
+    var kind: String? = nil
     var onBackdropFailure: (() -> Void)? = nil
 
     var body: some View {
@@ -154,8 +155,12 @@ struct FilmBanner: View {
                 if let original = original?.filmText, original != title {
                     Text(original).font(.system(.callout, design: .serif).italic()).lineLimit(2)
                 }
-                Text(title).font(Cinema.heading(31)).accessibilityAddTraits(.isHeader)
-                if !subtitle.isEmpty { Text(subtitle).font(.caption).padding(.top, 3) }
+                Text(title).font(Cinema.heading(kind == nil ? 31 : 36)).accessibilityAddTraits(.isHeader)
+                if let kind {
+                    FilmByline(kind: kind, metadata: subtitle)
+                } else if !subtitle.isEmpty {
+                    Text(subtitle).font(.caption).padding(.top, 3)
+                }
             }.foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 6)
             Spacer(minLength: 0)
             if backdrop?.filmText == nil, let image = image?.filmText {
@@ -163,7 +168,7 @@ struct FilmBanner: View {
                     .frame(width: 82, height: 123).clipShape(RoundedRectangle(cornerRadius: 7))
             }
         }
-        .padding(18).frame(maxWidth: .infinity, minHeight: 188, alignment: .leading)
+        .padding(18).frame(maxWidth: .infinity, minHeight: kind == nil ? 188 : 220, alignment: .leading)
         .background {
             HomeAuthenticatedRemoteImage(
                 path: backdrop?.filmText ?? image, baseURL: api.baseURL, api: api, fallbackPath: image,

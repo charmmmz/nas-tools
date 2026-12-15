@@ -373,7 +373,7 @@ final class HomeStoreTests: XCTestCase {
     }
 
     func testHomeDetailSearchActionShowsSubmittedSuccessStateInline() {
-        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .idle), "搜索")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .idle), "搜索资源")
         XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .idle), "magnifyingglass")
         XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .idle), .normal)
         XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .idle))
@@ -386,7 +386,7 @@ final class HomeStoreTests: XCTestCase {
     }
 
     func testDetailPaddedContentWidthStaysInsideContainer() {
-        XCTAssertEqual(HomeDetailLayout.contentWidth(for: 390), 358)
+        XCTAssertEqual(HomeDetailLayout.contentWidth(for: 390), 350)
         XCTAssertEqual(HomeDetailLayout.contentWidth(for: 31), 0)
     }
 
@@ -403,7 +403,7 @@ final class HomeStoreTests: XCTestCase {
     func testDetailBackdropHeroHeightUsesWideAspectRatio() {
         XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: true), 201.375, accuracy: 0.001)
         XCTAssertEqual(HomeDetailLayout.heroHeight(for: 200, hasBackdrop: true), 180, accuracy: 0.001)
-        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 800, hasBackdrop: true), 260, accuracy: 0.001)
+        XCTAssertEqual(HomeDetailLayout.heroHeight(for: 800, hasBackdrop: true), 450, accuracy: 0.001)
         XCTAssertEqual(HomeDetailLayout.heroHeight(for: 358, hasBackdrop: false), 260, accuracy: 0.001)
     }
 
@@ -516,6 +516,18 @@ final class HomeStoreTests: XCTestCase {
         ])
     }
 
+    func testRatingSourcesUseEnglishEvenWithLocalizedLabels() {
+        let film = makeItem(id: "1", title: "Rated", ratings: [
+            .init(source: "rt", label: "烂番茄", displayText: "73%"),
+            .init(source: "rotten_popcorn", label: "爆米花", displayText: "87%"),
+            .init(source: "douban", label: "豆瓣", displayText: "9.4"),
+            .init(source: "vote", label: "媒体库", displayText: "8.1"),
+        ])
+        let badges = HomeDetailRating.badges(for: film)
+        XCTAssertEqual(badges.map(\.label), ["RT", "Popcorn", "Douban", "Library"])
+        XCTAssertEqual(badges.map(\.title), ["RT 73%", "Popcorn 87%", "Douban 9.4", "Library 8.1"])
+    }
+
     func testHomeDetailRatingShowsAllExplicitBadgesByDefault() {
         let ratings = [
             HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.5, maxValue: 10, displayText: "7.5"),
@@ -568,6 +580,7 @@ final class HomeStoreTests: XCTestCase {
         let badges = HomeDetailRating.badges(for: item)
 
         XCTAssertEqual(badges.map(\.source), ["vote"])
+        XCTAssertEqual(badges.map(\.label), ["Rating"])
         XCTAssertEqual(badges.map(\.title), ["8.1"])
     }
 
@@ -633,10 +646,68 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomeFeedGroup.allCases, [.trending, .popular, .recommend])
     }
 
+    func testFilmCardUsesBalancedColumnsAndNeverShrinksToFiveAcross() {
+        XCTAssertEqual(HomeDetailLayout.ratingColumns(count: 8, width: 362, minimum: 86), 4)
+        XCTAssertEqual(HomeDetailLayout.ratingColumns(count: 8, width: 280, minimum: 86), 2)
+        XCTAssertEqual(HomeDetailLayout.ratingColumns(count: 8, width: 680, minimum: 86), 4)
+        XCTAssertEqual(HomeDetailLayout.ratingColumns(count: 8, width: 260, minimum: 158), 1)
+        XCTAssertEqual(HomeDetailLayout.ratingColumns(count: 1, width: 680, minimum: 86), 1)
+    }
+
+    func testFilmCreditsMergeJobsAndKeepUnknownCredits() {
+        let rows = HomeDetailCredit.credits(for: [
+            .init(title: "Toby", name: "Producer"),
+            .init(title: "Peter", name: "Producer"),
+            .init(title: "Peter", name: "Director"),
+            .init(title: "导演", name: "Peter "),
+            .init(title: "Kai", name: "Lighting"),
+        ])
+        XCTAssertEqual(rows.map(\.person), ["Peter", "Toby", "Kai"])
+        XCTAssertEqual(rows[0].jobs, ["导演", "制片人"])
+        XCTAssertEqual(rows.last?.jobs, ["Lighting"])
+    }
+
+    func testDetailUsesPosterUntilARealBackdropArrives() {
+        let film = makeItem(id: "1", title: "One", posterPath: "/p", backdropPath: "/p")
+        XCTAssertFalse(HomeDetailHeroMedia.selection(for: film, hydratedItem: nil).hasBackdrop)
+        let detail = HomeMediaDetail(tmdbID: "1", backdropPath: "/scene", genres: ["Drama", "History", "Other"], runtime: "128 分钟")
+        let item = film.mediaDetailItem
+        XCTAssertEqual(HomeDetailHeroMedia.selection(for: item, hydratedItem: item.merged(with: detail)).path, "/scene")
+        XCTAssertEqual(HomeDetailSubtitle.text(for: item, detail: detail), "2026 · 128 分钟 · 剧情 / 历史 / Other")
+    }
+
+    func testDetailSkipsZeroAndRepeatedSources() {
+        let film = makeItem(id: "1", title: "One", ratings: [
+            .init(source: "rt", label: "RT", displayText: "0%"),
+            .init(source: "rotten_tomatoes", label: "RT", displayText: "80%"),
+            .init(source: "rt", label: "RT", displayText: "79%"),
+            .init(source: "imdb", label: "IMDb", displayText: "0.0"),
+        ])
+        XCTAssertEqual(HomeDetailRating.badges(for: film).map(\.displayText), ["80%"])
+    }
+
+    func testCatalogKeepsOverviewWhenRatingAndRuntimeArriveAsText() throws {
+        let data = Data(#"[{"vote":"8.5","runtime_minutes":"169"},{"vote":"—","overview":"简介"}]"#.utf8)
+        let films = try JSONDecoder().decode([FilmCatalog].self, from: data)
+        XCTAssertEqual(films[0].vote, 8.5)
+        XCTAssertEqual(films[0].runtime_minutes, 169)
+        XCTAssertNil(films[1].vote)
+        XCTAssertEqual(films[1].overview, "简介")
+    }
+
+    func testFilmFormatMarksUseServerFieldsAndKeepOriginalAudioPair() throws {
+        let data = Data(#"[{"resolution":"4K","effect":"vision","sound":"atmos","carrier":"thd"},{"effect":"hdr","sound":"atmos","carrier":"ddp"},{"file":"4k.DV.atmos.mkv","codec":"HEVC"},{"sound":"dtsx","carrier":"ma"}]"#.utf8)
+        let versions = try JSONDecoder().decode([FilmHoldings.Version].self, from: data)
+        XCTAssertEqual(versions.map(\.marks), [[.uhd, .vision, .thdatmos], [.hdr, .ddpatmos], [], [.dtsx]])
+        for name in ["uhd", "plus", "vision", "ddp", "thdatmos", "ma", "dtsx", "imax"] {
+            XCTAssertNotNil(UIImage(named: "format-" + name))
+        }
+    }
+
     func testHomeDetailSubtitleOmitsLegacyRating() {
         let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
 
-        XCTAssertEqual(HomeDetailSubtitle.text(for: item), "Movie / 2026")
+        XCTAssertEqual(HomeDetailSubtitle.text(for: item.mediaDetailItem), "2026")
     }
 
     func testHomeMediaDetailCacheStoresSuccessfulDetailsByTypeAndTMDBID() {
