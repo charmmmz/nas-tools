@@ -136,6 +136,12 @@ class WebUiTest(TestCase):
     def test_combined_navigation_does_not_expand_permissions(self):
         self.login()
         self.user.pris = "站点管理"
+        with (patch("web.ui.ui_assets", return_value={"file":"entry.js","css":["entry.css"]}),
+              patch("web.ui.ViewingProfiles.revision",return_value="site-only")):
+            self.assertEqual(self.client.get("/ui/").status_code, 200)
+        for path in ("downloads/manager", "activity", "library", "discover", "history", "searches"):
+            self.assertEqual(self.client.get("/api/web/" + path).status_code, 403)
+        self.user.pris = ""
         self.assertEqual(self.client.get("/ui/").status_code, 403)
         self.user.pris = "订阅管理"
         for name in [

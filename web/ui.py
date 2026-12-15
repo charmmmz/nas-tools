@@ -35,7 +35,7 @@ from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow, subscriptions
-from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager
+from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
@@ -52,6 +52,7 @@ DOWNLOAD = "下载管理"
 ORGANIZE = "媒体整理"
 SEARCH = "资源搜索"
 PAGE_PERMISSIONS = {DISCOVER, LIBRARY, FOLLOW, DOWNLOAD, ORGANIZE, SEARCH}
+UI_ENTRY_PERMISSIONS = PAGE_PERMISSIONS | {"站点管理", "服务", "系统设置"}
 TITLE_DEFAULTS = {"desktop": "release", "mobile": "specs"}
 LIBRARY_TYPES = {
     "movie": ["Movie", "movie"],
@@ -87,7 +88,7 @@ def ui_assets():
 
 
 def can_preview(user):
-    return bool(permissions(user) & PAGE_PERMISSIONS and ui_assets())
+    return bool(permissions(user) & UI_ENTRY_PERMISSIONS and ui_assets())
 
 
 def browser_identity(*, renew=False):
@@ -109,7 +110,7 @@ def no_store(response):
 @login_required
 def index():
     allowed = permissions(current_user)
-    if not allowed & PAGE_PERMISSIONS:
+    if not allowed & UI_ENTRY_PERMISSIONS:
         return render_template("ui.html", bootstrap={}, error="当前账号没有新版页面权限"), 403
     entry = ui_assets()
     if not entry:
@@ -179,6 +180,7 @@ def result(payload, *keys):
 discover_pages.register(ui, access)
 file_manager.register(ui, access)
 subscriptions.register(ui, access, permissions)
+management.register(ui, access)
 
 
 @ui.get("/api/web/account-version")
