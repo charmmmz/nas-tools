@@ -28,7 +28,8 @@ Git 提交记录描述实现过程；本文件只整理用户能够感知、部�
 
 ### Changed
 
-- 项目更名为 Row 9，源码、版本检查和文档迁至 [charmmmz/row9](https://github.com/charmmmz/row9)。现有部署沿用 `ghcr.io/charmmmz/nas-tools`、`NASTOOL_*` 环境变量和原配置目录，iOS 应用标识不变。
+- 项目更名为 Row 9，源码、版本检查和文档迁至 [charmmmz/row9](https://github.com/charmmmz/row9)。iOS 应用标识不变。
+- Docker 镜像迁至 `ghcr.io/charmmmz/row9`。新版 Compose 示例使用开发版 `edge`。已有开发版请[更换镜像地址](docker/readme.md#迁移已有部署)，保留原服务名、挂载和 `NASTOOL_*` 环境变量。稳定版 4.0.0 继续从旧地址获取，新地址的 `latest` 从下一次正式发布开始提供。
 - 新版 Web「发现」页隐藏横向滚动条，保留海报上的观看进度。点击箭头按整张海报翻页，滑动后自动对齐。到达首尾时对应箭头变淡，整排可见时隐藏翻页按钮。
 - 发现页采用「片库精选」「最近入库」「高分电影」「本周热门」等简短标题。
 - 管理员可在「用户管理」为每个 NAStool 账号单独绑定 Jellyfin 或 Emby 用户。同一媒体账号只能分配一次。用户可在「观看与推荐」关闭或重新开启观看历史。

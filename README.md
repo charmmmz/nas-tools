@@ -51,12 +51,12 @@ Row 9 从 **2023 年的 [NAStool v2.9.1](https://github.com/charmmmz/row9/tree/v
 
 ## 快速开始
 
-**想试用截图中的界面，请选 `edge`，登录后打开 `/ui/`。** 稳定版 `4.0.0` 发布时仍使用经典界面。仓库改名后，已有 Docker 部署继续使用 `ghcr.io/charmmmz/nas-tools`。
+**想试用截图中的界面，请选 `edge`，登录后打开 `/ui/`。** 新镜像地址为 **`ghcr.io/charmmmz/row9`**。从旧镜像迁移时，保留配置、端口和媒体挂载，只需[更换镜像地址](docker/readme.md#迁移已有部署)。
 
 | 镜像标签 | 适用场景 |
 | --- | --- |
 | `edge` | 跟随 `main` 的开发版，包含新版 Web。可用 `sha-<12 位提交号>` 固定构建。 |
-| `4.0.0` · `latest` | 固定稳定版或跟随最新正式版。普通分支构建不会更新 `latest`。 |
+| 稳定版 | 当前稳定版仍为 `ghcr.io/charmmmz/nas-tools:4.0.0`（经典界面）。新地址的 `latest` 将在下一次正式发版时提供。 |
 
 在本机用空目录试跑，以下命令只把端口开放给本机，暂不挂载已有媒体。
 
@@ -67,7 +67,7 @@ docker run -d --name row9 \
   -v "$PWD/row9-config:/config" \
   -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e NASTOOL_AUTO_UPDATE=false \
-  ghcr.io/charmmmz/nas-tools:edge
+  ghcr.io/charmmmz/row9:edge
 ```
 
 1. 打开 [本机登录页](http://127.0.0.1:3000/)。全新配置的初始账号为 `admin`，密码为 `password`。先修改密码，再开放局域网访问。
@@ -78,7 +78,7 @@ docker run -d --name row9 \
 
 - **iPhone 和 iPad**　[原生 SwiftUI 工程](ios/NASTOOLMobile) 支持 iOS / iPadOS 17 及以上。自行构建需配置签名。查看 [iPad 界面](docs/images/screenshots/row9-pad-home.webp)、[构建说明](docs/ios-testflight.md) 和 [隐私说明](docs/ios-privacy.md)。
 - **Web 与服务端**　Flask 同时提供经典界面、新版 Vue 3 界面和 API。参见 [源码运行](docs/configuration.md#源码运行)、[前端开发](frontend/README.md#本地开发) 和 [更新日志规范](docs/changelog-workflow.md)。
-- **容器**　[GitHub Actions](https://github.com/charmmmz/row9/actions/workflows/build.yml) 为 Linux amd64 和 arm64 构建[多平台镜像](https://github.com/users/charmmmz/packages/container/package/nas-tools)。
+- **容器**　[GitHub Actions](https://github.com/charmmmz/row9/actions/workflows/build.yml) 为 Linux amd64 和 arm64 构建[多平台镜像](https://github.com/users/charmmmz/packages/container/package/row9)。
 
 ## 致谢与许可
 

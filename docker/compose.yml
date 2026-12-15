@@ -1,8 +1,8 @@
-# Row 9 keeps the nas-tools package and service name for existing deployments.
-# Use the edge tag for the new Web interface at /ui/.
+# This example tracks the Row 9 development channel. Keep the service name on upgrades.
+# For the current stable release, use ghcr.io/charmmmz/nas-tools:4.0.0.
 services:
   nas-tools:
-    image: ghcr.io/charmmmz/nas-tools:latest
+    image: ghcr.io/charmmmz/row9:edge
     ports:
       - 3000:3000        # 默认的webui控制端口
     volumes:

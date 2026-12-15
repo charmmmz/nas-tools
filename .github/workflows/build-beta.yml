@@ -23,8 +23,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  # Keep the same package as build.yml across the repository rename.
-  IMAGE_NAME: ${{ github.repository == 'charmmmz/row9' && 'charmmmz/nas-tools' || github.repository }}
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build:
