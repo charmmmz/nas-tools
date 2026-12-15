@@ -50,13 +50,13 @@ const action = computed(() => {
 const icons = { pause: Pause, resume: Play, organize: FolderInput, sync: RefreshCw }
 const markLabel = computed(() => (props.item.unread ? '标为已读' : '标为未读'))
 const origin = computed(() =>
-  props.item.shared ? '共享订阅' : props.item.subscription ? '订阅' : '手动添加',
+  props.item.directory ? '目录整理' : props.item.shared ? '共享订阅' : props.item.subscription ? '订阅' : '手动添加',
 )
 const info = computed(() => {
   const f = props.item
   const live = f.live
   if (stage.value === 'ready') return [f.events[0].detail, f.type === 'MOV' ? '电影' : '剧集'].join(' · ')
-  if (stage.value === 'complete') return f.delivery === 'save' ? '仅下载，文件保留在下载目录' : '等待整理'
+  if (stage.value === 'complete') return f.delivery === 'save' ? '仅下载，文件保留在下载目录' : f.delivery === 'link' ? '等待自动硬链接到片库' : '等待整理'
   if (stage.value === 'awaiting') return '已添加到下载器，等待开始'
   if (stage.value === 'sorted') return '等待媒体库同步'
   if (stage.value === 'missing') return '任务已离开队列，完成状态待核对'

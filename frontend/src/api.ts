@@ -27,7 +27,6 @@ export type Section = { id: string; title: string; subtitle: string; items: Film
 export type Discovery = { personalized: boolean; sections: Section[] }
 export type Library = { server: string; total: number; pages: number; items: Film[] }
 export type Subscription = Film & { state: string; season?: string; total?: number; lack?: number }
-export type UnknownFile = { id: number; path: string; to: string; sync_mode: string }
 export type Download = {
   id: string
   name: string

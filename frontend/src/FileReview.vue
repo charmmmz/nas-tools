@@ -1,124 +1,441 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
-import { ArrowUpRight, ArrowRight, Search, ChevronRight } from '@lucide/vue'
-import { allowed, classic, request, type Film, type UnknownFile } from './api'
+import { computed, ref, onUnmounted, nextTick, watch } from 'vue'
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Clock3,
+  Download,
+  Files,
+  FileVideo,
+  FileQuestion,
+  LibraryBig,
+  Mail,
+  MailOpen,
+  Search,
+  SlidersHorizontal,
+  RefreshCw,
+  ArrowUpRight,
+} from '@lucide/vue'
+import { allowed, classic, imageUrl, request, type Film } from './api'
+import { status, time, day, volume, type Activity, type ReviewOutcome } from './activity'
+import { badges, type Specs } from './library'
+import FormatMark from './FormatMark.vue'
 import Poster from './Poster.vue'
 
-type Preview = {
-  title: string
-  year?: string
-  destination: string
-  conflict?: string
-  ticket?: string
+type FileInfo = { name: string; folder: string; bytes: number; spec: Specs }
+type Inspection = { source: FileInfo; query: string }
+type Plan = {
+  source: FileInfo
+  movie: Film
+  target: { name: string; folder: string }
+  old: FileInfo | null
+  method: 'link' | 'copy'
+  subtitles: string[]
+  ticket: string
 }
-const props = defineProps<{ file: UnknownFile }>()
-const emit = defineEmits<{ handoff: [] }>()
-const term = ref('')
-const candidates = ref<Film[]>([])
-const movie = ref<Film>()
-const plan = ref<Preview>()
-const pending = ref(false)
-const message = ref('')
-let controller: AbortController | undefined
-function cancel() {
-  controller?.abort()
-  pending.value = false
-  plan.value = undefined
-  movie.value = undefined
-  message.value = ''
-}
-watch(term, () => {
-  cancel()
-  candidates.value = []
+type Page = 'pick' | 'compare' | 'plan' | 'skip' | 'history'
+const props = defineProps<{ item: Activity; marking: boolean; label: string; autoSearch: boolean }>()
+const emit = defineEmits<{
+  mark: [operation: string]
+  back: []
+  later: []
+  finished: [result: ReviewOutcome]
+  reload: []
+}>()
+const screen = ref<Page>('pick')
+const plan = ref<Plan>()
+const file = ref<FileInfo>()
+const query = ref('')
+const results = ref<Film[]>([])
+const error = ref('')
+const busy = ref<'inspect' | 'lookup' | 'preview' | 'commit' | ''>('')
+const uncertain = ref(false)
+const suggested = ref(false)
+const method = ref<Plan['method']>('link')
+const subtitles = ref(true)
+const heading = ref<HTMLElement>()
+const failed = ref(false)
+const background = computed(() => imageUrl(plan.value?.movie.backdrop))
+const conflict = computed(() => props.item.review === 'conflict')
+const showArt = computed(() => !!plan.value && !['history', 'pick'].includes(screen.value))
+const searchAllowed = allowed('资源搜索')
+const numeric = computed(() => /^[1-9]\d{0,9}$/.test(query.value.trim()))
+const markLabel = computed(() => (props.item.unread ? '标为已读' : '标为未读'))
+const instruction = computed(() => {
+  if (!plan.value) return ''
+  const text = method.value === plan.value.method ? '沿用目录规则 · ' : '仅本次 · '
+  return (
+    text +
+    (method.value === 'copy' ? '复制' : '硬链接') +
+    (plan.value.subtitles.length ? (subtitles.value ? ' · 含字幕' : ' · 仅视频') : '')
+  )
 })
-onUnmounted(cancel)
-async function lookup(item?: Film) {
-  cancel()
-  movie.value = item
-  if (!item) candidates.value = []
-  const { signal } = (controller = new AbortController())
-  pending.value = true
+let timer: number
+let controller: AbortController | undefined
+function stop() {
+  clearTimeout(timer)
+  controller?.abort()
+}
+onUnmounted(stop)
+watch(screen, () => nextTick(() => heading.value?.focus({ preventScroll: true })))
+watch(
+  () => props.autoSearch,
+  (active) => {
+    if (active && !suggested.value && file.value && screen.value === 'pick' && !conflict.value) schedule()
+  },
+)
+function call<T>(action: string, data: Record<string, unknown> = {}, signal?: AbortSignal) {
+  return request<T>('activity/review/' + action, signal, {
+    id: props.item.id,
+    revision: props.item.revision,
+    ...data,
+  })
+}
+function present(value: Plan) {
+  plan.value = value
+  file.value = value.source
+  method.value = value.method
+  subtitles.value = !!value.subtitles.length
+  failed.value = false
+  screen.value = value.old ? 'compare' : 'plan'
+}
+async function inspect() {
+  stop()
+  uncertain.value = false
+  error.value = ''
+  if (!conflict.value && !searchAllowed) {
+    error.value = '确认片名需要资源搜索权限'
+    return
+  }
+  controller = new AbortController()
+  const { signal } = controller
+  busy.value = 'inspect'
   try {
-    if (item) {
-      const { id, path, to, sync_mode } = props.file
-      const result = await request<Preview>('unknown/preview', signal, {
-        id,
-        path,
-        to,
-        sync_mode,
-        tmdbid: item.tmdbid,
-      })
-      if (!signal.aborted) plan.value = result
-    } else {
-      const params = new URLSearchParams({ source: 'tmdb', q: term.value.trim() })
-      const data = await request<{ result: Film[] }>('suggestions?' + params, signal)
-      if (signal.aborted) return
-      candidates.value = data.result.filter((i) => i.type === 'MOV' && /^[1-9]\d*$/.test(String(i.tmdbid)))
-      if (!candidates.value.length) message.value = '没找到电影。试试原片名，或在原版核对剧集。'
+    const value = await call<Inspection | Plan>('inspect', {}, signal)
+    if (signal.aborted) return
+    busy.value = ''
+    if ('movie' in value) present(value)
+    else {
+      file.value = value.source
+      query.value = value.query
+      if (props.autoSearch) schedule()
     }
   } catch (e) {
-    if (!signal.aborted) message.value = (e as Error).message
-  } finally {
-    if (!signal.aborted) pending.value = false
+    if (!signal.aborted) {
+      error.value = (e as Error).message
+      busy.value = ''
+    }
   }
 }
-const link = computed(() => {
-  const params = new URLSearchParams({ focus: String(props.file.id) })
-  if (plan.value?.ticket) params.set('preview', plan.value.ticket)
-  return classic('unidentification?' + params)
-})
+function schedule() {
+  stop()
+  suggested.value = true
+  error.value = ''
+  results.value = []
+  busy.value = ''
+  const term = query.value.trim()
+  if (term.length < 2 || numeric.value) return
+  busy.value = 'lookup'
+  timer = window.setTimeout(lookup, 240)
+}
+async function lookup() {
+  stop()
+  suggested.value = true
+  if (numeric.value) return preview(query.value.trim())
+  if (query.value.trim().length < 2) return
+  error.value = ''
+  busy.value = 'lookup'
+  controller = new AbortController()
+  const { signal } = controller
+  try {
+    const params = new URLSearchParams({ source: 'tmdb', q: query.value.trim() })
+    const data = await request<{ result: (Film & { in_library?: boolean })[] }>(
+      'suggestions?' + params,
+      signal,
+    )
+    if (!signal.aborted)
+      results.value = data.result
+        .filter((r) => r.type === 'MOV' && /^[1-9]\d{0,9}$/.test(String(r.tmdbid)))
+        .map((r) => ({ ...r, local: r.in_library }))
+  } catch (e) {
+    if (!signal.aborted) error.value = (e as Error).message
+  } finally {
+    if (!signal.aborted) busy.value = ''
+  }
+}
+async function preview(id: string) {
+  stop()
+  error.value = ''
+  busy.value = 'preview'
+  controller = new AbortController()
+  const { signal } = controller
+  try {
+    const result = await call<Plan>('preview', { tmdbid: id }, signal)
+    if (!signal.aborted) present(result)
+  } catch (e) {
+    if (!signal.aborted) error.value = (e as Error).message
+  } finally {
+    if (!signal.aborted) busy.value = ''
+  }
+}
+function back() {
+  if (busy.value === 'commit') return
+  error.value = ''
+  if (screen.value === 'history') {
+    screen.value = conflict.value ? 'compare' : 'pick'
+    if (!conflict.value && !results.value.length) schedule()
+  } else if ((screen.value === 'plan' || screen.value === 'skip') && plan.value?.old) screen.value = 'compare'
+  else if (screen.value === 'pick' || conflict.value) emit('back')
+  else screen.value = 'pick'
+}
+function history() {
+  stop()
+  busy.value = ''
+  error.value = ''
+  screen.value = 'history'
+}
+async function commit() {
+  const p = plan.value
+  if (!p || busy.value || uncertain.value) return
+  const decision = screen.value === 'skip' ? 'skip' : p.old ? 'both' : 'import'
+  busy.value = 'commit'
+  error.value = ''
+  try {
+    const outcome = await call<{ state: ReviewOutcome['state'] }>('commit', {
+      ticket: p.ticket,
+      decision,
+      method: method.value,
+      subtitles: subtitles.value,
+    })
+    emit('finished', {
+      id: props.item.id,
+      title: p.movie.title,
+      image: p.movie.image,
+      state: outcome.state,
+      both: decision === 'both',
+    })
+  } catch (e) {
+    error.value = (e as Error).message
+    uncertain.value = true
+    busy.value = ''
+  }
+}
+inspect()
 </script>
 
 <template>
-  <section class="check-file">
-    <h2>核对文件</h2>
-    <p>{{ ['来源', file.sync_mode].filter(Boolean).join(' · ') }}</p>
-    <code>{{ file.path }}</code>
-    <p>{{ plan ? '预计生成的影片文件' : '目标目录' }}</p>
-    <code>{{ plan?.destination || file.to || '由整理规则决定' }}</code>
-    <template v-if="allowed('资源搜索')">
-      <form class="library-filter" role="search" @submit.prevent="lookup()">
-        <Search />
-        <input
+  <aside class="detail review-pane" aria-label="整理入库" :aria-busy="!!busy" @keydown.esc.stop="back">
+    <div class="review-top">
+      <button class="mobile-back" :disabled="busy === 'commit'" @click="back">
+        <ChevronLeft />{{ screen === 'pick' || (conflict && screen === 'compare') ? label : '返回' }}
+      </button>
+      <span class="reason"
+        ><component :is="conflict ? Files : FileQuestion" />{{ conflict ? '入库重名' : '待确认片名' }}</span
+      >
+      <button
+        class="mail"
+        :aria-label="markLabel"
+        :title="markLabel"
+        :disabled="marking || busy === 'commit'"
+        @click="emit('mark', item.unread ? 'read' : 'unread')"
+      >
+        <MailOpen v-if="item.unread" /><Mail v-else />
+      </button>
+    </div>
+    <div v-if="showArt && plan" class="review-art" :class="{ soft: !background || failed }">
+      <img v-if="background && !failed" :src="background" alt="" class="wall" @error="failed = true" />
+      <template v-else
+        ><Poster :src="plan.movie.image" class="wall" /><Poster :src="plan.movie.image" class="print"
+      /></template>
+      <div>
+        <em v-if="plan.movie.original_title !== plan.movie.title">{{ plan.movie.original_title }}</em>
+        <h2>{{ plan.movie.title }}</h2>
+        <span>{{ [plan.movie.year, '电影'].filter(Boolean).join(' · ') }}</span>
+      </div>
+    </div>
+    <div ref="heading" class="review-heading" tabindex="-1">
+      <h2 v-if="screen === 'history'">任务记录</h2>
+      <h2 v-else-if="screen === 'compare'">片库已有同名文件</h2>
+      <h2 v-else-if="screen === 'skip'">跳过这次入库？</h2>
+      <h2 v-else-if="screen === 'plan'">{{ plan?.old ? '保留两个版本' : '确认入库' }}</h2>
+      <h2 v-else-if="!conflict">这是哪部电影？</h2>
+      <button v-if="screen === 'plan'" class="subtle" :disabled="!!busy" @click="back">
+        {{ plan?.old ? '返回对比' : '重新选片' }}
+      </button>
+      <button v-else-if="screen === 'compare' && !conflict" class="subtle" @click="back">重新选片</button>
+    </div>
+    <p
+      v-if="item.events[1]?.kind === 'copying' && ['pick', 'compare'].includes(screen)"
+      class="problem"
+      role="alert"
+    >
+      {{ item.events[0].detail }}
+    </p>
+    <p v-else-if="screen === 'pick' && !conflict && file" class="note">没能确认片名，请选择对应的电影。</p>
+    <p v-if="screen === 'skip'" class="note">保留库内原版，新文件留在下载目录。这条任务将移出待处理。</p>
+    <div v-if="file && ['pick', 'skip', 'history'].includes(screen)" class="source">
+      <FileVideo />
+      <div>
+        <strong>{{ file.name }}</strong
+        ><small>{{ file.folder }}</small>
+        <div class="marks">
+          <span>{{ volume(file.bytes) }}</span>
+          <span v-if="file.spec.resolution && file.spec.resolution !== '4K'">{{ file.spec.resolution }}</span>
+          <FormatMark v-for="badge in badges(file.spec, true)" :key="badge" :name="badge" />
+        </div>
+      </div>
+    </div>
+    <template v-if="screen === 'pick' && file && !conflict">
+      <form class="lookup" role="search" @submit.prevent="lookup">
+        <Search /><input
           type="search"
-          v-model="term"
-          maxlength="120"
-          placeholder="输入片名查找电影"
-          aria-label="输入片名查找电影"
+          aria-label="查找电影"
+          v-model="query"
+          maxlength="100"
+          placeholder="片名、年份或 TMDB 编号"
+          @input="schedule"
         />
-        <button aria-label="查找电影" :disabled="term.trim().length < 2 || pending"><ArrowRight /></button>
-      </form>
-      <p role="status" v-if="pending">{{ movie ? '正在核对目标文件…' : '正在查找电影…' }}</p>
-      <p role="alert" v-if="message">{{ message }}</p>
-      <div v-if="movie" class="choice hint">
-        <Poster :src="movie.image" />
-        <span>
-          <strong>{{ plan?.title || movie.title }}</strong>
-          <small>{{ plan?.year || movie.year }} · 电影 · TMDB {{ movie.tmdbid }}</small>
-        </span>
-        <button class="link" @click="cancel">重选</button>
-      </div>
-      <div v-else-if="candidates.length" class="candidates">
-        <button v-for="entry in candidates" :key="entry.tmdbid" class="hint" @click="lookup(entry)">
-          <Poster :src="entry.image" />
-          <span
-            ><strong>{{ entry.title }}</strong>
-            <small>{{ entry.year }} · 电影 · TMDB {{ entry.tmdbid }}</small>
-          </span>
-          <ChevronRight />
+        <button :disabled="(query.trim().length < 2 && !numeric) || busy === 'preview'" aria-label="搜索电影">
+          {{ numeric ? '按编号查找' : 'TMDB' }}<ArrowRight />
         </button>
+      </form>
+      <button
+        v-for="f in results"
+        :key="String(f.tmdbid)"
+        class="candidate"
+        :disabled="!!busy"
+        @click="preview(String(f.tmdbid))"
+      >
+        <Poster :src="f.image" />
+        <span
+          ><strong>{{ f.title }}</strong> <small>{{ f.year }}</small
+          ><small v-if="f.original_title !== f.title">{{ f.original_title }}</small>
+          <small>TMDB {{ f.tmdbid }}{{ f.local ? '　·　已入库' : '' }}</small></span
+        ><ChevronRight />
+      </button>
+      <p v-if="!busy && !results.length && !error" class="note">
+        {{
+          numeric
+            ? '按回车核对 TMDB 编号'
+            : query.trim().length < 2
+              ? '输入片名或 TMDB 编号'
+              : suggested
+                ? '没有匹配的电影，试试原片名或 TMDB 编号。'
+                : '按回车查找电影'
+        }}
+      </p>
+    </template>
+    <template v-if="screen === 'compare' && plan?.old">
+      <small>{{ plan.old.name }}</small>
+      <div class="versions">
+        <div v-for="(v, i) in [plan.old, plan.source]" :key="i" class="edition">
+          <strong><component :is="i ? Download : LibraryBig" />{{ i ? '新下载' : '库内版本' }}</strong>
+          <div class="marks">
+            <span v-if="v.spec.resolution !== '4K'">{{ v.spec.resolution || '分辨率未知' }}</span>
+            <span v-if="v.spec.effect === 'sdr'">SDR</span>
+            <FormatMark v-for="badge in badges(v.spec, true)" :key="badge" :name="badge" />
+          </div>
+          <small>{{ volume(v.bytes) }}</small>
+        </div>
       </div>
+      <dl>
+        <div>
+          <dt>新文件名</dt>
+          <dd>{{ plan.target.name }}<small>原有影片和字幕均保留</small></dd>
+        </div>
+      </dl>
     </template>
-    <template v-if="plan?.conflict">
-      <p role="alert">已有同名文件，原版手动整理可能覆盖它。请重新选择影片或核对现有文件。</p>
-      <code>{{ plan.conflict }}</code>
+    <template v-if="screen === 'plan' && plan">
+      <dl>
+        <div>
+          <dt>来源</dt>
+          <dd>
+            {{ plan.source.name }}<small>{{ plan.source.folder }}/</small>
+          </dd>
+        </div>
+        <div>
+          <dt>目标</dt>
+          <dd>
+            <strong>{{ plan.target.name }}</strong
+            ><small>{{ plan.target.folder }}/</small>
+          </dd>
+        </div>
+        <div v-if="plan.subtitles.length && subtitles">
+          <dt>字幕</dt>
+          <dd>
+            <div v-for="name in plan.subtitles" :key="name">{{ name }}</div>
+          </dd>
+        </div>
+      </dl>
+      <details>
+        <summary><SlidersHorizontal />{{ instruction }}<ChevronDown /></summary>
+        <fieldset :disabled="!!busy">
+          <label><input type="radio" v-model="method" value="link" name="review-mode" />硬链接</label>
+          <label><input type="radio" v-model="method" value="copy" name="review-mode" />复制</label>
+          <label v-if="plan.subtitles.length" class="include"
+            ><input type="checkbox" v-model="subtitles" />一并整理
+            {{ plan.subtitles.length }} 个外挂字幕</label
+          >
+          <small>仅对本次生效，不修改目录规则。</small>
+        </fieldset>
+      </details>
+      <p class="note">
+        {{ method === 'copy' ? '将额外占用约 ' + volume(plan.source.bytes) + '。' : '' }}保留下载文件{{
+          plan.old ? '，库内原版不变' : ''
+        }}。
+      </p>
     </template>
-    <template v-else-if="!pending">
-      <p v-if="plan">仅预览主影片。打开原版后请再次检查整理方式、字幕及覆盖范围，再确认执行。</p>
-      <p v-else>单个电影文件可先预览。剧集、目录和原盘请在原版核对。</p>
-      <a class="primary" :href="link" target="_blank" rel="noopener noreferrer" @click="emit('handoff')">
-        {{ plan?.ticket ? '带到原版确认' : '在原版核对' }} <ArrowUpRight />
-      </a>
-    </template>
-  </section>
+    <div v-if="screen === 'history'">
+      <div v-for="(e, i) in item.events" :key="i" class="history-entry">
+        <component :is="status[e.kind][1]" /><span
+          >{{ status[e.kind][0] }}<small>{{ e.detail }}</small></span
+        ><small>{{ day(e.time) }} {{ time(e.time) }}</small>
+      </div>
+    </div>
+    <p v-if="busy" class="note" role="status">
+      {{
+        {
+          inspect: '正在核对文件…',
+          lookup: '正在查找电影…',
+          preview: '正在核对入库路径…',
+          commit: '正在提交，请稍候…',
+        }[busy]
+      }}
+    </p>
+    <div v-if="error" class="problem" role="alert">
+      {{ error }}
+      <button v-if="uncertain" class="subtle" @click="emit('reload')"><RefreshCw />重新核对任务</button>
+      <button v-else-if="conflict || searchAllowed" class="subtle" @click="inspect">重新核对</button>
+      <a :href="classic('unidentification')" class="subtle">在原版核对<ArrowUpRight /></a>
+    </div>
+    <footer v-if="!uncertain">
+      <template v-if="screen === 'skip'">
+        <button :disabled="!!busy" class="soft-btn" @click="back">取消</button>
+        <button :disabled="!!busy" class="go" @click="commit">确认跳过<Check /></button>
+      </template>
+      <template v-else>
+        <button :disabled="busy === 'commit'" class="subtle later" @click="emit('later')">
+          <Clock3 />稍后处理
+        </button>
+        <button v-if="screen === 'history'" class="go" @click="back">返回处理<ArrowRight /></button>
+        <button v-if="screen === 'pick'" class="subtle" :disabled="busy === 'inspect'" @click="history">
+          任务记录<ChevronRight />
+        </button>
+        <template v-if="screen === 'compare'">
+          <button class="soft-btn" @click="screen = 'skip'">跳过入库</button>
+          <button class="go" @click="screen = 'plan'">保留两版<ArrowRight /></button>
+        </template>
+        <button v-if="screen === 'plan'" class="go" :disabled="!!busy" @click="commit">
+          确认入库<Check />
+        </button>
+      </template>
+    </footer>
+    <button v-if="screen === 'compare' && conflict" class="subtle" @click="history">
+      任务记录<ChevronRight />
+    </button>
+  </aside>
 </template>
+<style scoped src="./fileReview.css"></style>

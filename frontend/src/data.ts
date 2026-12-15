@@ -1,15 +1,5 @@
 import { useQuery } from '@tanstack/vue-query'
-import { allowed, request, type UnknownFile } from './api'
-
-export function useUnknown() {
-  return useQuery({
-    queryKey: ['unknown'],
-    queryFn: ({ signal }) => request<{ items: UnknownFile[] }>('unknown', signal),
-    enabled: allowed('媒体整理'),
-    refetchOnWindowFocus: true,
-    staleTime: 15000,
-  })
-}
+import { allowed, request } from './api'
 
 export function useActivityCount() {
   return useQuery({

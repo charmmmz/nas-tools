@@ -20,6 +20,7 @@ from app import row9_discovery
 from app.activity import ActivityLog, Task
 from app.activity_monitor import control_download, keep_both
 from app.db.media_db import MediaDb
+from app.db.models import TRANSFERHISTORY
 from app.downloader import Downloader
 from app.filetransfer import FileTransfer, MoviePreviewError
 from app.helper import DbHelper, ProgressHelper, ThreadHelper
@@ -33,7 +34,7 @@ from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow
-from web.backend import activity_review, subtitles, download_manager
+from web.backend import activity_review, subtitles, download_manager, file_manager
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
@@ -172,6 +173,9 @@ def result(payload, *keys):
     if payload.get("code") != 0:
         return {"msg": payload.get("msg") or "数据暂时不可用"}, 503
     return {key: payload[key] for key in keys}
+
+
+file_manager.register(ui, access)
 
 
 @ui.get("/api/web/account-version")
@@ -939,8 +943,10 @@ def unknown_count():
 @ui.get("/api/web/history")
 @access(ORGANIZE)
 def history():
-    _, rows = DbHelper().get_transfer_history("", 1, 20)
+    page = max(1, min(100000, request.args.get("page", 1, type=int)))
+    total, rows = DbHelper().get_transfer_history(request.args.get("q", "").strip()[:100], page, 20)
     return {
+        "total": total, "page": page, "more": page * 20 < total,
         "items": [
             {
                 "id": row.ID,
@@ -954,6 +960,23 @@ def history():
             for row in rows
         ]
     }
+
+
+@ui.post("/api/web/history/remove")
+@access(ORGANIZE)
+def forget_organization():
+    if not is_admin():
+        return {"msg": "仅管理员可移除共享记录"}, 403
+    key = request.json.get("id")
+    if type(key) is not int or not 0 < key < 2**63:
+        return {"msg": "记录无效"}, 400
+    with ActivityLog().writer() as db:
+        row = db.get(TRANSFERHISTORY, key)
+        if not row or row.DATE != request.json.get("date") or (
+                row.DEST_FILENAME or row.SOURCE_FILENAME) != request.json.get("filename"):
+            return {"msg": "记录已变更，请刷新"}, 409
+        db.delete(row)
+    return {"removed": True}
 
 
 def _preview_signer():

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { useInfiniteQuery, useQueryClient } from '@tanstack/vue-query'
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import {
   CheckCheck,
@@ -12,22 +12,51 @@ import {
   X,
   Undo2,
   Inbox as InboxIcon,
+  CircleCheck,
+  Clock3,
+  FileVideo,
 } from '@lucide/vue'
-import { allowed, request, type Film } from './api'
-import { day, time, task, tabs, status, toolsLink, type Activity, type Inbox, type Tab } from './activity'
+import { allowed, request, session, type Film } from './api'
+import {
+  day,
+  time,
+  task,
+  tabs,
+  status,
+  toolsLink,
+  reviewLabel,
+  type ReviewOutcome,
+  type Activity,
+  type Inbox,
+  type Tab,
+} from './activity'
 import ActivityDetail from './ActivityDetail.vue'
+import FileReview from './FileReview.vue'
 import ActivityTools from './ActivityTools.vue'
 import Poster from './Poster.vue'
 import Notice from './Notice.vue'
 import DownloadRing from './DownloadRing.vue'
 
-defineEmits<{details:[film:Film]}>()
+defineEmits<{ details: [film: Film] }>()
 const route = useRoute()
 const router = useRouter()
 const cache = useQueryClient()
 const canManage = allowed('下载管理') || allowed('媒体整理')
 const tools = computed(() => route.query.tools === '1' && canManage)
-const filter = ref<Tab>('all')
+const filter = ref<Tab>(route.query.tab === 'issues' ? 'issues' : 'all')
+const sizeQuery = matchMedia('(max-width:800px)')
+const mobile = ref(sizeQuery.matches)
+function resized() {
+  mobile.value = sizeQuery.matches
+}
+sizeQuery.addEventListener('change', resized)
+onUnmounted(() => sizeQuery.removeEventListener('change', resized))
+const deferred = ref<number[]>([])
+const outcomes = ref<ReviewOutcome[]>([])
+const last = ref<ReviewOutcome>()
+const wrapping = ref(false)
+const finished = ref(false)
+const reviewKey = ref(0)
 const query = ref('')
 const search = ref('')
 const input = ref<HTMLInputElement>()
@@ -59,20 +88,34 @@ watch(summary, (data) => {
 const rows = computed(() => {
   const list = results.data.value?.pages.flatMap((p) => p.items) || []
   const seen = new Set<number>()
-  return list.filter((row) => !seen.has(row.id) && seen.add(row.id))
+  const unique = list.filter((row) => !seen.has(row.id) && seen.add(row.id))
+  if (filter.value !== 'issues') return unique
+  const weight = (row: Activity) => (deferred.value.includes(row.id) ? 2 : row.review ? 0 : 1)
+  return unique.sort((a, b) => weight(a) - weight(b))
 })
 const current = computed(() => {
   const target = Number(route.query.task) || selected.value?.id
   return (
     rows.value.find((row) => row.id === target) ||
-    (selected.value?.id === target ? selected.value : undefined) ||
-    rows.value[0]
+    (selected.value &&
+    selected.value.id === target &&
+    (!selected.value.review || filter.value === 'unread' || phoneDetail.value)
+      ? selected.value
+      : undefined) ||
+    (phoneDetail.value ? undefined : rows.value[0])
   )
 })
 const groups = computed(() => {
   const output = new Map<string, Activity[]>()
   for (const item of rows.value) {
-    const key = day(item.events[0].time)
+    const key =
+      filter.value === 'issues'
+        ? deferred.value.includes(item.id)
+          ? '稍后处理'
+          : item.review
+            ? '入库异常'
+            : '其他待处理'
+        : day(item.events[0].time)
     if (!output.has(key)) output.set(key, [])
     output.get(key)!.push(item)
   }
@@ -91,6 +134,12 @@ watch([filter, search], () => {
   message.value = ''
 })
 watch(
+  () => route.query.tab,
+  (tab) => {
+    if (tab === 'issues' && !tools.value) filter.value = 'issues'
+  },
+)
+watch(
   () => route.query.task,
   async (id) => {
     if (!id) return
@@ -108,8 +157,14 @@ function back() {
   else router.replace('/activity')
 }
 function resetFilters() {
-  filter.value = 'all'
+  changeFilter('all')
   query.value = ''
+}
+function changeFilter(key: Tab) {
+  finished.value = false
+  last.value = undefined
+  filter.value = key
+  if (route.query.tab || phoneDetail.value) router.replace('/activity')
 }
 function toggleSearch() {
   finding.value = !finding.value
@@ -148,6 +203,9 @@ async function acted(item: Activity) {
   await refresh()
 }
 function select(item: Activity) {
+  finished.value = false
+  last.value = undefined
+  deferred.value = deferred.value.filter((id) => id !== item.id)
   selected.value = item
   message.value = ''
   if (item.unread) void mark('read', item)
@@ -159,18 +217,109 @@ function move(e: KeyboardEvent, item: Activity) {
   document.querySelector<HTMLButtonElement>('[data-entry="' + target.id + '"]')?.focus()
   if (!matchMedia('(max-width:800px)').matches) select(target)
 }
+async function openRecord(id: number) {
+  finished.value = false
+  last.value = undefined
+  filter.value = 'all'
+  query.value = search.value = ''
+  try {
+    const record = (await request<Inbox>('activity?item=' + id)).items[0]
+    if (!record) throw new Error('没有找到这条动态')
+    selected.value = record
+    if (mobile.value) await router.replace({ path: '/activity', query: { task: id } })
+    if (record.unread) void mark('read', record)
+  } catch (e) {
+    message.value = (e as Error).message
+  }
+}
+async function reloadReview(item: Activity) {
+  try {
+    await acted(item)
+    reviewKey.value++
+  } catch {
+    message.value = '无法重新核对任务，请稍后重试'
+  }
+}
+async function advance(item: Activity, outcome?: ReviewOutcome) {
+  if (wrapping.value) return
+  wrapping.value = true
+  try {
+    if (outcome) {
+      // Discard the exact revision that was consumed. The "全部" cache might
+      // otherwise mount the old review before its background refresh finishes.
+      cache.setQueriesData<InfiniteData<Inbox>>(
+        { queryKey: ['activity'] },
+        (data) =>
+          data && {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((r) => r.id !== item.id || r.revision !== item.revision),
+            })),
+          },
+      )
+      outcomes.value = [outcome, ...outcomes.value.filter((r) => r.id !== item.id)].slice(0, 10)
+      last.value = outcome
+      void cache.invalidateQueries({ queryKey: ['history'] })
+    } else {
+      last.value = undefined
+      if (item.unread) await mark('read', item)
+      if (!deferred.value.includes(item.id)) deferred.value.push(item.id)
+    }
+    filter.value = 'issues'
+    query.value = search.value = ''
+    finding.value = false
+    selected.value = undefined
+    await nextTick()
+    if (outcome) void cache.invalidateQueries({ queryKey: ['activity'], refetchType: 'none' })
+    await results.refetch({ cancelRefetch: false, throwOnError: true })
+    const candidate = () =>
+      rows.value.find((r) => r.review && r.id !== item.id && !deferred.value.includes(r.id))
+    while (!candidate() && results.hasNextPage.value) await results.fetchNextPage({ throwOnError: true })
+    const next = candidate()
+    finished.value = !next
+    selected.value = next
+    if (mobile.value || phoneDetail.value) {
+      await router.replace({ path: '/activity', query: mobile.value && next ? { task: next.id } : {} })
+    }
+    if (next?.unread) void mark('read', next)
+    await nextTick()
+    if (next && !mobile.value)
+      document
+        .querySelector<HTMLButtonElement>('[data-entry="' + next.id + '"]')
+        ?.focus({ preventScroll: true })
+  } catch {
+    message.value = outcome
+      ? '操作已提交，动态刷新失败，请重新打开动态核对。'
+      : '无法刷新待处理，请稍后重试。'
+    finished.value = true
+  } finally {
+    wrapping.value = false
+  }
+}
+const laterItems = computed(() => rows.value.filter((r) => deferred.value.includes(r.id)))
+const remaining = computed(() => rows.value.find((r) => r.review && !deferred.value.includes(r.id)))
+const reviewed = computed(() =>
+  outcomes.value.filter(
+    (r) => r.state !== 'copying' || !rows.value.some((item) => item.id === r.id && item.review),
+  ),
+)
 </script>
 <template>
   <div class="activity-page" @keydown.esc="phoneDetail ? back() : finding && toggleSearch()">
     <template v-if="tools">
-      <RouterLink class="link" to="/activity"><ChevronLeft />返回动态</RouterLink>
+      <div class="r9-line">
+        <RouterLink class="link" to="/activity"><ChevronLeft />返回动态</RouterLink>
+        <RouterLink v-if="session.admin&&allowed('媒体整理')" to="/files" class="link">文件与整理<ChevronRight/></RouterLink>
+      </div>
       <ActivityTools />
     </template>
-    <div v-else class="feed" :class="{ 'on-detail': phoneDetail && current }">
+    <div v-else class="feed" :class="{ 'on-detail': (phoneDetail && current) || finished || wrapping }">
       <section class="entries" aria-label="我的动态">
         <div class="heading">
           <h1>动态</h1>
           <button
+            v-if="filter !== 'issues'"
             class="mark-all"
             :disabled="marking || !(summary?.unread || undo)"
             @click="mark(undo ? 'undo' : 'all')"
@@ -184,8 +333,8 @@ function move(e: KeyboardEvent, item: Activity) {
             v-if="canManage"
             :to="toolsLink"
             class="tool"
-            aria-label="任务与文件"
-            title="下载队列、手动识别与整理记录"
+            :aria-label="allowed('下载管理')?'下载管理':'整理记录'"
+            title="下载队列与整理记录"
             ><ListChecks
           /></RouterLink>
         </div>
@@ -205,7 +354,7 @@ function move(e: KeyboardEvent, item: Activity) {
             v-for="(label, key) in tabs"
             :key="key"
             :aria-pressed="filter === key"
-            @click="filter = key"
+            @click="changeFilter(key)"
           >
             {{ label }}<small v-if="key === 'unread' && summary?.unread">{{ summary.unread }}</small>
             <small v-if="key === 'issues' && summary?.issues">{{ summary.issues }}</small>
@@ -217,7 +366,7 @@ function move(e: KeyboardEvent, item: Activity) {
           :error="results.error.value"
           @retry="results.refetch()"
         />
-        <div v-else-if="!rows.length" class="blank">
+        <div v-else-if="!rows.length && !finished" class="blank">
           <InboxIcon />
           {{
             search
@@ -232,7 +381,7 @@ function move(e: KeyboardEvent, item: Activity) {
           }}
           <button v-if="search || filter !== 'all'" class="link" @click="resetFilters">查看全部动态</button>
           <RouterLink v-else-if="canManage" :to="toolsLink" class="link"
-            >任务与文件 <ChevronRight
+            >{{allowed('下载管理')?'下载管理':'整理记录'}} <ChevronRight
           /></RouterLink>
         </div>
         <section v-for="[date, items] in groups" :key="date" class="group">
@@ -242,17 +391,20 @@ function move(e: KeyboardEvent, item: Activity) {
             :key="item.id"
             :data-entry="item.id"
             class="entry-row"
-            :class="{ unread: item.unread, chosen: current?.id === item.id }"
-            :aria-pressed="current?.id === item.id"
+            :class="{ unread: item.unread, chosen: !finished && current?.id === item.id }"
+            :aria-pressed="!finished && current?.id === item.id"
             @click="select(item)"
             @keydown.up.prevent="move($event, item)"
             @keydown.down.prevent="move($event, item)"
           >
             <span class="dot" v-if="item.unread" role="img" aria-label="未读"></span>
-            <Poster :src="item.image" />
+            <span v-if="item.review === 'identify' && !item.image" class="pending-file"><FileVideo /></span>
+            <Poster v-else :src="item.image" />
             <span class="copy">
               <span class="name"
-                ><strong>{{ item.title }}</strong
+                ><strong :class="{ filename: item.review === 'identify' && item.directory }">{{
+                  item.title
+                }}</strong
                 ><small>{{ item.episode || item.year }}</small>
                 <BookmarkCheck
                   v-if="
@@ -266,8 +418,7 @@ function move(e: KeyboardEvent, item: Activity) {
                 <DownloadRing v-if="item.state === 'running' && item.live" :task="task(item)" />
                 <component v-else :is="status[item.state][1]" />
                 <span>{{ status[item.state][0] }}</span>
-                <small v-if="item.state === 'conflict'">· 文件重名</small>
-                <small v-else-if="item.state === 'awaiting'">· 等待开始</small>
+                <small v-if="item.state === 'awaiting'">· 等待开始</small>
                 <small v-else-if="item.resolution">· {{ item.resolution }}</small>
               </span>
             </span>
@@ -284,17 +435,67 @@ function move(e: KeyboardEvent, item: Activity) {
           更早的动态
         </button>
       </section>
+      <aside v-if="wrapping" class="detail" role="status">正在核对下一条…</aside>
+      <aside v-else-if="finished" class="detail review-done" aria-live="polite">
+        <Clock3 v-if="summary?.issues" /><CircleCheck v-else />
+        <h2>
+          {{
+            remaining
+              ? '还有入库异常待处理'
+              : laterItems.length
+                ? '还有 ' + laterItems.length + ' 条稍后处理'
+                : summary?.issues
+                  ? '已处理本轮入库异常'
+                  : '待处理已清空'
+          }}
+        </h2>
+        <p v-if="message" class="error" role="alert">{{ message }}</p>
+        <button v-for="r in reviewed" :key="r.id" @click="openRecord(r.id)">
+          <Poster :src="r.image" /><span
+            >{{ r.title
+            }}<small>{{ reviewLabel(r) }}{{ r.state === 'sorted' ? ' · 等待媒体库同步' : '' }}</small></span
+          ><ChevronRight />
+        </button>
+        <button
+          v-if="remaining || laterItems.length"
+          class="more"
+          @click="select(remaining || laterItems[0])"
+        >
+          继续处理<ChevronRight />
+        </button>
+        <button class="link" @click="changeFilter(summary?.issues ? 'issues' : 'all')">
+          {{ summary?.issues ? '返回待处理' : '查看全部动态' }}
+        </button>
+      </aside>
+      <div v-else-if="current?.review && (!mobile || phoneDetail)" class="detail review-holder">
+        <div class="result" v-if="last && reviewed.some((r) => r.id === last?.id)" role="status">
+          <CircleCheck />{{ last.title }} {{ reviewLabel(last)
+          }}<button @click="openRecord(last.id)">查看记录</button>
+        </div>
+        <FileReview
+          :key="[current.id, current.revision, reviewKey].join('-')"
+          :item="current"
+          :marking="marking"
+          :auto-search="filter === 'issues' || phoneDetail || selected?.id === current.id"
+          :label="filter === 'issues' ? '待处理' : '动态'"
+          @mark="mark($event, current)"
+          @back="phoneDetail && back()"
+          @later="advance(current)"
+          @finished="advance(current, $event)"
+          @reload="reloadReview(current)"
+        />
+      </div>
       <ActivityDetail
-        v-if="current"
+        v-else-if="current && !current.review"
         :key="current.id"
         :item="current"
         :marking="marking"
         :refresh="acted"
-        @details="$emit('details',$event)"
+        @details="$emit('details', $event)"
         @back="back"
         @mark="mark($event, current)"
       />
-      <p v-if="message" class="error" role="alert">{{ message }}</p>
+      <p v-if="message && !finished" class="error" role="alert">{{ message }}</p>
     </div>
   </div>
 </template>
@@ -453,6 +654,13 @@ function move(e: KeyboardEvent, item: Activity) {
 .name {
   font-size: clamp(15px, 1.1vw, 18px);
 }
+.filename {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-all;
+  overflow: hidden;
+}
 .event {
   font-size: 13px;
   color: var(--muted);
@@ -504,6 +712,86 @@ function move(e: KeyboardEvent, item: Activity) {
 }
 .error {
   grid-column: 1/-1;
+}
+.review-holder,
+.review-done {
+  min-width: 0;
+}
+.review,
+.pending-file,
+.filters button:last-child small {
+  color: var(--signal);
+}
+.pending-file {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2/3;
+  border-radius: 6px;
+  background: var(--wash);
+}
+.pending-file svg {
+  width: 21px;
+  height: 21px;
+}
+.filters button:last-child small {
+  padding: 0 6px;
+  background: var(--warm);
+  border-radius: 9px;
+}
+.result {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+  font-size: 13px;
+  margin-bottom: 11px;
+}
+.result button {
+  color: var(--quiet);
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+  min-height: 36px;
+}
+.review-done > svg {
+  color: var(--green);
+  width: 30px;
+  height: 30px;
+  margin-top: 16px;
+}
+.review-done h2 {
+  font-size: 25px;
+  margin: 10px 0 16px;
+}
+.review-done button {
+  width: 100%;
+  padding: 12px 0;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 14px;
+  gap: 14px;
+}
+.review-done button span:not(.placeholder) {
+  flex: 1;
+}
+.review-done button :deep(img),
+.review-done button :deep(.placeholder) {
+  width: 36px;
+  height: 54px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.review-done small {
+  display: block;
+  color: var(--quiet);
+}
+.review-done button.more,
+.review-done button.link {
+  color: var(--signal);
+  min-height: 44px;
+}
+.review-done button:hover {
+  color: var(--signal);
 }
 @media (max-width: 800px) {
   .activity-page {
