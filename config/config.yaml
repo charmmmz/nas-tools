@@ -48,6 +48,9 @@ app:
   # 【本系统的WEB的外网地址】：需要是外网IP或者域名，需要包含端口，用于微信/Telegram信息点击跳转，如不需要可配空
   # 示例：http://IP:3000
   domain: ""
+  # 允许同一局域网中的 Row 9 客户端发现此服务器，含名称和可用的 HTTPS 外网地址。
+  lan_discovery: false
+  server_name: "Row 9"
   # 【UserAgent】：可适当修改，用于站点签到、豆瓣数据抓取等
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.4758.102 Safari/537.36"
   # 【登录界面壁纸】：themoviedb、bing，设置为themoviedb时需要配置TMDB API Key时才生效

@@ -5,14 +5,13 @@ final class KeychainStore: CredentialStore {
     private let service: String
     private let account: String
     private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
 
     init(service: String = "com.charm.nastool.mobile", account: String = "session") {
         self.service = service
         self.account = account
     }
 
-    func load() throws -> StoredCredentials? {
+    func read() throws -> SessionArchive {
         var query = baseQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -20,7 +19,7 @@ final class KeychainStore: CredentialStore {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound {
-            return nil
+            return SessionArchive()
         }
         guard status == errSecSuccess else {
             throw KeychainStoreError.unhandledStatus(status)
@@ -28,11 +27,11 @@ final class KeychainStore: CredentialStore {
         guard let data = result as? Data else {
             throw KeychainStoreError.invalidData
         }
-        return try decoder.decode(StoredCredentials.self, from: data)
+        return try SessionArchive.decode(data)
     }
 
-    func save(_ credentials: StoredCredentials) throws {
-        let data = try encoder.encode(credentials)
+    func write(_ archive: SessionArchive) throws {
+        let data = try encoder.encode(archive)
 
         var query = baseQuery()
         let attributes: [String: Any] = [

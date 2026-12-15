@@ -140,8 +140,24 @@
                                                                title="使用该地址进行通知点击跳转以及设置Telegram机器人Webhook；需要配置IP地址和端口，如为https则需要加https://前缀；如启用Telegram机器人Webhook，则端口必须为：443, 80, 88, 8443之一，80、443一般运营商会封禁，建议使用88、8443"
                                                                data-bs-toggle="tooltip">?</span></label>
                   <input type="text" value="{{ Config.app.domain or '' }}" class="form-control" id="app.domain"
-                         placeholder="http://IP:PORT" autocomplete="off">
+                         placeholder="https://row9.example.com:8443" autocomplete="off">
+                  <small class="form-hint">开启局域网发现后，App 优先使用内外网均可访问的 HTTPS 地址。</small>
                 </div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-lg mb-3">
+                <label class="form-label" for="app.server_name">服务器名称</label>
+                <input type="text" id="app.server_name" class="form-control" maxlength="63"
+                       value="{{ Config.app.server_name or 'Row 9' }}" autocomplete="off">
+              </div>
+              <div class="col-lg mb-3">
+                <label class="form-check form-switch mt-4">
+                  <input type="checkbox" class="form-check-input" id="app.lan_discovery"
+                         {% if Config.app.lan_discovery == true %}checked{% endif %}>
+                  <span class="form-check-label">允许局域网发现</span>
+                </label>
+                <small class="form-hint">同一网络内的设备可发现名称与连接地址。访问片库仍需登录。</small>
               </div>
             </div>
             <div class="row">

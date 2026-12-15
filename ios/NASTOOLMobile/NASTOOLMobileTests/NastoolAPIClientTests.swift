@@ -2,6 +2,29 @@ import XCTest
 @testable import NASTOOLMobile
 
 final class NastoolAPIClientTests: XCTestCase {
+    @MainActor
+    func testDiscoveryChecksIdentityWithoutCredentials() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let txt = ["id": "0123456789abcdef", "host": "row9-0123456789abcdef.local",
+                   "port": "3000", "scheme": "http", "url": "https://media.example:8443/path"]
+        let item = try XCTUnwrap(NearbyServer(name: "影院", txt: txt))
+        defer { MockURLProtocol.requestHandler = nil }
+        for id in [item.id, "another-server"] {
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.absoluteString, "https://media.example:8443/path/api/web/discovery")
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+                XCTAssertNil(request.httpBody)
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, try JSONEncoder().encode(["id": id]))
+            }
+            let matches = await item.matchesPreferred(configuration: config)
+            XCTAssertEqual(matches, item.id == id)
+        }
+    }
+
     func testMakeFormRequestUsesNastoolTokenHeaderAndEncodedBody() throws {
         let client = NastoolAPIClient(
             baseURL: try XCTUnwrap(URL(string: "https://nas.example.com/nastool/")),

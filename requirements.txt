@@ -105,4 +105,6 @@ webdriver-manager==3.8.5
 websockets==10.3
 Werkzeug==2.1.2
 wsproto==1.2.0
+ifaddr==0.2.0
+zeroconf==0.148.0
 zhconv==1.4.3

@@ -74,6 +74,7 @@ final class NastoolAPIClient: @unchecked Sendable {
             cachePolicy: .reloadIgnoringLocalCacheData
         )
         request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
@@ -149,7 +150,7 @@ final class NastoolAPIClient: @unchecked Sendable {
         request: URLRequest,
         acceptSuccessfulCommandBodyOnHTTPError: Bool = false
     ) async throws -> Response {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: Row9RedirectPolicy.shared)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NastoolAPIError.invalidResponse
         }

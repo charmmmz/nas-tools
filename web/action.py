@@ -38,6 +38,7 @@ from app.media.for_you import ForYouService
 from app.viewing_profiles import ViewingProfiles
 from app.helper.progress_helper import search_progress_for
 from web.security import account_key, is_admin
+from app import row9_discovery
 from app.media.recommendation import RecommendationService
 from app.media.tmdb_release_cache import TMDBReleaseDatesCache
 from app.media.upnext import UpNextService
@@ -1391,6 +1392,14 @@ class WebAction:
             return {"code": 1, "msg": "请在用户管理中分配观看账号"}
         if "pt.rmt_mode" in data and data["pt.rmt_mode"] not in ModuleConf.RMT_MODES:
             return {"code": 1, "msg": "请选择可用的默认文件转移方式"}
+        discovery_changed = bool({"app.server_name", "app.domain", "app.lan_discovery"}.intersection(data))
+        if "app.server_name" in data:
+            try:
+                data = {**data, "app.server_name": row9_discovery.server_name(data["app.server_name"])}
+            except ValueError as error:
+                return {"code": 1, "msg": str(error)}
+        if "app.lan_discovery" in data and not isinstance(data["app.lan_discovery"], bool):
+            return {"code": 1, "msg": "局域网发现设置无效"}
         cfg = Config().get_config()
         cfgs = dict(data).items()
         # 仅测试不保存
@@ -1409,6 +1418,8 @@ class WebAction:
         # 保存配置
         if not config_test:
             Config().save_config(cfg)
+            if discovery_changed:
+                row9_discovery.publisher.refresh(cfg["app"])
             if reload_subtitle:
                 Subtitle().init_config()
 

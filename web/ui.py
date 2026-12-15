@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import threading
+from copy import deepcopy
 from functools import wraps
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 import log
+from app import row9_discovery
 from app.activity import ActivityLog, Task
 from app.activity_monitor import control_download, keep_both
 from app.db.media_db import MediaDb
@@ -427,6 +429,37 @@ def films():
             log.warn(f"【移动搜索】动态暂不可用：{type(err).__name__}")
             unavailable.append("动态")
     return {"items": items, "more": more and int(page) < 999, "unavailable": unavailable}
+
+
+@ui.get("/api/web/discovery")
+def discovery_identity():
+    # A random-looking identifier for matching two routes, never a login token.
+    identity = row9_discovery.publisher.identity
+    if not identity or Config().get_config("app").get("lan_discovery") is not True:
+        return {}, 404
+    return {"id": identity}, 200, {"Cache-Control": "no-store"}
+
+
+@ui.route("/api/web/server-access", methods=["GET", "POST"])
+@access()
+def server_access():
+    if not is_admin():
+        return {"msg": "仅管理员可设置服务器访问"}, 403
+    config = Config()
+    if request.method == "POST":
+        try:
+            cfg = deepcopy(config.get_config())
+            app = cfg.setdefault("app", {})
+            app.update(row9_discovery.validate_settings(request.json, app))
+            config.save_config(cfg)
+            row9_discovery.publisher.refresh(app)
+        except ValueError as error:
+            return {"msg": str(error)}, 400
+        except OSError:
+            return {"msg": "无法保存服务器设置，请检查配置目录权限"}, 503
+    data = row9_discovery.settings(config.get_config("app"))
+    return {**data, "publishing": bool(row9_discovery.publisher.identity),
+            "preferred": bool(row9_discovery.advertised_url(data["domain"]))}
 
 
 @ui.get("/api/web/films/<kind>/<mid>/info")

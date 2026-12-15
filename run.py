@@ -46,6 +46,7 @@ from app.torrentremover import TorrentRemover
 from app.speedlimiter import SpeedLimiter
 from check_config import update_config, check_config
 from version import APP_VERSION
+from app.row9_discovery import publisher
 
 
 def sigal_handler(num, stack):
@@ -149,6 +150,7 @@ def monitor_config():
                 time.sleep(1)
                 # 重新加载配置
                 Config().init_config()
+                publisher.refresh(Config().get_config("app"))
                 # 重载singleton服务
                 for instance in INSTANCES.values():
                     if hasattr(instance, "init_config"):
@@ -195,5 +197,9 @@ if __name__ == '__main__':
             p1 = threading.Thread(target=traystart, daemon=True)
             p1.start()
 
-    # gunicorn 启动
-    App.run(**get_run_config())
+    listener = get_run_config()
+    publisher.start(listener, Config().get_config("app"))
+    try:
+        App.run(**listener)
+    finally:
+        publisher.stop()

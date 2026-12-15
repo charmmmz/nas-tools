@@ -2,7 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { Search, Sun, Moon, Settings, SlidersHorizontal, ArrowLeft, X, ChevronRight, RotateCcw } from '@lucide/vue'
-import { allowed, classic, type Film } from './api'
+import { allowed, session, classic, type Film } from './api'
 import { pages, resourceHistory, shortcuts } from './pages'
 import { useActivityCount } from './data'
 import { useFeedback } from './feedback'
@@ -10,6 +10,7 @@ import FilmDetail from './FilmDetail.vue'
 import { provideFilmFeed } from './filmDetail'
 import Palette from './Palette.vue'
 import Viewing from './Viewing.vue'
+import ServerAccess from './ServerAccess.vue'
 
 const route = useRoute()
 provideFilmFeed()
@@ -200,6 +201,7 @@ onUnmounted(() => {
         <div class="kicker">Row 9</div>
         <h2>管理与设置</h2>
         <Viewing />
+        <ServerAccess v-if="session.admin" />
         <RouterLink v-if="resourceHistory.visible" class="spec" :to="resourceHistory.path" @click="close">
           搜索历史<ChevronRight />
         </RouterLink>

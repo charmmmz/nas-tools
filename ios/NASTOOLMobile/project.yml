@@ -35,7 +35,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: Row 9 需要访问本地网络，以连接你自行部署的 NASTOOL 服务。
+        NSLocalNetworkUsageDescription: Row 9 使用本地网络发现并连接你在局域网内的媒体服务器。
+        NSBonjourServices:
+          - _row9._tcp
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

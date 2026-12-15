@@ -83,6 +83,18 @@ docker run -d --name row9 --restart unless-stopped \
 [S3 连接](https://rclone.org/s3/)，用 `rclone lsd NASTOOL:桶名` 验证连通性，再在基础设置或
 目录同步规则中选择 Rclone 复制或移动。目的目录以桶名称开头，例如 `/media/movies` 中的桶名是 `media`。
 
+## iPhone 与 iPad 局域网发现
+
+1. 在新版 Web「管理与设置 → 服务器访问」填写服务器名称。可选的「外网访问地址」与通知链接共用 `app.domain`，请填内外网都可访问的 HTTPS 服务根地址，例如 `https://row9.example.com:8443`，不加 `/ui/`。留空时仅广播局域网地址。
+2. 在可信网络中开启「允许局域网发现」并保存。默认关闭。开启后，同一网络可通过 Bonjour（`_row9._tcp`）看到服务器名、服务标识、局域网地址和有效的外网地址。反向代理需放行只返回服务标识的 `GET /api/web/discovery`，片库和设置仍需登录。
+3. iPhone 或 iPad 首次打开登录页时允许访问本地网络，选择「附近的 Row 9」中的服务器。App 会先核对 HTTPS 地址返回的服务标识。核对失败时可自行选择局域网地址。使用 HTTP 前请确认网络可信，密码会通过未加密的连接发送。
+
+发现依赖局域网 IPv4 和 mDNS 多播（UDP 5353）。Compose 示例的桥接网络通常只在容器网络内广播，映射 Web 端口不会转发多播。可直接在 App 中手动填写外网地址。需要自动发现时，可让容器接入有独立局域网地址的网络，或在 Linux 上采用主机网络并移除 `ports` 映射。调整前检查端口冲突、反代目标和其他容器的互连。无需向公网开放 5353。
+
+开启发现后，配置目录中的 \`row9-discovery.id\` 用于保持局域网主机名稳定。迁移同一台服务器时保留它，复制配置来启动另一台独立服务器时请排除此文件。
+
+登录后可在设置中「断开连接」切换服务器。要删除本机记录，在登录页的「已保存的服务器」中进入管理，可单独清除凭证或忘记整台服务器。
+
 ## iOS Live Activity / APNs 推送配置
 
 如需让 NAS 后端持续推送 iOS Live Activity 下载进度，需要在 Apple Developer 后台创建 APNs Auth Key，并把下载到的 `AuthKey_XXXXXXXXXX.p8` 放到 `compose.yml` 同目录，然后启用 [Compose 示例](compose.yml) 中的推送环境变量、服务级 secrets 和顶层 secrets。

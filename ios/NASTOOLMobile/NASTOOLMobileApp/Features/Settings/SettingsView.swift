@@ -361,6 +361,13 @@ struct SettingsView: View {
         }
 
         Section {
+            Button("断开连接") {
+                do {
+                    try sessionStore.disconnect()
+                } catch {
+                    sessionStore.errorMessage = error.localizedDescription
+                }
+            }
             Button("退出登录", role: .destructive) {
                 let api = sessionStore.apiClient
                 do {
@@ -370,6 +377,8 @@ struct SettingsView: View {
                     sessionStore.errorMessage = error.localizedDescription
                 }
             }
+        } footer: {
+            Text("断开后可选择其他服务器。退出登录会清除当前服务器的登录凭证，保留地址。")
         }
     }
 
