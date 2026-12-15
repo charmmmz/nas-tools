@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time
@@ -366,11 +367,14 @@ class Qbittorrent(_IDownloadClient):
                 use_auto_torrent_management = True
             else:
                 use_auto_torrent_management = False
+            # qBittorrent 5 renamed paused to stopped. Pass it on the add
+            # request itself so a paused task cannot start before a second call.
+            state = ({"stopped": "true" if is_paused else "false"}
+                     if self.ver and v(self.ver) >= v("5.0") else {"is_paused": is_paused})
             qbc_ret = self.qbc.torrents_add(urls=urls,
                                             torrent_files=torrent_files,
                                             save_path=save_path,
                                             category=category,
-                                            is_paused=is_paused,
                                             tags=tags,
                                             content_layout=content_layout,
                                             upload_limit=upload_limit,
@@ -378,7 +382,12 @@ class Qbittorrent(_IDownloadClient):
                                             ratio_limit=ratio_limit,
                                             seeding_time_limit=seeding_time_limit,
                                             use_auto_torrent_management=use_auto_torrent_management,
-                                            cookie=cookie)
+                                            cookie=cookie,
+                                            **state)
+            if isinstance(qbc_ret, str) and qbc_ret.lstrip().startswith("{"):
+                # 5.3 reports per-request failures even with HTTP 200.
+                result = json.loads(qbc_ret)
+                return not result.get("failure_count")
             return "fails" not in str(qbc_ret).lower()
         except Exception as err:
             ExceptionUtils.exception_traceback(err)

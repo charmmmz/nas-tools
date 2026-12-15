@@ -15,6 +15,24 @@ class FakeQbittorrentApiClient:
 
 
 class QbittorrentClientTest(TestCase):
+    def test_add_uses_downloaders_initial_state_field(self):
+        for version, field, values in (("v5.3.1", "stopped", ("true", "false")),
+                                       ("v4.6.7", "is_paused", (True, False))):
+            for paused, value in zip((True, False), values):
+                with self.subTest(version=version, paused=paused):
+                    client = self.build_client("Ok.")
+                    client.ver = version
+                    self.assertTrue(client.add_torrent(b"torrent", is_paused=paused))
+                    params = client.qbc.kwargs
+                    self.assertEqual({k: params[k] for k in ("stopped", "is_paused") if k in params},
+                                     {field: value})
+
+    def test_add_checks_json_result_from_qbittorrent_53(self):
+        for failures in (0, 1):
+            client = self.build_client('{"failure_count":%d}' % failures)
+            client.ver = "v5.3.1"
+            self.assertEqual(client.add_torrent(b"torrent"), failures == 0)
+
     def test_v5_start_stop_use_only_requested_hashes(self):
         client = self.build_client("")
         client.qbc = Mock()

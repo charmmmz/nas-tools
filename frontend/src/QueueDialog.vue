@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { ArrowRight, FileUp, Magnet } from '@lucide/vue'
+import { act, payload, bytes, useQueue, type Choice, type Job, type JobFile } from './queue'
+import ResourceModal from './ResourceModal.vue'
+
+const props = defineProps<{ remove?: Job }>()
+const emit = defineEmits<{ close: []; added: [id: string, client: string]; removed: [] }>()
+const {
+  query: { error: offline },
+} = useQueue()
+const step = ref<'add' | 'check' | 'remove' | 'confirm'>(props.remove ? 'remove' : 'add')
+const title = computed(
+  () =>
+    ({
+      add: '添加任务',
+      check: '确认添加',
+      remove: '移除下载任务？',
+      confirm: erase.value ? '删除下载文件？' : '仅移除任务？',
+    })[step.value],
+)
+const sending = ref(false),
+  message = ref(''),
+  erase = ref(false),
+  paused = ref(false),
+  mode = ref(0)
+const magnet = ref(''),
+  file = ref<File>(),
+  category = ref('MOV'),
+  setting = ref(''),
+  disk = ref('')
+const choices = ref<{ profiles: Choice[]; disks: Choice[]; setting: string }>()
+const review = ref<{
+  ticket: string
+  title?: string
+  size?: number
+  client?: string
+  disk?: string
+  items?: JobFile[]
+}>()
+const checking = ref(false)
+const source = ref<Record<string, unknown>>({})
+watch(
+  [category, setting],
+  async ([category, setting], _, cleanup) => {
+    if (props.remove) return
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    checking.value = true
+    message.value = ''
+    try {
+      const data = await act<NonNullable<typeof choices.value>>(
+        'choices',
+        { category, setting: setting || undefined },
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      choices.value = data
+      disk.value = data.disks.find((d) => d.free != null)?.id || ''
+      if (!disk.value) message.value = '没有可用的下载盘，请检查下载器配置和目录映射'
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        message.value = (e as Error).message
+        disk.value = ''
+      }
+    } finally {
+      if (!controller.signal.aborted) checking.value = false
+    }
+  },
+  { immediate: true },
+)
+function encoded(f: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.onerror = () => reject(new Error('文件读取失败'))
+    reader.readAsDataURL(f)
+  })
+}
+async function next() {
+  if (sending.value || offline.value) return
+  sending.value = true
+  message.value = ''
+  try {
+    if (step.value === 'remove') {
+      source.value = { ...payload(props.remove!), erase: erase.value }
+      review.value = await act('review-remove', source.value)
+      step.value = 'confirm'
+    } else if (step.value === 'add') {
+      if (
+        mode.value &&
+        (!file.value || !file.value.name.toLowerCase().endsWith('.torrent') || file.value.size > 3145728)
+      )
+        throw new Error('请选择不超过 3 MB 的 .torrent 文件')
+      if (!mode.value && !magnet.value.trim()) throw new Error('请输入磁力链接')
+      source.value = {
+        setting: setting.value || choices.value?.setting,
+        disk: disk.value,
+        category: category.value,
+        paused: paused.value,
+        ...(mode.value ? { torrent: await encoded(file.value!) } : { magnet: magnet.value.trim() }),
+      }
+      review.value = await act('review-add', source.value)
+      step.value = 'check'
+    } else {
+      const added = await act<{ id: string; client: string }>(props.remove ? 'remove' : 'add', {
+        ...source.value,
+        ticket: review.value!.ticket,
+      })
+      if (props.remove) emit('removed')
+      else emit('added', added.id, added.client)
+    }
+  } catch (e) {
+    message.value = (e as Error).message
+  } finally {
+    sending.value = false
+  }
+}
+function back() {
+  if (sending.value) return
+  message.value = ''
+  if (step.value === 'check') step.value = 'add'
+  else if (step.value === 'confirm') step.value = 'remove'
+  else emit('close')
+}
+</script>
+<template>
+  <ResourceModal :title="title" @close="!sending && emit('close')">
+    <form class="dq-form" @submit.prevent="next">
+      <fieldset :disabled="sending">
+        <template v-if="step === 'add'">
+          <div class="tabs">
+            <button type="button" :aria-pressed="!mode" @click="mode = 0"><Magnet />磁力链接</button
+            ><button type="button" :aria-pressed="!!mode" @click="mode = 1"><FileUp />种子文件</button>
+          </div>
+          <label v-if="mode"
+            >{{ file?.name || '选择 .torrent 文件（最大 3 MB）'
+            }}<input
+              type="file"
+              accept=".torrent"
+              @change="file = ($event.target as HTMLInputElement).files?.[0]"
+          /></label>
+          <label v-else
+            >磁力链接<textarea
+              v-model="magnet"
+              spellcheck="false"
+              maxlength="8192"
+              rows="3"
+              placeholder="magnet:?xt=urn:btih:…"
+            />
+          </label>
+          <label
+            >下载器<select
+              :value="setting || choices?.setting"
+              @change="setting = ($event.target as HTMLSelectElement).value"
+            >
+              <option v-for="c of choices?.profiles" :key="c.id" :value="c.id">{{ c.label }}</option>
+            </select></label
+          >
+          <label
+            >分类<select v-model="category">
+              <option value="MOV">电影</option>
+              <option value="TV">剧集</option>
+            </select></label
+          >
+          <label
+            >保存位置<select v-model="disk" :disabled="checking">
+              <option v-for="d of choices?.disks" :key="d.id" :value="d.id" :disabled="d.free == null">
+                {{ d.label }} · {{ d.free == null ? '不可用' : '可用 ' + bytes(d.free) }}
+              </option>
+            </select></label
+          >
+          <label class="dq-line">添加后暂停<input type="checkbox" v-model="paused" /></label>
+        </template>
+        <template v-else-if="step === 'check'">
+          <strong>{{ review?.title }}</strong>
+          <p>
+            {{ review?.client }} · {{ review?.disk }} ·
+            {{ review?.size ? bytes(review.size) : '获取元数据后才能确认大小' }}
+          </p>
+          <p>仅下载到独立目录，不自动入库。{{ paused ? '添加后暂停。' : '按下载器队列开始。' }}</p>
+        </template>
+        <template v-else>
+          <strong>{{ remove?.name }}</strong>
+          <p>此操作会停止{{ remove?.complete ? '做种' : '下载' }}，并从共享下载器移除任务。</p>
+          <label
+            v-if="
+              step === 'remove' &&
+              remove?.activity &&
+              !remove.issue &&
+              remove.delivery === 'save' &&
+              remove.stage &&
+              ['submitted', 'running', 'queued', 'paused', 'complete'].includes(remove.stage)
+            "
+            class="dq-line"
+            >同时删除下载文件<input type="checkbox" v-model="erase"
+          /></label>
+          <p v-if="!erase">下载文件和片库版本均保留。</p>
+          <template v-else-if="step === 'confirm'">
+            <p>
+              将永久删除独立下载目录中的以下文件。已建立的片库硬链接仍可使用，释放的空间可能小于任务大小。
+            </p>
+            <div v-for="r in review?.items" :key="r.name">{{ r.name }} · {{ bytes(r.size) }}</div>
+          </template>
+        </template>
+        <p v-if="offline || message" class="error" role="alert">
+          {{ offline ? '下载器已断线，请重新连接' : message }}
+        </p>
+        <div class="dq-line">
+          <button type="button" class="link" @click="back">
+            {{ review && ['confirm', 'check'].includes(step) ? '返回修改' : '取消' }}
+          </button>
+          <button
+            class="primary"
+            :class="{ danger: step === 'confirm' }"
+            :disabled="!!offline || checking || (step === 'add' && !disk)"
+          >
+            {{
+              sending
+                ? '请稍候…'
+                : step === 'confirm'
+                  ? erase
+                    ? '移除并删除文件'
+                    : '仅移除任务'
+                  : step === 'check'
+                    ? '加入队列'
+                    : step === 'remove'
+                      ? '核对范围'
+                      : '核对任务'
+            }}<ArrowRight />
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  </ResourceModal>
+</template>

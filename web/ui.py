@@ -33,7 +33,7 @@ from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow
-from web.backend import activity_review, subtitles
+from web.backend import activity_review, subtitles, download_manager
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
@@ -1014,6 +1014,50 @@ def verify_movie_preview(item, ticket):
     except (BadData, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
         current_app.logger.warning("无法再次核对电影预览")
     return None
+
+
+@ui.get("/api/web/downloads/manager")
+@access(DOWNLOAD)
+def download_manager_list():
+    if not account_key():
+        return {"msg": "请重新登录"}, 401
+    try:
+        return download_manager.queue(Downloader(), request.args.get("client"), account_key(), is_admin(),
+                                      SEARCH in permissions(current_user))
+    except ReviewError as error:
+        return {"msg": str(error)}, error.status
+    except Exception as error:
+        log.warn(f"【下载管理】队列读取失败：{type(error).__name__}")
+        return {"msg": "暂时无法连接下载器"}, 503
+
+
+@ui.get("/api/web/downloads/history")
+@access(DOWNLOAD)
+def download_manager_history():
+    page = max(1, min(10000, request.args.get("page", 1, type=int)))
+    rows = DbHelper().get_download_history(page=page, num=30)
+    return {"items": [{"id": str(r.ID), "title": r.TITLE, "name": r.TORRENT or r.TITLE,
+                       "year": r.YEAR, "date": r.DATE, "site": r.SITE, "image": r.POSTER}
+                      for r in rows], "more": len(rows) == 30}
+
+
+@ui.post("/api/web/downloads/manager/<operation>")
+@access(DOWNLOAD)
+def download_manager_operation(operation):
+    owner = account_key()
+    if not owner:
+        return {"msg": "请重新登录"}, 401
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt="download-manager:" + session["_ui_csrf"])
+    try:
+        if operation in ("choices", "review-add", "add"):
+            return download_manager.add(Downloader(), owner, ORGANIZE in permissions(current_user),
+                                        operation, request.json, signer)
+        return download_manager.operate(Downloader(), owner, operation, request.json, signer)
+    except ReviewError as error:
+        return {"msg": str(error)}, error.status
+    except Exception as error:
+        log.warn(f"【下载管理】未能确认操作：{type(error).__name__}")
+        return {"msg": "未能确认操作结果，请先核对下载器"}, 503
 
 
 @ui.get("/api/web/downloads")

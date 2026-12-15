@@ -1,0 +1,475 @@
+.dq-page {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  gap: clamp(32px, 5vw, 88px);
+  margin: 24px auto;
+  font-size: 14px;
+}
+.dq-detail {
+  position: sticky;
+  top: 110px;
+  align-self: start;
+  overflow-wrap: anywhere;
+}
+.dq-page h1 {
+  font-size: clamp(29px, 3vw, 46px);
+}
+.dq-line,
+.dq-tabs,
+.dq-row,
+.dq-info small,
+.dq-title,
+.dq-pick,
+.dq-rates,
+.dq-rates b,
+.dq-info b,
+.dq-filters,
+.dq-marks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dq-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.dq-page :is(.primary, .alternate),
+.dq-form .primary {
+  border-radius: 28px;
+  padding-inline: 16px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.dq-page .alternate {
+  background: var(--wash);
+  border: 0;
+}
+.dq-page .link,
+.dq-pop .link {
+  font-size: 13px;
+}
+.dq-page p,
+.dq-pop p {
+  margin: 12px 0;
+  color: var(--quiet);
+}
+.dq-tabs {
+  gap: clamp(15px, 2vw, 26px);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 11px;
+}
+.dq-tabs > span {
+  flex: 1;
+}
+.dq-tabs button {
+  min-height: 48px;
+  color: var(--quiet);
+  position: relative;
+  gap: 5px;
+}
+.dq-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 590;
+}
+.dq-tabs button[aria-pressed='true']:after {
+  content: '';
+  height: 2px;
+  position: absolute;
+  inset: auto 0 -1px;
+  background: var(--red);
+}
+.dq-row {
+  padding: 6px 10px;
+  margin-inline: -10px;
+  position: relative;
+  border-radius: 12px;
+  font-size: 14px;
+  --cell: var(--paper);
+  gap: 3px;
+}
+.dq-row:hover {
+  background: var(--wash);
+  --cell: var(--wash);
+}
+.dq-row.current {
+  background: var(--warm);
+  --cell: var(--warm);
+}
+.dq-row.current:before {
+  position: absolute;
+  content: '';
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  height: 22px;
+  background: var(--red);
+  left: 0;
+}
+.dq-pick {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  min-height: 65px;
+  gap: 13px;
+}
+.dq-pick > :is(.placeholder, img) {
+  width: 42px;
+  height: 63px;
+  flex: none;
+  border-radius: 5px;
+}
+.dq-pick .placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--wash);
+  color: var(--quiet);
+}
+.dq-info,
+.dq-title strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dq-info {
+  flex: 1;
+}
+.dq-info small {
+  margin-top: 4px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.dq-title small {
+  margin: 0;
+  flex: none;
+}
+.dq-info b,
+.dq-issue {
+  color: var(--signal);
+  font-weight: 500;
+  gap: 4px;
+}
+.dq-info svg.lucide,
+.dq-rates svg.lucide,
+.dq-toggle svg.lucide,
+.dq-anchor .dq-ring svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.dq-right {
+  width: 16px;
+  margin-inline: 13px;
+  color: var(--quiet);
+}
+.dq-toggle {
+  width: 44px;
+  height: 48px;
+  flex: none;
+  color: var(--quiet);
+}
+.dq-toggle:hover {
+  color: var(--signal);
+}
+.dq-ring {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: var(--signal);
+  isolation: isolate;
+  border-radius: 50%;
+}
+.dq-ring.paused {
+  color: var(--quiet);
+}
+.dq-ring:before {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(currentColor var(--done), color-mix(in srgb, var(--ink) 16%, transparent) 0);
+  content: '';
+  border-radius: inherit;
+  mask: radial-gradient(closest-side, transparent 82%, #000 84%);
+}
+.dq-ring svg {
+  color: var(--ink);
+}
+.dq-rates {
+  color: var(--quiet);
+  font-size: 12px;
+  min-height: 39px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.dq-rates b {
+  gap: 3px;
+  font-weight: 470;
+}
+.dq-rates :is(span, select) + b {
+  margin-left: auto;
+}
+.dq-rates svg,
+.dq-links .link:last-child {
+  color: var(--signal);
+}
+.dq-rates b:last-of-type svg,
+.dq-row .dq-up {
+  color: light-dark(#247750, #97d6b5);
+}
+.dq-rates select {
+  max-width: 135px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  border: none;
+}
+.dq-links {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 18px;
+  color: var(--quiet);
+}
+.dq-toggle:disabled,
+.dq-page :disabled,
+.dq-form :disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dq-hero {
+  border-radius: 17px;
+  overflow: hidden;
+  position: relative;
+  min-height: clamp(184px, 19vw, 307px);
+  display: flex;
+  align-items: flex-end;
+  color: #fff;
+  isolation: isolate;
+}
+.dq-hero > div:last-child {
+  z-index: 1;
+  padding: clamp(18px, 2.2vw, 36px);
+  background: linear-gradient(0deg, #08090bbe, transparent);
+  width: 100%;
+}
+.dq-hero h2 {
+  font-size: clamp(25px, 3.2vw, 46px);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dq-hero em {
+  font-size: 18px;
+}
+.dq-marks {
+  font-size: 12px;
+  --format-tone: 1;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.dq-progress {
+  padding: 18px 0 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--signal);
+}
+.dq-progress strong {
+  font-size: 25px;
+  color: var(--ink);
+  margin-right: 10px;
+}
+.dq-progress small {
+  display: block;
+}
+.dq-wave {
+  width: 100%;
+  height: 60px;
+  color: var(--signal);
+  background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 28px);
+}
+.dq-detail .spec {
+  gap: 10px;
+  padding-block: 13px;
+  justify-content: space-between;
+  line-height: 1.6;
+}
+.dq-detail .spec small {
+  flex: none;
+}
+.dq-call {
+  margin-block: 10px;
+  padding: 12px 15px;
+  color: var(--signal);
+  background: var(--warm);
+  border-radius: 12px;
+}
+.dq-call span {
+  display: flex;
+  align-items: center;
+}
+.dq-back {
+  display: none;
+}
+.dq-anchor {
+  position: relative;
+}
+.dq-anchor .dq-ring {
+  width: 26px;
+  height: 26px;
+}
+.dq-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(368px, calc(100vw - 32px));
+  padding: 15px 22px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 14px 54px #0003;
+  max-height: calc(100dvh - 104px);
+  overflow: auto;
+}
+.dq-pop h2 {
+  font-size: 21px;
+}
+.dq-pop .dq-pick {
+  min-height: 53px;
+  gap: 9px;
+}
+.dq-pop .dq-pick > :is(.placeholder, img) {
+  width: 32px;
+  height: 48px;
+}
+.dq-pop .dq-row small {
+  font-size: 12px;
+}
+.dq-form fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dq-form label {
+  color: var(--quiet);
+  font-size: 13px;
+}
+.dq-form :is(textarea, select, input:not([type='checkbox'])),
+.dq-find {
+  margin-top: 6px;
+  display: block;
+  border-radius: 10px;
+  padding: 12px;
+  width: 100%;
+  background: var(--paper);
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.dq-form input[type='checkbox'] {
+  accent-color: var(--signal);
+  width: 18px;
+  height: 18px;
+}
+.dq-form .danger {
+  background: #ad3020;
+  color: white;
+}
+.dq-filters {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+.dq-filters button {
+  background: var(--wash);
+  font-size: 13px;
+  padding: 8px 11px;
+  border-radius: 20px;
+}
+.dq-filters [aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+@media (max-width: 1100px) {
+  .tools .find kbd {
+    display: none;
+  }
+  .tools .find {
+    font-size: 0;
+    gap: 0;
+    margin: 0;
+    width: 36px;
+  }
+}
+@media (max-width: 940px) {
+  .mast-inner .brand {
+    width: 100px;
+  }
+  .mast-inner .tools {
+    gap: 0;
+  }
+}
+@media (max-width: 800px) {
+  .dq-page {
+    display: block;
+    margin: 12px auto;
+  }
+  .dq-page.detail .dq-left,
+  .dq-page:not(.detail) .dq-detail {
+    display: none;
+  }
+  .dq-back {
+    display: inline-flex;
+    min-height: 44px;
+  }
+  .dq-detail {
+    position: static;
+  }
+  .dq-toggle,
+  .dq-tabs button {
+    min-height: 44px;
+  }
+  .dq-pop {
+    position: fixed;
+    inset: 66px 12px auto auto;
+    max-height: calc(100dvh - 165px);
+  }
+  .dq-hero {
+    min-height: 190px;
+  }
+  .dq-form :is(textarea, input, select),
+  .dq-find {
+    font-size: 16px;
+  }
+  .dq-row.current {
+    background: transparent;
+  }
+  .dq-row.current:before {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .mast-inner .tools.lib-tools .dq-anchor {
+    position: static;
+  }
+  .dq-pick {
+    gap: 8px;
+  }
+  .dq-info small,
+  .dq-pick > small {
+    font-size: 12px;
+  }
+  .dq-tabs {
+    gap: 13px;
+  }
+  .dq-pop {
+    padding-inline: 14px;
+  }
+  .dq-page .dq-links .link {
+    font-size: 12px;
+    gap: 3px;
+  }
+}

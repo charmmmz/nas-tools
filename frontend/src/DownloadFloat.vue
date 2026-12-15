@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ArrowDown, ArrowUp, ArrowRight, X, CircleAlert } from '@lucide/vue'
+import { destination, speed, useQueue, type Job } from './queue'
+import { progress } from './api'
+import QueueRow from './QueueRow.vue'
+import './queue.css'
+const {
+  open,
+  running,
+  totals,
+  query: { error, isPending, refetch },
+  message,
+} = useQueue()
+const trigger = ref<HTMLButtonElement>()
+const root = ref<HTMLElement>()
+const router = useRouter()
+const preview = computed(() => [...running.value].sort((a, b) => (b.down || 0) - (a.down || 0)).slice(0, 3))
+function close() {
+  open.value = false
+  trigger.value?.focus()
+}
+function locate(t?: Job) {
+  open.value = false
+  router.push(destination(t))
+}
+function dismiss(e: KeyboardEvent) {
+  if (open.value && e.key === 'Escape') {
+    e.preventDefault()
+    close()
+  }
+}
+function outside(e: PointerEvent) {
+  if (open.value && !(e.target as Element).closest('nav,.brand') && !root.value?.contains(e.target as Node))
+    open.value = false
+}
+onMounted(() => {
+  document.addEventListener('keydown', dismiss)
+  document.addEventListener('pointerdown', outside)
+})
+onUnmounted(() => {
+  document.removeEventListener('keydown', dismiss)
+  document.removeEventListener('pointerdown', outside)
+})
+</script>
+<template>
+  <div ref="root" class="dq-anchor">
+    <button ref="trigger" class="small" aria-label="下载浮窗" :aria-expanded="open" @click="open = !open">
+      <CircleAlert v-if="error" /><span
+        v-else
+        class="dq-ring"
+        :style="{ '--done': progress(preview[0]?.progress) + '%' }"
+        ><ArrowDown
+      /></span>
+    </button>
+    <aside v-if="open" class="dq-pop" aria-label="下载浮窗">
+      <div class="dq-line">
+        <h2>下载中</h2>
+        <button class="small" aria-label="收起浮窗" @click="close"><X /></button>
+      </div>
+      <small v-if="error" role="alert"
+        >下载器断线，显示上次记录 <button class="link" @click="refetch()">重试</button></small
+      >
+      <small v-else class="dq-rates"
+        >共享队列 <b><ArrowDown />{{ speed(totals.down) }}</b
+        ><b><ArrowUp />{{ speed(totals.up) }}</b></small
+      >
+      <p v-if="message" role="status">{{ message }}</p>
+      <QueueRow v-for="t of preview" :key="t.id" :item="t" @pick="locate(t)" />
+      <p v-if="!error && !preview.length">{{ isPending ? '正在读取…' : '队列已清空' }}</p>
+      <div class="dq-line dq-links">
+        <small>{{ running.length }} 个任务</small
+        ><button class="link" @click="locate()">打开下载管理<ArrowRight /></button>
+      </div>
+    </aside>
+  </div>
+</template>
