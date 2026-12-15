@@ -362,7 +362,13 @@ struct SettingsView: View {
 
         Section {
             Button("退出登录", role: .destructive) {
-                try? sessionStore.logout()
+                let api = sessionStore.apiClient
+                do {
+                    try sessionStore.logout()
+                    Task { try? await api?.revokeSession() }
+                } catch {
+                    sessionStore.errorMessage = error.localizedDescription
+                }
             }
         }
     }

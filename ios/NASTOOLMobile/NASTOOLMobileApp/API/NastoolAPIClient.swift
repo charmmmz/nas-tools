@@ -13,19 +13,22 @@ final class NastoolAPIClient: @unchecked Sendable {
     private let token: String?
     private let fallbackToken: String?
     private let decoder: JSONDecoder
+    private let onSessionExpired: @MainActor @Sendable () -> Void
 
     init(
         baseURL: URL,
         session: URLSession = .shared,
         token: String? = nil,
         fallbackToken: String? = nil,
-        decoder: JSONDecoder = JSONDecoder()
+        decoder: JSONDecoder = JSONDecoder(),
+        onSessionExpired: @escaping @MainActor @Sendable () -> Void = {}
     ) {
         self.baseURL = baseURL
         self.session = session
         self.token = token
         self.fallbackToken = fallbackToken
         self.decoder = decoder
+        self.onSessionExpired = onSessionExpired
     }
 
     func withToken(_ token: String) -> NastoolAPIClient {
@@ -155,13 +158,18 @@ final class NastoolAPIClient: @unchecked Sendable {
             statusCode: httpResponse.statusCode,
             data: data
         )
+        let personal = request.url?.path.contains("/mobile/companion/") == true
         guard (200..<300).contains(httpResponse.statusCode) else {
+            if personal, httpResponse.statusCode == 401 {
+                await onSessionExpired()
+                throw NastoolAPIError.authorizationFailure("登录已失效，请重新登录。")
+            }
             // A failed response after dispatch is inconclusive. Check the reference before any retry.
             if httpResponse.statusCode >= 500,
                request.url?.path.hasSuffix("/downloads/confirm/submit") == true {
                 throw NastoolAPIError.httpStatus(httpResponse.statusCode)
             }
-            if request.url?.path.contains("/mobile/companion/") == true,
+            if personal,
                let problem = try? JSONDecoder().decode([String: String].self, from: data),
                let message = problem["msg"] {
                 throw NastoolAPIError.serverMessage(message)
@@ -182,6 +190,11 @@ final class NastoolAPIClient: @unchecked Sendable {
         if let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
            status.isFailure {
             if status.isAuthorizationFailure {
+                // Older servers return HTTP 200 and a 403 envelope for an unknown session.
+                if personal && (status.code == 401 || status.error == "invalid_session" ||
+                                status.message == "安全认证未通过，请检查Token") {
+                    await onSessionExpired()
+                }
                 throw NastoolAPIError.authorizationFailure(status.displayMessage)
             }
             throw NastoolAPIError.serverMessage(status.displayMessage)
@@ -219,6 +232,13 @@ final class NastoolAPIClient: @unchecked Sendable {
     private func mobileDownloadDebugLog(_ message: String) {
         print(message)
         mobileDownloadDebugLogger.info("\(message, privacy: .public)")
+    }
+
+    func revokeSession() async throws {
+        var request = try makeFormRequest(path: "/api/v1/system/logout")
+        request.httpShouldHandleCookies = false
+        request.timeoutInterval = 10
+        let _: NastoolCommandResponse = try await perform(request: request)
     }
 
     func login(username: String, password: String) async throws -> LoginResponse {
@@ -718,6 +738,7 @@ private struct WebSocketEventEnvelope: Decodable {
 
 private struct NastoolEnvelopeStatus: Decodable {
     let code: Int?
+    let error: String?
     let success: Bool?
     let message: String?
     let msg: String?

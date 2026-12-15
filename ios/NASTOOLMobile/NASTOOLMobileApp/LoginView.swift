@@ -51,6 +51,12 @@ struct LoginView: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .background(Cinema.paper.ignoresSafeArea())
         .sheet(isPresented: $showsTicket) { ProjectionistTicket() }
+        .onAppear {
+            if let hint = sessionStore.loginHint, serverURL.isEmpty, username.isEmpty {
+                serverURL = hint.serverURL.absoluteString
+                username = hint.username
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { showsPassword = false }
         }

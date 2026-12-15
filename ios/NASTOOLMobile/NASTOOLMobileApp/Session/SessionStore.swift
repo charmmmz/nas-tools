@@ -21,6 +21,7 @@ final class SessionStore {
     private let loginHandler: (URL, String, String) async throws -> LoginResponse
 
     private(set) var credentials: StoredCredentials?
+    private(set) var loginHint: (serverURL: URL, username: String)?
     private(set) var workspaceID = UUID()
 
     func refreshWorkspace() {
@@ -41,8 +42,20 @@ final class SessionStore {
         return NastoolAPIClient(
             baseURL: credentials.serverURL,
             token: authorization.primary,
-            fallbackToken: authorization.fallback
+            fallbackToken: authorization.fallback,
+            onSessionExpired: { [weak self, workspaceID] in
+                self?.expireSession(in: workspaceID)
+            }
         )
+    }
+
+    func expireSession(in workspace: UUID) {
+        guard workspace == workspaceID, let credentials else { return }
+        loginHint = (credentials.serverURL, credentials.username)
+        try? credentialStore.delete()
+        self.credentials = nil
+        errorMessage = "登录已失效，请重新登录。"
+        refreshWorkspace()
     }
 
     init(
@@ -78,6 +91,7 @@ final class SessionStore {
                 username: response.data.user.username
             )
             try credentialStore.save(credentials)
+            loginHint = nil
             self.credentials = credentials
             refreshWorkspace()
         } catch {
@@ -88,7 +102,9 @@ final class SessionStore {
     func logout() throws {
         try credentialStore.delete()
         credentials = nil
+        loginHint = nil
         errorMessage = nil
+        refreshWorkspace()
     }
 
     private func authorizationTokens(for credentials: StoredCredentials) -> (primary: String, fallback: String?) {

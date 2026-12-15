@@ -3,6 +3,29 @@ import XCTest
 
 @MainActor
 final class SessionStoreTests: XCTestCase {
+    func testSessionExpiryRemovesSecretsAndIgnoresLateResponses() async throws {
+        let store = TestCredentialStore()
+        let url = try XCTUnwrap(URL(string: "https://nas.example.com"))
+        try store.save(StoredCredentials(serverURL: url, token: "old", apiKey: "shared", username: "admin"))
+        let sessions = SessionStore(credentialStore: store) { _, _, _ in
+            try Self.makeLoginResponse(token: "new", apiKey: "")
+        }
+        try sessions.restore()
+        let original = sessions.workspaceID
+        sessions.expireSession(in: original)
+        XCTAssertNil(sessions.apiClient)
+        XCTAssertNil(try store.load())
+        XCTAssertEqual(sessions.loginHint?.username, "admin")
+        XCTAssertEqual(sessions.loginHint?.serverURL, url)
+        XCTAssertEqual(sessions.errorMessage, "登录已失效，请重新登录。")
+
+        await sessions.login(serverURL: url, username: "admin", password: "test")
+        sessions.expireSession(in: original)
+        XCTAssertEqual(try store.load()?.token, "new")
+        XCTAssertNil(sessions.loginHint)
+        XCTAssertNil(sessions.errorMessage)
+    }
+
     func testRestoreLoadsSavedCredentials() throws {
         let credentials = StoredCredentials(
             serverURL: try XCTUnwrap(URL(string: "https://nas.example.com")),

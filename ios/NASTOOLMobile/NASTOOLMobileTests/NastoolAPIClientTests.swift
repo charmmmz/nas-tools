@@ -1330,6 +1330,44 @@ final class NastoolAPIClientTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testCompanionExpiresOnlyInvalidSessionsAndNeverRetriesAsSharedKey() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let url = try XCTUnwrap(URL(string: "https://nas.example.com"))
+        var expired = 0
+        let client = NastoolAPIClient(baseURL: url, session: URLSession(configuration: config),
+                                      token: "user", fallbackToken: "shared", onSessionExpired: { expired += 1 })
+        defer { MockURLProtocol.requestHandler = nil }
+        for (status, json, expected) in [
+            (403, #"{"msg":"没有访问权限"}"#, 0),
+            (200, #"{"code":403,"message":"没有访问权限"}"#, 0),
+            (503, #"{"msg":"服务暂不可用"}"#, 0),
+            (200, #"{"code":403,"message":"安全认证未通过，请检查Token"}"#, 1),
+            (200, #"{"code":403,"error":"invalid_session"}"#, 2),
+            (401, #"{"msg":"请使用个人账号登录"}"#, 3)
+        ] {
+            MockURLProtocol.requestHandler = { request in
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "user")
+                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status,
+                                        httpVersion: nil, headerFields: nil)!, Data(json.utf8))
+            }
+            do {
+                let _: NastoolCommandResponse = try await client.companion("capabilities")
+                XCTFail("Expected a rejected request")
+            } catch is NastoolAPIError { }
+            XCTAssertEqual(expired, expected)
+        }
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/system/logout")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "user")
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, Data(#"{"code":0,"success":true}"#.utf8))
+        }
+        try await client.revokeSession()
+    }
+
     func testPersonalEndpointsNeverRetryWithSharedKey() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
