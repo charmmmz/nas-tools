@@ -1,13 +1,14 @@
 # 用 Docker 部署 Row 9
 
-Row 9 的[容器镜像](https://github.com/users/charmmmz/packages/container/package/row9)已迁至 **`ghcr.io/charmmmz/row9`**。新版 Web 使用 `ghcr.io/charmmmz/row9:edge`。
+Row 9 的[容器镜像](https://github.com/users/charmmmz/packages/container/package/row9)已迁至 **`ghcr.io/charmmmz/row9`**。本文示例固定使用稳定版 `5.0.0`。
 
 GitHub Actions 发布 Linux amd64 和 arm64 两种架构。镜像已经包含代码，请保持 `NASTOOL_AUTO_UPDATE=false`。
 
 | 想部署的版本 | 选择的标签 |
 | --- | --- |
-| 新版 Web、配套 iOS 服务端 | `edge`，随 `main` 更新，或用 `sha-<12 位提交号>` 固定一次构建 |
-| 稳定版 | 当前版本使用 `ghcr.io/charmmmz/nas-tools:4.0.0`，仅含经典界面 |
+| 稳定版 | `ghcr.io/charmmmz/row9:5.0.0`，或用 `ghcr.io/charmmmz/row9:latest` 跟随最新稳定版 |
+| 经典界面 | `ghcr.io/charmmmz/nas-tools:4.0.0` |
+| 开发版 | `edge` 随 `main` 更新，或用 `sha-<12 位提交号>` 固定一次构建 |
 | 测试分支 | `dev` 构建使用 `beta` 和 `sha-<12 位提交号>-beta` |
 
 只有与 `version.py` 匹配的正式 `v*` 标签才会发布对应的版本镜像并更新 `latest`。
@@ -15,12 +16,12 @@ GitHub Actions 发布 Linux amd64 和 arm64 两种架构。镜像已经包含代
 ## 迁移已有部署
 
 - 使用开发版时，将 `image` 从 `ghcr.io/charmmmz/nas-tools:edge` 改为 `ghcr.io/charmmmz/row9:edge`。先拉取新镜像，备份 `/config`，再[只重建这个服务](#更新与回退)。如果配置了 `pull_policy: never`，请先在部署主机运行 `docker pull ghcr.io/charmmmz/row9:edge`。
-- 已有稳定版用户可以继续使用旧地址。新地址的 `latest` 会随下一次正式发布生成。请勿直接用开发版示例覆盖现有稳定版的配置。
+- 从经典版升级时，先备份整个 `/config`，再将原服务的 `image` 改为 `ghcr.io/charmmmz/row9:5.0.0` 并[重建服务](#更新与回退)。新版移除了经典后台，升级后请重新核对反向代理和各账号的媒体用户绑定。
 - 旧镜像保留用于回退，旧地址的 `edge` 不再更新。需要旧的固定提交镜像时，请保留完整旧地址。镜像名变化不需要改 Compose 服务名、容器名、端口、网络、挂载、`NASTOOL_*` 环境变量或容器内的 `/nas-tools` 路径。
 
-## 新版 Web 界面
+## Web 界面
 
-在包含新版资源的镜像中，Flask 同时提供 `/ui/`、`/static/ui/` 和 `/api/web/`。反向代理请把这些路径和原登录页转发至同一实例，无需增加端口。登录后在用户菜单选择「体验新版界面」，或直接访问 `/ui/`。经典界面默认位于 `/`。
+使用本文对应的 Row 9 镜像时，访问 `/` 登录后会直接打开 `/ui/`。Flask 提供完整 Web 界面、静态资源和 API，无需增加端口。旧页面地址和 `/?next=…` 书签仍由同一实例处理。
 
 如果自行挂载整个 `web/` 或静态资源目录，请确保资源和后端来自同一版本，以免覆盖镜像里的新版页面。
 
@@ -33,26 +34,11 @@ GitHub Actions 发布 Linux amd64 和 arm64 两种架构。镜像已经包含代
 3. 用一部已同步的电影和一部剧集核对中文、英文和原名。插件需支持以 `guid` 关联 Jellyfin 条目，并已将 `name`、`sortName`、`originalTitle` 和 `localizedSearchTitles` 设为可搜索字段。超出单次上限时，服务端按类型、父目录拆分搜索。无法取全时会提示结果不完整。
 4. 要停用时，将引擎改回「本地搜索」并保存。彻底移除时再撤销专用密钥，移除两个服务对该网络的引用。使用新版本前的镜像时，已有搜索配置文件会被忽略。
 
-### 通过反向代理直接打开新版（可选）
+### 反向代理
 
-如果 Nginx Proxy Manager 已为 Row 9 配好 HTTPS，且对外端口为 8443，可在该代理主机的「Settings → Custom Nginx Configuration」中追加以下规则。先确认登录后能访问 `/ui/`，并将示例里的 `tool.example.com`、正则中的 `tool[.]example[.]com` 和端口换成实际值。
+代理应将整个站点转发到同一实例，包括根路径的 GET 和 POST、`/logout`、`/ui/`、`/static/`、`/api/` 和旧书签路径。保留请求的查询参数和会话 Cookie。
 
-```nginx
-# 浏览器误用 HTTP 访问 TLS 端口时，保留原路径和查询参数。
-error_page 497 =307 https://tool.example.com:8443$request_uri;
-
-# 登录表单也提交到 /，仅跳转不带查询参数的 GET 和 HEAD。
-set $nastool_entry "$http_host|$request_method|$request_uri";
-set $nastool_home /ui/;
-if ($http_referer ~* "^https://tool[.]example[.]com:8443/ui/") {
-    set $nastool_home /?next=index;
-}
-if ($nastool_entry ~* "^tool[.]example[.]com:8443[|](GET|HEAD)[|]/$") {
-    return 302 https://tool.example.com:8443$nastool_home;
-}
-```
-
-保存后访问 `tool.example.com:8443`，登录后应进入新版。「返回原版」通过同站来源识别，浏览器隐藏来源时可直接访问 `https://tool.example.com:8443/?next=index`。移除上述规则即可恢复默认入口。
+若之前按旧说明配置过 Nginx Proxy Manager，请移除用 `$nastool_entry`、`$nastool_home` 和来源页切换界面的规则。已有 HTTPS 和端口映射可以保留。检查登录、退出及直接打开书签是否正常。若 `/ui/` 返回 503 且提示资源不完整，请检查是否挂载了过期的静态目录。
 
 ## 创建容器
 
@@ -60,7 +46,7 @@ if ($nastool_entry ~* "^tool[.]example[.]com:8443[|](GET|HEAD)[|]/$") {
 
 复制 [compose.yml](compose.yml) 到 NAS 上的独立目录，按实际环境调整以下设置。
 
-1. 示例默认使用开发版 `edge`。如需经典界面的稳定版，请按上表指定完整的 4.0.0 镜像地址。
+1. 示例固定使用 `ghcr.io/charmmmz/row9:5.0.0`。如需其他版本，请按上表选择镜像。
 2. 将 `./config` 指向专用的持久化配置目录。启动脚本会调整该目录的文件所有者，请勿把媒体目录或其他应用的配置映射到 `/config`。
 3. 用实际媒体目录替换占位路径。要使用硬链接，请挂载下载目录和媒体库的共同父目录，例如 `/srv/media:/data`。将 `PUID` 和 `PGID` 设为拥有相应权限的用户和组。
 4. 示例向宿主机发布 3000 端口。首次配置时限制在可信网络内，先修改管理员密码，再配置远程访问。
@@ -81,7 +67,7 @@ docker run -d --name row9 --restart unless-stopped \
   -v /srv/media:/data \
   -e PUID="$(id -u)" -e PGID="$(id -g)" -e UMASK=022 \
   -e NASTOOL_AUTO_UPDATE=false \
-  ghcr.io/charmmmz/row9:edge
+  ghcr.io/charmmmz/row9:5.0.0
 ```
 
 全新配置的初始账号是 `admin`，密码是 `password`。在浏览器访问 `http://主机地址:3000/`，登录后按[配置指南](../docs/configuration.md)接入媒体服务器和下载器。
@@ -129,7 +115,7 @@ docker run -d --name row9 --restart unless-stopped \
    docker compose -f compose.yml up -d --no-deps nas-tools
    ```
 
-3. 登录后检查片库和下载器。从旧版切到新版时，请为成员重新[绑定媒体账号](../frontend/README.md#观看与推荐)，并在片库手动同步一次。切回经典界面只需回到 `/`。
+3. 登录后检查片库和下载器。从旧版切到新版时，请为成员重新[绑定媒体账号](../frontend/README.md#观看与推荐)，并在片库手动同步一次。使用过个人首页的账号无需重新设置。
 4. 需要回退服务端时，停服后配套恢复旧镜像和同一时点的配置、数据库。旧版本没有新版的个人数据隔离，请先限制为管理员访问。
 
 ## 文件权限与硬链接

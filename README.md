@@ -22,7 +22,7 @@ Row 9 是一款自托管的影视管理工具，基于 [NAStool v2.9.1](https://
 
 ## 快速开始
 
-要试用图中的新版 Web，请用开发版 `edge`。在空目录里运行下面的命令，只有本机能访问，媒体目录暂不挂载。
+下面的示例使用 Row 9 首个正式版 `5.0.0`。在空目录里运行命令，只有本机能访问，媒体目录暂不挂载。
 
 ```sh
 mkdir -p row9-config
@@ -31,16 +31,16 @@ docker run -d --name row9 \
   -v "$PWD/row9-config:/config" \
   -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e NASTOOL_AUTO_UPDATE=false \
-  ghcr.io/charmmmz/row9:edge
+  ghcr.io/charmmmz/row9:5.0.0
 ```
 
 1. 打开[登录页](http://127.0.0.1:3000/)，初始账号为 `admin`，密码为 `password`。开放局域网访问前请先改密码。
-2. 在经典界面配置 TMDB 和媒体服务器。通过 `/ui/` 进入新版 Web，在[片库](http://127.0.0.1:3000/ui/#/library)点「同步片库」。
+2. 登录后点头像，进入「管理与设置」配置 TMDB 和媒体服务器。在[片库](http://127.0.0.1:3000/ui/#/library)点「同步片库」。
 3. 在 NAS 上使用时，先[挂载下载目录和片库](docker/readme.md#创建容器)，再[配置下载器和订阅](docs/configuration.md)。
 
-升级前请备份整个 `/config`，再按[迁移说明](docker/readme.md#迁移已有部署)更换镜像。要固定开发版，请用 `ghcr.io/charmmmz/row9:sha-<12 位提交号>`。
+从经典版升级前请备份整个 `/config`，再按[迁移说明](docker/readme.md#迁移已有部署)更换镜像。Row 9 使用新版 Web，经典界面保留在旧镜像 `ghcr.io/charmmmz/nas-tools:4.0.0`。
 
-稳定版 `4.0.0` 使用经典界面，镜像地址仍是 `ghcr.io/charmmmz/nas-tools:4.0.0`。新地址的 `latest` 会在下次正式发布时提供。
+使用 `ghcr.io/charmmmz/row9:latest` 跟随稳定版。开发版使用 `edge` 或 `sha-<12 位提交号>`。
 
 ## 追更与入库
 
@@ -76,11 +76,11 @@ docker run -d --name row9 \
 | [3.1 系列](CHANGELOG.md#312---2026-07-28) | 重做 Web 导航、搜索和字幕页。推荐页可以续看、隐藏推荐或打开媒体服务器。 |
 | [3.2.0](CHANGELOG.md#320---2026-07-29) | Web 和 iOS 共用推荐片单和反馈。iOS 可在本机显示实时活动，远程推送默认关闭。 |
 | [4.0.0](CHANGELOG.md#400---2026-12-10) | Jellyfin 增删媒体时可触发同步。支持按音轨筛选、为 qBittorrent 新任务切换下载盘、限定整理目录和删除前核对硬链接。 |
-| [开发版](CHANGELOG.md#unreleased) | 项目更名为 Row 9。新版 Web 和 iOS 支持版本比较、下载确认和个人动态。绑定 Jellyfin 或 Emby 用户后，观看记录和推荐按账号隔离。 |
+| [5.0.0](CHANGELOG.md#500---2026-12-16) | 项目更名为 Row 9。新版 Web 和 iOS 支持版本比较、下载确认和个人动态。绑定 Jellyfin 或 Emby 用户后，观看记录和推荐按账号隔离。 |
 
 ## 开发
 
-Flask 提供经典界面、新版 Vue 3 界面和 API。[GitHub Actions](https://github.com/charmmmz/row9/actions/workflows/build.yml) 构建 Linux amd64 和 arm64 [镜像](https://github.com/users/charmmmz/packages/container/package/row9)。
+Flask 提供登录页、Vue 3 界面和 API。[GitHub Actions](https://github.com/charmmmz/row9/actions/workflows/build.yml) 构建 Linux amd64 和 arm64 [镜像](https://github.com/users/charmmmz/packages/container/package/row9)。
 
 [源码运行](docs/configuration.md#源码运行) · [前端开发](frontend/README.md#本地开发) · [更新日志规范](docs/changelog-workflow.md)
 
@@ -88,6 +88,6 @@ Flask 提供经典界面、新版 Vue 3 界面和 API。[GitHub Actions](https:/
 
 感谢 jxxghp 和 NAStool 的贡献者。感谢 [nevinee](https://github.com/devome) 完善 Docker 构建、[tbc0309](https://github.com/tbc0309) 适配群晖套件。
 
-项目使用了 [Tabler](https://github.com/tabler/tabler)、[anitopy](https://github.com/igorcmoura/anitopy)、[tmdbv3api](https://github.com/AnthonyBloomer/tmdbv3api)、[python-plexapi](https://github.com/pkkid/python-plexapi)、[qbittorrent-api](https://github.com/rmartin16/qbittorrent-api) 和 [transmission-rpc](https://github.com/Trim21/transmission-rpc) 等开源项目。
+项目使用了 [Vue](https://github.com/vuejs/core)、[Lucide](https://github.com/lucide-icons/lucide)、[anitopy](https://github.com/igorcmoura/anitopy)、[tmdbv3api](https://github.com/AnthonyBloomer/tmdbv3api)、[python-plexapi](https://github.com/pkkid/python-plexapi)、[qbittorrent-api](https://github.com/rmartin16/qbittorrent-api) 和 [transmission-rpc](https://github.com/Trim21/transmission-rpc) 等开源项目。
 
 Row 9 沿用 [GNU AGPL v3](LICENSE.md)。请仅处理你有权访问和管理的内容。

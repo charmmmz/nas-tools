@@ -1,8 +1,7 @@
-# This example tracks the Row 9 development channel. Keep the service name on upgrades.
-# For the current stable release, use ghcr.io/charmmmz/nas-tools:4.0.0.
+# Pin the stable Row 9 image. Keep the existing service name on upgrades.
 services:
   nas-tools:
-    image: ghcr.io/charmmmz/row9:edge
+    image: ghcr.io/charmmmz/row9:5.0.0
     ports:
       - 3000:3000        # 默认的webui控制端口
     volumes:
