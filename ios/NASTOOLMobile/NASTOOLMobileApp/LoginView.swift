@@ -273,11 +273,7 @@ private struct ProjectionistTicket: View {
                     .frame(maxWidth: 212)
                     .background { Circle().fill(Cinema.vermilion).padding(14) }
                     .accessibilityHidden(true)
-                VStack(spacing: 4) {
-                    Text("放映员 99").font(Cinema.heading(24))
-                    Text("After Hours").font(.system(.headline, design: .serif).italic())
-                        .foregroundStyle(Cinema.accent)
-                }
+                Text("放映员 99").font(Cinema.heading(24))
                 Rectangle().stroke(style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .frame(height: 1).foregroundStyle(Cinema.quiet)
                 HStack {
@@ -292,7 +288,7 @@ private struct ProjectionistTicket: View {
         }
         .foregroundStyle(Cinema.ink)
         .background(Cinema.paper)
-        .presentationDetents([.height(530), .large])
+        .presentationDetents([.height(505), .large])
     }
 
     private func seatNumber(_ label: LocalizedStringKey) -> some View {

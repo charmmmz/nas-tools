@@ -315,7 +315,6 @@
     background: radial-gradient(closest-side, var(--sun) 91%, transparent 92%);
 }
 .row9-ticket h2 { margin: 0; font: 700 1.55rem var(--serif); color: inherit; }
-.row9-ticket em { display: block; margin-top: 0.4rem; color: var(--accent); font: italic 1.15rem Baskerville, serif; }
 .row9-seat {
     display: grid;
     grid-template-columns: 1fr 1fr;

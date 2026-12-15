@@ -57,12 +57,12 @@ docker run -d --name row9 \
 <p align="center">
   <img src="docs/images/screenshots/row9-phone-light.webp" alt="iPhone 登录页" width="30%">
   <img src="docs/images/screenshots/row9-phone-home-dark.webp" alt="iPhone 上的片库精选" width="30%">
-  <img src="docs/images/screenshots/row9-phone-score.webp" alt="《星际穿越》的 1080p 馆藏与 4K 候选版本的音轨、画质和大小对比" width="30%">
+  <img src="docs/images/screenshots/row9-phone-ticket.webp" alt="放映员 99 的电影票，第 9 排第 9 座" width="30%">
 </p>
 
-点开「推荐分」，可以把库内版本和最多两个候选放在一起比较。以右图的《星际穿越》为例，库里的 1080p 版带 DTS 5.1 音轨，占 12.6 GB。候选的 4K 版带 TrueHD Atmos 音轨，占 67.8 GB。
-
 标志上穿蓝衬衫的猫叫 99，是 Row 9 的放映员。点一下登录页的山景，就能看到她的电影票，上面印着第 9 排第 9 座。
+
+点开[「推荐分」](docs/images/screenshots/row9-phone-score.webp)，可以把库内版本和最多两个候选放在一起比较。以《星际穿越》为例，库里的 1080p 版带 DTS 5.1 音轨，占 12.6 GB。候选的 4K 版带 TrueHD Atmos 音轨，占 67.8 GB。
 
 [iPad 界面](docs/images/screenshots/row9-pad-home.webp) · [构建说明](docs/ios-testflight.md) · [隐私说明](docs/ios-privacy.md)
 
