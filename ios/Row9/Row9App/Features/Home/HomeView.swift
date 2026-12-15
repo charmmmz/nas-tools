@@ -2992,6 +2992,7 @@ struct HomeAuthenticatedRemoteImage: View {
     let baseURL: URL?
     let api: any AuthenticatedImageAPI
     var fallbackPath: String? = nil
+    var onPrimaryFailure: (() -> Void)? = nil
 
     @State private var image: UIImage?
     @State private var isLoading = false
@@ -3037,10 +3038,14 @@ struct HomeAuthenticatedRemoteImage: View {
                 isLoading = false
             }
             let fallback = HomeImageURLResolver.resolvedURL(path: fallbackPath, baseURL: baseURL)
-            for url in [resolvedURL, fallback].compactMap({ $0 }) {
+            for url in [resolvedURL, fallback == resolvedURL ? nil : fallback].compactMap({ $0 }) {
                 if Task.isCancelled { return }
                 guard let data = try? await api.fetchAuthenticatedImage(from: url),
-                      let loaded = UIImage(data: data), !Task.isCancelled else { continue }
+                      let loaded = UIImage(data: data) else {
+                    if !Task.isCancelled, url == resolvedURL { onPrimaryFailure?() }
+                    continue
+                }
+                guard !Task.isCancelled else { return }
                 image = loaded
                 return
             }

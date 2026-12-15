@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Row9
 
@@ -23,6 +24,82 @@ final class NastoolAPIClientTests: XCTestCase {
             let matches = await item.matchesPreferred(configuration: config)
             XCTAssertEqual(matches, item.id == id)
         }
+    }
+
+    @MainActor
+    func testFilmSummaryKeepsLibraryBackdropAfterCatalogArrives() async throws {
+        try await checkSummaryBackdrop(source: "/mediaserver/image")
+    }
+
+    @MainActor
+    func testFilmSummaryKeepsSearchBackdropAfterCatalogArrives() async throws {
+        try await checkSummaryBackdrop(source: "/search.jpg")
+    }
+
+    @MainActor
+    func testFilmSummaryUsesCatalogIfBackdropFailsOrIsAbsent() async throws {
+        try await checkSummaryBackdrop(source: "/mediaserver/image", fail: true)
+        try await checkSummaryBackdrop(source: nil)
+    }
+
+    @MainActor
+    private func checkSummaryBackdrop(source: String?, fail: Bool = false) async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")), session: session)
+        var row = ["key": "MOV:671", "title": "Film", "type": "MOV", "tmdbid": "671"]
+        if source == "/mediaserver/image" {
+            row["media_server"] = "jellyfin"
+            row["item_id"] = "abc"
+        } else {
+            row["backdrop"] = source
+        }
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: JSONSerialization.data(withJSONObject: row))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 9)).pngData { ctx in
+            ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 9))
+        }
+        let primary = XCTestExpectation(description: "Initial backdrop")
+        primary.assertForOverFulfill = true
+        let details = XCTestExpectation(description: "Independent catalog request")
+        let replacement = XCTestExpectation(description: "Catalog backdrop")
+        replacement.isInverted = source != nil && !fail
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            if url.path.hasSuffix("/films/MOV/671/info") {
+                details.fulfill()
+                let json = #"{"backdrop":"https://image.tmdb.org/t/p/w1280/other.jpg","overview":"Details","genres":["Fantasy"]}"#
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(json.utf8))
+            }
+            if url.path == source {
+                if source == "/mediaserver/image" { XCTAssertTrue(url.query?.contains("image_type=Backdrop") == true) }
+                primary.fulfill()
+                if fail {
+                    return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+                }
+            } else if url.path == "/tmdb/image" {
+                replacement.fulfill()
+            } else {
+                XCTFail("Unexpected request for \(url.path)")
+            }
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "image/png"])!
+            return (response, image)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            session.invalidateAndCancel()
+            MockURLProtocol.requestHandler = nil
+        }
+        window.rootViewController = UIHostingController(rootView:
+            FilmSummary(session: CompanionSession(api: api), film: film, origin: "片库", wide: false, close: {}))
+        window.isHidden = false
+        let expectations = source == nil ? [details, replacement] : [primary, details, replacement]
+        let result = await XCTWaiter.fulfillment(of: expectations, timeout: 1.5)
+        XCTAssertEqual(result, .completed)
     }
 
     func testSharedFilmSearchUsesPersonalSessionAndGroupsByMediaType() async throws {

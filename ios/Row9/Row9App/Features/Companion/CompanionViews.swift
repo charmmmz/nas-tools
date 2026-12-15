@@ -145,6 +145,7 @@ struct FilmBanner: View {
     let original: String?
     let title: String
     let subtitle: String
+    var onBackdropFailure: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .bottom) {
@@ -165,7 +166,8 @@ struct FilmBanner: View {
         .padding(18).frame(maxWidth: .infinity, minHeight: 188, alignment: .leading)
         .background {
             HomeAuthenticatedRemoteImage(
-                path: backdrop?.filmText ?? image, baseURL: api.baseURL, api: api, fallbackPath: image
+                path: backdrop?.filmText ?? image, baseURL: api.baseURL, api: api, fallbackPath: image,
+                onPrimaryFailure: backdrop?.filmText == nil ? nil : onBackdropFailure
             )
             .blur(radius: backdrop?.filmText == nil ? 18 : 0)
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))

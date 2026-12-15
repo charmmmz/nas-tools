@@ -7,6 +7,8 @@ struct FilmSummary: View {
     let wide: Bool
     let close: () -> Void
     @State private var info: FilmCatalog?
+    @State private var firstBackdrop: String?
+    @State private var backdropFailed = false
     @State private var holdings: FilmHoldings?
     @State private var subscriptions: [FilmSubscription]?
     @State private var jobs: [InboxItem]?
@@ -19,6 +21,14 @@ struct FilmSummary: View {
     @State private var message: String?
     @State private var fetching = false
     @Environment(\.openURL) private var openURL
+    // CompanionColumns keys the detail by film ID. Keep its first image source
+    // even when online and library rows for this same film arrive separately.
+    private var backdrop: String? {
+        let initial = firstBackdrop ?? film.art
+        if !backdropFailed, let initial { return initial }
+        return info?.backdrop?.filmText ?? initial
+    }
+
     private var number: Int { season ?? film.seasonNumber }
     private var subscription: FilmSubscription? {
         subscriptions?.first { !film.isTV || $0.number == number }
@@ -66,9 +76,10 @@ struct FilmSummary: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if !wide { FilmBack(title: origin, action: close) }
                         FilmBanner(
-                            api: session.api, image: film.image, backdrop: info?.backdrop?.filmText ?? film.art,
+                            api: session.api, image: film.image, backdrop: backdrop,
                             original: film.original_title, title: film.title,
-                            subtitle: filmLine(film.released, film.kind, info?.genres?.first))
+                            subtitle: filmLine(film.released, film.kind, info?.genres?.first),
+                            onBackdropFailure: { backdropFailed = true })
                         if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
                             Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
                                 ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
@@ -137,7 +148,7 @@ struct FilmSummary: View {
             if session.resourceReview {
                 VersionFlow(session: session, entry: VersionEntry(
                     title: film.title, year: film.released, original: film.original_title,
-                    backdrop: info?.backdrop?.filmText ?? film.art, poster: film.image, film: film,
+                    backdrop: backdrop, poster: film.image, film: film,
                     season: film.isTV ? number : nil))
             } else {
                 ResourceWorkspace(session: session, film: film)
@@ -241,6 +252,7 @@ struct FilmSummary: View {
 
     private func load() async {
         let requested = number
+        if firstBackdrop == nil { firstBackdrop = film.art }
         fetching = true
         message = nil
         compare = false
@@ -268,6 +280,9 @@ struct FilmSummary: View {
             }
         }
         let data = await catalog
-        if !Task.isCancelled { info = data }
+        if !Task.isCancelled, let data {
+            info = data
+            if firstBackdrop == nil { firstBackdrop = film.art ?? data.backdrop?.filmText }
+        }
     }
 }
