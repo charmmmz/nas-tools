@@ -83,7 +83,7 @@ class BuiltinIndexer(_IIndexClient):
                                                   language=language,
                                                   parser=parser)
             if indexer:
-                if indexer_id and indexer.id == indexer_id:
+                if indexer_id is not None and str(indexer.id) == str(indexer_id):
                     return indexer
                 if check and indexer_sites and indexer.id not in indexer_sites:
                     continue
@@ -101,14 +101,15 @@ class BuiltinIndexer(_IIndexClient):
                                                       language=attr.get("language"),
                                                       parser=attr.get("parser"))
                 if indexer:
-                    if indexer_id and indexer.id == indexer_id:
+                    if indexer_id is not None and str(indexer.id) == str(indexer_id):
                         return indexer
                     if check and indexer_sites and indexer.id not in indexer_sites:
                         continue
                     if indexer.domain not in _indexer_domains:
                         _indexer_domains.append(indexer.domain)
                         ret_indexers.append(indexer)
-        return ret_indexers
+        # An old bookmark can refer to a site that is no longer configured.
+        return ret_indexers if indexer_id is None else None
 
     def search(self, order_seq,
                indexer,

@@ -30,6 +30,27 @@ class _TestIndexClient(_IIndexClient):
 
 
 class IndexerSearchTest(TestCase):
+    def test_site_lookup_does_not_return_the_whole_list_for_a_removed_site(self):
+        from app.indexer.client.builtin import BuiltinIndexer
+
+        client = object.__new__(BuiltinIndexer)
+        client.sites = Mock()
+        client.sites.get_public_sites.return_value = [("example.invalid", {})]
+        site = SimpleNamespace(id=12, domain="example.invalid")
+        with (
+            patch("app.indexer.client.builtin.Sites") as sites,
+            patch("app.indexer.client.builtin.Config") as config,
+            patch("app.indexer.client.builtin.ChromeHelper"),
+            patch("app.indexer.client.builtin.IndexerHelper") as helper,
+        ):
+            sites.return_value.get_sites.return_value = []
+            config.return_value.get_config.return_value = {}
+            helper.return_value.get_indexer.return_value = site
+            self.assertEqual(client.get_indexers(), [site])
+            self.assertIs(client.get_indexers(indexer_id="12"), site)
+            self.assertIsNone(client.get_indexers(indexer_id="missing"))
+            self.assertEqual(client.list("missing"), [])
+
     def test_remote_indexer_default_workers_are_capped(self):
         workers = indexer_search_config.resolve_search_workers(
             indexer_count=20,
