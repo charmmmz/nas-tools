@@ -131,7 +131,9 @@ def monitor_client(store, client, kind, tasks):
 @optional
 def monitor_activity():
     from app.downloader import Downloader
+    from app.activity_review import reconcile
     store = ActivityLog()
+    optional(reconcile)(store)
     by_client = defaultdict(list)
     with Session(store.engine) as db:
         # If a client timed out after accepting a request, reconcile the reserved
@@ -213,11 +215,15 @@ def conflict_info(source, old, resolution):
 
 
 @optional
-def transferred(path, outputs, duplicates, failed):
+def transferred(path, outputs, duplicates, failed, *, directory_movie=None):
     store = ActivityLog()
     with Session(store.engine) as db:
         matches = db.query(Task).filter(Task.source == os.path.normpath(path),
-                                        Task.state.in_(("complete", "transfer_error", "conflict"))).limit(2).all()
+                                        Task.state.in_(("complete", "transfer_error", "conflict", "identify"))).limit(2).all()
+    if not matches and directory_movie and not failed and not outputs and len(duplicates) == 1:
+        from app.activity_review import directory_conflict
+        directory_conflict(store, directory_movie, *duplicates[0])
+        return
     if len(matches) != 1:
         return
     task = matches[0]

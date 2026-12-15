@@ -5,6 +5,10 @@ import {
   CircleArrowDown,
   CircleCheck,
   CircleHelp,
+  CircleMinus,
+  FileQuestion,
+  Files,
+  Copy,
   Clock3,
   FolderCheck,
   Pause,
@@ -14,7 +18,7 @@ import {
 import type { Download } from './api'
 
 export const status = {
-  match: ['订阅命中', BookmarkCheck, 'saved'],
+  match: ['订阅找到资源', BookmarkCheck, 'saved'],
   manual: ['手动添加', Plus, ''],
   submitted: ['已提交下载', Send, 'blue'],
   running: ['下载中', ArrowDownToLine, 'blue'],
@@ -28,10 +32,16 @@ export const status = {
   missing: ['未找到任务', CircleHelp, 'issue'],
   unlinked: ['下载待核对', CircleHelp, 'issue'],
   transfer_error: ['整理失败', CircleAlert, 'issue'],
-  conflict: ['整理失败', CircleAlert, 'issue'],
+  identify: ['待确认片名', FileQuestion, 'review'],
+  conflict: ['入库重名', Files, 'review'],
+  skipped: ['已跳过入库', CircleMinus, ''],
+  handled: ['已处理', CircleCheck, ''],
+  copying: ['复制中', Copy, 'blue'],
 } as const
 export type Stage = keyof typeof status
 export type Activity = {
+  review?: 'identify' | 'conflict'
+  directory?: boolean
   delivery?: 'link' | 'save'
   tmdbid?: string
   id: number
@@ -55,6 +65,18 @@ export type Activity = {
   live?: { progress: number; at: number; speed: number } | null
   events: { kind: Stage; time: number; detail: string }[]
   conflict?: { old: string; new: string; oldSize: number; newSize: number }
+}
+export type ReviewOutcome = {
+  id: number
+  title: string
+  image?: string
+  state: 'sorted' | 'copying' | 'skipped'
+  both: boolean
+}
+export function reviewLabel(result: ReviewOutcome) {
+  if (result.state === 'skipped') return '已跳过'
+  if (result.state === 'copying') return '已提交复制'
+  return result.both ? '已保留两版' : '已整理'
 }
 export type Inbox = {
   items: Activity[]

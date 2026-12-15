@@ -231,7 +231,7 @@ class ConfirmationTest(TestCase):
         self.store.observe(t["id"],"complete",str(source))
         finish_order(self.store,self.db.get(Task,t["id"]),self.dl.filetransfer)
         self.db.expire_all()
-        self.assertEqual(self.db.get(Task,t["id"]).state,"transfer_error")
+        self.assertEqual(self.db.get(Task,t["id"]).state,"conflict")
         self.assertEqual(old.read_bytes(),b"old")
         self.assertEqual(other.read_bytes(),b"do not replace")
 

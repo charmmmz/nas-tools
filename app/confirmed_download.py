@@ -123,7 +123,15 @@ def finish_order(store, task, transfer):
             if target.is_symlink() or not target.samefile(source):
                 raise
     except FileExistsError:
-        store.transfer(task.id, failure="入库目标已存在，保留两个文件，请手动核对")
+        from app.activity_monitor import conflict_info
+        media = json.loads(task.media)
+        conflict = None
+        if media.get("type") == "MOV":
+            try:
+                conflict = conflict_info(source, existing or target, media.get("resolution"))
+            except (OSError, ValueError):
+                pass
+        store.transfer(task.id, conflict=conflict, failure="入库目标已存在，保留两个文件，请手动核对")
         return True
     except (ValueError, OSError, RuntimeError):
         store.transfer(task.id, failure="无法安全硬链接，请核对下载文件和入库目录")

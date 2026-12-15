@@ -33,7 +33,7 @@ from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow
-from web.backend import subtitles
+from web.backend import activity_review, subtitles
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
@@ -823,7 +823,8 @@ def activity_read():
         valid = _activity_number(revision) and (op == "all" or (op in ("read", "unread") and _activity_number(rid)))
     if not valid:
         return {"msg": "无效的已读操作"}, 400
-    saved = ActivityLog().mark(account_key(), is_admin(), op, revision, rid, batch)
+    saved = ActivityLog().mark(account_key(), is_admin(), op, revision, rid, batch,
+                               directory=ORGANIZE in permissions(request_user()))
     return saved if saved else ({"msg": "动态已更新，请重新查看"}, 409)
 
 
@@ -877,7 +878,8 @@ def activity_action():
         return {"msg": "没有操作权限"}, 403
     store = ActivityLog()
     with Session(store.engine) as db:
-        task = store.scope(db, account_key(), is_admin()).filter(Task.id == rid, Task.latest == revision).first()
+        task = store.scope(db, account_key(), is_admin(), directory=ORGANIZE in permissions(request_user())).filter(
+            Task.id == rid, Task.latest == revision).first()
     if task is None:
         return {"msg": "任务已变更，请刷新动态"}, 409
     try:
@@ -897,6 +899,29 @@ def activity_action():
         log.warn(f"【动态】操作失败：{type(exc).__name__}")
         return {"msg": "暂时无法执行，请检查服务或文件状态"}, 503
     return {"msg": "任务或文件已变化，请刷新动态"}, 409
+
+
+@ui.post("/api/web/activity/review/<operation>")
+@access(ORGANIZE)
+def review_activity(operation):
+    owner = account_key()
+    if not owner:
+        return {"msg": "请使用个人账号登录"}, 401
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt=f"activity-review:{owner}:{session['_ui_csrf']}")
+    try:
+        return activity_review.handle(ActivityLog(), owner, is_admin(), signer, operation, request.json,
+                                      SEARCH in permissions(current_user))
+    except ReviewError as exc:
+        return {"msg": str(exc)}, exc.status
+    except MoviePreviewError as exc:
+        return {"msg": str(exc)}, 422
+    except PermissionError:
+        return {"msg": "无法访问文件，请核对目录权限"}, 403
+    except (OSError, ValueError):
+        return {"msg": "文件或目录已变化，请重新核对"}, 409
+    except Exception as exc:
+        log.warn(f"【动态】核对文件失败 {type(exc).__name__}")
+        return {"msg": "暂时无法核对文件，请稍后重试"}, 503
 
 
 @ui.get("/api/web/unknown")

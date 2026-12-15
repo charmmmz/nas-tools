@@ -15,14 +15,15 @@ from sqlalchemy.orm import Session
 
 import log
 from app.db.main_db import _Engine
-from app.db.models import ActivityEvent as Event, ActivityTask as Task
+from app.db.models import ActivityEvent as Event, ActivityTask as Task, TRANSFERUNKNOWN
 from app.utils.types import DownloaderType, MediaType
 
 
 SHARED = "shared-subscription"
+DIRECTORY = "directory-review"
 ACTIVE = ("submitted", "running", "queued", "paused", "awaiting")
-WORKING = ACTIVE + ("complete", "sorted")
-ISSUES = ("awaiting", "download_error", "missing", "unlinked", "transfer_error", "conflict")
+WORKING = ACTIVE + ("complete", "sorted", "copying")
+ISSUES = ("awaiting", "download_error", "missing", "unlinked", "transfer_error", "conflict", "identify")
 ALERTS = ("match", "complete", "ready") + ISSUES
 
 
@@ -147,7 +148,7 @@ class ActivityLog:
             # not transfer ownership or allow another account to control that job.
             if digest and db.query(Task.id).filter(
                 Task.client == client, Task.digest == digest,
-                Task.state.in_(ACTIVE + ("manual", "match", "complete", "conflict", "transfer_error")),
+                Task.state.in_(ACTIVE + ("manual", "match", "complete", "conflict", "transfer_error", "identify", "copying")),
             ).first():
                 digest = None
             task.client, task.digest = client, digest
@@ -183,7 +184,13 @@ class ActivityLog:
     def transfer(self, task_id, files=None, failure=None, conflict=None):
         with self.writer() as db:
             task = db.get(Task, task_id)
-            if not task or task.state not in ("complete", "conflict", "transfer_error"):
+            if not task or task.state not in ("complete", "conflict", "transfer_error", "identify"):
+                return
+            # A watcher retry must not replace an actionable issue with a generic
+            # error and turn the same read item back into an unread alert.
+            if task.state in ("identify", "conflict") and failure and not conflict:
+                return
+            if task.state == "identify" and conflict and not json.loads(task.media).get("tmdbid"):
                 return
             if files:
                 task.files = json.dumps(files, ensure_ascii=False)
@@ -193,6 +200,10 @@ class ActivityLog:
             elif failure:
                 self.append(db, task, "transfer_error", failure)
             elif files:
+                unknown = json.loads(task.media).get("_unknown")
+                if unknown:
+                    db.query(TRANSFERUNKNOWN).filter_by(
+                        ID=unknown, PATH=task.source, STATE="N").update({"STATE": "Y"})
                 task.conflict = None
                 self.append(db, task, "sorted", f"{len(files)} 个文件")
 
@@ -203,10 +214,12 @@ class ActivityLog:
                 self.append(db, task, "ready", server)
 
     @staticmethod
-    def scope(db, owner, admin):
-        owners = [owner] if owner and owner != SHARED else []
+    def scope(db, owner, admin, directory=False):
+        owners = [owner] if owner and owner not in (SHARED, DIRECTORY) else []
         if admin and owner:
             owners.append(SHARED)
+            if directory:
+                owners.append(DIRECTORY)
         return db.query(Task).filter(Task.owner.in_(owners))
 
     def inbox(self, owner, admin, *, count_only=False, tab="all", query="", limit=50, before=None,
@@ -214,7 +227,7 @@ class ActivityLog:
         with Session(self.engine) as db:
             # SQLite otherwise starts the read transaction only after the first write.
             db.execute(text("BEGIN"))
-            tasks = self.scope(db, owner, admin)
+            tasks = self.scope(db, owner, admin, directory=files)
             result = {"unread": tasks.filter(Task.unread == 1).count()}
             if count_only:
                 return result
@@ -246,22 +259,31 @@ class ActivityLog:
                 timelines[event.task].append({"kind": event.kind, "time": event.time, "detail": event.detail})
             items = []
             for r in rows:
-                item = {**json.loads(r.media), "id": r.id, "revision": r.latest,
+                media = json.loads(r.media)
+                unknown_id = media.pop("_unknown", None)
+                media.pop("_copy", None)
+                item = {**media, "id": r.id, "revision": r.latest,
                         "unread": bool(r.unread), "shared": r.owner == SHARED,
                         "state": r.state, "events": timelines[r.id], "client": r.client,
                         "live": json.loads(r.live) if r.live and r.state in ACTIVE else None}
                 if files:
+                    if r.state == "identify" and unknown_id:
+                        item["review"] = "identify"
+                    if r.owner == DIRECTORY:
+                        item["directory"] = True
                     item["files"] = [os.path.basename(p) for p in json.loads(r.files or "[]")]
                     if r.state == "conflict" and r.conflict:
+                        if media["type"] == "MOV":
+                            item["review"] = "conflict"
                         info = json.loads(r.conflict)
                         item["conflict"] = {key: os.path.basename(info[key]) for key in ("old", "new")}
                         item["conflict"].update(oldSize=info["oldSize"], newSize=info["newSize"])
                 items.append(item)
             return {**result, "items": items}
 
-    def mark(self, owner, admin, operation, revision=None, task_id=None, batch=None):
+    def mark(self, owner, admin, operation, revision=None, task_id=None, batch=None, *, directory=False):
         with self.writer() as db:
-            tasks = self.scope(db, owner, admin)
+            tasks = self.scope(db, owner, admin, directory=directory)
             if operation == "all":
                 token = uuid4().hex
                 tasks.filter(Task.unread == 1, Task.latest <= revision).update(

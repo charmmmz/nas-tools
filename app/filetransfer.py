@@ -480,6 +480,11 @@ class FileTransfer:
         return {
             "title": media.title,
             "year": media.year,
+            "original_title": info.get("original_title") or "",
+            "image": info.get("poster_path") or "",
+            "backdrop": info.get("backdrop_path") or "",
+            "category": media.category or "",
+            "root": root,
             "destination": destination,
             "conflict": conflict,
             "size": source.st_size,
@@ -524,11 +529,13 @@ class FileTransfer:
             if managed_path(in_path):
                 return True, "由下载任务单独处理"
         outputs, duplicates = [], []
+        duplicate_movie = None
 
         def __finish_transfer(status, message):
             from app.activity_monitor import transferred
             if in_path:
-                transferred(in_path, outputs, duplicates, not status or failed_count > len(duplicates))
+                transferred(in_path, outputs, duplicates, not status or failed_count > len(duplicates),
+                            directory_movie=duplicate_movie)
             if status:
                 self.progress.update(ptype="filetransfer",
                                      value=100,
@@ -760,6 +767,9 @@ class FileTransfer:
                                 handler_flag = True
                             else:
                                 log.warn("【Rmt】文件 %s 已存在" % ret_file_path)
+                                if (in_from == SyncType.MON and media.type == MediaType.MOVIE
+                                        and rmt_mode in (RmtMode.LINK, RmtMode.COPY)):
+                                    duplicate_movie = media
                                 duplicates.append((file_item, ret_file_path))
                                 failed_count += 1
                                 continue
