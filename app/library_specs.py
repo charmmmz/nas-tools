@@ -4,31 +4,89 @@ import json
 import re
 from collections import defaultdict
 
+from app.stream_audio import audio_specs, bitrate_text, display_label, number
+from app.version_specs import depth_hint, dynamic_range, medium, pixels, resolution_hint, video_codec
+
 
 def resolution(value):
-    match = re.search(r"(?i)(?<![a-z0-9])(8k|4320p|4k|2160p|1080[pi]|720p|576p|480p)(?!\d)", value or "")
-    if not match:
-        return ""
-    size = match[1].lower()
+    return _normalize_resolution(resolution_hint(value or ""))
+
+
+def _normalize_resolution(size):
+    size = size.lower()
     return {"2160p": "4K", "4k": "4K", "4320p": "8K", "8k": "8K"}.get(size, size)
+
+
+def _video_resolution(video):
+    labels = re.findall(r"(?i)(?<![a-z0-9])(8k|4k|[1-9]\d{2,3}[pi])(?![a-z0-9])", display_label(video))
+    if labels:
+        return _normalize_resolution(labels[-1]), "server"
+    # Without a server label, tolerate a small crop on either axis of a standard frame.
+    width, height = (number(video.get(k)) or 0 for k in ("Width", "Height"))
+    for w, h, label in ((7680, 4320, "8K"), (3840, 2160, "4K"), (1920, 1080, "1080p"), (1280, 720, "720p")):
+        if width >= w - 16 or height >= h - 16:
+            return ("1080i" if label == "1080p" and video.get("IsInterlaced") is True else label), "dimensions"
+    return "", ""
+
+
+def synced_movie_spec(row):
+    """Use the first version on the shelf, falling back to the filename before the first scan."""
+    specs = json.loads(getattr(row, "SHELF_SPECS", None) or "[]")
+    return specs[0] if specs else source_specs({}, None, row.PATH)
 
 
 def video_specs(info):
     """Keep only the primary video's display values, never UserData or stream URLs."""
     from app.activity import display_media_size
     source = next(iter(info.get("MediaSources") or []), {})
-    streams = source.get("MediaStreams") or info.get("MediaStreams") or []
-    video = next((s for s in streams if s.get("Type") == "Video" and not s.get("IsExternal")), {})
-    width, height = video.get("Width") or 0, video.get("Height") or 0
-    size = source.get("Size") or info.get("Size")
+    streams = source.get("MediaStreams")
+    if streams is None and len(info.get("MediaSources") or []) <= 1:
+        streams = info.get("MediaStreams")
+    path = source.get("Path") or (info.get("Path") if len(info.get("MediaSources") or []) <= 1 else "")
+    fields = _video(_primary(streams), _filename(path))
+    return {"resolution": fields["resolution"], "codec": fields["codec"],
+            "size": display_media_size(source.get("Size") or info.get("Size"))}
+
+
+def _filename(path):
+    return re.split(r"[/\\]", path or "")[-1] if not re.search(r"://|[?#]", path or "") else ""
+
+
+def _primary(streams):
+    return next((s for s in streams or [] if s.get("Type") == "Video" and not s.get("IsExternal")
+                 and not s.get("IsAttachedPic")), {})
+
+
+def _video(video, name):
+    resolution_value, origin = _video_resolution(video)
+    label = display_label(video)
     codec = str(video.get("Codec") or "").upper()
-    return {
-        "resolution": next((label for w, h, label in (
-            (7680, 4320, "8K"), (3840, 2160, "4K"), (1920, 1080, "1080p"), (1280, 720, "720p")
-        ) if width >= w or height >= h), ""),
-        "codec": codec if re.fullmatch(r"[A-Z0-9._-]{1,24}", codec) else "",
-        "size": display_media_size(size),
-    }
+    if not re.fullmatch(r"[A-Z0-9._-]{1,24}", codec) or codec in ("UNKNOWN", "NONE", "UND"):
+        codec = video_codec(label)
+    depth = number(video.get("BitDepth")) or depth_hint(label)
+    hdr = dynamic_range(video_range(video)) or dynamic_range(label)
+    inferred = []
+    if origin == "dimensions":
+        inferred.append("resolution")
+
+    def fallback(key, value, guess):
+        if not value and guess:
+            inferred.append(key)
+            return guess
+        return value
+
+    res = fallback("resolution", resolution_value, resolution(name))
+    hdr = fallback("range", hdr, dynamic_range(name))
+    codec = fallback("codec", codec, video_codec(name))
+    depth = fallback("bit_depth", depth, depth_hint(name))
+    width, height = number(video.get("Width")), number(video.get("Height"))
+    rate = number(video.get("BitRate"))
+    fps = number(video.get("RealFrameRate"), integer=False) or number(video.get("AverageFrameRate"), integer=False)
+    details = [f"{width} × {height}" if width and height else "", f"{depth} bit" if depth else "",
+               f"{fps:g} fps" if fps else "", bitrate_text(rate)]
+    return {"resolution": res, "codec": codec, "range": hdr, "bit_depth": depth, "width": width,
+            "height": height, "video_bitrate": rate, "frame_rate": fps, "inferred": inferred,
+            "video_detail": " · ".join(filter(None, details))}
 
 
 def _words(stream):
@@ -38,69 +96,60 @@ def _words(stream):
 def _chinese(subtitles):
     unknown = False
     for track in subtitles:
+        lang = str(track.get("Language") or "").lower()
+        if lang.split("-")[0] in ("zh", "zho", "chi", "chs", "cht", "cmn", "yue"):
+            return True
+        if re.fullmatch(r"[a-z]{2,3}([-_][a-z0-9]+)*", lang) and lang not in ("und", "mul", "mis"):
+            continue
         if re.search(r"(?i)中文|中字|简中|繁中|簡中|简体|繁体|簡體|繁體|汉语|漢語|"
                      r"(?<![a-z])(zh|zho|chi|chs|cht|hans|hant|chinese|cmn|yue)(?![a-z])", _words(track)):
             return True
-        lang = str(track.get("Language") or "").lower()
-        if not re.fullmatch(r"[a-z]{2,3}([-_][a-z0-9]+)*", lang) or lang in ("und", "mul", "mis"):
-            unknown = True
+        unknown = True
     return None if unknown else False
 
 
-def _audio(label):
-    label = label.replace("_", " ")
-    if re.search(r"dts[ ._-]*:?[ ._-]*x\b", label, re.I):
-        return "dtsx"
-    if re.search(r"\batmos\b", label, re.I):
-        return "atmos"
-    if re.search(r"true[ ._-]*hd", label, re.I):
-        return "thd"
-    if re.search(r"dts[ ._-]*hd[ ._-]*(ma\b|master)|dtsma\b", label, re.I):
-        return "ma"
-    if re.search(r"e-?ac-?3|ddp|dd\+|digital[ ._-]*(plus|\+)", label, re.I):
-        return "ddp"
-    return ""
-
-
-def _range(label):
-    if re.search(r"dolby[ ._-]*vision|dovi|(?<![a-z])dv(?![a-z])", label, re.I):
-        return "vision"
-    if re.search(r"hdr[ ._-]*10[ ._-]*(plus|\+)", label, re.I):
-        return "plus"
-    if re.search(r"hdr[ ._-]*10", label, re.I):
-        return "hdr"
-    if re.search(r"(?<![a-z])sdr(?![a-z])", label, re.I):
-        return "sdr"
+def video_range(video):
+    for key in ("VideoRangeType", "VideoRange"):
+        value = str(video.get(key) or "")
+        if dynamic_range(value):
+            return value
     return ""
 
 
 def source_specs(source, streams, path):
-    """One file at a time. Unknown subtitle languages never establish a negative."""
-    name = re.split(r"[/\\]", path or "")[-1] if not re.search(r"://|[?#]", path or "") else ""
-    video = next((s for s in streams or [] if s.get("Type") == "Video" and not s.get("IsExternal")), {})
+    """Whitelisted version data. Keep the source's own streams together."""
+    from app.activity import display_media_size
+    if streams is None:
+        streams = source.get("MediaStreams")
+    name = _filename(path or source.get("Path"))
+    video = _video(_primary(streams), name)
     audios = [s for s in streams or [] if s.get("Type") == "Audio"]
     subtitles = [s for s in streams or [] if s.get("Type") == "Subtitle"]
-    spec = video_specs({"MediaSources": [source], "MediaStreams": streams})
-    effect = str(video.get("VideoRangeType") or video.get("VideoRange") or "")
-    audio = [_audio(_words(s)) for s in audios] if audios else [_audio(name)]
-    tags = [tag for tag in ("atmos", "dtsx", "thd", "ma", "ddp") if tag in audio]
-    # Atmos may be carried by TrueHD or DD+. Keep the transport of the same track.
-    primary = audios[audio.index(tags[0])] if audios and tags else {}
-    chosen = _words(primary) if audios else name
-    carrier = _audio(re.sub("atmos", "", chosen, flags=re.I))
+    audio = audio_specs(source, audios, name)
+    effect = video["range"]
+    source_type = medium(name, pixels(video["resolution"]))
+    enhanced = bool(re.search(r"(?i)imax[ ._-]*enhanced", name))
+    for field, guessed in (("source", source_type), ("enhanced", enhanced), ("audio", not audios and audio["sound"])):
+        if guessed:
+            video["inferred"].append(field)
+    labels = {"resolution": "分辨率", "codec": "视频编码", "range": "动态范围", "bit_depth": "位深",
+              "source": "片源", "enhanced": "IMAX Enhanced", "audio": "音频格式"}
     return {
-        **spec,
-        "resolution": spec["resolution"] or resolution(name),
-        "effect": _range(effect) or _range(_words(video)) or ("" if effect else _range(name)),
-        "sound": tags[0] if tags else "",
-        "carrier": carrier or (tags[0] if tags else ""),
-        "chinese": _chinese(subtitles) if streams else None,
-        "enhanced": bool(re.search(r"(?i)imax[ ._-]*enhanced", name)),
-        "source": next((text for expr, text in (
-            (r"remux", "原盘封装"), (r"blu[ ._-]*ray|bdrip", "蓝光"), (r"web[ ._-]*dl", "WEB-DL"),
-            (r"web[ ._-]*rip", "WEBRip")
-        ) if re.search(expr, name, re.I)), ""),
+        "inference_note": "、".join(labels[key] for key in video["inferred"]),
+        **video, **audio, "size": display_media_size(source.get("Size")),
+        "basis": "server" if streams else "filename" if video["inferred"] else "unknown",
+        "effect": "vision" if effect.startswith("DV") else
+                  {"HDR10+": "plus", "HDR10": "hdr", "SDR": "sdr"}.get(effect, ""),
+        "chinese": _chinese(subtitles) if streams else None, "enhanced": enhanced,
+        "medium": source_type,
+        "source": {"UHD Remux": "原盘封装", "Remux": "原盘封装", "UHD Blu-ray": "蓝光",
+                   "Blu-ray": "蓝光", "BDRip": "蓝光"}.get(source_type, source_type),
     }
+
+
+# Do not persist track descriptions, raw stream data, filenames or paths.
+_SHELF_FIELDS = ("resolution", "codec", "size", "effect", "sound", "carrier", "chinese", "enhanced",
+                 "source", "lossless_surround", "default_audio", "best_audio", "basis", "inferred")
 
 
 def index_tracks(snapshot, fetch, progress):
@@ -143,7 +192,8 @@ def index_tracks(snapshot, fetch, progress):
                 if streams is None and len(sources) == 1:
                     streams = item.get("MediaStreams")
                 path = source.get("Path") or (item.get("Path") if len(sources) == 1 else "")
-                spec = source_specs(source, streams, path)
+                details = source_specs(source, streams, path)
+                spec = {k: details[k] for k in _SHELF_FIELDS}
                 for number in range(episode, end + 1):
                     versions[key].append({**spec, "season": season, "episode": number})
         offset += len(items)

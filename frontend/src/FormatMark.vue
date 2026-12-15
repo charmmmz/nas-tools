@@ -44,10 +44,19 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
   --format-width: 7.08em;
 }
 .fmt-thd {
-  --format-width: 4.95em;
+  --format-width: 7.53em;
+}
+.fmt-dd {
+  --format-width: 6.9em;
 }
 .fmt-ddp {
-  --format-width: 5.12em;
+  --format-width: 8.94em;
+}
+.fmt-thdatmos {
+  --format-width: 11.54em;
+}
+.fmt-ddpatmos {
+  --format-width: 12.93em;
 }
 .fmt-dtsx {
   --format-width: 4.15em;
@@ -59,7 +68,7 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
   flex: none;
 }
 .fmt-plus {
-  --format-width: 3.38em;
+  --format-width: 3.8em;
 }
 .fmt-ma {
   --format-width: 5.06em;
@@ -68,9 +77,9 @@ const icons = import.meta.glob<string>('./assets/formats/*.svg', {
   --format-width: 4.4em;
 }
 .fmt-hdr {
-  --format-width: 4.46em;
+  --format-width: 3.2em;
 }
 .fmt-uhd {
-  --format-width: 2.38em;
+  --format-width: 3.69em;
 }
 </style>

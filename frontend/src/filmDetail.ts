@@ -39,7 +39,42 @@ export type Catalog = Film & {
   related?: Film[]
   vote?: number
 }
+export type VersionSpecs = {
+  basis: 'release' | 'server' | 'filename' | 'unknown'
+  res: string
+  hdr: string
+  codec: string
+  source: string
+  audio: string
+  subs: string
+}
+export type AudioTrack = {
+  id: number
+  label: string
+  title?: string
+  commentary?: boolean
+  codec: string
+  spatial: string
+  layout: string
+  channel_label?: string
+  language: string
+  channels: number | null
+  bitrate: number | null
+  lossless: boolean | null
+  is_default: boolean
+  is_best: boolean
+}
 export type Version = Specs & {
+  specs?: VersionSpecs
+  video_detail?: string
+  audio_tracks?: AudioTrack[]
+  default_audio?: string | null
+  best_audio?: string | null
+  inferred?: string[]
+  inference_note?: string
+  lossless_surround?: boolean
+  source?: string
+  file_key?: string
   file: string
   folder: string
   range: string

@@ -5,10 +5,45 @@ from unittest.mock import Mock, patch
 
 from app.library_specs import index_tracks, source_specs
 from app.mediaserver.media_server import MediaServer
+from web.backend.film_detail import _versions
 from web.backend.library import shelf
 
 
 class SpecTest(TestCase):
+    def test_version_exposes_track_names_and_caption_metadata_without_paths(self):
+        streams = [
+            {"Type": "Audio", "Title": "Director’s commentary", "IsCommentary": True},
+            {"Type": "Audio", "Title": "/private/example.mkv", "IsDefault": True, "Codec": "ac3"},
+            {"Type": "Subtitle", "DisplayTitle": "English", "Language": "eng", "Codec": "subrip",
+             "IsHearingImpaired": True, "Path": "/private/text.srt"},
+            {"Type": "Subtitle", "DisplayTitle": "English", "Codec": "hdmv_pgs_subtitle",
+             "IsCommentary": True},
+            {"Type": "Subtitle", "Language": "chi", "IsExternal": True,
+             "Path": "/private/Film.zh-CN.assrt.srt", "Codec": "SRT"},
+        ]
+        version = next(_versions({"MediaStreams": streams}, "", "", False))
+        first, second = version["audio_tracks"]
+        self.assertEqual(first["title"], "Director’s commentary")
+        self.assertTrue(first["commentary"])
+        self.assertTrue(second["is_default"])
+        self.assertNotIn("private", json.dumps(version))
+        english, commentary, chinese = version["subtitles"]
+        self.assertEqual((english["language"], english["format"], english["sdh"]), ("eng", "SRT", True))
+        self.assertTrue(commentary["commentary"])
+        self.assertEqual(commentary["format"], "PGS")
+        self.assertEqual(chinese["language"], "zh-CN")
+
+    def test_unprobed_files_are_not_reported_as_having_no_subtitles(self):
+        info = {"MediaSources": [
+            {"MediaStreams": []},
+            {"MediaStreams": [{"Type": "Video", "Codec": "hevc"}]},
+        ]}
+        pending, scanned = _versions(info, "", "", False)
+        self.assertIsNone(pending["subtitles"])
+        self.assertIsNone(pending["chinese"])
+        self.assertEqual(scanned["subtitles"], [])
+        self.assertFalse(scanned["chinese"])
+
     def test_marks_use_the_actual_stream_and_keep_atmos_carrier(self):
         audio = {"Type": "Audio", "Codec": "truehd", "DisplayTitle": "English Dolby Atmos"}
         streams = [{"Type": "Video", "Width": 3840, "VideoRangeType": "DOVIWithHDR10"}, audio,

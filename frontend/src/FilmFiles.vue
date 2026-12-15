@@ -5,6 +5,7 @@ import { allowed, playLink, serverName, type Film } from './api'
 import type { Holdings } from './filmDetail'
 import { taskLabel } from './filmStatus'
 import type { Download } from './api'
+import AudioTracks from './AudioTracks.vue'
 import DownloadRing from './DownloadRing.vue'
 
 const props = defineProps<{
@@ -77,8 +78,16 @@ watch(
         <small v-if="versions.length > 1">版本 {{ index + 1 }}</small>
       </button>
       <dl class="fd-data">
+        <template v-if="current.video_detail">
+          <dt>视频</dt>
+          <dd>{{ current.video_detail }}</dd>
+        </template>
         <dt>音轨</dt>
-        <dd>{{ current.audio.join(' · ') || '暂无信息' }}</dd>
+        <dd><AudioTracks :version="current" /></dd>
+        <template v-if="current.inferred?.length">
+          <dt>推断</dt>
+          <dd>{{ current.inference_note }}</dd>
+        </template>
         <dt>字幕</dt>
         <dd>
           <button

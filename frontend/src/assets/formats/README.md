@@ -4,13 +4,11 @@
 
 | 标识 | 矢量素材来源 |
 | --- | --- |
-| 4K UHD | [CrossWatch](https://github.com/cenodude/CrossWatch/blob/main/assets/img/quality/4k-uhd.svg) |
-| HDR10 | [video-server](https://github.com/kshetline/video-server/blob/main/src/assets/HDR10.svg) |
-| HDR10+ | [Nuvio Minimalist Badges](https://github.com/sweatycab/nuvio-minimalist-badges/blob/main/badges/white-HDR10Plus.svg) |
+| 4K UHD、HDR10、HDR10+ | Row 9 片库详情原型的单行字标 |
 | IMAX Enhanced | [Nuvio Minimalist Badges](https://github.com/sweatycab/nuvio-minimalist-badges/blob/main/badges/white-IMAX-enhanced.svg) |
 | Dolby Vision | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dolby_Vision_(logo).svg) |
 | Dolby Atmos | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dolby_Atmos_(logo).svg) |
-| Dolby Digital Plus | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dolby-Digital-Plus.svg) |
-| Dolby TrueHD | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dolby_TrueHD.svg) |
+| Dolby Digital、Dolby Digital Plus、Dolby TrueHD | Row 9 原型沿用 Dolby Vision、Atmos 的 Dolby 字标，配单行格式名 |
+| Dolby TrueHD + Atmos、Dolby Digital Plus + Atmos | Row 9 原型的组合标识，仅用于同一条音轨同时具备两项信息的情况 |
 | DTS:X | [Custom Brand Icons](https://superdevpro.com/brands/dts-x) |
 | DTS-HD MA | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:DTS-HD-MA.svg) |

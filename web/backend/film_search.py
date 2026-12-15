@@ -3,7 +3,7 @@
 import re
 from collections import defaultdict
 
-from app.library_specs import resolution
+from app.library_specs import resolution, synced_movie_spec
 from app.conf import ModuleConf
 from app.db.media_db import MediaDb
 from app.download_media_identity import build_download_identity_index, find_download_identity_for_torrent
@@ -72,8 +72,7 @@ def add_library(items):
             item.update(media_server=server.lower(), item_id=row.ITEM_ID,
                         media_server_url=media.get_web_item_url(row.ITEM_ID) if row.ITEM_ID else "")
             if movie:
-                # Only inspect the filename, never a parent such as a "4K" library directory.
-                item["resolution"] = resolution(re.split(r"[/\\]", row.PATH or "")[-1])
+                item["resolution"] = synced_movie_spec(row).get("resolution", "")
                 if server in ("Jellyfin", "Emby"):
                     item["library_id"] = row.ID
 

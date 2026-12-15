@@ -1,5 +1,6 @@
 """Read-only film detail projections for the Vue interface."""
 
+import hashlib
 import re
 from pathlib import PurePosixPath
 
@@ -9,6 +10,7 @@ from app.media import DouBan, Media
 from app.mediaserver import MediaServer
 from app.utils.types import MediaType
 from app.library_specs import source_specs
+from app.version_specs import library_comparison
 
 
 def _names(values, limit):
@@ -91,29 +93,68 @@ def _track(stream):
     return name[:100]
 
 
-def _versions(info, path, url, expose_paths):
+def subtitle_track(stream):
+    """Return display metadata only, without paths or server-specific identifiers."""
+    codec = str(stream.get("Codec") or "").upper()
+    if not re.fullmatch(r"[A-Z0-9_+-]{1,24}", codec):
+        codec = ""
+    lang = str(stream.get("Language") or "")
+    if stream.get("IsExternal") and lang.lower() in ("", "und", "zho", "chi", "zh"):
+        name = PurePosixPath(_local_path(stream.get("Path"))).name
+        script = re.search(r"(?i)\.(zh[-_](?:cn|tw|hk|hans|hant)|chs|cht)(?=\.)", name)
+        if script:
+            lang = script[1]
+    fields = {
+        "format": {"SUBRIP": "SRT", "HDMV_PGS_SUBTITLE": "PGS"}.get(codec, codec),
+        "language": lang if re.fullmatch(r"[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})?", lang) else "",
+        "commentary": stream.get("IsCommentary") is True,
+        "sdh": stream.get("IsHearingImpaired") is True,
+        "forced": stream.get("IsForced") is True,
+    }
+    label = _track(stream)
+    title = str(stream.get("Title") or "").strip()
+    if title and not stream.get("DisplayTitle") and not re.search(r"[/\\?#]", title):
+        label = title[:100]
+    return {"label": label, "external": bool(stream.get("IsExternal")),
+            **{key: value for key, value in fields.items() if value}}
+
+
+def version_sources(info, path):
+    """Share the same identity across display, subtitle review and commit, even after reordering."""
     sources = info.get("MediaSources") or [info]
     for source in sources:
         streams = source.get("MediaStreams")
         if streams is None and len(sources) == 1:
             streams = info.get("MediaStreams")
         file = _local_path(source.get("Path") or ((info.get("Path") or path) if len(sources) == 1 else ""))
-        video = next((s for s in streams or [] if s.get("Type") == "Video" and not s.get("IsExternal")), {})
-        dynamic_range = str(video.get("VideoRangeType") or video.get("VideoRange") or "")
+        identity = (file, source.get("Id"), source.get("Size"), info.get("Id"))
+        yield hashlib.sha256(repr(identity).encode()).hexdigest(), source, streams, file
+
+
+def _versions(info, path, url, expose_paths):
+    for key, source, streams, file in version_sources(info, path):
         spec = source_specs(source, streams, file)
-        yield {
+        audio = [s for s in streams or [] if s.get("Type") == "Audio"]
+        # Only the live inspector needs the original names. Keep them out of the shelf index.
+        for track, stream in zip(spec["audio_tracks"], audio):
+            title = str(stream.get("Title") or "")
+            track["title"] = title[:220] if not re.search(r"[/\\?#]", title) else ""
+        version = {
             **spec,
+            "file_key": key,
             "file": PurePosixPath(file).name if file else "",
             "folder": str(PurePosixPath(file).parent) if file and expose_paths else "",
-            "url": url, "range": dynamic_range if re.fullmatch(r"[\w .+-]{1,45}", dynamic_range) else "",
+            "url": url,
             "languages": list(dict.fromkeys(
                 s.get("Language", "").lower() for s in streams or [] if s.get("Type") == "Audio"
                 and re.fullmatch(r"[a-zA-Z]{2,3}", s.get("Language") or "")
             )),
-            "audio": [_track(s) for s in streams or [] if s.get("Type") == "Audio"],
-            "subtitles": [{"label": _track(s), "external": bool(s.get("IsExternal"))}
-                          for s in streams or [] if s.get("Type") == "Subtitle"] if streams is not None else None,
+            "audio": [_track(s) for s in audio],
+            # Jellyfin also returns an empty stream list before probing a file.
+            "subtitles": [subtitle_track(s) for s in streams if s.get("Type") == "Subtitle"] if streams else None,
         }
+        version["specs"] = library_comparison(version)
+        yield version
 
 
 def _episode_items(media, row, season):

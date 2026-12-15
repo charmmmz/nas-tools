@@ -31,7 +31,8 @@ def shelf(rows, server, movie_types):
         specs = json.loads(row.SHELF_SPECS or "[]")
         if not specs and kind == "MOV":
             specs = [source_specs({}, None, row.PATH)]
-        if not row.SHELF_SPECS and server in ("Jellyfin", "Emby"):
+        if server in ("Jellyfin", "Emby") and (
+                not row.SHELF_SPECS or any("lossless_surround" not in s for s in specs)):
             missing = True
         for spec in specs:
             files[key][(spec.get("season", 0), spec.get("episode", 0))].append(spec)
@@ -45,9 +46,13 @@ def shelf(rows, server, movie_types):
             if season:
                 seasons[season] += 1
             for spec in versions:
-                entry = {k: spec.get(k) for k in ("resolution", "sound", "carrier", "effect", "chinese", "enhanced")}
+                entry = {k: spec.get(k) for k in (
+                    "resolution", "sound", "carrier", "effect", "chinese", "enhanced",
+                    "lossless_surround", "default_audio", "best_audio",
+                )}
                 entry.update(count=len(versions), season=season, episode=episode)
-                group = (season, spec.get("resolution"), spec.get("effect"), spec.get("chinese"), len(versions))
+                group = (season, spec.get("resolution"), spec.get("effect"), spec.get("chinese"), len(versions),
+                         spec.get("lossless_surround"), spec.get("sound"), spec.get("carrier"))
                 if not season:
                     entry["size"] = spec.get("size")
                     group = len(choices)

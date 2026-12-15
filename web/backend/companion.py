@@ -1,14 +1,13 @@
 """Small, account-scoped projections for native film rows."""
 import json
 import os
-import re
 from shutil import disk_usage
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.activity import ActivityLog, ISSUES, Task, WORKING
-from web.backend.film_search import resolution
+from app.library_specs import synced_movie_spec
 
 
 def download_locations(downloader):
@@ -29,9 +28,9 @@ def download_locations(downloader):
 def shelf_spec(row):
     if row.ITEM_TYPE.lower() != "movie":
         return {}
-    name = re.split(r"[/\\]", row.PATH or "")[-1]
-    effect = re.search(r"(?i)(?<!\w)(dolby[ ._-]?vision|dv|hdr10\+?|hdr|sdr)(?!\w)", name)
-    return {"resolution": resolution(name), "effect": effect[1].upper() if effect else ""}
+    spec = synced_movie_spec(row)
+    effect = {"vision": "DV", "plus": "HDR10+", "hdr": "HDR10", "sdr": "SDR"}.get(spec.get("effect"), "")
+    return {"resolution": spec.get("resolution", ""), "effect": effect}
 
 
 def enrich_results(items, owner, admin):

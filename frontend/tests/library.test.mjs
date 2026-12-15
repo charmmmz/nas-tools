@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { badges, guideMarks, formats, emptyFilters, pick, subset, order, seasonList } from '../src/library.ts'
+import {
+  badges, guideMarks, formats, formatGroups, groupAudio, audioMark, emptyFilters, pick, subset, order, seasonList,
+} from '../src/library.ts'
 
 const movie = {
   type: 'MOV',
@@ -47,12 +49,57 @@ test('format marks come from one selected source, including separate Atmos carri
   assert.deepEqual(badges(movie.choices[1], true), ['ma'])
   assert.deepEqual(badges(tv.choices[0], true), ['uhd', 'plus', 'dtsx'])
   assert.deepEqual(badges(tv.choices[1]), ['hdr', 'ddp'])
-  assert.deepEqual([...guideMarks(movie.choices[0])], ['uhd', 'vision', 'atmos', 'thd'])
+  assert.deepEqual([...guideMarks(movie.choices[0])], ['uhd', 'vision', 'atmos', 'thd', 'thdatmos'])
   assert.deepEqual(badges(undefined), [])
-  assert.equal(Object.keys(formats).length, 10)
+  assert.equal(Object.keys(formats).length, 13)
+  assert.deepEqual(Object.values(formatGroups).flat().sort(), Object.keys(formats).sort())
   for (const id of Object.keys(formats)) {
     const svg = readFileSync(new URL('../src/assets/formats/' + id + '.svg', import.meta.url), 'utf8')
     assert.match(svg, /<svg[\s>]/)
     assert.doesNotMatch(svg, /<(image|script|foreignObject|animate)\b|\bon(load|error)\s*=|\bhref=["'](?!#)/i)
   }
+})
+
+test('the collapsed track follows the default and never borrows Atmos from another stream', () => {
+  const base = { codec: 'TrueHD', language: 'eng', channels: 8, channel_label: '7.1' }
+  const audio_tracks = [
+    { ...base, id: 0, spatial: 'Dolby Atmos', is_best: true },
+    { ...base, id: 1, is_default: true, language: 'jpn' },
+  ]
+  const result = groupAudio({ audio: ['Original', 'Dub'], audio_tracks })
+  assert.equal(result.primary.name, '日语')
+  assert.equal(result.primary.mark, 'thd')
+  assert.equal(result.primary.channels, '7.1')
+  assert.deepEqual(result.groups.map(([t]) => t.mark), ['thdatmos', 'thd'])
+  assert.equal(audioMark({ sound: 'atmos', carrier: 'ddp' }), 'ddpatmos')
+  assert.equal(audioMark({ sound: 'atmos' }), 'atmos')
+  assert.equal(audioMark({ sound: 'dtsx', carrier: 'ma' }), 'dtsx')
+  assert.equal(groupAudio({ audio: [] }).primary, undefined)
+})
+
+test('tracks with matching specs share a row, but keep their names and separate commentary', () => {
+  const base = { codec: 'Dolby Digital', channels: 2, channel_label: '2.0', language: 'eng' }
+  const audio_tracks = [
+    { ...base, id: 0, title: 'Original' },
+    { ...base, id: 1, title: 'Doublage', language: 'fra' },
+    { ...base, id: 2, title: '导演', commentary: true },
+    { ...base, id: 3, title: 'Remix', is_best: true, codec: 'DTS-HD MA', channel_label: '5.1' },
+  ]
+  const { primary, groups, comments } = groupAudio({ audio: [], audio_tracks })
+  assert.equal(primary.mark, 'ma')
+  assert.ok(!primary.preferred)
+  assert.equal(groups.length, 2)
+  assert.equal(groups[0][0].mark, 'dd')
+  assert.deepEqual(groups[0].map(t => t.title), ['Original', 'Doublage'])
+  assert.deepEqual(comments.map(t => t.id), [2])
+  assert.equal(groupAudio({ audio: ['Legacy track'] }).primary.title, 'Legacy track')
+})
+
+test('lossless surround and 4K must be present on one version', () => {
+  const film = { ...movie, choices: [
+    { resolution: '4K', lossless_surround: false },
+    { resolution: '1080p', lossless_surround: true },
+  ] }
+  assert.equal(pick(film, { ...filters, lossless: true }).resolution, '1080p')
+  assert.equal(pick(film, { ...filters, lossless: true, resolution: '4K' }), undefined)
 })

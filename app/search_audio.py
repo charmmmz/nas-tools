@@ -4,7 +4,8 @@ import re
 _FORMATS = {
     "truehd": (r"TRUE[ ._-]?HD", "TrueHD"),
     "ddplus": (r"DD\+|DDP(?:LUS)?|E[ ._-]?AC[ ._-]?3|EC[ ._-]?3|DOLBY[ ._-]+DIGITAL[ ._-]+PLUS", "DD+"),
-    "dtsx": (r"DTS[ ._:-]*X", "DTS:X"),
+    # The video encoder can follow a plain DTS track, e.g. DTS.x265.
+    "dtsx": (r"DTS[ ._:-]*X(?!\d{3})", "DTS:X"),
     "dtshdma": (r"DTS[ ._-]*HD[ ._-]*MA", "DTS-HD MA"),
     "dtshd": (r"DTS[ ._-]*HD", "DTS-HD"),
     "dts": (r"DTS", "DTS"),

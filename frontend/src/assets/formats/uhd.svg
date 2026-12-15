@@ -1,21 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40" width="60" height="40" fill="none" stroke="#000" stroke-linejoin="miter" stroke-linecap="square">
-  <g stroke-width="5.2">
-    <polyline points="24,26 24,2.8 5,19.5 29.5,19.5"/>
-    <line x1="37.5" y1="2.8" x2="37.5" y2="26"/>
-    <polyline points="56.5,2.8 40,14.2 56.5,26"/>
-  </g>
-  <g stroke-width="1.9">
-    <polyline points="3.4,30.6 3.4,38.1 8.6,38.1 8.6,30.6"/>
-    <polyline points="10.8,30.6 10.8,38.1 15.6,38.1"/>
-    <line x1="17.6" y1="30.6" x2="22.8" y2="30.6"/>
-    <line x1="20.2" y1="30.6" x2="20.2" y2="38.1"/>
-    <polyline points="25,38.1 25,30.6 30.2,30.6 30.2,34.4 25,34.4"/>
-    <line x1="27" y1="34.4" x2="30.2" y2="38.1"/>
-    <polyline points="32.2,38.1 34.8,30.6 37.4,38.1"/>
-    <line x1="33.4" y1="35.6" x2="36.2" y2="35.6"/>
-    <line x1="42.4" y1="30.6" x2="42.4" y2="38.1"/>
-    <line x1="47.6" y1="30.6" x2="47.6" y2="38.1"/>
-    <line x1="42.4" y1="34.4" x2="47.6" y2="34.4"/>
-    <polygon points="49.8,30.6 49.8,38.1 53.4,38.1 55.4,36.2 55.4,32.5 53.4,30.6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 57.8 15.66">
+  <defs>
+    <path id="D" fill-rule="evenodd" d="M0 0H3.92C7.79 0 10.13 2.52 10.13 6.01S7.79 12.02 3.92 12.02H0ZM.96 .89V11.13H3.8C7.19 11.13 9.12 9 9.12 6.01S7.19 .89 3.8 .89Z" />
+    <path id="U" d="M0 0H.98V7.45C.98 9.9 2.27 11.28 4.5 11.28S8.02 9.9 8.02 7.45V0H9V7.52C9 10.44 7.29 12.16 4.5 12.16S0 10.44 0 7.52Z" />
+    <path id="H" d="M0 0H.98V5.36H8.05V0H9.03V12.02H8.05V6.26H.98V12.02H0Z" />
+    <g id="four" fill-rule="evenodd">
+      <path d="M0 7.86L6.11 0H8.2V7.63H9.98V9.24H8.2V12.02H6.41V9.24H0ZM1.99 7.63H6.41V1.91Z" />
+      <path d="M11.46 0H13.25V5.32L18.54 0H20.98L15.31 5.58L21.32 12.02H18.84L14.01 6.8L13.25 7.56V12.02H11.46Z" />
+    </g>
+    <g id="ultra">
+      <use href="#U" />
+      <use href="#H" x="11.5" />
+      <use href="#D" x="23.1" />
+    </g>
+  </defs>
+  <g id="wide">
+    <use href="#four" />
+    <use href="#ultra" x="24.55" />
   </g>
 </svg>
