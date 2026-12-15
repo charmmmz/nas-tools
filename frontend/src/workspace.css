@@ -1,0 +1,194 @@
+.row9-reduce *,
+.row9-reduce *::before,
+.row9-reduce *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+.r9-account {
+  background: var(--warm);
+  color: var(--signal);
+  font-weight: 650;
+  font-size: 14px;
+}
+.r9-state {
+  margin: 7rem auto;
+  display: grid;
+  justify-items: center;
+  color: var(--quiet);
+  text-align: center;
+  gap: 24px;
+  padding: 20px;
+}
+.r9-state h1 {
+  color: var(--ink);
+}
+.r9-expired {
+  align-content: center;
+  min-height: 88dvh;
+  margin: 0;
+  gap: 16px;
+}
+.r9-expired > svg {
+  color: var(--signal);
+  width: 38px;
+  height: 38px;
+}
+.r9-expired p {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+.r9-expired .primary {
+  border-radius: 24px;
+  padding-inline: 24px;
+}
+.r9-state em {
+  color: var(--signal);
+  font-size: 5rem;
+}
+.r9-offline {
+  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--warm);
+  border-radius: 12px;
+  margin-bottom: 20px;
+}
+.r9-main {
+  max-width: 1200px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.r9-main h1 {
+  font-size: clamp(30px, 3vw, 43px);
+}
+.r9-main h2 {
+  font-size: clamp(21px, 2vw, 27px);
+  margin: 28px 0 12px;
+}
+.r9-main p {
+  font-size: 14px;
+  color: var(--quiet);
+  margin: 12px 0;
+  line-height: 1.7;
+}
+.r9-main :is(.primary, .alternate) {
+  border-radius: 30px;
+  min-height: 40px;
+  font-size: 14px;
+  padding-inline: 16px;
+}
+.r9-main button:disabled {
+  cursor: default;
+  opacity: 0.46;
+}
+.r9-main :is([role='alert'], .error) {
+  color: var(--signal);
+}
+.r9-line,
+.r9-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 46px;
+}
+.r9-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-block: 12px;
+}
+.r9-line h2,
+.r9-main .r9-box > h2:first-child {
+  margin: 0;
+}
+.r9-entry {
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  min-height: 58px;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.r9-entry > :last-child {
+  margin-left: auto;
+}
+:is(a, button).r9-entry:hover {
+  color: var(--signal);
+}
+.r9-entry input[type='checkbox'],
+.r9-main input[type='checkbox'] {
+  appearance: auto;
+  accent-color: var(--signal);
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.r9-main :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  background: var(--panel);
+  color: var(--ink);
+  min-height: 43px;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-width: 100%;
+  padding: 8px 12px;
+  min-width: 0;
+}
+.r9-entry select {
+  max-width: 60%;
+}
+.r9-box {
+  background: var(--wash);
+  border-radius: 15px;
+  padding: 20px;
+}
+.r9-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 37fr) minmax(0, 56fr);
+  gap: clamp(28px, 6vw, 110px);
+  margin-block: 32px;
+}
+.r9-pair > section {
+  min-width: 0;
+}
+.r9-main .tabs {
+  flex-wrap: wrap;
+}
+.r9-main .tabs button {
+  white-space: nowrap;
+  min-height: 36px;
+}
+.r9-main .tabs button:focus-visible {
+  outline-offset: 1px;
+}
+@media (max-width: 800px) {
+  .r9-pair {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 18px;
+  }
+  .r9-main .tabs button {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+  .r9-main :is(input:not([type='checkbox']), textarea, select) {
+    font-size: 16px;
+  }
+  .r9-line {
+    gap: 8px;
+  }
+}
+@media (max-width: 390px) {
+  .mast-inner .tools.lib-tools .small {
+    width: 33px;
+  }
+  .mast-inner .tools.lib-tools {
+    gap: 0;
+  }
+  .mast-inner:has(.lib-tools) .brand {
+    width: 81px;
+  }
+}

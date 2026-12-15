@@ -651,12 +651,6 @@ footer :is(button, a) svg.lucide {
   min-width: 84px;
   text-align: right;
 }
-.inbox {
-  display: grid;
-  grid-template-columns: 1fr 1.13fr;
-  gap: var(--space);
-  align-items: start;
-}
 .task-list {
   margin: 22px 0;
   border-top: 1px solid var(--line);
@@ -1131,6 +1125,11 @@ code {
     height: 50px;
     padding: 0;
   }
+  .mast nav a:only-of-type {
+    min-width: max-content;
+    padding-inline: 12px;
+    white-space: nowrap;
+  }
   nav :is(button, a) svg.lucide {
     display: block;
     width: 18px;
@@ -1227,13 +1226,6 @@ code {
   }
   .inner {
     min-height: 62vh;
-  }
-  .inbox {
-    display: flex;
-    flex-direction: column;
-  }
-  .inbox > div {
-    width: 100%;
   }
   .activity {
     padding: 9px 12px;
@@ -1458,15 +1450,6 @@ nav :is(button, a)[aria-current='page'] {
     top: 6px;
     bottom: 6px;
   }
-  .inbox .activity.selected {
-    background: transparent;
-  }
-  .inbox .activity {
-    padding-inline: 5px;
-  }
-  .inbox .activity[aria-pressed='true'] small {
-    color: var(--quiet);
-  }
 }
 @media (max-width: 800px) {
   body:after {
@@ -1515,7 +1498,6 @@ nav:before {
 .edition > div,
 .schedules,
 .schedule > span,
-.inbox > *,
 .activity span,
 .entry-name,
 .tile > span,
@@ -1739,61 +1721,9 @@ nav:before {
 .activity {
   align-items: center;
 }
-.review-list .activity > svg {
-  margin-left: 0;
-  flex: none;
-}
-.check-file {
-  border-radius: 14px;
-  background: var(--panel);
-  padding: 28px;
-  position: sticky;
-  top: 115px;
-}
-.check-file p {
-  font-size: 14px;
-  margin-top: 16px;
-  color: var(--quiet);
-}
-.check-file a {
-  margin-top: 20px;
-}
-.check-file .library-filter {
-  width: 100%;
-  margin: 20px 0 12px;
-}
-.check-file .library-filter button {
-  padding: 6px;
-}
-.check-file .library-filter button:disabled {
-  opacity: 0.45;
-}
-.check-file [role='alert'] {
-  color: var(--signal);
-}
 .candidates {
   max-height: 230px;
   overflow-y: auto;
-}
-.check-file .hint {
-  padding: 9px;
-  gap: 12px;
-}
-.check-file .hint span:not(.placeholder) {
-  flex: 1;
-  min-width: 0;
-}
-.check-file .hint > svg:last-child {
-  opacity: 1;
-  color: var(--quiet);
-}
-.check-file .hint small {
-  display: block;
-  max-width: none;
-  overflow-wrap: anywhere;
-}
-.check-file .hint:is(:hover, :focus-visible, .choice) {
-  background: var(--wash);
 }
 .candidates .hint:focus-visible {
   outline-offset: -2px;
@@ -1890,12 +1820,6 @@ nav:before {
     font-size: 13px;
     gap: 6px;
     min-height: 42px;
-  }
-  .check-file {
-    width: 100%;
-    order: -1;
-    position: static;
-    padding: 19px;
   }
   .meter .progress {
     width: 65px;
