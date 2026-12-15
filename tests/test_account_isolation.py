@@ -11,12 +11,11 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 from werkzeug.security import generate_password_hash
 
 from app.db import ensure_account_schema
-from app.db.models import Base, SEARCHRESULTINFO
+from app.db.models import ApiSession, Base, SEARCHRESULTINFO
 from app.helper import DbHelper
 from app.helper.progress_helper import ProgressHelper, search_progress_for
 from app.media.for_you import ForYouService, ForYouStore
 from app.search_result_scope import ensure_search_result_scope_schema, start_search_task
-from app.utils import TokenCache
 from app.utils.types import MediaServerType
 from app.viewing_profiles import ViewingProfiles
 from config import Config
@@ -94,8 +93,51 @@ class AccountIsolation(TestCase):
         data = response.json["data"]
         if username != "admin":
             self.assertFalse(data["apikey"])
-        self.addCleanup(TokenCache.delete, data["token"])
         return data["token"]
+
+    def capabilities(self, token):
+        return App.test_client().get("/api/v1/mobile/companion/capabilities",
+                                     headers={"Authorization": token})
+
+    def test_personal_session_survives_reopening_database_and_logout_is_per_device(self):
+        first = self.token("viewer")
+        other = self.token("viewer")
+        self.assertNotEqual(first, other)
+        self.assertEqual(self.sessions.query(ApiSession).count(), 2)
+        for row in self.sessions.query(ApiSession):
+            self.assertRegex(row.DIGEST, r"^[0-9a-f]{64}$")
+        self.sessions.remove()
+        self.engine.dispose()
+        self.assertIn("资源搜索", self.capabilities(first).json["permissions"])
+        self.assertEqual(self.mobile("system/logout", first)["code"], 0)
+        self.sessions.remove()
+        self.assertEqual(self.capabilities(first).json["code"], 403)
+        self.assertIn("我的媒体库", self.capabilities(other).json["permissions"])
+
+    def test_personal_session_renewal_and_timeout(self):
+        with patch("web.security.time") as clock:
+            clock.time.return_value = 100
+            token = self.token("viewer")
+            clock.time.return_value += 2 * 3600 + 1
+            self.assertIn("permissions", self.capabilities(token).json)
+            clock.time.return_value += 2 * 3600 + 1
+            self.assertIn("permissions", self.capabilities(token).json)
+            clock.time.return_value += 4 * 3600
+            self.assertEqual(self.capabilities(token).json["code"], 403)
+            self.token("viewer")
+            self.assertEqual(self.sessions.query(ApiSession).count(), 1)
+
+    def test_missing_registration_or_changed_credentials_cannot_restore_session(self):
+        from web.security import generate_access_token
+
+        unregistered = generate_access_token("admin", account=self.a.account_key)
+        self.assertEqual(self.capabilities(unregistered).json["code"], 403)
+        token = self.token("admin")
+        with patch.dict(self.config["security"], api_key="different-key"):
+            self.assertEqual(self.capabilities(token).json["code"], 403)
+        self.config["app"]["login_password"] = "{HASH}" + generate_password_hash("changed")
+        self.assertEqual(self.capabilities(token).json["code"], 403)
+        self.assertEqual(self.capabilities(self.shared).status_code, 401)
 
     def mobile(self, path, token, **data):
         # Even if an admin cookie accompanies the request, only the API credential counts.

@@ -9,12 +9,11 @@ from app.mobile_push import build_device_registration_response, build_live_activ
 from app.mobile_push_store import MobilePushStore
 from app.rsschecker import RssChecker
 from app.sites import Sites
-from app.utils import TokenCache
 from app.viewing_profiles import ViewingProfiles
 from config import Config
 from web.action import WebAction
 from web.backend.user import User
-from web.security import require_auth, login_required, generate_access_token, extract_authorization_value, \
+from web.security import require_auth, login_required, start_session, end_session, extract_authorization_value, \
     account_key, is_admin, request_user
 
 apiv1_bp = Blueprint("apiv1",
@@ -109,9 +108,7 @@ class UserLogin(Resource):
         # 校验密码
         if not user_info.verify_password(password):
             return {"code": 1, "success": False, "message": "用户名或密码错误"}
-        # 缓存Token
-        token = generate_access_token(username, account=user_info.account_key)
-        TokenCache.set(token, token)
+        token = start_session(user_info)
         return {
             "code": 0,
             "success": True,
@@ -970,8 +967,8 @@ class SystemUpdate(ClientResource):
         注销
         """
         token = extract_authorization_value(request.headers.get("Authorization"))
-        if token:
-            TokenCache.delete(token)
+        if token and request_user() is not None:
+            end_session(request_user(), token)
         return {
             "code": 0,
             "success": True

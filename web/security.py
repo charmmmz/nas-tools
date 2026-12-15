@@ -1,12 +1,22 @@
 import datetime
+import hmac
+import secrets
+import time
 from functools import wraps
 
 import jwt
 from flask import g, has_request_context, request
 from flask_login import current_user
+from sqlalchemy import select
 
-from app.utils import TokenCache
+from app.db.main_db import MainDb
+from app.db.models import ApiSession
 from config import Config
+
+
+SESSION_TTL = 4 * 3600
+RENEW_AFTER = 2 * 3600
+SESSION_LIMIT = 256
 
 
 def extract_authorization_value(auth_header):
@@ -79,6 +89,7 @@ def generate_access_token(username: str, algorithm: str = 'HS256', exp: float = 
     access_payload = {
         'exp': exp_datetime,
         'iat': now,
+        'jti': secrets.token_hex(16),
         'username': username,
         'account': account
     }
@@ -122,22 +133,53 @@ def identify(auth_header: str):
     return flag, ""
 
 
+def _session_digest(user, token):
+    # A password change invalidates the handle. Never persist the bearer token.
+    return hmac.digest(user.password_hash.encode(), token.encode(), 'sha256').hex()
+
+
+def start_session(user):
+    token = generate_access_token(user.username, account=user.account_key)
+    now = int(time.time())
+    sessions = ApiSession.__table__
+    with MainDb().session.get_bind().begin() as conn:
+        conn.execute(sessions.delete().where(ApiSession.EXPIRES_AT <= now))
+        oldest = select(ApiSession.DIGEST).order_by(ApiSession.EXPIRES_AT.desc()).offset(SESSION_LIMIT - 1)
+        conn.execute(sessions.delete().where(ApiSession.DIGEST.in_(oldest)))
+        conn.execute(sessions.insert().values(DIGEST=_session_digest(user, token), EXPIRES_AT=now + SESSION_TTL))
+    return token
+
+
+def end_session(user, token):
+    with MainDb().session.get_bind().begin() as conn:
+        conn.execute(ApiSession.__table__.delete().where(ApiSession.DIGEST == _session_digest(user, token)))
+
+
 def token_user(token):
-    """Only a registered session for the same account generation can be renewed."""
+    """The original signed token remains the handle for a registered, renewable session."""
     from web.backend.user import User
 
-    latest = TokenCache.get(token) if token else None
-    if not latest:
+    if not token:
         return None
-    valid, payload = __decode_auth_token(latest)
+    _, payload = __decode_auth_token(token)
     if not payload.get('account') or not payload.get('username'):
         return None
     user = User().get_user(payload['username'])
-    if not user or user.account_key != payload['account']:
-        TokenCache.delete(token)
+    if not user or not user.password_hash or user.account_key != payload['account']:
         return None
-    if not valid:
-        TokenCache.set(token, generate_access_token(user.username, account=user.account_key))
+    now = int(time.time())
+    match = ApiSession.DIGEST == _session_digest(user, token)
+    with MainDb().session.get_bind().begin() as conn:
+        expires = conn.scalar(select(ApiSession.EXPIRES_AT).where(match))
+        if not expires or expires <= now:
+            return None
+        if now >= expires - SESSION_TTL + RENEW_AFTER:
+            # Never reinsert a session revoked by a concurrent logout.
+            renewed = conn.execute(ApiSession.__table__.update().where(
+                match, ApiSession.EXPIRES_AT > now
+            ).values(EXPIRES_AT=now + SESSION_TTL))
+            if not renewed.rowcount:
+                return None
     return user
 
 
@@ -155,6 +197,7 @@ def login_required(func):
             return {
                 "code": 403,
                 "success": False,
+                "error": "invalid_session",
                 "message": "安全认证未通过，请检查Token"
             }
 

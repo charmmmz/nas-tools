@@ -70,6 +70,13 @@ class CONFIGSYNCPATHS(Base):
     NOTE = Column(Text)
 
 
+class ApiSession(Base):
+    __tablename__ = 'API_SESSIONS'
+
+    DIGEST = Column(Text, primary_key=True)
+    EXPIRES_AT = Column(Integer, nullable=False, index=True)
+
+
 class CONFIGUSERS(Base):
     __tablename__ = 'CONFIG_USERS'
 
