@@ -8,6 +8,19 @@ class ReleaseGroupsMatcher(object):
     """
     __config = None
     __release_groups = None
+    # 只处理带分盘或画质标记的紧凑电影文件名，保留已有剧集名称和识别缓存。
+    _prefix = re.compile(r"^(exvid(?:int)?|fulcrum)-(?=[^\s.-])", re.I)
+    _release_marker = re.compile(
+        r"[._-](?:(?:cd|disc|disk)\d{1,2}|\d{3,4}[pi]|dvdrip|webrip)(?=[._-]|$)", re.I)
+
+    @classmethod
+    def split_prefix(cls, title):
+        match = cls._prefix.match(title)
+        if (match and cls._release_marker.search(title, match.end())
+                and not re.search(r"\s|[._-](?:s\d{1,2}|ep?\d{1,4})", title, re.I)):
+            return match[1], title[match.end():]
+        return None, title
+
     RELEASE_GROUPS = {
         "0ff": ['FF(?:(?:A|WE)B|CD|E(?:DU|B)|TV)'],
         "1pt": [],

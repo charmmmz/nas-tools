@@ -20,8 +20,9 @@ from app.db import ensure_account_schema
 from app.db.models import Base
 from app.downloader import Downloader
 from app.helper import DbHelper
+from app.mediaserver.client.jellyfin import Jellyfin
 from app.subscribe import Subscribe
-from app.utils.types import DownloaderType, MediaType
+from app.utils.types import DownloaderType, MediaServerType, MediaType
 from web.backend.user import User
 from web.main import App
 
@@ -184,6 +185,27 @@ class ActivityTest(TestCase):
         self.assertEqual([e["kind"] for e in self.feed()["items"][0]["events"]],
                          ["complete", "running", "awaiting", "submitted", "match"])
 
+    def test_confirm_movie_disc_requires_the_actual_additional_path(self):
+        self.media.update(title="Earthlings", tmdbid="30238")
+        i = self.create()
+        self.store.observe(i, "complete")
+        target = "/library/Earthlings (2005)/Earthlings (2005)-cd2.avi"
+        self.store.transfer(i, files=[target])
+        first = "/movies/Earthlings (2005)/Earthlings (2005)-cd1.avi"
+        item = {"type": "Movie", "id": "film", "tmdbid": "30238", "path": first}
+        server = object.__new__(Jellyfin)
+        server._user = "viewer"
+        with patch.object(server, "_Jellyfin__get_sync_data") as query:
+            for other in (dict(item, tmdbid="14"), dict(item, path=first.replace("-cd1", "")),
+                          dict(item, path=first.replace("-cd1", "-4K-cd1"))):
+                self.assertFalse(confirm_library(self.store, self.task(i), server, [other]))
+            query.assert_not_called()
+            query.return_value = {"Items": [{"Path": first.replace("cd1", "cd3")}]}
+            self.assertFalse(confirm_library(self.store, self.task(i), server, [item]))
+            query.return_value = {"Items": [{"Path": first.replace("cd1", "cd2")}]}
+            self.assertTrue(confirm_library(self.store, self.task(i), server, [item]))
+            self.assertEqual(query.call_args.args[0], "Videos/film/AdditionalParts")
+
     def test_confirm_exact_episodes(self):
         self.media.update(type="TV", episode="S01E09")
         i = self.create()
@@ -277,7 +299,15 @@ class ActivityTest(TestCase):
         self.assertEqual(self.post("action", "keep", **record).status_code, 409)
         self.assertEqual(new.read_bytes(), b"existing")
         new.unlink()
-        self.assertEqual(self.post("action", "keep", **record).status_code, 200)
+        with patch("config.Config") as config, patch("app.mediaserver.MediaServer") as service:
+            config.return_value.get_config.return_value = {
+                "media_server": "jellyfin", "refresh_mediaserver": True, "movie_path": str(self.root.parent),
+            }
+            service.return_value.get_type.return_value = MediaServerType.JELLYFIN
+            self.assertEqual(self.post("action", "keep", **record).status_code, 200)
+            service.return_value.refresh_library_by_items.assert_called_once_with([
+                {"target_path": str(self.root.parent), "directory": str(self.root), "filename": new.name}
+            ])
         self.assertEqual(self.post("action", "keep", **record).status_code, 409)
         self.assertEqual(old.read_bytes(), b"first")
         self.assertTrue(source.samefile(new))

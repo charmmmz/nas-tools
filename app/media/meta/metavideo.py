@@ -23,7 +23,8 @@ class MetaVideo(MetaBase):
     _source = ""
     _effect = []
     # 正则式区
-    _season_re = r"S(\d{2})|^S(\d{1,2})$|S(\d{1,2})E"
+    # 兼容连写的季号和集号。FS98 等独立画质标记在分词时排除。
+    _season_re = r"S(\d{2})(?!\d)|^S(\d{1,2})$|S(\d{1,2})E(?=P?\d)"
     _episode_re = r"EP?(\d{2,4})|^EP?(\d{1,4})$|S\d{1,2}EP?(\d{1,4})$"
     _part_re = r"(^PART[0-9ABI]{0,2}$|^CD[0-9]{0,2}$|^DVD[0-9]{0,2}$|^DISK[0-9]{0,2}$|^DISC[0-9]{0,2}$)"
     _roman_numerals = r"^(?=[MDCLXVI])M*(C[MD]|D?C{0,3})(X[CL]|L?X{0,3})(I[XV]|V?I{0,3})$"
@@ -40,7 +41,7 @@ class MetaVideo(MetaBase):
                         r"|连载|日剧|美剧|电视剧|动画片|动漫|欧美|西德|日韩|超高清|高清|蓝光|翡翠台|梦幻天堂·龙网|★?\d*月?新番" \
                         r"|最终季|合集|[多中国英葡法俄日韩德意西印泰台港粤双文语简繁体特效内封官译外挂]+字幕|版本|出品|台版|港版|\w+字幕组" \
                         r"|未删减版|UNCUT$|UNRATE$|WITH EXTRAS$|RERIP$|SUBBED$|PROPER$|REPACK$|SEASON$|EPISODE$|Complete$|Extended$|Extended Version$" \
-                        r"|S\d{2}\s*-\s*S\d{2}|S\d{2}|\s+S\d{1,2}|EP?\d{2,4}\s*-\s*EP?\d{2,4}|EP?\d{2,4}|\s+EP?\d{1,4}" \
+                        r"|S\d{2}\s*-\s*S\d{2}|(?<![A-Za-z0-9])S\d{2}|\s+S\d{1,2}|EP?\d{2,4}\s*-\s*EP?\d{2,4}|EP?\d{2,4}|\s+EP?\d{1,4}" \
                         r"|CD[\s.]*[1-9]|DVD[\s.]*[1-9]|DISK[\s.]*[1-9]|DISC[\s.]*[1-9]" \
                         r"|[248]K|\d{3,4}[PIX]+" \
                         r"|CD[\s.]*[1-9]|DVD[\s.]*[1-9]|DISK[\s.]*[1-9]|DISC[\s.]*[1-9]"
@@ -65,6 +66,10 @@ class MetaVideo(MetaBase):
             return
         # 去掉名称中第1个[]的内容
         title = re.sub(r'%s' % self._name_no_begin_re, "", title, count=1)
+        prefix, title = ReleaseGroupsMatcher.split_prefix(title)
+        if prefix and prefix.lower() == "fulcrum":
+            # 紧凑发布名的分辨率前可能只有年份前三位，完整年份由上级目录补充。
+            title = re.sub(r"(?i)^([a-z][a-z0-9]*)\.20[0-2](?=\.\d{3,4}p\.)", r"\1", title)
         # 把xxxx-xxxx年份换成前一个年份，常出现在季集上
         title = re.sub(r'([\s.]+)(\d{4})-(\d{4})', r'\1\2', title)
         # 把大小去掉
@@ -77,6 +82,11 @@ class MetaVideo(MetaBase):
         # 解析名称、年份、季、集、资源类型、分辨率等
         token = tokens.get_next()
         while token:
+            if re.fullmatch(r"FS\d{2,3}", token, re.I):
+                if self.get_name():
+                    self._stop_name_flag = True
+                token = tokens.get_next()
+                continue
             # Part
             self.__init_part(token)
             # 标题
@@ -134,11 +144,32 @@ class MetaVideo(MetaBase):
         # 去掉名字中不需要的干扰字符，过短的纯数字不要
         self.cn_name = self.__fix_name(self.cn_name)
         self.en_name = StringUtils.str_title(self.__fix_name(self.en_name))
+        if self.type == MediaType.MOVIE and self.en_name:
+            self.en_name = re.sub(r"\bEpisode ([Ivx]+)\b", lambda m: "Episode " + m[1].upper(),
+                                  self.en_name, flags=re.I)
+            self.__split_translated_title(title)
         # 处理part
         if self.part and self.part.upper() == "PART":
             self.part = None
         # 制作组/字幕组
-        self.resource_team = ReleaseGroupsMatcher().match(title=original_title) or None
+        self.resource_team = ReleaseGroupsMatcher().match(title=original_title) or prefix
+
+    def __split_translated_title(self, title):
+        # 破折号也用于副标题。只有双语标记和两侧各自的冠词都明确时才分开查找。
+        if not self.year or " - " not in title or self.cn_name:
+            return
+        label, _, tags = title.partition(f"({self.year})")
+        if not re.search(r"\b(?:(?:ita|fra|fre|ger|deu|spa|esp|por)[-+]eng|eng[-+](?:ita|fra|fre|ger|deu|spa|esp|por))\b",
+                         tags, re.I):
+            return
+        names = [name.strip() for name in label.split(" - ")]
+        if len(names) != 2 or not all(names):
+            return
+        for original, translation in (names, names[::-1]):
+            if (re.match(r"^(?:la|le|les|il|lo|gli|un|una|une|el|los|las|der|die|das|os|as) ", original, re.I)
+                    and re.match(r"^(?:the|a|an) ", translation, re.I)):
+                self.en_name, self.alternate_name = map(StringUtils.str_title, names)
+                return
 
     def __fix_name(self, name):
         if not name:
@@ -218,7 +249,7 @@ class MetaVideo(MetaBase):
                         # 4位以下的数字或者罗马数字，拼装到已有标题中
                         if self._last_token_type == "cnname":
                             self.cn_name = "%s %s" % (self.cn_name, token)
-                        elif self._last_token_type == "enname":
+                        elif self._last_token_type == "enname" or (is_roman_digit and self._last_token_type == "EPISODE"):
                             self.en_name = "%s %s" % (self.en_name, token)
                         self._continue_flag = False
                     elif token.isdigit() and len(token) == 4:
@@ -255,6 +286,19 @@ class MetaVideo(MetaBase):
                 and not self.begin_episode \
                 and not self.resource_pix \
                 and not self.resource_type:
+            # 无年份、画质时只接受结尾的 CD1、Disc 2 等，保留续集片名中的 Part 2。
+            disc = re.fullmatch(r"(cd|disc|disk)(\d{1,2})?", token, re.I)
+            if not disc or self.part:
+                return
+            number = disc[2] or self.tokens.cur()
+            tail = self.tokens.cur() if disc[2] else self.tokens.peek()
+            if (re.fullmatch(r"0?[1-9]|[1-9]\d", number or "")
+                    and (not tail or "." + tail.lower() in RMT_MEDIAEXT)):
+                self.part = disc[1] + number
+                if not disc[2]:
+                    self.tokens.get_next()
+                self._stop_name_flag = True
+                self._continue_flag = False
             return
         re_res = re.search(r"%s" % self._part_re, token, re.IGNORECASE)
         if re_res:

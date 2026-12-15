@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.activity import ActivityLog, Task
 from app.activity_monitor import confirm_library, conflict_info, transferred
 from app.activity_review import reconcile
-from app.db.models import Base, CONFIGSYNCPATHS, TRANSFERHISTORY, TRANSFERUNKNOWN
+from app.db.models import Base, CONFIGSYNCPATHS, DOWNLOADMEDIAIDENTITY, TRANSFERHISTORY, TRANSFERUNKNOWN
 from app.filetransfer import FileTransfer
 from app.utils.types import MediaType
 from web.backend.user import User
@@ -132,6 +132,9 @@ class ReviewTest(ReviewFixture):
             task = db.get(Task, item["id"])
             self.assertEqual(task.state, "sorted")
         self.transfer.mediaserver.refresh_library_by_items.assert_called_once()
+        notice = self.transfer.mediaserver.refresh_library_by_items.call_args.args[0]
+        self.assertEqual([i["directory"] for i in notice], [str(self.target.parent)])
+        self.assertEqual([i["filename"] for i in notice], [self.target.name])
         server = Mock(server_type="Jellyfin")
         self.assertTrue(confirm_library(self.store, task, server, [
             {"tmdbid": "42", "type": "Movie", "path": str(self.target)}]))
@@ -156,6 +159,25 @@ class ReviewTest(ReviewFixture):
         with patch("itsdangerous.timed.TimestampSigner.get_timestamp", return_value=int(time.time()) + 301):
             self.submit(plan, 409)
         self.assertFalse(self.target.exists())
+
+    def test_directory_watcher_reports_the_actual_movie_directory(self):
+        from app.media.meta import MetaInfo
+        from app.utils.types import RmtMode, SyncType
+
+        movie = MetaInfo(title=self.source.name, mtype=MediaType.MOVIE)
+        movie.set_tmdb_info(self.transfer.media.get_tmdb_info.return_value)
+        self.transfer.media.get_media_info_on_files.return_value = {str(self.source): movie}
+        self.transfer.dbhelper = Mock()
+        self.transfer.threadhelper = Mock()
+        self.transfer.progress = Mock()
+        self.transfer.message = Mock()
+        self.transfer._scraper_flag = False
+        with patch("app.filetransfer.Subtitle"):
+            self.transfer.transfer_media(SyncType.MON, str(self.source), RmtMode.LINK, target_dir=str(self.library))
+        self.assertTrue(self.source.samefile(self.target))
+        notice = self.transfer.mediaserver.refresh_library_by_items.call_args.args[0]
+        self.assertEqual([i["directory"] for i in notice], [str(self.target.parent)])
+        self.assertEqual([i["filename"] for i in notice], [self.target.name])
 
     def test_known_series_and_disc_files_stay_in_classic_review(self):
         shows = self.root / "tv"
@@ -198,6 +220,26 @@ class ReviewTest(ReviewFixture):
         self.submit(p, 409)
         self.assertFalse(self.target.exists())
 
+    def test_review_uses_the_hash_link_instead_of_a_filename_search(self):
+        task = self.store.create(self.user.account_key, dict(type="MOV", tmdbid="", title="opaque", subscription=False))
+        self.store.bind(task, "Qbittorrent", "a" * 40)
+        self.store.observe(task, "complete", str(self.source))
+        initial = self.begin()
+        self.assertEqual(initial["tmdbid"], "")
+        self.store.mark(self.user.account_key, True, "read", initial["revision"], task, directory=True)
+        with self.store.writer() as db:
+            db.add(DOWNLOADMEDIAIDENTITY(DOWNLOAD_ID="a" * 40, TITLE="Arrival", TYPE="MOV", TMDBID="42",
+                                         POSTER="/arrival.jpg", TORRENT_NAME="different"))
+        item = self.begin()
+        self.assertEqual(item["revision"], initial["revision"])
+        self.assertFalse(item["unread"])
+        self.assertEqual((item["id"], item["tmdbid"], item["title"]), (task, "42", "Arrival"))
+        self.assertTrue(item["image"].endswith("/arrival.jpg"))
+        with patch("web.backend.activity_review.MetaInfo") as parse:
+            self.assertEqual(self.call("inspect")["query"], "42")
+            parse.assert_not_called()
+        self.assertFalse(self.target.exists())
+
     def test_watcher_retry_does_not_realert_or_duplicate_a_review(self):
         item = self.begin()
         self.store.mark(self.user.account_key, True, "read", item["revision"], item["id"], directory=True)
@@ -237,6 +279,7 @@ class ReviewTest(ReviewFixture):
         plan = self.preview()
         self.assertEqual(plan["target"]["name"], "Arrival (2016) - 2160p (2).mkv")
         self.submit(plan, decision="skip")
+        self.transfer.mediaserver.refresh_library_by_items.assert_not_called()
         reconcile(self.store)
         self.assertEqual(self.feed()["issues"], 0)
         self.assertEqual(self.feed("all")["items"][0]["title"], "Arrival")

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import log
 from app.activity import ActivityLog, Task
 from app.db.models import DownloadOrder
-from app.utils.types import DownloaderType, MediaType, RmtMode
+from app.utils.types import DownloaderType, MediaServerType, MediaType, RmtMode
 from config import RMT_MEDIAEXT, RMT_SUBEXT
 
 
@@ -89,11 +89,7 @@ def _record(task, transfer, source, target, root):
             media.end_season = media.end_episode = None
     transfer.dbhelper.insert_transfer_history(DownloaderType(task.client), RmtMode.LINK, str(source),
                                               str(target), root, media)
-    if transfer._refresh_mediaserver:
-        transfer.mediaserver.refresh_library_by_items([{
-            "type": media.type, "category": media.category, "title": media.title,
-            "year": media.year, "target_path": root,
-        }])
+    return media
 
 
 def finish_order(store, task, transfer):
@@ -138,6 +134,7 @@ def finish_order(store, task, transfer):
         return True
     store.transfer(task.id, files=[str(target)])
     # Auxiliary work cannot undo or overwrite a completed hard link.
+    media = None
     try:
         for sub in source.parent.iterdir():
             if (sub.name.startswith(source.stem + ".") and sub.suffix.lower() in RMT_SUBEXT
@@ -146,7 +143,17 @@ def finish_order(store, task, transfer):
                     os.link(sub, stem + sub.name[len(source.stem):], follow_symlinks=False)
                 except OSError:
                     continue
-        _record(task, transfer, source, target, root)
+        media = _record(task, transfer, source, target, root)
     except Exception as exc:
-        log.warn(f"【下载确认】已硬链接，整理记录或刷新未完成：{type(exc).__name__}")
+        log.warn(f"【下载确认】已硬链接，整理记录未完成：{type(exc).__name__}")
+    if transfer._refresh_mediaserver:
+        try:
+            # The destination is already known even when TMDB cannot be reached.
+            item = {"target_path": root, "directory": str(target.parent), "filename": target.name}
+            if media:
+                item.update(type=media.type, category=media.category, title=media.title, year=media.year)
+            if media or transfer.mediaserver.get_type() == MediaServerType.JELLYFIN:
+                transfer.mediaserver.refresh_library_by_items([item])
+        except Exception as exc:
+            log.warn(f"【下载确认】已硬链接，媒体库刷新未完成：{type(exc).__name__}")
     return True

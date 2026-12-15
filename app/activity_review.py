@@ -8,8 +8,9 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.activity import ACTIVE, DIRECTORY, Task, media_fields
+from app.activity import ACTIVE, DIRECTORY, Task, apply_hash_media, media_fields
 from app.db.models import TRANSFERUNKNOWN
+from app.download_media_identity import tmdb_key
 from app.library_specs import resolution
 from config import Config, RMT_MEDIAEXT
 
@@ -56,7 +57,7 @@ def _pending(db):
         if not path.is_absolute() or ext not in RMT_MEDIAEXT or ext in (".iso", ".strm"):
             continue
         # A legacy row does not carry a media type. Leave recognizable episodes
-        # and disc contents in the classic workflow, outside the movie picker.
+        # and disc contents in the file manager, outside the movie picker.
         dest = Path(row.DEST or "")
         library = next((p for p in (dest, *dest.parents) if p in movies or p in series), None)
         if (library in series or any(part.upper() in ("BDMV", "VIDEO_TS") for part in path.parts)
@@ -69,12 +70,20 @@ def _pending(db):
 def _changes(db):
     pending = _pending(db)
     for task in db.query(Task).filter(Task.state.in_(("identify", "conflict"))):
-        unknown = json.loads(task.media).get("_unknown")
+        media = json.loads(task.media)
+        unknown = media.get("_unknown")
         if not unknown:
             continue
         row = pending.get(task.source)
         if row and unknown == row.ID:
             del pending[task.source]
+            if task.state == "identify" and task.digest and (
+                    not media.get("image") or not tmdb_key(media.get("type"), media.get("tmdbid"))):
+                enriched = dict(media)
+                apply_hash_media(db, task.digest, enriched)
+                if enriched["type"] == "MOV" and enriched != media:
+                    # An association can arrive after the directory notification.
+                    yield task, row
         else:
             yield task, None
 
@@ -142,6 +151,9 @@ def reconcile(store):
                 db.add(task)
             else:
                 media = json.loads(task.media)
+                apply_hash_media(db, task.digest, media)
+                if media["type"] != "MOV":
+                    continue
             media["_unknown"] = row.ID
             task.media = json.dumps(media, ensure_ascii=False)
             db.flush()

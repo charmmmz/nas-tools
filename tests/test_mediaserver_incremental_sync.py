@@ -134,6 +134,63 @@ class JellyfinBatchItemsTest(TestCase):
         client._user = "admin-1"
         return client
 
+    def test_refresh_reports_distinct_movie_files_and_disc_directories_on_the_correct_volume(self):
+        client = self.build_client()
+        request = Mock()
+        request.get_res.return_value = FakeResponse([{"Locations": [
+            "/media-01/movies/外语电影", "/media-02/movies/外语电影", "/same/movies",
+        ]}])
+        request.post_res.return_value = FakeResponse(status_code=204)
+        movie = {"target_path": "/media-01/library/movies",
+                 "directory": "/media-01/library/movies/外语电影/The Empire Strikes Back (1980)",
+                 "filename": "The Empire Strikes Back (1980) DV.mkv"}
+        other = {"target_path": "/same/movies", "directory": "/same/movies/Léon (1994)"}
+        with patch.object(client, "_request", return_value=request):
+            self.assertTrue(client.refresh_library_by_items([movie, other, movie]))
+        request.get_res.assert_called_once_with(client._host + "Library/VirtualFolders", params=None)
+        request.post_res.assert_called_once_with(
+            client._host + "Library/Media/Updated", allow_redirects=False,
+            json={"Updates": [
+                {"Path": "/media-01/movies/外语电影/The Empire Strikes Back (1980)/The Empire Strikes Back (1980) DV.mkv",
+                 "UpdateType": "Created"},
+                {"Path": "/same/movies/Léon (1994)", "UpdateType": "Created"},
+            ]},
+        )
+
+    def test_refresh_never_sends_a_library_root_unmapped_or_ambiguous_path(self):
+        client = self.build_client()
+        request = Mock()
+        request.get_res.return_value = FakeResponse([{"Locations": [
+            "/media-01/movies/外语电影", "/media-02/movies", "/media-02/library/movies",
+        ]}])
+        root = "/media-01/library/movies"
+        items = [{"target_path": root, "directory": folder} for folder in (
+            None, root, root + "/外语电影", root + "/外语电影/../film", root + "-other/外语电影/film",
+        )]
+        for prefix in ("media-02", "media-03"):
+            library = f"/{prefix}/library/movies"
+            items.append({"target_path": library, "directory": library + "/外语电影/film"})
+        for name in ("", ".", "..", "../other.mkv", "/movies/film.mkv", "sub/film.mkv"):
+            items.append({"target_path": root, "directory": root + "/外语电影/film", "filename": name})
+        with patch.object(client, "_request", return_value=request):
+            self.assertFalse(client.refresh_library_by_items(items))
+        request.post_res.assert_not_called()
+
+    def test_directory_notification_failure_never_triggers_a_full_scan(self):
+        client = self.build_client()
+        request = Mock()
+        items = [{"target_path": "/movies", "directory": "/movies/Arrival (2016)"}]
+        with patch.object(client, "_request", return_value=request):
+            request.get_res.return_value = FakeResponse(status_code=503)
+            self.assertFalse(client.refresh_library_by_items(items))
+            request.post_res.assert_not_called()
+            request.get_res.return_value = FakeResponse([{"Locations": ["/movies"]}])
+            request.post_res.side_effect = [None, FakeResponse(status_code=403), TimeoutError()]
+            for _ in range(3):
+                self.assertFalse(client.refresh_library_by_items(items))
+        self.assertEqual([c.args[0] for c in request.post_res.call_args_list],
+                         [client._host + "Library/Media/Updated"] * 3)
+
     def test_jellyfin_film_episodes_does_not_turn_an_error_into_an_empty_list(self):
         client = self.build_client()
         request = FakeRequest(FakeResponse({"Items": []}))

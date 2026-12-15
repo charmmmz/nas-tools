@@ -5,6 +5,7 @@ import log
 from app.activity import begin_download, bind_download, finish_download
 from app.activity_monitor import completed
 from app.conf import ModuleConf
+from app.download_media_identity import download_payload, extract_download_id, info_hash, tmdb_key
 from app.filetransfer import FileTransfer
 from app.helper import DbHelper, ThreadHelper, SubmoduleHelper
 from app.media import Media
@@ -130,7 +131,7 @@ class Downloader:
                  tag=None,
                  download_dir=None,
                  download_setting=None,
-                 torrent_file=None, *, confirmation=None):
+                 torrent_file=None, *, confirmation=None, search_result=None):
         """
         添加下载任务，根据当前使用的下载器分别调用不同的客户端处理
         :param media_info: 需下载的媒体信息，含URL地址
@@ -139,6 +140,7 @@ class Downloader:
         :param download_dir: 指定下载目录
         :param download_setting: 下载设置id
         :param torrent_file: 种子文件路径
+        :param search_result: 服务端已核对归属的搜索结果
         :return: 种子或状态，错误信息
         """
         if confirmation is not None:
@@ -150,14 +152,32 @@ class Downloader:
         success = False
         try:
             result, message = self._submit_download(media_info, is_paused, tag, download_dir,
-                                                    download_setting, torrent_file, activity_id)
+                                                    download_setting, torrent_file, activity_id,
+                                                    search_result=search_result)
             success = bool(result)
             return result, message
         finally:
             finish_download(activity_id, success)
 
+    def _save_identity(self, media, kind, digest, result, search_result):
+        # qBittorrent normally returns True and Transmission can reuse its numeric id.
+        if kind in (DownloaderType.QB, DownloaderType.TR):
+            if not digest:
+                return
+        elif search_result is not None:
+            digest = extract_download_id(result)
+        else:
+            return
+        try:
+            payload = download_payload(media, digest, search_result)
+            if tmdb_key(payload["media_type"], payload["tmdbid"]):
+                if not self.dbhelper.upsert_download_media_identity(payload):
+                    log.warn("【Downloader】下载已提交，未能保存种子对应的影片信息")
+        except Exception as exc:
+            log.warn(f"【Downloader】下载已提交，关联影片失败：{type(exc).__name__}")
+
     def _submit_download(self, media_info, is_paused, tag, download_dir, download_setting,
-                         torrent_file, activity_id, confirmation=None):
+                         torrent_file, activity_id, confirmation=None, search_result=None):
         # 标题
         title = media_info.org_string
         # 详情页面
@@ -230,12 +250,13 @@ class Downloader:
         dl_type = self.__get_client_type(download_attr.get("downloader")) or self._default_client_type
         if confirmation is not None:
             dl_type = confirmation.kind
+            search_result = confirmation.row
         else:
-            bind_download(activity_id, dl_type, content)
+            digest = bind_download(activity_id, dl_type, content)
         # 下载器客户端
         downloader = self.__get_client(dl_type)
         if confirmation is not None:
-            confirmation.reserve(downloader, content, download_attr, download_dir)
+            digest = confirmation.reserve(downloader, content, download_attr, download_dir)
 
         # 开始添加下载
         try:
@@ -320,6 +341,7 @@ class Downloader:
             if ret:
                 if confirmation is not None:
                     confirmation.accepted()
+                self._save_identity(media_info, dl_type, digest, ret, search_result)
                 # 登记下载历史
                 self.dbhelper.insert_download_history(media_info)
                 # 下载站点字幕文件
@@ -387,8 +409,11 @@ class Downloader:
                 else:
                     return
                 for task in trans_tasks:
+                    digest = info_hash(task.get("digest") or task.get("id")) if self._default_client_type in (
+                        DownloaderType.QB, DownloaderType.TR) else ""
                     done_flag, done_msg = self.filetransfer.transfer_media(in_from=self._default_client_type,
                                                                            in_path=task.get("path"),
+                                                                           torrent_hash=digest,
                                                                            rmt_mode=self._pt_rmt_mode,
                                                                            prevent_overwrite=activity is not None)
                     if not done_flag:
@@ -407,7 +432,12 @@ class Downloader:
             finally:
                 lock.release()
 
-    def get_remove_torrents(self, downloader=None, config=None):
+    def refresh_client(self, kind):
+        """Rebuild only the edited connection on its next use."""
+        with client_lock:
+            self.clients.pop(kind.value, None)
+
+    def get_remove_torrents(self, downloader=None, config=None, *, preview=False):
         """
         查询符合删种策略的种子信息
         :return: 符合删种策略的种子信息列表
@@ -415,8 +445,10 @@ class Downloader:
         if not downloader or not config:
             return []
         _client = self.__get_client(downloader)
-        if self._pt_monitor_only:
-            config["filter_tags"] = config["tags"] + [PT_TAG]
+        if preview and (not _client or not _client.get_status()):
+            raise ValueError("下载器未连接")
+        if self._pt_monitor_only or config.get("onlynastool") in (True, 1, "1"):
+            config["filter_tags"] = list(dict.fromkeys((config.get("tags") or []) + [PT_TAG]))
         else:
             config["filter_tags"] = config["tags"]
         torrents = _client.get_remove_torrents(config=config)

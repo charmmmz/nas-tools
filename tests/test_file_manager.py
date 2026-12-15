@@ -48,6 +48,9 @@ class BatchReview(ReviewFixture):
         self.post("commit", dict(self.spec, ticket=receipt["ticket"]), 202)
         self.assertTrue(self.target.samefile(self.source))
         self.assertTrue(self.target.with_suffix(".zh-CN.srt").samefile(self.side))
+        notice = self.transfer.mediaserver.refresh_library_by_items.call_args.args[0]
+        self.assertEqual([i["directory"] for i in notice], [str(self.target.parent)])
+        self.assertEqual([i["filename"] for i in notice], [self.target.name])
         with Session(self.engine) as db:
             self.assertEqual(db.query(TRANSFERHISTORY).one().DEST_FILENAME, self.target.name)
         self.assertTrue(self.post("preview", self.spec)["entries"][0]["skipped"])
@@ -132,3 +135,6 @@ class BatchReview(ReviewFixture):
         self.post("commit", dict(spec, ticket=receipt["ticket"]), 202)
         output = Path(receipt["entries"][0]["dest"]) / "BDMV" / "STREAM" / "001.m2ts"
         self.assertEqual(output.read_bytes(), b"data")
+        notice = self.transfer.mediaserver.refresh_library_by_items.call_args.args[0]
+        self.assertEqual([i["directory"] for i in notice], [receipt["entries"][0]["dest"]])
+        self.assertIsNone(notice[0]["filename"])

@@ -5,6 +5,7 @@ from bencode import bencode
 from sqlalchemy.orm import Session
 
 from app.activity import Task
+from app.utils.types import DownloaderType
 from tests.test_activity_review import ReviewFixture
 from web.backend.download_manager import QB, TR, normalize
 
@@ -16,6 +17,7 @@ class QueueTest(ReviewFixture):
         super().setUp()
         self.user.pris += ",下载管理"
         dl = self.mock("web.ui.Downloader").return_value
+        self.downloader = dl
         dl.get_default_client_type.return_value = QB
         self.client_api = api = dl.activity_client.return_value
         self.mock("web.backend.download_manager.Config").return_value.get_config.return_value = {}
@@ -67,6 +69,62 @@ class QueueTest(ReviewFixture):
         self.assertEqual(self.client.get(self.path).status_code, 403)
         self.post("resume", task, 403)
 
+    def test_limited_client_exposes_names_without_sensitive_client_data_or_controls(self):
+        self.downloader.get_default_client_type.return_value = DownloaderType.PikPak
+        self.downloader.get_web_download_progress.return_value = [
+            dict(id="task1", name="Example", file_id="private", url="https://example.invalid/?token=hidden")
+        ]
+        response = self.client.get(self.path)
+        self.assertTrue(response.json["read_only"])
+        item, = response.json["items"]
+        self.assertTrue(item["nomenu"])
+        self.assertNotIn("private", response.text)
+        self.assertNotIn("hidden", response.text)
+        msg = self.post("pause", {"client": item["client"], "id": item["id"]}, 422)
+        self.assertIn("下载器客户端", msg["msg"])
+        self.client_api.stop_torrents.assert_not_called()
+
+    def test_metadata_and_actionable_errors(self):
+        metadata = normalize(QB, dict(self.row, state="metaDL", size=0))
+        self.assertEqual(metadata["state"], "Metadata")
+        self.assertTrue(metadata["noprogress"])
+        self.assertTrue(normalize(QB, dict(self.row, state="queuedDL", size=0, progress=0))["noprogress"])
+        tr = {"hashString": "a" * 40, "status": 4, "metadataPercentComplete": 0.4}
+        self.assertEqual(normalize(TR, tr)["state"], "Metadata")
+        self.row.update(state="error", errorString="no space on device /private/file")
+        row = self.client.get(self.path).json["items"][0]
+        self.assertIn("空间不足", row["failure"])
+        self.assertNotIn("/private", str(row))
+        task = self.payload()
+        self.post("retry", task)
+        self.client_api.start_torrents.assert_called_once_with(ids=self.row["hash"])
+        self.row.update(state="missingFiles")
+        self.post("retry", task, 409)
+        self.row.update(state="downloading")
+        self.post("retry", task, 409)
+        self.client_api.start_torrents.assert_called_once()
+
+    def test_task_history_is_personal_and_has_no_legacy_title_match(self):
+        media = {"title": "Movie", "subscription": False, "type": "MOV"}
+        other = self.store.create("different-user", media)
+        self.store.bind(other, QB.value, "c" * 40)
+        ids = []
+        for i in range(31):
+            key = self.store.create(self.user.account_key, media)
+            self.store.bind(key, QB.value, f"{i:040x}")
+            self.store.submitted(key, True)
+            ids.append(key)
+        url = "/api/web/downloads/history?scope=tasks"
+        page = self.client.get(url).json
+        self.assertTrue(page["more"])
+        self.assertEqual([r["activity"] for r in page["items"]], ids[:0:-1])
+        last = self.client.get(url + "&before=" + str(ids[1])).json
+        self.assertFalse(last["more"])
+        self.assertEqual([r["activity"] for r in last["items"]], [ids[0]])
+        self.assertEqual(self.client.get(url + "&before=-1").status_code, 400)
+        self.user.pris = "媒体整理"
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_keep_data_recheck_and_unauthorized_erase(self):
         t = self.payload()
         self.post("review-remove", {**t, "erase": True}, 409)
@@ -93,6 +151,13 @@ class QueueTest(ReviewFixture):
             self.assertEqual(task.state, "submitted")
             self.assertEqual(task.owner, self.user.account_key)
         folder = self.client_api.add_torrent.call_args.kwargs["download_dir"]
+        events = "/api/web/activity?item=" + str(result["activity"])
+        plan = self.client.get(events).json["items"][0]["plan"]
+        self.assertEqual(plan["method"], "save")
+        self.assertEqual(plan["directory"], folder)
+        self.user.pris = "下载管理"
+        self.assertNotIn("directory", self.client.get(events).json["items"][0]["plan"])
+        self.user.pris += ",媒体整理"
         self.row.update(hash=result["id"], save_path=folder)
         t = dict(self.payload(), erase=True)
         t["ticket"] = self.post("review-remove", t)["ticket"]
@@ -101,6 +166,10 @@ class QueueTest(ReviewFixture):
         self.client_api.get_torrents.return_value[0].pop()
         self.post("remove", t)
         self.client_api.delete_torrents.assert_called_once_with(ids=t["id"], delete_file=True)
+        history = self.client.get("/api/web/downloads/history?scope=tasks").json["items"]
+        self.assertTrue(history[0]["removal"]["erase"])
+        self.assertEqual(history[0]["stage"], "handled")
+        self.assertNotIn(folder, str(history))
 
     def test_torrent_validation_and_duplicates(self):
         def submit(name):
@@ -111,6 +180,21 @@ class QueueTest(ReviewFixture):
         self.assertEqual(self.post("review-add", submit("safe.mkv"))["size"], 12)
         self.post("review-add", {"disk": "disk", "magnet": "magnet:?xt=urn:btih:" + "a" * 40}, 409)
         self.client_api.add_torrent.assert_not_called()
+
+    def test_transmission_controls_keep_numeric_hashes_distinct_from_queue_ids(self):
+        from app.downloader.client.transmission import Transmission
+
+        digest = "0" * 38 + "42"
+        tr = Transmission.__new__(Transmission)
+        tr.trc = self.client_api
+        tr.start_torrents(digest)
+        tr.stop_torrents(["42", digest])
+        tr.delete_torrents(False, digest)
+        self.client_api.start_torrent.assert_called_once_with(ids=digest)
+        self.client_api.stop_torrent.assert_called_once_with(ids=[42, digest])
+        self.client_api.remove_torrent.assert_called_once_with(ids=digest, delete_data=False)
+        with self.assertRaises(ValueError):
+            tr._control_ids([])
 
     def test_transmission_hash_and_completed_seeds(self):
         from web.backend.download_manager import _files

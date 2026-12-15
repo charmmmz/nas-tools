@@ -65,8 +65,8 @@ from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, DownloaderType, SyncType, MediaType, MovieTypes, TvTypes
 from config import RMT_MEDIAEXT, TMDB_IMAGE_W500_URL, RMT_SUBEXT, Config
-from app.download_media_identity import build_download_identity_index, build_download_media_identity_payload, \
-    find_download_identity_for_torrent, merge_download_identity
+from app.download_media_identity import build_download_identity_index, download_lookup_id, find_download_identity_for_torrent, \
+    merge_download_identity, tmdb_key
 from app.search_audio import SEARCH_AUDIO_FILTER_ORDER, get_search_audio_tags
 from app.search_result_scope import build_search_history, finish_search_task, get_search_task, is_search_history_marker, new_search_id, \
     normalize_media_type, start_search_task
@@ -78,6 +78,27 @@ from web.backend.web_utils import WebUtils
 history_delete_lock = Lock()
 download_feed = DownloadFeed()
 download_display_cache = LRUCache(maxsize=512, ttl=1800)
+
+
+def media_for_download(row):
+    """A selected search result already identifies the film, even if its release name is opaque."""
+    key = tmdb_key(row.TYPE, row.TMDBID)
+    if not key:
+        return Media().get_media_info(title=row.TORRENT_NAME, subtitle=row.DESCRIPTION)
+    kind = {"MOV": MediaType.MOVIE, "TV": MediaType.TV, "ANI": MediaType.ANIME}[normalize_media_type(row.TYPE)]
+    media = MetaInfo(title=row.TORRENT_NAME, subtitle=row.DESCRIPTION, mtype=kind)
+    media.type, media.tmdb_id = kind, key[1]
+    media.title, media.year = row.TITLE, row.YEAR
+    try:
+        info = Media().get_tmdb_info(mtype=kind, tmdbid=key[1])
+    except Exception as exc:
+        log.warn(f"【下载】沿用搜索结果中的影片信息：{type(exc).__name__}")
+        info = None
+    if info and str(info.get("id")) == key[1]:
+        media.set_tmdb_info(info)
+    media.poster_path = media.poster_path or row.POSTER
+    media.backdrop_path = media.backdrop_path or row.IMAGE
+    return media
 
 
 def build_media_detail_ratings(media_type, vote_average=None, imdbid=None, ratings_provider=None, tmdb_url=None):
@@ -613,7 +634,7 @@ class WebAction:
             log.info("【MobileDownload】candidate id=%s site=%s title=%s size=%s"
                      % (getattr(res, "ID", dl_id), getattr(res, "SITE", "-"),
                         getattr(res, "TORRENT_NAME", "-"), getattr(res, "SIZE", "-")))
-            media = Media().get_media_info(title=res.TORRENT_NAME, subtitle=res.DESCRIPTION)
+            media = media_for_download(res)
             if not media:
                 log.info("【MobileDownload】skip id=%s reason=media_info_missing title=%s"
                          % (dl_id, getattr(res, "TORRENT_NAME", "-")))
@@ -628,13 +649,11 @@ class WebAction:
             # 添加下载
             ret, ret_msg = Downloader().download(media_info=media,
                                                  download_dir=dl_dir,
-                                                 download_setting=dl_setting)
+                                                 download_setting=dl_setting,
+                                                 search_result=res)
             log.info("【MobileDownload】downloader id=%s ret_type=%s ret=%s ret_msg=%s cost=%.2fs"
                      % (dl_id, type(ret).__name__, str(ret), ret_msg or "", time.time() - started_at))
             if ret:
-                self.dbhelper.upsert_download_media_identity(
-                    build_download_media_identity_payload(res, download_result=ret)
-                )
                 # 发送消息
                 media.user_name = safe_current_username()
                 Message().send_download_message(in_from=SearchType.WEB,
@@ -4334,7 +4353,7 @@ class WebAction:
         result = []
         uncached = []
         for task in tasks:
-            key = (task['id'], task.get('name'))
+            key = (task['id'], download_lookup_id(task), task.get('name'))
             display = download_display_cache.get(key)
             if display is None:
                 uncached.append(task)
@@ -4344,16 +4363,19 @@ class WebAction:
             for task in self._enrich_downloads(uncached):
                 display = {key: task.get(key) for key in ('id', 'name', 'title', 'image')}
                 ttl = 1800 if task.get('tmdbid') else 120
-                download_display_cache.set((task['id'], task.get('name')), display, ttl=ttl)
+                download_display_cache.set((task['id'], download_lookup_id(task), task.get('name')), display, ttl=ttl)
                 result.append(display)
         return {'code': 0, 'result': result}
 
     def get_downloading(self, data=None):
         """查询正在下载的任务和媒体资料，供移动端下载列表使用。"""
-        return {"code": 0, "result": self._enrich_downloads(Downloader().get_downloading_progress())}
+        tasks = self._enrich_downloads(Downloader().get_downloading_progress())
+        for task in tasks:
+            task.pop("_digest", None)
+        return {"code": 0, "result": tasks}
 
     def _enrich_downloads(self, torrents):
-        download_ids = [torrent.get("id") for torrent in torrents if torrent.get("id")]
+        download_ids = [download_lookup_id(torrent) for torrent in torrents if torrent.get("id")]
         torrent_names = [torrent.get("name") for torrent in torrents if torrent.get("name")]
         try:
             identity_index = build_download_identity_index(

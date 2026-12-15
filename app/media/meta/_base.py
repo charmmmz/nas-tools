@@ -65,6 +65,8 @@ class MetaBase(object):
     keyword = None
     # 媒体标题
     title = None
+    # 文件名中可供检索的另一种语言的片名
+    alternate_name = None
     # 媒体原语种
     original_language = None
     # 媒体原发行标题

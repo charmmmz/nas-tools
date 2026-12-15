@@ -204,11 +204,12 @@ class DownloadMediaIdentityWiringTest(TestCase):
         self.assertIn("def upsert_download_media_identity", db_helper)
         self.assertIn("def get_download_media_identities", db_helper)
 
-    def test_web_action_records_and_merges_download_identity(self):
+    def test_web_action_uses_common_downloader_and_merges_download_identity(self):
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
+        downloader = (ROOT_DIR / "app/downloader/downloader.py").read_text(encoding="utf-8")
 
-        self.assertIn("build_download_media_identity_payload", action)
-        self.assertIn("upsert_download_media_identity", action)
+        self.assertIn("search_result=res", action)
+        self.assertIn("upsert_download_media_identity", downloader)
         self.assertIn("build_download_identity_index", action)
         self.assertIn("find_download_identity_for_torrent", action)
         self.assertIn("merge_download_identity", action)

@@ -15,11 +15,12 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 from app.activity import ActivityLog, Task
 from app.activity_monitor import monitor_activity
 from app.confirmed_download import finish_order, managed_path, ordinary_jobs
-from app.db.models import Base, DownloadOrder, SEARCHRESULTINFO
+from app.db.models import Base, DownloadOrder, DOWNLOADMEDIAIDENTITY, SEARCHRESULTINFO
 from app.downloader import Downloader
+from app.helper import DbHelper
 from app.downloader.client._base import _IDownloadClient
 from app.filetransfer import FileTransfer
-from app.utils.types import DownloaderType, MediaType, RmtMode, SyncType
+from app.utils.types import DownloaderType, MediaServerType, MediaType, RmtMode, SyncType
 from web.backend.download_confirmation import Confirmation, ReviewError
 from web.backend.user import User
 from web.main import App
@@ -65,7 +66,7 @@ class ConfirmationTest(TestCase):
         self.mock("web.backend.download_confirmation.Config").return_value.get_config.return_value = {
             "qbhost": "mock", "trhost": "mock"}
         self.space = self.mock("web.backend.download_confirmation.disk_usage",
-                               return_value=SimpleNamespace(free=5*1024**3))
+                               return_value=SimpleNamespace(total=10*1024**3, used=4*1024**3, free=5*1024**3))
         self.dl = object.__new__(inspect.getclosurevars(Downloader).nonlocals["cls"])
         self.dl._default_client_type = DownloaderType.QB
         self.dl._pt_monitor_only = False
@@ -103,6 +104,27 @@ class ConfirmationTest(TestCase):
 
     def preview(self, **extra):
         return self.post("preview", {**self.base, **extra})
+
+    def test_queue_disk_usage_respects_reserved_space_and_directory_permissions(self):
+        self.user.pris = "下载管理"
+
+        def choice():
+            response = self.web.post("/api/web/downloads/manager/choices", json={"category": "MOV"},
+                                     headers={"X-UI-CSRF": "test"})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertNotIn(str(self.disk), response.text)
+            disk, = response.json["disks"]
+            self.assertEqual(disk["label"], "下载盘 1")
+            return disk["total"], disk["used"], disk["free"]
+
+        self.assertEqual(choice(), (10*1024**3, 4*1024**3, 5*1024**3))
+        self.space.assert_called_once_with(str(self.disk))
+        self.space.side_effect = OSError("unavailable")
+        self.assertEqual(choice(), (None, None, None))
+        self.client.get_replace_path.side_effect = lambda _: ""
+        self.space.reset_mock()
+        self.assertEqual(choice(), (None, None, None))
+        self.space.assert_not_called()
 
     def submit(self, p, expected=200, **extra):
         options = {key:p[key] for key in ("setting","disk","method","rename","ticket")}
@@ -210,6 +232,9 @@ class ConfirmationTest(TestCase):
         self.assertTrue(finish_order(self.store,current,self.dl.filetransfer))
         self.assertTrue(source.samefile(str(self.dest)+".mkv"))
         self.assertTrue(source.with_suffix(".srt").samefile(str(self.dest)+".srt"))
+        notice = self.dl.filetransfer.mediaserver.refresh_library_by_items.call_args.args[0]
+        self.assertEqual([i["directory"] for i in notice], [str(self.dest.parent)])
+        self.assertEqual([i["filename"] for i in notice], [self.dest.name + ".mkv"])
         self.db.expire_all()
         self.assertEqual(current.state,"sorted")
 
@@ -234,6 +259,25 @@ class ConfirmationTest(TestCase):
         self.assertEqual(self.db.get(Task,t["id"]).state,"conflict")
         self.assertEqual(old.read_bytes(),b"old")
         self.assertEqual(other.read_bytes(),b"do not replace")
+        self.dl.filetransfer.mediaserver.refresh_library_by_items.assert_not_called()
+
+    def test_jellyfin_notified_of_committed_link_even_when_tmdb_is_offline(self):
+        preview = self.preview()
+        task = self.submit(preview)["task"]
+        source = Path(preview["download"]) / "Movie.mkv"
+        source.parent.mkdir()
+        source.write_bytes(b"movie")
+        self.store.observe(task["id"], "complete", str(source))
+        transfer = self.dl.filetransfer
+        transfer._refresh_mediaserver = True
+        transfer.mediaserver.get_type.return_value = MediaServerType.JELLYFIN
+        transfer.media.get_tmdb_info.side_effect = TimeoutError()
+        finish_order(self.store, self.db.get(Task, task["id"]), transfer)
+        self.assertTrue(source.samefile(self.dest.with_suffix(".mkv")))
+        transfer.mediaserver.refresh_library_by_items.assert_called_once_with([{
+            "target_path": str(self.shelf), "directory": str(self.dest.parent),
+            "filename": self.dest.with_suffix(".mkv").name,
+        }])
 
     def test_existing_client_task_never_adopted(self):
         self.client.get_torrents.return_value = ([{"hash": self.digest,"state":"checkingUP"}],False)
@@ -272,6 +316,19 @@ class ConfirmationTest(TestCase):
         self.client.add_torrent.return_value=SimpleNamespace(id=20)
         self.assertEqual(self.submit(p)["task"]["client"],"Transmission")
         self.assertTrue(self.client.add_torrent.call_args.kwargs["is_paused"])
+        payload = self.dl.dbhelper.upsert_download_media_identity.call_args.args[0]
+        self.assertEqual((payload["download_id"], payload["tmdbid"]), (self.digest, "2"))
+
+    def test_confirmed_qb_download_preserves_selected_id_and_poster_with_boolean_ack(self):
+        self.row.POSTER = "/selected.jpg"
+        self.db.commit()
+        self.dl.dbhelper.upsert_download_media_identity.side_effect = DbHelper().upsert_download_media_identity
+        self.submit(self.preview(method="save"))
+        saved = self.db.query(DOWNLOADMEDIAIDENTITY).one()
+        self.assertEqual((saved.DOWNLOAD_ID, saved.TMDBID, saved.SEARCH_ID), (self.digest, "2", "abc"))
+        item = self.store.inbox("viewer", False)["items"][0]
+        self.assertEqual(item["tmdbid"], "2")
+        self.assertTrue(item["image"].endswith("/selected.jpg"))
 
     def test_parallel_claims_have_one_winner(self):
         attempts = [Confirmation(self.dl, "viewer", True, self.base) for _ in range(2)]

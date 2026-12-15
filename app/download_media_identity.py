@@ -2,9 +2,44 @@
 
 import datetime
 import json
+import re
 import sqlite3
 
 from app.search_result_scope import normalize_media_type
+
+
+def info_hash(value):
+    """Transmission's queue number and qBittorrent's add acknowledgement are not hashes."""
+    value = str(value or "").strip().lower()
+    return value if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", value) else ""
+
+
+def tmdb_key(kind, mid):
+    kind = normalize_media_type(kind)
+    mid = str(mid or "").strip()
+    if kind in ("MOV", "TV", "ANI") and re.fullmatch(r"[1-9][0-9]{0,15}", mid):
+        # Animation and series share the TV namespace. Movies have their own IDs.
+        return ("MOV" if kind == "MOV" else "TV", mid)
+
+
+def download_payload(media, digest, search_result=None):
+    """Preserve search details, but use the actual accepted torrent as the key."""
+    payload = build_download_media_identity_payload(search_result) if search_result is not None else {}
+    if not tmdb_key(payload.get("media_type"), payload.get("tmdbid")):
+        payload.update(
+            media_type=normalize_media_type(media.type), tmdbid=_value(media, "tmdb_id"),
+            title=_value(media, "title"), year=_value(media, "year"),
+            poster=_value(media, "poster_path"), image=_value(media, "backdrop_path"),
+            overview=_value(media, "overview"),
+        )
+    payload["download_id"] = digest
+    payload["torrent_name"] = payload.get("torrent_name") or _value(media, "org_string")
+    for key, attr in (("respix", "resource_pix"), ("restype", "resource_type"),
+                      ("poster", "poster_path"), ("image", "backdrop_path"),
+                      ("effect", "resource_effect"), ("video_codec", "video_encode")):
+        if not payload.get(key):
+            payload[key] = _value(media, attr)
+    return payload
 
 
 def ensure_download_media_identity_schema(db_location):
@@ -125,18 +160,28 @@ def build_download_identity_index(records):
     return index
 
 
+def download_lookup_id(torrent):
+    """Keep the numeric Transmission id for controls, and use the hash for media."""
+    explicit = info_hash(_value(torrent, "_digest", "hash", "hashString"))
+    identifier = _value(torrent, "id", "hash", "download_id", "gid")
+    return explicit or info_hash(identifier) or identifier
+
+
 def find_download_identity_for_torrent(torrent, index):
     """
     Locate identity by downloader id/hash first, then by the raw torrent task name.
     """
     if not torrent or not index:
         return None
-    download_id = _normalize_key(_value(torrent, "id", "hash", "download_id", "gid"))
+    download_id = _normalize_key(download_lookup_id(torrent))
     if download_id and download_id in index.get("by_id", {}):
         return index["by_id"][download_id]
     torrent_name = _normalize_key(_value(torrent, "name", "TORRENT_NAME", "torrent_name"))
     if torrent_name:
-        return index.get("by_name", {}).get(torrent_name)
+        record = index.get("by_name", {}).get(torrent_name)
+        known_hash = info_hash(_value(record, "DOWNLOAD_ID", "download_id"))
+        if not known_hash or known_hash == download_id:
+            return record
     return None
 
 

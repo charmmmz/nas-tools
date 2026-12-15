@@ -257,8 +257,19 @@ def plan(store, transfer, data):
                 raise ReviewError("文件或字幕重名，请调整选择")
             used.add(str(dst))
             outputs.append((path, dst))
+        review = item.get("review")
+        if review is not None:
+            if not isinstance(review, dict):
+                raise ReviewError(STALE)
+            from web.backend.file_tools import checked_task
+            with Session(store.engine) as db:
+                task = checked_task(store, db, account_key(), review.get("id"), review.get("revision"))
+                if task.source != str(src):
+                    raise ReviewError(STALE)
+                review = {"id": task.id, "revision": task.latest}
         entries.append(
             dict(
+                review=review,
                 source=str(src),
                 dest=str(dest),
                 size=size,
@@ -351,6 +362,13 @@ def publish(store, transfer, job, leases):
                     raise ReviewError(STALE)
                 media = json.loads(task.media)
                 media.pop("_copy")
+                if item.get("review"):
+                    rid = media.pop("_unknown", None)
+                    row = rid and db.get(TRANSFERUNKNOWN, rid)
+                    if not row or row.PATH != str(src) or row.STATE != "N":
+                        raise ReviewError(STALE)
+                    media.update(title=job["title"], year=job["year"], tmdbid=job["mid"],
+                                 type="MOV" if job["kind"] == "MOV" else "TV", episode=item["episode"])
                 task.media = json.dumps(media)
                 task.files = json.dumps([str(dst)])
                 store.append(db, task, "sorted", METHODS[job["mode"]] + " · 手动整理")
@@ -376,6 +394,9 @@ def publish(store, transfer, job, leases):
         rollback.pop_all()
     if transfer._refresh_mediaserver:
         try:
+            destinations = {
+                (Path(item["dest"]), item["disc"]) for item in job["entries"] if not item["skipped"]
+            }
             transfer.mediaserver.refresh_library_by_items(
                 [
                     {
@@ -384,7 +405,10 @@ def publish(store, transfer, job, leases):
                         "title": job["title"],
                         "year": job["year"],
                         "target_path": str(root),
+                        "directory": str(dst if disc else dst.parent),
+                        "filename": None if disc else dst.name,
                     }
+                    for dst, disc in sorted(destinations)
                 ]
             )
         except Exception as error:
@@ -402,9 +426,9 @@ def run_job(store, transfer, job, leases):
                 if not task or task.latest != rev:
                     continue
                 media = json.loads(task.media)
-                media.pop("_copy", None)
+                prior = media.pop("_copy", {}).get("state", "transfer_error")
                 task.media = json.dumps(media)
-                store.append(db, task, "transfer_error", "文件或目录发生变化，未能完成整理")
+                store.append(db, task, prior, "文件或目录发生变化，未能完成整理")
 
 
 def reserve(store, owner, job):
@@ -415,27 +439,37 @@ def reserve(store, owner, job):
                 continue
             src = item["source"]
             paths = [src] + [str(p) for p in Path(src).parents]
-            if (
-                db.query(Task)
-                .filter(Task.source.in_(paths), Task.state.in_(ACTIVE + ("copying", "identify", "conflict")))
-                .first()
-            ):
+            blockers = db.query(Task).filter(
+                Task.source.in_(paths), Task.state.in_(ACTIVE + ("copying", "identify", "conflict")))
+            task = None
+            if item.get("review"):
+                from web.backend.file_tools import checked_task
+                ref = item["review"]
+                task = checked_task(store, db, owner, ref["id"], ref["revision"])
+                if task.source != src:
+                    raise ReviewError(STALE)
+                blockers = blockers.filter(Task.id != task.id)
+            if blockers.first():
                 raise ReviewError("文件仍在下载、整理或待确认，请在动态中核对")
-            media = {
-                "type": "MOV" if job["kind"] == "MOV" else "TV",
-                "tmdbid": job["mid"],
-                "title": job["title"],
-                "year": job["year"],
-                "subscription": False,
-                "episode": item["episode"],
-                "_copy": {"state": "transfer_error", "at": int(time.time())},
-            }
-            task = (
-                db.query(Task)
-                .filter_by(source=src, owner=owner, state="transfer_error", digest=None)
-                .order_by(Task.id.desc())
-                .first()
-            )
+            if task:
+                media = json.loads(task.media)
+                media["_copy"] = {"state": "identify", "at": int(time.time())}
+            else:
+                media = {
+                    "type": "MOV" if job["kind"] == "MOV" else "TV",
+                    "tmdbid": job["mid"],
+                    "title": job["title"],
+                    "year": job["year"],
+                    "subscription": False,
+                    "episode": item["episode"],
+                    "_copy": {"state": "transfer_error", "at": int(time.time())},
+                }
+                task = (
+                    db.query(Task)
+                    .filter_by(source=src, owner=owner, state="transfer_error", digest=None)
+                    .order_by(Task.id.desc())
+                    .first()
+                )
             if not task:
                 task = Task(owner=owner, created=int(time.time()), source=src)
                 db.add(task)
@@ -457,6 +491,9 @@ def register(ui, access):
         try:
             data = request.json
             store, transfer = ActivityLog(), FileTransfer()
+            if operation in ("locate", "pending", "links", "rename-preview", "rename", "remove-preview", "remove"):
+                from web.backend.file_tools import handle
+                return handle(store,transfer,operation,data,signer,owner)
             if operation == "browse":
                 return browse(store, transfer, data)
             if operation not in ("preview", "commit"):

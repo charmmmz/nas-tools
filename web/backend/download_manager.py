@@ -14,7 +14,7 @@ from uuid import uuid4
 from itsdangerous import BadData
 from sqlalchemy.orm import Session
 
-from app.activity import ACTIVE, ISSUES, ActivityLog, Task, torrent_digest, _image
+from app.activity import ACTIVE, ISSUES, ActivityLog, Task, delivery_plan, apply_hash_media, torrent_digest, _image
 from app.confirmed_download import managed_path
 from app.db.models import DownloadOrder, DOWNLOADMEDIAIDENTITY
 from app.utils.types import DownloaderType, MediaType
@@ -49,6 +49,18 @@ def choose(dl, name):
     return kind, client
 
 
+def _failure(code, row):
+    # Downloader errors can contain credentials, tracker URLs and absolute paths.
+    message = str(row.get("errorString") or "").lower()
+    if code == "missingFiles" or "no such file" in message:
+        return "找不到下载文件，请检查挂载和保存位置。", False
+    if any(x in message for x in ("no space", "disk full", "空间不足")):
+        return "磁盘空间不足，释放空间后可重试。", True
+    if "permission denied" in message or "read-only" in message:
+        return "无法写入下载目录，请检查目录权限。", True
+    return "下载器报告本地错误，请检查磁盘及写入权限。", True
+
+
 def normalize(kind, t):
     qb = kind == QB
     digest = str(t.get("hash" if qb else "hashString") or "").lower()
@@ -56,15 +68,22 @@ def normalize(kind, t):
         return None
     code = t.get("state" if qb else "status")
     fraction = float(t.get("progress" if qb else "percentDone") or 0)
-    complete = fraction >= 1
+    metadata = code in ("metaDL", "forcedMetaDL") or (
+        not qb and float(t.get("metadataPercentComplete", 1) or 0) < 1
+    )
+    complete = fraction >= 1 and not metadata
+    failure, retry = "", False
     if code in ("error", "missingFiles") or (not qb and t.get("error") == 3):
         state = "Error"
+        failure, retry = _failure(code, t)
     elif code in ("pausedDL", "stoppedDL", "pausedUP", "stoppedUP", 0):
         state = "Stoped"
     elif code in ("queuedDL", "queuedUP", 3, 5):
         state = "Queued"
     elif code in ("checkingDL", "checkingUP", "checkingResumeData", "moving", 1, 2):
         state = "Checking"
+    elif metadata:
+        state = "Metadata"
     else:
         state = "Seeding" if complete else "Downloading"
     directory = t.get("save_path" if qb else "downloadDir") or ""
@@ -73,6 +92,9 @@ def normalize(kind, t):
         id=digest,
         name=t.get("name") or digest,
         state=state,
+        failure=failure,
+        retry=retry and not complete,
+        noprogress=metadata or (not complete and not fraction and not t.get("size" if qb else "totalSize")),
         complete=complete,
         client=kind.value,
         progress=round(max(0.0, min(fraction, 1.0)) * 100, 1),
@@ -95,7 +117,9 @@ def read_client(dl, kind, client, *, fresh=False):
     # No user data is ever cached. A control operation always bypasses the snapshot.
     if kind not in LABELS:
         return [
-            dict(t, id=str(t["id"]), client=kind.value, nomenu=True) for t in dl.get_web_download_progress()
+            dict(id=str(t["id"]), client=kind.value, name=t.get("name") or "未命名任务",
+                 state="Downloading", complete=False, nomenu=True, noprogress=True)
+            for t in dl.get_web_download_progress() if t.get("id")
         ]
     tag = [PT_TAG] if (Config().get_config("pt") or {}).get("pt_monitor_only") else None
     with _lock:
@@ -124,16 +148,19 @@ def associations(store, owner, admin, kind, rows, include_media):
         for i in range(0, len(keys), 400):
             query = (
                 store.scope(db, owner, admin)
+                .outerjoin(DownloadOrder, DownloadOrder.task_id == Task.id)
+                .add_entity(DownloadOrder)
                 .filter(Task.client == kind.value, Task.digest.in_(keys[i : i + 400]))
                 .order_by(Task.created.desc())
             )
-            for task in query:
+            for task, order in query:
                 r = ids[task.digest]
                 if task.digest in result or not r.get("added") or abs(r["added"] - task.created) > 120:
                     continue
                 media = json.loads(task.media)
                 result[task.digest] = dict(
                     activity=task.id,
+                    plan=delivery_plan(order, media, False),
                     issue=task.state in ISSUES,
                     stage=task.state,
                     delivery=media.get("delivery"),
@@ -178,11 +205,33 @@ def queue(dl, name, owner, admin, include_media=False):
     )
     return {
         "client": kind.value,
+        "read_only": kind not in LABELS,
         "clients": [{"id": k.value, "label": LABELS.get(k, k.value)} for k in clients(dl)],
         "items": [
             {**{k: v for k, v in t.items() if not k.startswith("_")}, **links.get(t["id"], {})} for t in rows
         ],
     }
+
+
+def task_history(store, owner, admin, before=None, limit=30):
+    """Stable creation cursor. Legacy title-based history is queried separately."""
+    with Session(store.engine) as db:
+        query = store.scope(db, owner, admin).filter(Task.client.isnot(None), Task.client != "")
+        if before:
+            query = query.filter(Task.id < before)
+        tasks = query.order_by(Task.id.desc()).limit(limit + 1).all()
+        items = []
+        for task in tasks[:limit]:
+            media = json.loads(task.media)
+            items.append({
+                "id": f"activity-{task.id}", "activity": task.id, "stage": task.state,
+                "title": media.get("title"), "name": media.get("title") or "未识别影片",
+                "year": media.get("year"), "episode": media.get("episode"), "image": media.get("image"),
+                "backdrop": media.get("backdrop"), "resolution": media.get("resolution"),
+                "client": task.client, "removal": media.get("removal"),
+                "date": time.strftime("%Y/%m/%d %H:%M", time.localtime(task.created)),
+            })
+        return {"items": items, "more": len(tasks) > limit}
 
 
 def _files(client, digest, kind):
@@ -257,13 +306,19 @@ def verify(signer, ticket, payload):
 def operate(dl, owner, action, data, signer):
     kind, client = choose(dl, data.get("client"))
     if kind not in LABELS:
-        raise ReviewError("请在原版管理该下载器", 422)
+        raise ReviewError("该下载器仅提供任务列表。请在下载器客户端管理任务。", 422)
     rows = read_client(dl, kind, client, fresh=True)
     t = next((r for r in rows if r["id"] == data.get("id") and r["identity"] == data.get("identity")), None)
     if not t or data.get("client") != kind.value:
         raise ReviewError("任务已变化，请刷新队列")
     digest = t["id"]
-    if action in ("pause", "resume"):
+    if action == "retry":
+        if t["state"] != "Error" or not t["retry"]:
+            raise ReviewError("当前任务无法重试，请刷新状态")
+        ok = client.start_torrents(ids=digest)
+    elif action in ("pause", "resume"):
+        if t["state"] == "Error":
+            raise ReviewError("任务异常，请先核对下载器")
         if (action == "resume") != (t["state"] == "Stoped") or t["state"] == "Checking":
             raise ReviewError("任务状态已变化，请刷新队列")
         method = client.start_torrents if action == "resume" else client.stop_torrents
@@ -299,13 +354,16 @@ def operate(dl, owner, action, data, signer):
                 task = (
                     db.query(Task)
                     .filter_by(client=kind.value, digest=digest, owner=owner)
-                    .filter(Task.state.in_(ACTIVE), Task.created.between(t["added"] - 120, t["added"] + 120))
+                    .filter(Task.created.between(t["added"] - 120, t["added"] + 120))
+                    .order_by(Task.created.desc(), Task.id.desc())
                     .first()
                 )
                 if task:
-                    store.append(
-                        db, task, "handled", "已移除任务" + ("和下载文件" if erase else "，下载文件保留")
-                    )
+                    media = json.loads(task.media)
+                    media["removal"] = {"time": int(time.time()), "erase": erase}
+                    task.media = json.dumps(media, ensure_ascii=False)
+                    if task.state in ACTIVE + ("download_error", "missing"):
+                        store.append(db, task, "handled", "已移除任务" + ("和下载文件" if erase else "，下载文件保留"))
                     task.live = None
     else:
         raise ReviewError("无效操作", 400)
@@ -447,7 +505,8 @@ def add(dl, owner, organize, action, data, signer):
     local = os.path.normpath(os.path.join(mapped, folder))
     if os.path.lexists(local) or os.path.normpath(client.get_replace_path(target) or "") != local:
         raise ReviewError("下载目录已变更")
-    media = {"title": title, "subscription": False, "tmdbid": "", "type": category, "delivery": "save"}
+    media = {"title": title, "subscription": False, "tmdbid": "", "type": category,
+             "origin": "手动添加", "delivery": "save"}
     with store.writer() as db:
         if (
             db.query(Task.id)
@@ -459,6 +518,7 @@ def add(dl, owner, organize, action, data, signer):
             .first()
         ):
             raise ReviewError("该任务已在处理，请刷新队列")
+        apply_hash_media(db, digest, media)
         task = Task(
             owner=owner, created=int(time.time()), media=json.dumps(media), client=kind.value, digest=digest
         )

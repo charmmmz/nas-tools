@@ -1,4 +1,5 @@
 import re
+from pathlib import PurePath
 from urllib.parse import quote, urlencode
 
 import log
@@ -366,17 +367,65 @@ class Jellyfin(_IMediaClient):
             log.error(f"【{self.server_type}】连接Library/Refresh出错：" + str(e))
             return False
 
+    @staticmethod
+    def _refresh_path(item, locations):
+        root = PurePath(item.get("target_path") or "")
+        directory = PurePath(item.get("directory") or "")
+        if (not root.is_absolute() or root == root.parent or root not in directory.parents
+                or ".." in directory.parts):
+            return None
+        candidates = {directory}
+        # Two containers may mount /media-N/library/movies as /media-N/movies.
+        # Preserve the volume and category, and check the result against Jellyfin.
+        if root.parent.name == "library":
+            candidates.add(root.parent.parent / root.name / directory.relative_to(root))
+        matches = [path for path in candidates if path not in locations
+                   and any(parent in locations for parent in path.parents)]
+        if len(matches) != 1:
+            return None
+        # Jellyfin indexes regular movies by file. Reporting just the enclosing
+        # directory can make it walk up to the entire category instead.
+        filename = item.get("filename")
+        if filename is None:
+            return str(matches[0])
+        if not filename or filename == ".." or PurePath(filename).name != filename:
+            return None
+        return str(matches[0] / filename)
+
     def refresh_library_by_items(self, items):
-        """
-        按类型、名称、年份来刷新媒体库，Jellyfin没有刷单个项目的API，这里直接刷新整库
-        :param items: 已识别的需要刷新媒体库的媒体信息列表
-        """
-        # 没找到单项目刷新的对应的API，先按全库刷新
-        if not items:
+        """Report committed files or disc directories without requesting a library scan."""
+        if not items or not self._host or not self._apikey:
             return False
-        if not self._host or not self._apikey:
-            return False
-        return self.refresh_root_library()
+        try:
+            libraries = self.__get_sync_data("Library/VirtualFolders")
+            locations = set()
+            for library in libraries:
+                for raw in library.get("Locations") or []:
+                    path = PurePath(raw or "")
+                    if path.is_absolute() and path != path.parent and ".." not in path.parts:
+                        locations.add(path)
+            paths = set()
+            skipped = 0
+            for item in items:
+                path = self._refresh_path(item, locations)
+                if path:
+                    paths.add(path)
+                else:
+                    skipped += 1
+            if skipped:
+                log.warn(f"【Jellyfin】{skipped} 个入库路径无法唯一匹配片库，已跳过刷新")
+            if not paths:
+                return False
+            updates = [{"Path": path, "UpdateType": "Created"} for path in sorted(paths)]
+            response = self._request().post_res(
+                self._host + "Library/Media/Updated", json={"Updates": updates}, allow_redirects=False
+            )
+            if response is not None and 200 <= response.status_code < 300:
+                return not skipped
+            log.warn(f"【Jellyfin】入库通知失败，状态码 {getattr(response, 'status_code', '无响应')}")
+        except Exception as exc:
+            log.warn(f"【Jellyfin】入库通知失败，{type(exc).__name__}")
+        return False
 
     def get_libraries(self):
         """
@@ -417,6 +466,15 @@ class Jellyfin(_IMediaClient):
             "UserId": self._user, "Season": season, "IsMissing": False, "EnableImages": False,
             "EnableUserData": False, "Fields": "Path,MediaSources,MediaStreams",
         })
+
+    def activity_movie_parts(self, movie_id):
+        """Jellyfin indexes the first disc as Movie and the remaining files as additional parts."""
+        if not re.fullmatch(r"[a-zA-Z0-9-]+", str(movie_id)):
+            return []
+        data = self.__get_sync_data(f"Videos/{movie_id}/AdditionalParts", params={
+            "UserId": self._user, "Fields": "Path", "EnableImages": False, "EnableUserData": False,
+        })
+        return [item["Path"] for item in data.get("Items", []) if item.get("Path")]
 
     def activity_episodes(self, series_id, episode):
         """A series record alone does not confirm that a downloaded episode was indexed."""

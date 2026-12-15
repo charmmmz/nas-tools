@@ -49,7 +49,7 @@ def _settings(db, source, row):
     raw = (rule.MODE if rule else None) or (row.MODE if row else None) or "link"
     mode = next((k for k, v in METHODS.items() if raw in (k, v)), None)
     if not mode:
-        raise ReviewError("当前整理规则不是硬链接或复制，请在原版核对", 422)
+        raise ReviewError("当前目录的整理方式不受支持。请让管理员核对目录规则，选择硬链接或复制。", 422)
     return mode, rule.DEST if rule else None, row.DEST if row else None, row.MODE if row else None
 
 
@@ -100,7 +100,7 @@ def _record(db, task):
         raise ReviewError(STALE)
     source = Path(conflict["source"] if conflict else task.source)
     if source.suffix.lower() not in RMT_MEDIAEXT or source.suffix.lower() in (".iso", ".strm"):
-        raise ReviewError("目录、原盘和流媒体链接请在原版核对", 422)
+        raise ReviewError("这里只能核对单个本地视频。目录和原盘可由管理员在「文件与整理」中预览，流媒体链接暂不支持。", 422)
     return media, source, conflict, row, _settings(db, source, row)
 
 
@@ -171,7 +171,7 @@ def _plan(transfer, task, tmdb, record):
             quality = source_specs({}, [], source.name)["resolution"] or media.get("resolution")
             pair = conflict_info(source, old, quality)
             if not pair:
-                raise ReviewError("无法安全保留两版，请在原版核对现有文件")
+                raise ReviewError("无法为新版本确定独立文件名。请先核对同名文件，再选择另存或跳过。")
             target = Path(pair["new"])
     if old:
         quality = resolution(source.name) or media.get("resolution")
@@ -184,7 +184,9 @@ def _plan(transfer, task, tmdb, record):
                       if _existing(edition) else edition)
     root = _root(transfer, target)
     if identity[0] != root.stat().st_dev:
-        raise ReviewError("跨盘整理请在原版核对", 422)
+        if task.state == "conflict":
+            raise ReviewError("文件位于不同磁盘，无法直接保留两版。请核对库内文件并联系管理员检查目标目录。", 422)
+        raise ReviewError("来源和目标位于不同磁盘。请由管理员在「文件与整理」中预览跨盘复制。", 422)
     snapshots = {str(source): identity}
     if old:
         if old.parent != target.parent:
@@ -304,7 +306,8 @@ def _finish(store, plan, revision, method, include, transfer):
         try:
             transfer.mediaserver.refresh_library_by_items([{
                 "type": MediaType.MOVIE, "category": plan.category, "title": plan.media["title"],
-                "year": plan.media.get("year"), "target_path": str(plan.root),
+                "year": plan.media.get("year"), "target_path": str(plan.root), "directory": str(plan.target.parent),
+                "filename": plan.target.name,
             }])
         except Exception as exc:
             log.warn(f"【动态】影片已整理，媒体服务器刷新失败 {type(exc).__name__}")
@@ -341,6 +344,8 @@ def handle(store, owner, admin, signer, operation, data, search):
         media, source, conflict, _, _ = record
     if operation == "inspect" and not conflict:
         info = _spec(source, _file(source)[2])
+        if re.fullmatch(r"[1-9][0-9]{0,9}", str(media.get("tmdbid") or "")):
+            return {"source": info, "query": str(media["tmdbid"])}
         name = MetaInfo(title=source.name, mtype=MediaType.MOVIE).get_name()
         return {"source": info, "query": name[:100]}
     if operation == "preview" and conflict:

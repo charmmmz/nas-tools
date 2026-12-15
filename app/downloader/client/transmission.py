@@ -21,7 +21,8 @@ class Transmission(_IDownloadClient):
     _trarg = ["id", "name", "status", "labels", "hashString", "totalSize", "percentDone", "addedDate", "trackerStats",
               "leftUntilDone", "rateDownload", "rateUpload", "recheckProgress", "rateDownload", "rateUpload",
               "peersGettingFromUs", "peersSendingToUs", "uploadRatio", "uploadedEver", "downloadedEver", "downloadDir",
-              "error", "errorString", "doneDate", "queuePosition", "activityDate", "trackers"]
+              "error", "errorString", "doneDate", "queuePosition", "activityDate", "trackers",
+              "metadataPercentComplete"]
     trc = None
     host = None
     port = None
@@ -357,15 +358,26 @@ class Transmission(_IDownloadClient):
             ExceptionUtils.exception_traceback(err)
             return False
 
+    @staticmethod
+    def _control_ids(ids):
+        # A 40-digit info hash is still a hash, not a (possibly recycled) RPC queue number.
+        def parse(value):
+            raw = str(value)
+            if re.fullmatch(r"[a-fA-F0-9]{40}", raw):
+                return raw
+            if raw.isdecimal() and len(raw) < 40:
+                return int(raw)
+            raise ValueError("无效的 Transmission 任务标识")
+
+        if isinstance(ids, (list, tuple)) and ids:
+            return [parse(value) for value in ids]
+        return parse(ids)
+
     def start_torrents(self, ids):
         if not self.trc:
             return False
-        if isinstance(ids, list):
-            ids = [int(x) for x in ids if str(x).isdigit()]
-        elif str(ids).isdigit():
-            ids = int(ids)
         try:
-            return self.trc.start_torrent(ids=ids)
+            return self.trc.start_torrent(ids=self._control_ids(ids))
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
             return False
@@ -373,12 +385,8 @@ class Transmission(_IDownloadClient):
     def stop_torrents(self, ids):
         if not self.trc:
             return False
-        if isinstance(ids, list):
-            ids = [int(x) for x in ids if str(x).isdigit()]
-        elif str(ids).isdigit():
-            ids = int(ids)
         try:
-            return self.trc.stop_torrent(ids=ids)
+            return self.trc.stop_torrent(ids=self._control_ids(ids))
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
             return False
@@ -388,12 +396,8 @@ class Transmission(_IDownloadClient):
             return False
         if not ids:
             return False
-        if isinstance(ids, list):
-            ids = [int(x) for x in ids if str(x).isdigit()]
-        elif str(ids).isdigit():
-            ids = int(ids)
         try:
-            return self.trc.remove_torrent(delete_data=delete_file, ids=ids)
+            return self.trc.remove_torrent(delete_data=delete_file, ids=self._control_ids(ids))
         except Exception as err:
             ExceptionUtils.exception_traceback(err)
             return False
@@ -493,6 +497,7 @@ class Transmission(_IDownloadClient):
             progress = round(torrent.progress)
             DispTorrents.append({
                 'id': torrent.id,
+                '_digest': torrent.hashString,
                 'name': torrent.name,
                 'speed': speed,
                 'state': state,

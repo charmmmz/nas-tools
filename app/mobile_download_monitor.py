@@ -2,8 +2,8 @@
 
 import json
 
-from app.download_media_identity import build_download_identity_index, find_download_identity_for_torrent, \
-    merge_download_identity
+from app.download_media_identity import build_download_identity_index, download_lookup_id, find_download_identity_for_torrent, \
+    merge_download_identity, tmdb_key
 from app.mobile_push import build_live_activity_media_info_text, build_live_activity_payload, \
     live_activity_display_title, matches_push_app, now_text
 from app.search_result_scope import normalize_media_type
@@ -77,14 +77,14 @@ class MobileDownloadMonitor:
             identity = find_download_identity_for_torrent(task, identity_index)
             if identity:
                 merge_download_identity(task, identity)
-            if self._needs_media_recognition(task):
+            if not tmdb_key(task.get("type"), task.get("tmdbid")) and self._needs_media_recognition(task):
                 self._merge_recognized_media_info(task)
 
     def _download_identity_index(self, tasks):
         dbhelper = self._identity_dbhelper()
         if not dbhelper:
             return build_download_identity_index([])
-        download_ids = [task.get("id") for task in tasks if task and task.get("id")]
+        download_ids = [download_lookup_id(task) for task in tasks if task and task.get("id")]
         torrent_names = [task.get("name") for task in tasks if task and task.get("name")]
         try:
             records = dbhelper.get_download_media_identities(download_ids=download_ids, torrent_names=torrent_names)

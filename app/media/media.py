@@ -3,6 +3,7 @@ import os
 import random
 import re
 import traceback
+import unicodedata
 from functools import lru_cache
 
 import zhconv
@@ -143,7 +144,8 @@ class Media:
                       first_media_year=None,
                       media_year=None,
                       season_number=None,
-                      language=None):
+                      language=None,
+                      alternate_name=None):
         """
         检索tmdb中的媒体信息，匹配返回一条尽可能正确的信息
         :param file_media_name: 剑索的名称
@@ -152,6 +154,7 @@ class Media:
         :param media_year: 当前季集年份
         :param season_number: 季集，整数
         :param language: 语言，默认读取TMDB语言设置
+        :param alternate_name: 双语电影名的第二个片名，同一年份优先核对两个片名
         :return: TMDB的INFO，同时会将search_type赋值到media_type中
         """
         if not self.search:
@@ -169,7 +172,9 @@ class Media:
             for year in year_range:
                 log.debug(
                     f"【Meta】正在识别{search_type.value}：{file_media_name}, 年份={year} ...")
-                info = self.__search_movie_by_name(file_media_name, year)
+                info = self.__search_movie_by_name(file_media_name, year, allow_accents=year == first_media_year)
+                if not info and alternate_name and year == first_media_year:
+                    info = self.__search_movie_by_name(alternate_name, year)
                 if info:
                     info['media_type'] = MediaType.MOVIE
                     log.info("【Meta】%s 识别到 电影：TMDBID=%s, 名称=%s, 上映日期=%s" % (
@@ -206,11 +211,12 @@ class Media:
                 file_media_name, StringUtils.xstr(first_media_year), search_type.value if search_type else ""))
             return info
 
-    def __search_movie_by_name(self, file_media_name, first_media_year):
+    def __search_movie_by_name(self, file_media_name, first_media_year, *, allow_accents=True):
         """
         根据名称查询电影TMDB匹配
         :param file_media_name: 识别的文件名或种子名
         :param first_media_year: 电影上映日期
+        :param allow_accents: 仅在原始年份允许忽略重音符号
         :return: 匹配的媒体信息
         """
         try:
@@ -263,6 +269,21 @@ class Media:
                             return info
                     if index > 5:
                         break
+            if first_media_year and allow_accents and file_media_name.isascii():
+                # 优先精确片名和别名。忽略重音后必须有且仅有一个同年候选。
+                folded = []
+                for movie in movies:
+                    if (movie.get("release_date") or "")[:4] != str(first_media_year):
+                        continue
+                    for field in ("title", "original_title"):
+                        name = movie.get(field) or ""
+                        if name and not name.isascii():
+                            plain = re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", name))
+                            if self.__compare_tmdb_names(file_media_name, plain):
+                                folded.append(movie)
+                                break
+                if len(folded) == 1:
+                    return folded[0]
         return {}
 
     def __search_tv_by_name(self, file_media_name, first_media_year):
@@ -416,7 +437,8 @@ class Media:
                             info = tv_info
         # 返回
         if info:
-            info['media_type'] = MediaType.MOVIE if info.get('media_type') == 'movie' else MediaType.TV
+            if not isinstance(info.get("media_type"), MediaType):
+                info['media_type'] = MediaType.MOVIE if info.get('media_type') == 'movie' else MediaType.TV
             return info
         else:
             log.info("【Meta】%s 在TMDB中未找到媒体信息!" % file_media_name)
@@ -704,6 +726,7 @@ class Media:
                     # 有年份先按电影查
                     file_media_info = self.__search_tmdb(file_media_name=meta_info.get_name(),
                                                          first_media_year=meta_info.year,
+                                                         alternate_name=meta_info.alternate_name,
                                                          search_type=MediaType.MOVIE
                                                          )
                     # 没有再按电视剧查
@@ -787,7 +810,7 @@ class Media:
                                 media_type=None,
                                 season=None,
                                 episode_format: EpisodeFormat = None,
-                                chinese=True):
+                                chinese=True, *, from_download=False):
         """
         根据文件清单，搜刮TMDB信息，用于文件名称的识别
         :param file_list: 文件清单，如果是列表也可以是单个文件，也可以是一个目录
@@ -796,6 +819,7 @@ class Media:
         :param season: 季号，如有传入以该季号赋于所有文件，否则从名称中识别
         :param episode_format: EpisodeFormat
         :param chinese: 原标题为英文时是否从别名中检索中文名称
+        :param from_download: 仅为当前种子使用指定的 TMDB 信息，不修改全局识别缓存
         :return: 带有TMDB信息的每个文件对应的MetaInfo对象字典
         """
         # 存储文件路径与媒体的对应关系
@@ -857,6 +881,7 @@ class Media:
                         # 没有缓存数据
                         file_media_info = self.__search_tmdb(file_media_name=meta_info.get_name(),
                                                              first_media_year=meta_info.year,
+                                                             alternate_name=meta_info.alternate_name,
                                                              search_type=meta_info.type,
                                                              media_year=meta_info.year,
                                                              season_number=meta_info.begin_season)
@@ -905,8 +930,16 @@ class Media:
                     meta_info.set_tmdb_info(file_media_info)
                 # 自带TMDB信息
                 else:
-                    meta_info = MetaInfo(title=file_name, mtype=media_type)
+                    # Keep automatic anime/episode parsing even when the series ID is known.
+                    parser_type = None if from_download and media_type == MediaType.TV else media_type
+                    meta_info = MetaInfo(title=file_name, mtype=parser_type)
                     meta_info.set_tmdb_info(tmdb_info)
+                    if from_download and media_type != MediaType.MOVIE and meta_info.begin_season is None:
+                        for folder in (parent_name, parent_parent_name):
+                            number = MetaInfo(title=folder).begin_season
+                            if number is not None:
+                                meta_info.begin_season = number
+                                break
                     if season and meta_info.type != MediaType.MOVIE:
                         meta_info.begin_season = int(season)
                     if episode_format:
@@ -915,8 +948,9 @@ class Media:
                             meta_info.begin_episode = begin_ep
                         if end_ep is not None:
                             meta_info.end_episode = end_ep
-                    # 加入缓存
-                    self.save_rename_cache(file_name, tmdb_info)
+                    # A hash only identifies this torrent. Do not teach the global filename cache.
+                    if not from_download:
+                        self.save_rename_cache(file_name, tmdb_info)
                 # 按文件路程存储
                 return_media_infos[file_path] = meta_info
             except Exception as err:

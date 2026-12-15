@@ -10,11 +10,10 @@ from itsdangerous import BadData
 from sqlalchemy.orm import Session
 
 import log
-from app.activity import ACTIVE, ActivityLog, Task, media_fields, torrent_digest
+from app.activity import ACTIVE, ActivityLog, Task, _image, apply_hash_media, media_fields, torrent_digest
 from app.activity_monitor import _snapshot, monitor_client
 from app.confirmed_download import occupied, safe_stem
 from app.db.models import DownloadOrder, SEARCHRESULTINFO
-from app.download_media_identity import build_download_media_identity_payload
 from app.downloader.qbittorrent_storage import download_disks
 from app.helper import DbHelper
 from app.media.meta import MetaInfo
@@ -111,14 +110,20 @@ def _locations(dl, client, key, kind, organize, media_type):
         if not os.path.isabs(path):
             continue
         mapped = client.get_replace_path(path)
-        available = None
+        usage = None
         if mapped and os.path.isabs(mapped) and os.path.isdir(mapped) and os.access(mapped, os.W_OK | os.X_OK):
             try:
-                available = disk_usage(mapped).free
+                usage = disk_usage(mapped)
             except OSError:
                 pass
-        result.append(({"id": fingerprint(key, path)[:20], "free": available,
-                        "label": labels.get(path, path) if organize else f"下载盘 {index + 1}"}, path, mapped))
+        choice = {
+            "id": fingerprint(key, path)[:20],
+            "label": labels.get(path, path) if organize else f"下载盘 {index + 1}",
+            "free": usage.free if usage else None,
+            "used": usage.used if usage else None,
+            "total": usage.total if usage else None,
+        }
+        result.append((choice, path, mapped))
     return result
 
 
@@ -128,6 +133,7 @@ def _media(row):
     media = MetaInfo(title=row.TORRENT_NAME, subtitle=row.DESCRIPTION, mtype=kind)
     media.title, media.year, media.type = row.TITLE, row.YEAR, kind
     media.tmdb_id = row.TMDBID
+    media.poster_path, media.backdrop_path = row.POSTER or "", row.IMAGE or ""
     media.set_torrent_info(enclosure=row.ENCLOSURE, site=row.SITE, page_url=row.PAGEURL,
                            size=_size(row.SIZE), upload_volume_factor=row.UPLOAD_VOLUME_FACTOR,
                            download_volume_factor=row.DOWNLOAD_VOLUME_FACTOR)
@@ -286,7 +292,10 @@ class Confirmation:
         if self.stem and (not safe_stem(self.root, self.stem) or occupied(self.stem)):
             raise ReviewError("入库目标已变化，请重新确认")
         fields = media_fields(self.media, False)
-        fields.update(delivery=self.options["method"], episode=(self.row.ES_STRING or "").replace(" ", ""))
+        fields["image"] = fields["image"] or _image(self.row.POSTER)
+        fields["backdrop"] = fields["backdrop"] or _image(self.row.IMAGE)
+        fields.update(delivery=self.options["method"], origin="资源搜索",
+                      episode=(self.row.ES_STRING or "").replace(" ", ""))
         with self.store.writer() as db:
             # Fetch again in the claim transaction. Resolving a site link can take
             # long enough for a result to expire, be deleted or be replaced.
@@ -300,6 +309,7 @@ class Confirmation:
                     Task.digest == digest, Task.state.in_(ACTIVE + ("manual", "match", "complete", "conflict",
                                                                    "transfer_error"))).first():
                 raise ReviewError("已有相同任务，请刷新核对")
+            apply_hash_media(db, digest, fields)
             task = Task(owner=self.owner, created=int(time.time()), media=json.dumps(fields),
                         client=self.kind.value, digest=digest)
             db.add(task)
@@ -308,6 +318,7 @@ class Confirmation:
             db.add(DownloadOrder(reference=self.reference, task_id=task.id, options=json.dumps(self.options),
                                  directory=self.directory, root=self.root, stem=self.stem))
             self.task_id = task.id
+        return digest
 
     def accepted(self):
         self.store.submitted(self.task_id, True)
@@ -340,10 +351,9 @@ class Confirmation:
             raise ReviewError("资源失效或站点暂时不可用，请重新选择")
         if result:
             try:
-                DbHelper().upsert_download_media_identity(build_download_media_identity_payload(self.row, result))
                 self.media.user_name = username
                 self.dl.message.send_download_message(in_from=SearchType.WEB, can_item=self.media)
             except Exception as exc:
-                log.warn(f"【下载确认】任务已提交，通知或关联记录失败：{type(exc).__name__}")
+                log.warn(f"【下载确认】任务已提交，通知失败：{type(exc).__name__}")
         # A timeout or a false return can still mean that the client received the request.
         return {"task": _receipt(self.store, self.owner, self.reference)}

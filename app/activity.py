@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 import log
 from app.db.main_db import _Engine
-from app.db.models import ActivityEvent as Event, ActivityTask as Task, TRANSFERUNKNOWN
+from app.db.models import ActivityEvent as Event, ActivityTask as Task, DownloadOrder, DOWNLOADMEDIAIDENTITY, TRANSFERUNKNOWN
+from app.download_media_identity import info_hash, tmdb_key
 from app.utils.types import DownloaderType, MediaType
 
 
@@ -76,6 +77,44 @@ def _image(value):
     return ""
 
 
+def hash_media(db, digest):
+    """Only public metadata from an exact hash. Never inherit ownership or source paths."""
+    digest = info_hash(digest)
+    if not digest:
+        return {}
+    found = {}
+    rows = db.query(DOWNLOADMEDIAIDENTITY).filter(
+        DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID.collate("NOCASE") == digest
+    ).order_by(DOWNLOADMEDIAIDENTITY.ID.desc())
+    for row in rows:
+        key = tmdb_key(row.TYPE, row.TMDBID)
+        if key:
+            found.setdefault(key, dict(type=key[0], tmdbid=key[1], title=row.TITLE or "",
+                                       year=row.YEAR or "", image=_image(row.POSTER), backdrop=_image(row.IMAGE)))
+    if len(found) > 1:
+        return None
+    return next(iter(found.values()), {})
+
+
+def merge_media(media, saved):
+    if not saved:
+        return
+    saved_key = tmdb_key(saved.get("type"), saved.get("tmdbid"))
+    if not saved_key:
+        return
+    key = tmdb_key(media.get("type"), media.get("tmdbid"))
+    if key and key != saved_key:
+        return
+    for field in ("type", "tmdbid", "title", "original_title", "year", "image", "backdrop"):
+        value = saved.get(field)
+        if value and (not key or not media.get(field)):
+            media[field] = value
+
+
+def apply_hash_media(db, digest, media):
+    merge_media(media, hash_media(db, digest))
+
+
 def display_media_size(size):
     if not size:
         return ""
@@ -104,6 +143,19 @@ def media_fields(media, subscription):
         "effect": value("resource_effect"), "size": size, "subscription": subscription,
         "image": _image(value("poster_path")), "backdrop": _image(value("backdrop_path")),
     }
+
+
+def delivery_plan(order, media, show_paths):
+    """Use confirmed instructions, never guess a destination from a release name."""
+    origin = media.get("origin")
+    if not origin and media.get("subscription"):
+        origin = "订阅"
+    if order and not origin:
+        origin = "资源搜索" if len(order.reference) == 64 else "手动添加"
+    result = {"origin": origin or "手动添加", "method": media.get("delivery")}
+    if order and show_paths:
+        result.update(directory=order.directory, destination=order.stem)
+    return result
 
 
 class ActivityLog:
@@ -152,6 +204,11 @@ class ActivityLog:
             ).first():
                 digest = None
             task.client, task.digest = client, digest
+            if digest:
+                media = json.loads(task.media)
+                apply_hash_media(db, digest, media)
+                task.media = json.dumps(media, ensure_ascii=False)
+            return digest
 
     def submitted(self, task_id, success):
         with self.writer() as db:
@@ -176,12 +233,16 @@ class ActivityLog:
                     and json.loads(task.media)["subscription"] and live and live["progress"] == 0):
                 state = "awaiting"
             if state == "complete":
-                detail = json.loads(task.media).get("size")
+                media = json.loads(task.media)
+                if not media.get("image") or not tmdb_key(media.get("type"), media.get("tmdbid")):
+                    apply_hash_media(db, task.digest, media)
+                    task.media = json.dumps(media, ensure_ascii=False)
+                detail = media.get("size")
             else:
                 detail = task.client
             self.append(db, task, state, detail)
 
-    def transfer(self, task_id, files=None, failure=None, conflict=None):
+    def transfer(self, task_id, files=None, failure=None, conflict=None, identified=None):
         with self.writer() as db:
             task = db.get(Task, task_id)
             if not task or task.state not in ("complete", "conflict", "transfer_error", "identify"):
@@ -194,6 +255,10 @@ class ActivityLog:
                 return
             if files:
                 task.files = json.dumps(files, ensure_ascii=False)
+                if identified:
+                    media = json.loads(task.media)
+                    merge_media(media, identified)
+                    task.media = json.dumps(media, ensure_ascii=False)
             if conflict:
                 task.conflict = json.dumps(conflict, ensure_ascii=False)
                 self.append(db, task, "conflict", "目标文件已存在")
@@ -223,7 +288,7 @@ class ActivityLog:
         return db.query(Task).filter(Task.owner.in_(owners))
 
     def inbox(self, owner, admin, *, count_only=False, tab="all", query="", limit=50, before=None,
-              files=False, item_id=None, film=None):
+              files=False, item_id=None, film=None, plans=False):
         with Session(self.engine) as db:
             # SQLite otherwise starts the read transaction only after the first write.
             db.execute(text("BEGIN"))
@@ -255,6 +320,9 @@ class ActivityLog:
             result["more"] = len(rows) > limit
             rows = rows[:limit]
             timelines = {r.id: [] for r in rows}
+            orders = {}
+            if plans and timelines:
+                orders = {o.task_id: o for o in db.query(DownloadOrder).filter(DownloadOrder.task_id.in_(timelines))}
             for event in db.query(Event).filter(Event.task.in_(timelines)).order_by(Event.id.desc()):
                 timelines[event.task].append({"kind": event.kind, "time": event.time, "detail": event.detail})
             items = []
@@ -266,6 +334,8 @@ class ActivityLog:
                         "unread": bool(r.unread), "shared": r.owner == SHARED,
                         "state": r.state, "events": timelines[r.id], "client": r.client,
                         "live": json.loads(r.live) if r.live and r.state in ACTIVE else None}
+                if plans and r.client:
+                    item["plan"] = delivery_plan(orders.get(r.id), media, files and r.owner == owner)
                 if files:
                     if r.state == "identify" and unknown_id:
                         item["review"] = "identify"
@@ -310,9 +380,10 @@ def begin_download(media):
 
 @optional
 def bind_download(task_id, client, content):
+    digest = torrent_digest(content) if client in (DownloaderType.QB, DownloaderType.TR) else None
     if task_id:
-        digest = torrent_digest(content) if client in (DownloaderType.QB, DownloaderType.TR) else None
-        ActivityLog().bind(task_id, client.value, digest)
+        return ActivityLog().bind(task_id, client.value, digest)
+    return digest
 
 
 @optional

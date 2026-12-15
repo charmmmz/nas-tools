@@ -9,6 +9,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.db import MainDb, DbPersist
 from app.activity import request_account
 from app.db.models import *
+from app.download_media_identity import info_hash, tmdb_key
 from app.search_result_scope import normalize_media_type
 from app.subscription_filters import serialize_filter_values, subscription_revision
 from app.utils import StringUtils
@@ -1777,8 +1778,9 @@ class DbHelper:
         tmdbid = payload.get("tmdbid")
         media_type = normalize_media_type(payload.get("media_type"))
         torrent_name = payload.get("torrent_name")
-        download_id = payload.get("download_id")
-        if not tmdbid or not media_type or not torrent_name:
+        download_id = info_hash(payload.get("download_id")) or payload.get("download_id")
+        key = tmdb_key(media_type, tmdbid)
+        if not key or not (torrent_name or info_hash(download_id)):
             return
 
         values = {
@@ -1803,14 +1805,22 @@ class DbHelper:
         }
 
         query = self._db.query(DOWNLOADMEDIAIDENTITY)
-        if download_id:
+        if info_hash(download_id):
+            records = query.filter(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID.collate("NOCASE") == download_id).all()
+            # An already queued torrent can also return success. Never reassign its film.
+            if any(tmdb_key(row.TYPE, row.TMDBID) not in (None, key) for row in records):
+                return False
+            existed = next(iter(records), None)
+        elif download_id:
             existed = query.filter(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID == download_id).first()
         else:
-            existed = query.filter(DOWNLOADMEDIAIDENTITY.TORRENT_NAME == torrent_name).first()
+            existed = query.filter(DOWNLOADMEDIAIDENTITY.TORRENT_NAME == torrent_name,
+                                   func.coalesce(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID, "") == "").first()
 
         if existed:
             for key, value in values.items():
-                setattr(existed, key, value)
+                if value or not getattr(existed, key):
+                    setattr(existed, key, value)
         else:
             self._db.insert(DOWNLOADMEDIAIDENTITY(**values))
 

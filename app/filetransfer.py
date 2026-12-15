@@ -10,6 +10,7 @@ from time import sleep
 
 import log
 from app.conf import ModuleConf
+from app.download_media_identity import tmdb_key
 from app.helper import DbHelper, ProgressHelper
 from app.helper import ThreadHelper
 from app.media import Media, Category, Scraper
@@ -452,7 +453,7 @@ class FileTransfer:
         ext = os.path.splitext(path)[1]
         if (ext.lower() not in RMT_MEDIAEXT or os.path.islink(path)
                 or not os.path.isfile(path) or PathUtils.get_bluray_dir(path)):
-            raise MoviePreviewError("只支持预览单个电影文件，目录、原盘及失效路径请在原版核对")
+            raise MoviePreviewError("请在「文件与整理」核对路径。此处只支持预览单个电影文件。")
         if self.is_below_minimum_size(path) or not self.check_ignore([path])[0]:
             raise MoviePreviewError("文件未达到最小大小或被整理规则排除")
         source = os.stat(path)
@@ -491,6 +492,40 @@ class FileTransfer:
             "identity": (source.st_dev, source.st_ino, source.st_mtime_ns),
         }
 
+    def _download_match(self, source, files, digest, min_filesize):
+        from app.activity_monitor import transfer_identity
+
+        match = transfer_identity(source, digest)
+        if not match:
+            return
+        root, kind, mid = match
+        for path in files:
+            normalized = os.path.abspath(path)
+            if normalized != root and not normalized.startswith(root + os.sep):
+                return
+        # A watcher batch can contain just one file from a multi-movie collection.
+        # Count the whole torrent before assigning a movie ID to any one member.
+        if kind == "MOV" and os.path.isdir(root) and not PathUtils.get_bluray_dir(root):
+            candidates = PathUtils.get_dir_files(root, exts=RMT_MEDIAEXT)
+            candidates = [p for p in candidates if not self.is_below_minimum_size(p, min_filesize)
+                          and not re.search(r'[./\s\[]+Sample[/.\s\]]+', p, re.IGNORECASE)]
+            candidates, _ = self.check_ignore(candidates)
+            if len(candidates) != 1 or os.path.abspath(candidates[0]) not in map(os.path.abspath, files):
+                return
+        mtype = MediaType.MOVIE if kind == "MOV" else MediaType.TV
+        try:
+            info = self.media.get_tmdb_info(mtype=mtype, tmdbid=mid, append_to_response="all")
+        except Exception as exc:
+            log.warn(f"【Rmt】下载对应的 TMDB 资料暂不可用：{type(exc).__name__}")
+            return
+        if not info or not info.get("title" if kind == "MOV" else "name"):
+            return
+        if tmdb_key(info.get("media_type", mtype), info.get("id")) == (kind, mid):
+            if not isinstance(info.get("media_type"), MediaType):
+                info = info.copy()
+                info["media_type"] = mtype
+            return info, mtype
+
     def transfer_media(self,
                        in_from: Enum,
                        in_path,
@@ -505,7 +540,8 @@ class FileTransfer:
                        min_filesize=None,
                        udf_flag=False,
                        root_path=False,
-                       prevent_overwrite=False):
+                       prevent_overwrite=False,
+                       torrent_hash=None):
         """
         识别并转移一个文件、多个文件或者目录
         :param in_from: 来源，即调用该功能的渠道
@@ -514,7 +550,8 @@ class FileTransfer:
         :param target_dir: 目的文件夹，非空的转移到该文件夹，为空时则按类型转移到配置文件中的媒体库文件夹
         :param unknown_dir: 未识别文件夹，非空时未识别的媒体文件转移到该文件夹，为空时则使用配置文件中的未识别文件夹
         :param rmt_mode: 文件转移方式
-        :param tmdb_info: 手动识别转移时传入的TMDB信息对象，如未输入，则按名称笔TMDB实时查询
+        :param tmdb_info: 手动指定的 TMDB 信息优先于下载记录和文件名识别
+        :param torrent_hash: 下载器提供的种子 Hash，目录监控通过下载任务的实际路径查找
         :param media_type: 手动识别转移时传入的文件类型，如未输入，则自动识别
         :param season: 手动识别目录或文件时传入的的字号，如未输入，则自动识别
         :param episode: (EpisodeFormat，是否批处理匹配)
@@ -530,12 +567,13 @@ class FileTransfer:
                 return True, "由下载任务单独处理"
         outputs, duplicates = [], []
         duplicate_movie = None
+        identified = None
 
         def __finish_transfer(status, message):
             from app.activity_monitor import transferred
             if in_path:
                 transferred(in_path, outputs, duplicates, not status or failed_count > len(duplicates),
-                            directory_movie=duplicate_movie)
+                            directory_movie=duplicate_movie, identified=identified, digest=torrent_hash)
             if status:
                 self.progress.update(ptype="filetransfer",
                                      value=100,
@@ -633,8 +671,16 @@ class FileTransfer:
             if not file_list:
                 log.info("【Rmt】所有文件均已成功转移过，没有需要处理的文件！如需重新处理，请清理缓存（服务->清理转移缓存）")
                 return __finish_transfer(True, "没有新文件需要处理")
-        # API检索出媒体信息，传入一个文件列表，得出每一个文件的名称，这里是当前目录下所有的文件了
-        Medias = self.media.get_media_info_on_files(file_list, tmdb_info, media_type, season, episode[0])
+        match = None
+        if (not tmdb_info and not udf_flag and not media_type
+                and (torrent_hash or in_from in (SyncType.MON, SyncType.MAN))):
+            source = file_list[0] if not torrent_hash and len(file_list) == 1 else in_path
+            match = self._download_match(source, file_list, torrent_hash, min_filesize)
+        if match:
+            info, kind = match
+            Medias = self.media.get_media_info_on_files(file_list, info, kind, season, episode[0], from_download=True)
+        else:
+            Medias = self.media.get_media_info_on_files(file_list, tmdb_info, media_type, season, episode[0])
         if not Medias:
             log.error("【Rmt】检索媒体信息出错！")
             return __finish_transfer(False, "检索媒体信息出错")
@@ -849,16 +895,21 @@ class FileTransfer:
                             if error_message not in alert_messages:
                                 alert_messages.append(error_message)
                             continue
-                # 媒体库刷新条目：类型-类别-标题-年份
+                # 保留片库根目录供 Emby 匹配，同时传递实际入库目录供 Jellyfin 刷新。
                 refresh_item = {"type": media.type, "category": media.category, "title": media.title,
-                                "year": media.year, "target_path": dist_path}
+                                "year": media.year, "target_path": dist_path, "directory": ret_dir_path}
+                if not bluray_disk_dir:
+                    refresh_item["filename"] = os.path.basename(new_file)
                 # 登记媒体库刷新
                 if refresh_item not in refresh_library_items:
                     refresh_library_items.append(refresh_item)
                 # 查询TMDB详情，需要全部数据
-                media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
-                                                             tmdbid=media.tmdb_id,
-                                                             append_to_response="all"))
+                if not match:
+                    media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
+                                                                 tmdbid=media.tmdb_id,
+                                                                 append_to_response="all"))
+                if len(file_list) == 1:
+                    identified = media
                 # 下载字幕条目
                 subtitle_item = {"type": media.type,
                                  "file": ret_file_path,
@@ -1296,6 +1347,12 @@ class FileTransfer:
         format_dict = self.get_format_dict(media_info)
         dir_name = re.sub(r"[-_\s.]*None", "", self._movie_dir_rmt_format.format(**format_dict))
         file_name = re.sub(r"[-_\s.]*None", "", self._movie_file_rmt_format.format(**format_dict))
+        # 自定义模板省略 {part} 时也保留分盘编号，避免两段影片整理到同一文件。
+        part = format_dict.get("part") or ""
+        if ("{part}" not in self._movie_file_rmt_format
+                and re.fullmatch(r"(?:cd|disc|disk)\d{1,2}", part, re.I)
+                and not re.search(rf"(?<![a-z0-9]){part}(?![a-z0-9])", file_name, re.I)):
+            file_name += "-" + part
         return dir_name, file_name
 
     def get_tv_dest_path(self, media_info):
