@@ -12,6 +12,8 @@ struct VersionTests {
         let row: [String: Any] = [
             "id": id, "tmdbid": media, "kind": kind, "episode": episode, "releasegroup": group,
             "torrent_name": "Film.2014.2160p.UHD.\(remux ? "Remux" : "BluRay").DV.HDR10.HEVC-TEST",
+            "specs": ["res": "2160p", "hdr": "DV / HDR10", "codec": "HEVC",
+                      "source": remux ? "UHD Remux" : "UHD Blu-ray", "basis": "release"],
             "audio_tags": [remux ? "TrueHD Atmos" : "DTS:X"], "seeders": seeds, "size": "67.8 GB",
         ]
         return try JSONDecoder().decode(ReleaseOption.self, from: JSONSerialization.data(withJSONObject: row))
@@ -33,7 +35,7 @@ struct VersionTests {
     @Test func missingTagsDoNotImplySDRorZeroSeeders() throws {
         let x = try JSONDecoder().decode(
             ReleaseOption.self,
-            from: Data(#"{"id":1,"torrent_name":"Example.1080p","seeders":null,"audio_tags":["未标注"]}"#.utf8))
+            from: Data(#"{"id":1,"torrent_name":"Example.1080p","specs":{"res":"1080p"},"seeders":null,"audio_tags":["未标注"]}"#.utf8))
         #expect(x.specs[.range] == "未知")
         #expect(x.specs[.audio] == "未知")
         #expect(RecommendationScore(x, weight: 15).label == "15+")
@@ -71,6 +73,31 @@ struct VersionTests {
                     .utf8))
         #expect(ep.target.versions(in: shelf).first?.displayPath == "target")
         #expect(shelf.episodes["1"]?.first?.displayPath == "/media/other")
+    }
+
+    @Test func backendSpecsOverrideMisleadingNamesAndKeepBothAudioRoles() throws {
+        let version = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"file":"Film.720p.DV.AAC.mkv","specs":{"res":"2160p","hdr":"SDR","codec":"HEVC · 10 bit",
+             "audio":"默认 · AAC\\n最佳 · DTS-HD MA"},"default_audio":"AAC","best_audio":"DTS-HD MA",
+             "audio_tracks":[{"id":0,"label":"AAC","is_default":true},{"id":1,"label":"DTS-HD MA","is_best":true}]}
+            """.utf8))
+        let specs = VersionSpecs(version, server: "jellyfin")
+        #expect(specs[.resolution] == "2160p")
+        #expect(specs[.range] == "SDR")
+        #expect(specs[.codec] == "HEVC · 10 bit")
+        #expect(version.audioLines == ["默认 · AAC", "最佳 · DTS-HD MA"])
+        #expect(specs[.audio] == "默认 · AAC\n最佳 · DTS-HD MA")
+        let candidate = try JSONDecoder().decode(ReleaseOption.self, from: Data(
+            #"{"id":1,"torrent_name":"Fake.4K.DV","specs":{"res":"720p","hdr":"SDR","basis":"release"}}"#.utf8))
+        #expect(candidate.specs[.resolution] == "720p")
+        #expect(candidate.specs[.range] == "SDR")
+    }
+
+    @Test func legacyPayloadDoesNotInventATrackOrParseTheFilename() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data(
+            #"{"file":"Film.4K.DV.mkv","audio":["English - AAC"]}"#.utf8))
+        #expect(file.audioLines == ["English - AAC"])
+        #expect(VersionSpecs(file, server: "emby")[.resolution] == "未知")
     }
 
     @Test func changingClientDiscardsDiskAndRename() throws {

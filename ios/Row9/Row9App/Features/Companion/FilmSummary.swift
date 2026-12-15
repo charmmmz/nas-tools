@@ -188,7 +188,12 @@ struct FilmSummary: View {
 
     private func versions(_ holdings: FilmHoldings) -> [String] {
         func label(_ version: FilmHoldings.Version) -> String {
-            filmLine(version.spec, version.codec, version.size, version.file)
+            var lines = [filmLine(version.spec, version.codec, version.size)]
+            if let detail = version.video_detail?.filmText { lines.append(detail) }
+            lines += version.audioLines
+            if let inferred = version.inference_note?.filmText { lines.append("推断项 · " + inferred) }
+            if let file = version.file?.filmText { lines.append(file) }
+            return lines.joined(separator: "\n")
         }
         if film.isTV {
             return holdings.episodes.keys.compactMap(Int.init).sorted().map { n in

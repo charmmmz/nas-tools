@@ -63,6 +63,11 @@ struct VersionComparison: View {
                             }
                         }.font(.footnote)
                     }
+                    Text("候选规格来自发布标注，入库后以媒体流为准。")
+                        .font(.caption).foregroundStyle(Cinema.quiet)
+                    if let inferred = store.file?.inference_note?.filmText {
+                        Text("库内推断项 · " + inferred).font(.caption).foregroundStyle(Cinema.quiet)
+                    }
                     table
                     if detail { explanation }
                     let issues = option.unsupported(by: store.preferences.profile)

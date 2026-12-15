@@ -53,86 +53,35 @@ enum SpecField: String, Identifiable, CaseIterable {
     var id: Self { self }
 }
 
+// Shared by the live file inspector and the release list. Older servers supply
+// individual fields only. Do not guess additional formats from the filename.
+struct ServerSpecs: Decodable {
+    let basis, res, hdr, source, codec, audio, subs: String?
+}
+
 struct VersionSpecs {
     let values: [SpecField: String]
     subscript(field: SpecField) -> String { values[field]?.filmText ?? "未知" }
 
     init(
-        file: String, resolution: String?, range: String?, source: String?, codec: String?,
+        specs: ServerSpecs?, resolution: String?, range: String?, source: String?, codec: String?,
         audio: String?, subtitle: String?, size: String?, site: String?, seeds: Int?
     ) {
-        let name = file.replacingOccurrences(of: "_", with: " ")
-        let res = (resolution ?? "") + " " + name
-        let pixels = res.match(#"\b(4320p|2160p|1080[pi]|720p|576p|480p|4k|8k)\b"#)?.lowercased()
-        let effect = (range ?? "") + " " + name
-        let hdr = effect.match(#"HDR10(\+|plus)"#) != nil ? "HDR10+" : effect.match(#"HDR10|\bHDR\b"#)?.uppercased()
-        let dv = effect.match(#"\b(dv|dovi|dolby[ ._-]?vision)(with\w+)?\b|杜比视界"#) != nil
-        let dynamic =
-            dv
-            ? ["DV", hdr].compactMap { $0 }.joined(separator: " / ")
-            : hdr ?? effect.match(#"\b(SDR|HLG)\b"#)?.uppercased() ?? ""
-        let src = (source ?? "") + " " + name
-        let uhd = pixels == "2160p" || pixels == "4k" || src.match(#"\bUHD\b"#) != nil
-        let medium: String
-        if src.match(#"\bremux\b"#) != nil {
-            medium = uhd ? "UHD Remux" : "Remux"
-        } else if src.match(#"\b(blu[ .-]?ray|bd(25|50|66|100)?|bdmv)\b"#) != nil {
-            medium = uhd ? "UHD Blu-ray" : "Blu-ray"
-        } else if src.match(#"\bweb[ .-]?dl\b"#) != nil {
-            medium = "WEB-DL"
-        } else if src.match(#"\bweb[ .-]?rip\b"#) != nil {
-            medium = "WEBRip"
-        } else if src.match(#"\b(bd|br)rip\b"#) != nil {
-            medium = "BDRip"
-        } else {
-            medium = src.match(#"\b(WEB|HDTV|UHDTV|DVD|DVDRip|HDRip)\b"#)?.uppercased() ?? ""
-        }
-        let video = codec?.filmText ?? name
-        var enc = codec ?? ""
-        if video.match(#"\b(hevc|[xh][. ]?265)\b"#) != nil {
-            enc = "HEVC"
-        } else if video.match(#"\b(avc|[xh][. ]?264)\b"#) != nil {
-            enc = "H.264"
-        } else if let other = video.match(#"\b(av1|vp9|vc-?1|mpeg-?2)\b"#) {
-            enc = other.uppercased()
-        }
-        if !enc.isEmpty, let depth = (video + " " + name).match(#"\b(8|10|12)[ .-]?bit\b"#) {
-            enc += " · " + depth.prefix(while: { $0.isNumber }) + " bit"
-        }
         values = [
-            .audio: audio ?? "", .resolution: pixels == "4k" ? "2160p" : pixels == "8k" ? "4320p" : pixels ?? "",
-            .range: dynamic, .source: medium, .codec: enc, .subtitles: subtitle ?? "",
+            .audio: specs?.audio ?? audio ?? "", .resolution: specs?.res ?? resolution ?? "",
+            .range: specs?.hdr ?? range ?? "", .source: specs?.source ?? source ?? "",
+            .codec: specs?.codec ?? codec ?? "", .subtitles: specs?.subs ?? subtitle ?? "",
             .size: size ?? "", .site: site ?? "", .seeds: seeds.map { "\($0) 人" } ?? "",
         ]
     }
 
     init(_ file: FilmHoldings.Version, server: String?) {
-        let tracks = file.subtitles?.map { sub in
-            sub.external && !sub.label.contains("外挂") && !sub.label.localizedCaseInsensitiveContains("external")
-                ? sub.label + " · 外挂" : sub.label
-        }
+        let tracks = file.subtitles?.map { $0.label + ($0.external ? " · 外挂" : "") }
         self.init(
-            file: file.file ?? "", resolution: file.resolution, range: file.range, source: nil,
+            specs: file.specs, resolution: file.resolution, range: file.range, source: file.source,
             codec: file.codec, audio: file.audio?.joined(separator: " / "),
             subtitle: tracks.map { $0.isEmpty ? "无字幕" : $0.joined(separator: " / ") },
             size: file.size, site: server?.capitalized, seeds: nil)
-    }
-}
-
-extension String {
-    fileprivate func match(_ regex: String) -> String? {
-        range(of: regex, options: [.regularExpression, .caseInsensitive]).map { String(self[$0]) }
-    }
-
-    fileprivate var releaseSubtitle: String? {
-        if match(#"无(中|字)|无内嵌|no[ ._-]?subs?"#) != nil { return nil }
-        if match("中英双字|中英字幕") != nil { return "标注中英" }
-        let simplified = match(#"简中|简体字幕|\bCHS\b"#) != nil
-        let traditional = match(#"繁中|繁体字幕|\bCHT\b"#) != nil
-        if contains("简繁") || simplified && traditional { return "标注简繁" }
-        if simplified { return "标注简中" }
-        if traditional { return "标注繁中" }
-        return match("中文字幕|中字") == nil ? nil : "标注中字"
     }
 }
 
@@ -155,7 +104,7 @@ struct ReleaseOption: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, site, releasegroup, torrent_name, respix, reseffect, restype, video_encode, audio_tags
-        case size, seeders, kind, tmdbid, episode, media, downloadvalue
+        case size, seeders, kind, tmdbid, episode, media, downloadvalue, specs
     }
 
     init(from decoder: Decoder) throws {
@@ -174,17 +123,10 @@ struct ReleaseOption: Decodable, Identifiable {
         bytes = number ?? DownloadChoice.parseBytes(text(.size))
         let size = bytes.map { String(format: "%.1f GB", $0 / 1_073_741_824) } ?? text(.size)
         promotion = (try? c.decode(Double.self, forKey: .downloadvalue)) == 0 ? "FREE" : nil
-        var label = audio.joined(separator: " / ")
-        if audio.count == 1, !label.contains("Atmos"), !label.contains("DTS:X"),
-            let track = name.match(
-                #"\b(true[ ._-]?hd|dts([ ._-]*hd([ ._-]*ma)?)?|dd[p+]?|e?ac-?3|aac|l?pcm)[ ._-]*(7\.1|5\.1|2\.0|1\.0)(?!\d)"#
-            )
-        {
-            label += " " + track.suffix(3)
-        }
         specs = VersionSpecs(
-            file: name, resolution: text(.respix), range: text(.reseffect), source: text(.restype),
-            codec: text(.video_encode), audio: label, subtitle: name.releaseSubtitle,
+            specs: try c.decodeIfPresent(ServerSpecs.self, forKey: .specs),
+            resolution: text(.respix), range: text(.reseffect), source: text(.restype),
+            codec: text(.video_encode), audio: audio.joined(separator: " / "), subtitle: nil,
             size: size, site: text(.site), seeds: seeds)
     }
 

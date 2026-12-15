@@ -103,8 +103,27 @@ struct FilmHoldings: Decodable {
             let label: String
             let external: Bool
         }
+        struct AudioTrack: Decodable, Identifiable {
+            let id: Int
+            let label: String
+            let codec, spatial, language, layout: String?
+            let channels, bitrate: Int?
+            let lossless, is_default, is_best: Bool?
+            var description: String {
+                let badges = [is_default == true ? "默认" : nil, is_best == true ? "最佳" : nil].compactMap { $0 }
+                return badges.isEmpty ? label : badges.joined(separator: " / ") + " · " + label
+            }
+        }
         let audio: [String]?
+        let audio_tracks: [AudioTrack]?
+        let default_audio, best_audio, video_detail, inference_note, source: String?
+        let specs: ServerSpecs?
         let subtitles: [Subtitle]?
+        var audioLines: [String] {
+            guard let tracks = audio_tracks, !tracks.isEmpty else { return audio ?? [] }
+            let notice = default_audio == nil ? ["默认音轨未标注"] : []
+            return notice + tracks.map(\.description)
+        }
         let resolution, range, size, codec, file, folder: String?
         var displayPath: String? {
             guard let file = file?.filmText else { return nil }
@@ -214,6 +233,7 @@ final class CompanionSession {
     private(set) var permissions: Set<String>?
     private(set) var legacy = false
     private(set) var resourceReview = false
+    private(set) var streamSpecs = false
     private(set) var connectionError: String?
     private(set) var unread = 0
     private(set) var revision = 0
@@ -226,18 +246,21 @@ final class CompanionSession {
         struct Access: Decodable {
             let permissions: Set<String>
             let resourceReview: Bool?
+            let streamSpecs: Bool?
         }
         do {
             let access: Access = try await api.companion("capabilities")
             try Task.checkCancellation()
             permissions = access.permissions
             resourceReview = access.resourceReview == true
+            streamSpecs = access.streamSpecs == true
             legacy = false
             connectionError = nil
             if !hasInbox { unread = 0 }
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
             resourceReview = false
+            streamSpecs = false
             permissions = nil
             unread = 0
             connectionError = nil
