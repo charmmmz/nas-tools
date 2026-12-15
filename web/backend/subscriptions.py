@@ -1,6 +1,5 @@
 """Advanced shared subscriptions. A preview never fetches a feed or runs a downloader."""
 
-import json
 import re
 from urllib.parse import urlsplit
 
@@ -11,7 +10,15 @@ from sqlalchemy.orm import Session
 
 import log
 from app.db.main_db import _Engine
-from app.db.models import CONFIGFILTERGROUP, CONFIGRSSPARSER, CONFIGUSERRSS, RSSHISTORY, RSSTVEPISODES
+from web.backend import feed_formats
+from app.db.models import (
+    DOWNLOADSETTING,
+    CONFIGFILTERGROUP,
+    CONFIGRSSPARSER,
+    CONFIGUSERRSS,
+    RSSHISTORY,
+    RSSTVEPISODES,
+)
 from app.media.meta import MetaInfo
 from app.helper.db_helper import PAUSED, record_subscription
 from app.rsschecker import RssChecker
@@ -19,7 +26,8 @@ from app.subscribe import Subscribe
 from app.subscription_filters import subscription_revision
 from app.utils.types import MediaType
 from web.backend import following
-from web.security import is_admin, request_user
+from web.security import account_key, is_admin, request_user
+from web.backend import subscription_drafts
 
 
 def terms(value):
@@ -37,6 +45,27 @@ def string(data, key, length=120):
     if not isinstance(value, str) or len(value) > length or any(ord(c) < 32 for c in value):
         raise ValueError()
     return value.strip()
+
+
+def _literal(value):
+    raw = value or ""
+    return (len(raw) <= 120 and following.condition_text(display(raw))
+            and terms(display(raw)) == raw)
+
+
+def _editable(row):
+    return following.condition_text(row.KEYWORD or "") and _literal(row.FILTER_EXCLUDE)
+
+
+def _parser_summary(parser):
+    item = feed_formats.describe(parser)
+    if not following.condition_text(item["title"]):
+        item["title"] = "解析器 " + str(parser.ID)
+        item["editable"] = False
+    if item["editable"]:
+        return item
+    # Unsupported mappings may contain literal URLs or parameters instead of a field name.
+    return {key: item[key] for key in ("id", "title", "revision", "configured", "editable")}
 
 
 def read(db, tab):
@@ -62,36 +91,51 @@ def read(db, tab):
             ],
         }
     if tab == "feeds":
-        parsers = {str(p.ID): p.NAME for p in db.query(CONFIGRSSPARSER) if not p.PARAMS}
+        formats = [_parser_summary(p) for p in db.query(CONFIGRSSPARSER)]
+        parsers = {str(p["id"]): p["title"] for p in formats}
+        schemes = {str(s.ID): s.NAME if following.condition_text(s.NAME) else f"下载方案 {s.ID}"
+                   for s in db.query(DOWNLOADSETTING)}
         items = []
         for r in db.query(CONFIGUSERRSS).order_by(CONFIGUSERRSS.ID.desc()):
             editable = (
-                r.USES == "R"
+                r.USES in ("R", "D")
                 and r.PARSER in parsers
-                and all(
-                    len(v or "") <= 120 and terms(display(v)) == (v or "") for v in (r.INCLUDE, r.EXCLUDE)
-                )
+                and following.condition_text(r.NAME)
+                and (not r.DOWNLOAD_SETTING or str(r.DOWNLOAD_SETTING) in schemes)
+                and all(_literal(v) for v in (r.INCLUDE, r.EXCLUDE))
             )
             items.append(
                 dict(
                     id=r.ID,
-                    title=r.NAME,
-                    interval=r.INTERVAL,
+                    title=r.NAME if following.condition_text(r.NAME) else f"订阅源 {r.ID}",
+                    interval=r.INTERVAL if str(r.INTERVAL or "").isdigit() else None,
                     enabled=r.STATE == "Y",
                     revision=subscription_revision(r),
                     editable=editable,
-                    parser=r.PARSER,
+                    parser=r.PARSER if r.PARSER in parsers else "",
+                    uses=r.USES if r.USES in ("R", "D") else "",
+                    scheme=r.DOWNLOAD_SETTING if str(r.DOWNLOAD_SETTING) in schemes else "",
                     include=display(r.INCLUDE) if editable else "",
                     exclude=display(r.EXCLUDE) if editable else "",
                 )
             )
-        return {"items": items, "parsers": parsers}
+        return {
+            "items": items,
+            "parsers": parsers,
+            "formats": formats,
+            "schemes": schemes,
+        }
     if tab != "rules":
         raise ValueError()
     items = []
     for kind, model in following.MODELS.items():
         for r in db.query(model).order_by(model.ID.desc()):
             base = following._item(kind, r)
+            # The simple editor only round-trips literal terms separated by |.
+            if not base["rules"] or not _editable(r):
+                base["rules"] = None
+                items.append(dict(**base, id=r.ID))
+                continue
             items.append(
                 dict(
                     **base,
@@ -131,7 +175,9 @@ def preview(data):
     raw = data.get("sample")
     if not isinstance(raw, str) or len(raw) > 64000 or re.search(r"<!DOCTYPE|<!ENTITY|\x00", raw, re.I):
         return {"msg": "请粘贴不含 DTD 和实体声明的 RSS 样本，最多 64000 字符"}, 400
-    fmt = mapping(data.get("mode"))
+    fmt = feed_formats.build(data)
+    if data.get("mode") == "json":
+        return feed_formats.sample(raw, fmt)
     try:
         root = etree.fromstring(
             raw.encode(),
@@ -154,7 +200,7 @@ def update_feed(db, data, row, action):
     name = string(data, "title")
     url = string(data, "url", 4096)
     interval = data.get("interval")
-    if not name or type(interval) is not int or not 5 <= interval <= 10080:
+    if not name or not following.condition_text(name) or type(interval) is not int or not 5 <= interval <= 10080:
         raise ValueError()
     if url or not row:
         address = urlsplit(url)
@@ -167,16 +213,31 @@ def update_feed(db, data, row, action):
             or re.search(r"\s", url)
         ):
             raise ValueError()
-    if row and (row.USES != "R" or any(terms(display(v)) != (v or "") for v in (row.INCLUDE, row.EXCLUDE))):
+    if row and (row.USES not in ("R", "D") or not following.condition_text(row.NAME)
+                or not str(row.PARSER or "").isdigit()
+                or not db.get(CONFIGRSSPARSER, int(row.PARSER))
+                or row.DOWNLOAD_SETTING and not db.get(DOWNLOADSETTING, row.DOWNLOAD_SETTING)
+                or not all(_literal(v) for v in (row.INCLUDE, row.EXCLUDE))):
+        raise ValueError()
+    if not all(following.condition_text(data.get(k, "")) for k in ("include", "exclude")):
         raise ValueError()
     selected = db.get(CONFIGRSSPARSER, int(parser)) if parser.isdigit() else None
-    if not selected or selected.PARAMS:
+    if not selected:
+        raise ValueError()
+    if selected.PARAMS and "{" in selected.PARAMS and (url or not row or row.PARSER != parser):
+        raise ValueError()
+    uses = data.get("uses", row.USES if row else "R")
+    scheme = str(data.get("scheme", row.DOWNLOAD_SETTING if row else "") or "")
+    if uses not in ("R", "D") or scheme and not (scheme.isdigit() and db.get(DOWNLOADSETTING, int(scheme))):
+        raise ValueError()
+    if row and row.STATE == "Y" and (uses != row.USES or row.PARSER != parser or url):
         raise ValueError()
     if not row:
         row = CONFIGUSERRSS(STATE="N", USES="R", PROCESS_COUNT="0")
         db.add(row)
     if url:
         row.ADDRESS = url
+    row.USES, row.DOWNLOAD_SETTING = uses, scheme
     row.NAME, row.PARSER, row.INTERVAL = name, str(selected.ID), str(interval)
     row.INCLUDE, row.EXCLUDE = terms(data.get("include", "")), terms(data.get("exclude", ""))
 
@@ -187,6 +248,7 @@ def rules(data):
     upgrade, group = data.get("upgrade"), data.get("group")
     if (
         kind not in ("MOV", "TV")
+        or not all(following.condition_text(v) for v in (keyword, word, data.get("exclude", "")))
         or type(upgrade) is not bool
         or type(group) is not int
         or quality
@@ -216,9 +278,25 @@ def rules(data):
 
 
 def change(data, action, permissions):
-    if action not in ("edit", "add", "feed", "toggle", "parser", "preview", "delete", "test"):
+    if action in ("clone-preview", "clone", "drop-draft", "save-draft"):
+        if not account_key():
+            return {"msg": "请重新登录"}, 401
+        with Session(_Engine) as db, db.begin():
+            db.execute(text("BEGIN IMMEDIATE" if action != "clone-preview" else "BEGIN"))
+            return subscription_drafts.change(db, account_key(), action, data)
+    if action not in (
+        "edit",
+        "add",
+        "feed",
+        "toggle",
+        "parser",
+        "remove-parser",
+        "preview",
+        "delete",
+        "test",
+    ):
         raise ValueError()
-    if action in ("feed", "toggle", "parser", "preview", "delete") and not is_admin():
+    if action in ("feed", "toggle", "parser", "remove-parser", "preview", "delete") and not is_admin():
         return {"msg": "仅管理员可修改订阅源或清理历史"}, 403
     if action == "preview":
         return preview(data)
@@ -283,8 +361,10 @@ def change(data, action, permissions):
         if action == "delete":
             db.delete(row)
         elif action == "edit":
-            if row.STATE not in ("D", "R", *PAUSED) or not following._item(data["type"], row)["rules"]:
-                return {"msg": "该订阅正在执行或使用旧版规则，请稍后刷新或在原版编辑"}, 409
+            if row.STATE not in ("D", "R", *PAUSED):
+                return {"msg": "订阅正在执行或已结束，请刷新后重试"}, 409
+            if not following._item(data["type"], row)["rules"] or not _editable(row):
+                return {"msg": "订阅条件只读，请重新打开核对后复制为个人草稿。"}, 409
             if data["type"] == "TV" and (row.CURRENT_EP, row.TOTAL_EP) != (
                 values["current_ep"],
                 values["total_ep"],
@@ -298,18 +378,14 @@ def change(data, action, permissions):
             for key, value in values.items():
                 setattr(row, key.upper(), value)
             record_subscription(db, row, "edit")
-        elif action == "parser":
-            name = string(data, "title", 60)
-            if not name or db.query(CONFIGRSSPARSER).filter_by(NAME=name).first():
-                return {"msg": "请输入未使用的解析器名称"}, 400
-            db.add(
-                CONFIGRSSPARSER(
-                    NAME=name, TYPE="XML", FORMAT=json.dumps(mapping(data.get("mode"))), SYSDEF="N"
-                )
-            )
+        elif action in ("parser", "remove-parser"):
+            failure = feed_formats.write(db, data, action == "remove-parser")
+            if failure:
+                db.rollback()
+                return failure
         else:
             update_feed(db, data, row, action)
-    if action in ("parser", "feed", "toggle"):
+    if action in ("parser", "remove-parser", "feed", "toggle"):
         try:
             RssChecker().init_config()
         except Exception as err:
@@ -328,6 +404,10 @@ def register(ui, access, permissions):
             if action == "feeds" and not is_admin():
                 return {"msg": "需要管理员权限"}, 403
             with Session(_Engine) as db:
+                if action == "drafts":
+                    if not account_key():
+                        return {"msg": "请重新登录"}, 401
+                    return subscription_drafts.read(db, account_key())
                 return read(db, action)
         except (ValueError, TypeError, OverflowError):
             return {"msg": "请核对名称、来源、规则和集数范围"}, 400

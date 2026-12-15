@@ -1,7 +1,8 @@
+import json
 from unittest.mock import patch
 from sqlalchemy.orm import Session
 
-from app.db.models import CONFIGUSERRSS, RSSHISTORY, RSSTVS, RSSTVEPISODES
+from app.db.models import CONFIGRSSPARSER, CONFIGUSERRSS, RSSHISTORY, RSSTVS, RSSTVEPISODES
 from tests.test_activity_review import ReviewFixture
 
 
@@ -108,3 +109,41 @@ class AdvancedSubscriptions(ReviewFixture):
         data = dict(include="HEVC", exclude="TS | a.+", sample="Example.HEVC.a123")
         self.assertIn("符合", self.post("test", data)["result"])
         self.assertIn("排除", self.post("test", dict(data, sample="Example.HEVC.TS"))["result"])
+
+    def test_read_only_conditions_can_be_copied_without_exposing_private_data(self):
+        with self.store.writer() as db:
+            source = db.get(RSSTVS, 3)
+            source.DESC = json.dumps(dict(filter_pix="4k", save_path="/secret", rss_sites=["A"]))
+            source.FILTER_EXCLUDE = "(private|extra).*"
+            source.FILTER_INCLUDE = "https://example.invalid/?passkey=hidden"
+            source.KEYWORD = "token=hidden"
+        original, = self.client.get(self.path + "rules").json["items"]
+        self.assertIsNone(original["rules"])
+        params = {k: original[k] for k in ("id", "type", "revision")}
+        preview = self.post("clone-preview", params)["item"]
+        self.assertEqual((preview["rss"], preview["quality"]), (["A"], "4k"))
+        self.assertTrue(preview["omitted"])
+        self.assertFalse(self.post("clone", params)["enabled"])
+        draft, = self.client.get(self.path + "drafts").json["items"]
+        for payload in (original, preview, draft):
+            for sensitive in ("hidden", "private", "secret", "passkey"):
+                self.assertNotIn(sensitive, str(payload))
+        self.post("edit", dict(params, upgrade=False, group=0, quality="4k"), 409)
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(RSSTVS).one().KEYWORD, "token=hidden")
+
+    def test_nonstandard_source_and_parser_keep_private_fields_on_server(self):
+        with self.store.writer() as db:
+            db.add(CONFIGRSSPARSER(ID=8, NAME="Saved", TYPE="JSON", SYSDEF="N", PARAMS="private",
+                                   FORMAT=json.dumps({"list": "$.passkey=hidden", "item": {
+                                       name: {"path": "$.url"} for name in ("title", "link", "enclosure")}})))
+            db.add(CONFIGUSERRSS(ID=3, NAME="Custom", USES="R", PARSER="8", INTERVAL="10", STATE="N",
+                                 ADDRESS="https://example.invalid/?token=hidden", INCLUDE="(private|extra).*"))
+        response = self.client.get(self.path + "feeds")
+        self.assertFalse(response.json["items"][0]["editable"])
+        self.assertFalse(response.json["formats"][0]["editable"])
+        self.assertNotIn("hidden", response.text)
+        self.assertNotIn("private", response.text)
+        self.post("feed", dict(response.json["items"][0], interval=10, title="Changed"), 400)
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(CONFIGUSERRSS).one().NAME, "Custom")

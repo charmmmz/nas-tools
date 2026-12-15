@@ -26,8 +26,15 @@ class InvalidRule(ValueError):
     pass
 
 
+def condition_text(value, limit=120):
+    """Exclude endpoints, credentials and paths from readable matching conditions."""
+    return (isinstance(value, str) and len(value) <= limit and
+            not re.search(r"(?i)[\x00-\x1f]|://|(?:^|\s)(?:/|~/|[a-z]:[\\/])\S+|"
+                          r"(?:passkey|password|cookie|api[-_ ]?key|authorization|token|secret)\s*[:=]", value))
+
+
 def _safe_sites(names):
-    return list(dict.fromkeys(name for name in names if isinstance(name, str)
+    return list(dict.fromkeys(name for name in names if condition_text(name)
                               and re.fullmatch(r"[^/?#@\\&=\x00-\x1f]{1,100}", name)))
 
 
@@ -68,6 +75,7 @@ def _item(kind, row):
     rules = {"quality": row.FILTER_PIX or "", "source": normalize_filter_values(row.FILTER_RESTYPE),
              "rss": _safe_sites(rss or []), "search": _safe_sites(search or []), "word": row.FILTER_INCLUDE or ""}
     editable = ("{" not in (row.DESC or "") and rss == rules["rss"] and search == rules["search"]
+                and condition_text(rules["word"], 40)
                 and (not row.FILTER_PIX or row.FILTER_PIX in FILTERS["pix"])
                 and all(name in FILTERS["restype"] for name in rules["source"]))
     return {**_identity(kind, row), "rid": row.ID, "revision": subscription_revision(row),
@@ -117,7 +125,7 @@ def _rules(data):
     if not isinstance(data, dict) or set(data) != {"quality", "word", "rss", "search", "source"}:
         raise InvalidRule("请核对订阅条件")
     word, quality = data["word"], data["quality"]
-    if (not isinstance(word, str) or len(word) > 40 or not isinstance(quality, str)
+    if (not condition_text(word, 40) or not isinstance(quality, str)
             or quality and quality not in FILTERS["pix"]):
         raise InvalidRule("请核对分辨率和关键词")
     choices = options()
@@ -164,7 +172,7 @@ def change(body):
             db.delete(row)
         elif op == "edit":
             if _item(kind, row)["rules"] is None:
-                raise InvalidRule("请在原版编辑此订阅")
+                raise InvalidRule("这条订阅包含只读条件，请重新打开核对后复制为个人草稿。")
             row.FILTER_INCLUDE = rules["filter_include"]
             row.FILTER_PIX = rules["filter_pix"]
             row.FILTER_RESTYPE = serialize_filter_values(rules["filter_restype"])
