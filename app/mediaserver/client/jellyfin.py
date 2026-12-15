@@ -399,6 +399,16 @@ class Jellyfin(_IMediaClient):
     def library_tracks(self, params):
         return self.__get_sync_data(f"Users/{self._user}/Items", params=params)
 
+    def resume_episodes(self, user_id):
+        if not user_id or not re.fullmatch(r"[A-Za-z0-9-]+", str(user_id)):
+            raise ValueError("无效的 Jellyfin 用户")
+        data = self.__get_sync_data(f"Users/{user_id}/Items", params={
+            "Recursive": True, "IncludeItemTypes": "Episode", "Filters": "IsResumable",
+            "EnableUserData": True, "EnableImages": False, "EnableTotalRecordCount": False,
+            "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": 20,
+        })
+        return data.get("Items") or []
+
     def film_episodes(self, series_id, season):
         """Read the selected series by id. Failed lookups must not imply an empty season."""
         if not re.fullmatch(r"[a-zA-Z0-9-]+", str(series_id)):

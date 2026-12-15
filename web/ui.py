@@ -34,7 +34,7 @@ from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow, subscriptions
-from web.backend import activity_review, subtitles, download_manager, file_manager
+from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager
 from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
@@ -175,6 +175,7 @@ def result(payload, *keys):
     return {key: payload[key] for key in keys}
 
 
+discover_pages.register(ui, access)
 file_manager.register(ui, access)
 subscriptions.register(ui, access, permissions)
 

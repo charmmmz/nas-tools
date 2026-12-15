@@ -61,6 +61,10 @@ def catalog(kind, mid):
         return None
     credits = info.get("credits") or {}
     creators = info.get("created_by") or [r for r in credits.get("crew") or [] if r.get("job") == "Director"]
+    people = [{"id": str(person.get("id")), "name": person.get("name"), "role": role}
+              for role, values in (("creator", list(creators)[:3]), ("actor", list(credits.get("cast") or [])[:5]))
+              for person in values
+              if not isinstance(person, str) and person.get("name") and str(person.get("id")).isdigit()]
     last = info.get("last_episode_to_air") or {}
     seasons = [
         {"number": row["season_number"], "total": row.get("episode_count"), "date": row.get("air_date")}
@@ -73,7 +77,7 @@ def catalog(kind, mid):
         "overview": info.get("overview"), "genres": _names(info.get("genres"), 3),
         "runtime_minutes": info.get("runtime") or (info.get("episode_run_time") or [None])[0],
         "vote": info.get("vote_average"), "directors": _names(creators, 3),
-        "cast": _names(credits.get("cast"), 5), "seasons": seasons,
+        "cast": _names(credits.get("cast"), 5), "seasons": seasons, "people": people,
         "last_aired": {"season": last.get("season_number"), "episode": last.get("episode_number")} if last else None,
         "image": _art(info.get("poster_path")), "backdrop": _art(info.get("backdrop_path"), "w1280"),
         "related": _related(info, kind, mid),

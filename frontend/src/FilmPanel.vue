@@ -49,6 +49,8 @@ import Poster from './Poster.vue'
 import DownloadRing from './DownloadRing.vue'
 import FilmFiles from './FilmFiles.vue'
 import FilmTasks from './FilmTasks.vue'
+import DiscoveryCredits from './DiscoveryCredits.vue'
+import DiscoveryActions from './DiscoveryActions.vue'
 
 const props = defineProps<{
   seed: Film
@@ -455,18 +457,15 @@ function finishSwipe(e: TouchEvent) {
         </div>
         <template v-if="tab === '概览'">
           <p v-if="film.reason && dismissible" class="fd-reason">{{ film.reason }}</p>
+          <DiscoveryActions v-if="allowed('探索')" :film="film" />
           <p v-if="film.overview" class="fd-story">{{ film.overview }}</p>
           <p v-else class="fd-muted">{{ reading ? '正在读取简介…' : '暂无简介' }}</p>
-          <dl v-if="catalog?.directors?.length || catalog?.cast?.length" class="fd-cast">
-            <template v-if="catalog.directors?.length"
-              ><dt>{{ tv ? '主创' : '导演' }}</dt>
-              <dd>{{ catalog.directors.join('、') }}</dd></template
-            >
-            <template v-if="catalog.cast?.length"
-              ><dt>主演</dt>
-              <dd>{{ catalog.cast.join('、') }}</dd></template
-            >
-          </dl>
+          <DiscoveryCredits
+            v-if="catalog?.directors?.length || catalog?.cast?.length"
+            :catalog="catalog"
+            :tv="tv"
+            @related="emit('related', $event)"
+          />
           <div v-if="catalog?.related?.length" class="fd-recs">
             <h3>相似作品</h3>
             <div>

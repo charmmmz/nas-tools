@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronRight, Play } from '@lucide/vue'
+import { ArrowRight, ChevronLeft, ChevronRight, Heart, Play, SlidersHorizontal } from '@lucide/vue'
 import {
+  allowed,
   badge,
   facts,
   playLink,
@@ -13,66 +15,95 @@ import {
   type Film,
   type Discovery,
 } from './api'
+import { homeRows, withEpisodes } from './discoverModel'
+import { useDiscoverySettings } from './discoverySettings'
+import DiscoveryCustomize from './DiscoveryCustomize.vue'
+import DiscoverBrowse from './DiscoverBrowse.vue'
 import Poster from './Poster.vue'
 import PosterShelf from './PosterShelf.vue'
 import Art from './Art.vue'
 import Notice from './Notice.vue'
 
 const emit = defineEmits<{ details: [film: Film, section: string]; select: [film?: Film] }>()
+const route = useRoute(),
+  router = useRouter()
+const tabs = { today: '今日', ranking: '榜单', upcoming: '即将上映', sources: '来源' }
+const tab = computed(() => (Object.hasOwn(tabs, String(route.query.tab)) ? String(route.query.tab) : 'today'))
+const custom = computed(() => route.query.customize === '1')
+const mode = computed(() => route.query.list)
+const home = computed(() => tab.value === 'today' && !custom.value)
+const {
+  settings,
+  layout,
+  busy,
+  change,
+  message,
+  toggle,
+  saved,
+  error: prefError,
+  retry,
+} = useDiscoverySettings()
 const { data, isPending, error, refetch, isFetching } = useQuery({
   queryKey: ['discover'],
   queryFn: ({ signal }) => request<Discovery>('discover', signal),
+  enabled: computed(() => home.value || custom.value),
 })
-const sections = computed(() => (data.value?.sections ?? []).filter((s) => s.items.length > 0))
-const main = computed(() => {
-  for (const key of ['top_picks', 'recent', 'high_rated', 'because_watched', 'continue', 'trending']) {
-    const section = sections.value.find((s) => s.id === key)
-    if (section) return section
-  }
-  return sections.value[0]
-})
-const shelfOrder = ['continue', 'recent']
-const shelves = computed(() =>
-  sections.value
-    .filter((s) => s !== main.value)
-    .sort((a, b) => {
-      const priority = (key: string) => (shelfOrder.includes(key) ? shelfOrder.indexOf(key) : 2)
-      return priority(a.id) - priority(b.id)
-    }),
+const wantsEpisodes = computed(
+  () =>
+    !!data.value?.personalized &&
+    !!settings.value?.revision &&
+    (custom.value ||
+      (home.value &&
+        (mode.value === 'continue' || (!mode.value && !layout.value.hidden.includes('continue'))))),
 )
+const episodes = useQuery({
+  enabled: wantsEpisodes,
+  queryKey: computed(() => ['discover-episodes', settings.value?.revision] as const),
+  queryFn: ({ signal, queryKey }) =>
+    request<{ items: Film[] }>('discover/episodes?revision=' + encodeURIComponent(queryKey[1] || ''), signal),
+  retry: false,
+  staleTime: 30000,
+  refetchOnWindowFocus: true,
+})
+const sections = computed(() =>
+  withEpisodes(
+    (data.value?.sections ?? []).filter((s) => s.items.length > 0),
+    wantsEpisodes.value ? episodes.data.value?.items || [] : [],
+  ),
+)
+const main = computed(() => sections.value.find((s) => s.id === 'top_picks'))
+const shelves = computed(() => homeRows(sections.value, settings.value))
+const available = computed(() =>
+  homeRows(sections.value, settings.value && { ...settings.value, layout: { ...layout.value, hidden: [] } }),
+)
+const activeList = computed(() => available.value.find((s) => s.id === mode.value))
+const resumeHidden = computed(() => Object.keys(settings.value?.removed || {}).length > 0)
 const pick = ref(0)
 const count = computed(() => main.value?.items.length || 0)
 const current = computed(() => main.value?.items[pick.value])
-const first = computed(() => Math.floor(pick.value / 5) * 5)
-const lineup = computed(() => main.value?.items.slice(first.value, first.value + 5) ?? [])
-function lineupNote(film: Film) {
-  return (
-    subtitle(film) ||
-    [film.runtime_minutes ? film.runtime_minutes + ' 分钟' : '', film.rating?.display]
-      .filter(Boolean)
-      .join(' · ')
-  )
-}
-const focusContainer = ref<HTMLElement>()
 const hero = ref<HTMLElement>()
-const compact = matchMedia('(max-width:800px)')
+const detailFor = (f: Film, id: string) =>
+  emit('details', f, ['saved', 'browse', 'continue'].includes(id) ? '' : id)
+const closeList = () => router.replace({ path: '/discover' })
+function remaining(film: Film) {
+  if (film.episode) return film.episode
+  const minutes =
+    film.runtime_minutes && film.progress_percent
+      ? Math.ceil((film.runtime_minutes * (100 - film.progress_percent)) / 100)
+      : 0
+  return minutes ? '剩余 ' + minutes + ' 分钟' : badge(film)
+}
 watch(count, (n) => {
   if (pick.value >= n) pick.value = Math.max(0, n - 1)
 })
-watch(current, (item) => emit('select', item), { immediate: true })
-function choose(index: number, fromList = false) {
-  if (!count.value) return
-  pick.value = (index + count.value) % count.value
-  if (fromList && compact.matches && hero.value && hero.value.getBoundingClientRect().bottom < 220) {
-    hero.value.scrollIntoView({
-      block: 'center',
-      behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
-    })
-  }
+watch([current, home, mode], () => emit('select', home.value && !mode.value ? current.value : undefined), {
+  immediate: true,
+})
+function choose(index: number) {
+  if (count.value) pick.value = (index + count.value) % count.value
 }
 function keys(e: KeyboardEvent) {
   if (
-    !count.value ||
     e.isComposing ||
     e.defaultPrevented ||
     e.metaKey ||
@@ -81,19 +112,17 @@ function keys(e: KeyboardEvent) {
     document.querySelector('dialog[open]')
   )
     return
-  const inList = focusContainer.value?.contains(e.target as Node)
-  if (!inList && (hero.value?.getBoundingClientRect().bottom ?? 0) < 120) return
-  if (!inList && !hero.value?.contains(e.target as Node) && e.target !== document.body) return
-  if (!inList && ['ArrowUp', 'ArrowDown'].includes(e.key)) return
-  const step = ['ArrowRight', 'ArrowDown'].includes(e.key)
-    ? 1
-    : ['ArrowLeft', 'ArrowUp'].includes(e.key)
-      ? -1
-      : 0
-  if (!step) return
-  e.preventDefault()
-  choose(pick.value + step)
-  if (inList) nextTick(() => focusContainer.value?.querySelector<HTMLButtonElement>('.active')?.focus())
+  if (e.key === 'Escape' && (mode.value || custom.value)) {
+    e.preventDefault()
+    closeList()
+    return
+  }
+  if (!home.value || !hero.value || hero.value.getBoundingClientRect().bottom < 120) return
+  if (!hero.value.contains(e.target as Node) && e.target !== document.body) return
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    choose(pick.value + (e.key === 'ArrowLeft' ? -1 : 1))
+  }
 }
 let touch: Touch | undefined
 function begin(e: TouchEvent) {
@@ -111,19 +140,91 @@ onMounted(() => document.addEventListener('keydown', keys))
 onUnmounted(() => document.removeEventListener('keydown', keys))
 </script>
 <template>
-  <div>
-    <Notice
-      v-if="!current"
-      :busy="isPending || isFetching"
-      :error="error"
-      empty="还没有可推荐的影片，请检查媒体库同步状态。"
-      @retry="refetch()"
-    />
+  <div class="r9-discover" :data-density="layout.density">
+    <DiscoveryCustomize v-if="custom" :rows="shelves" :available="available" @done="closeList" />
+    <template v-else-if="mode === 'festival' || mode === 'continue' || mode === 'saved'">
+      <button class="link" @click="closeList"><ChevronLeft />返回发现</button>
+      <div class="db-heading">
+        <h1>{{ mode === 'festival' ? '本周影展' : mode === 'saved' ? '我的收藏' : '继续观看' }}</h1>
+        <button
+          v-if="mode === 'continue' && resumeHidden"
+          class="link"
+          :disabled="busy"
+          @click="change('restore')"
+        >
+          恢复已移除的记录
+        </button>
+      </div>
+      <p v-if="mode === 'festival'" class="db-note">
+        从片库推荐中选取至少三部同类型影片，每周轮换。{{ activeList?.subtitle }}
+      </p>
+      <p v-if="mode === 'continue'" class="db-note">
+        仅展示绑定账号的续播记录。移除后保留播放进度，下次进度变化时重新显示。
+      </p>
+      <p v-if="mode === 'continue' && episodes.error.value" class="error" role="alert">
+        {{ episodes.error.value.message }} <button class="link" @click="episodes.refetch()">重试</button>
+      </p>
+      <p v-if="message" role="alert" class="error">{{ message }}</p>
+      <div v-for="(f, n) of activeList?.items" :key="f.key" class="db-listing">
+        <button @click="detailFor(f, String(mode))">
+          <em v-if="mode === 'festival'">{{ n + 1 }}</em>
+          <Poster :src="f.image" />
+          <span
+            >{{ title(f)
+            }}<small>{{
+              [f.year, mode === 'continue' ? remaining(f) : subtitle(f)].filter(Boolean).join(' · ')
+            }}</small></span
+          >
+          <ChevronRight />
+        </button>
+        <button
+          v-if="mode === 'continue'"
+          class="link"
+          :disabled="busy"
+          @click="change('remove', { key: f.key, progress: f.progress_percent || 0 })"
+        >
+          移除
+        </button>
+        <button v-if="mode === 'saved'" class="link" :disabled="busy" @click="toggle(f)">取消收藏</button>
+      </div>
+      <Notice
+        v-if="!activeList"
+        :busy="isFetching || (mode === 'continue' && episodes.isFetching.value)"
+        :error="error"
+        empty="暂无内容"
+        @retry="() => { refetch(); retry(); if (wantsEpisodes) episodes.refetch() }"
+      />
+    </template>
     <template v-else>
-      <section class="spread" :aria-label="main.title">
+      <div class="db-heading">
+        <h1>发现</h1>
+        <RouterLink class="db-edit" to="/discover?customize=1"><SlidersHorizontal />定制首页</RouterLink>
+      </div>
+      <div class="db-tabs" aria-label="发现栏目">
+        <RouterLink
+          v-for="(label, k) of tabs"
+          :key="k"
+          :to="{ path: '/discover', query: k === 'today' ? {} : { tab: k } }"
+          :class="{ chosen: tab === k }"
+          >{{ label }}</RouterLink
+        >
+      </div>
+      <DiscoverBrowse
+        v-if="!home"
+        :tab="tab"
+        @select="emit('select', $event)"
+        @details="detailFor($event, 'browse')"
+      />
+      <template v-else>
+        <p v-if="prefError" class="error" role="alert">
+          未能读取首页设置 <button class="link" @click="retry()">重试</button>
+        </p>
+        <p v-if="message" class="error" role="alert">{{ message }}</p>
         <article
+          v-if="current && main"
           ref="hero"
-          class="hero"
+          class="hero db-hero"
+          :aria-label="main.title"
           @touchstart.passive="begin"
           @touchend.passive="swipe"
           @touchcancel="touch = undefined"
@@ -133,13 +234,14 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           <div class="words">
             <Transition name="label" mode="out-in">
               <div :key="current.key" aria-live="polite">
-                <div class="film-title">
-                  <h1 :class="{ long: title(current).length > 7 }" :title="title(current)">
-                    {{ title(current) }}
-                  </h1>
-                  <em v-if="subtitle(current)">{{ subtitle(current) }}</em>
+                <div class="db-eyebrow">
+                  {{ main.title }}　/　{{ String(pick + 1).padStart(2, '0') }} <span> / {{ count }}</span>
                 </div>
+                <h2 :class="{ long: title(current).length > 12 }" :title="title(current)">
+                  {{ title(current) }}
+                </h2>
                 <div class="facts">
+                  <span v-if="subtitle(current)">{{ subtitle(current) }}</span>
                   <span v-for="fact in facts(current)" :key="fact">{{ fact }}</span>
                   <span v-if="current.rating?.display"
                     >{{ current.rating.label }} {{ current.rating.display }}</span
@@ -147,76 +249,95 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
                 </div>
               </div>
             </Transition>
-            <div class="hero-actions">
-              <button class="primary" @click="emit('details', current, main.id)">
-                影片详情 <ArrowUpRight />
-              </button>
-              <a
-                v-if="playLink(current)"
-                class="alternate"
-                :href="playLink(current)"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Play />{{ current.progress_percent ? '继续观看' : '打开 ' + serverName(current) }}
-              </a>
+            <div class="db-actions">
+              <div class="hero-actions">
+                <button class="primary" @click="detailFor(current, main.id)">查看详情 <ArrowRight /></button>
+                <button
+                  class="round"
+                  :aria-label="saved(current) ? '取消收藏' : '收藏'"
+                  :aria-pressed="saved(current)"
+                  :disabled="!settings || busy"
+                  @click="toggle(current)"
+                >
+                  <Heart />
+                </button>
+                <a
+                  v-if="playLink(current)"
+                  class="round"
+                  :href="playLink(current)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="'打开 ' + serverName(current)"
+                  :title="'打开 ' + serverName(current)"
+                  ><Play
+                /></a>
+              </div>
+              <div v-if="count > 1" class="db-turn">
+                <button class="round" aria-label="上一部" @click="choose(pick - 1)"><ChevronLeft /></button>
+                <button class="round" aria-label="下一部" @click="choose(pick + 1)"><ChevronRight /></button>
+              </div>
             </div>
-          </div>
-          <div class="pacing" v-if="count > 1">
-            <button class="round" aria-label="上一部" @click="choose(pick - 1)"><ArrowLeft /></button>
-            <button class="round" aria-label="下一部" @click="choose(pick + 1)"><ArrowRight /></button>
           </div>
         </article>
-        <aside class="index">
-          <div class="edition">
-            <div>
-              <div class="kicker">电影 <span></span> {{ pick + 1 }} / {{ count }}</div>
-              <h2>{{ main.title }}</h2>
+        <Notice
+          v-if="!current && (!shelves.length || error)"
+          :busy="isPending || isFetching"
+          :error="error"
+          empty="暂无可展示的推荐，请查看榜单或调整首页栏目。"
+          @retry="refetch()"
+        />
+        <template v-for="row of shelves" :key="row.id">
+          <section class="recents" v-if="row.id === 'continue'">
+            <div class="block-title">
+              <h2>
+                {{ row.title }} <small>{{ serverName(row.items[0]) }}</small>
+              </h2>
+              <RouterLink class="link" to="/discover?list=continue">管理 <ChevronRight /></RouterLink>
             </div>
-            <svg
-              class="orbit"
-              viewBox="0 0 110 82"
-              aria-hidden="true"
-              :style="{ transform: 'rotate(' + pick * 9 + 'deg)' }"
-            >
-              <g fill="none" stroke="currentColor" stroke-width="1.1">
-                <circle cx="55" cy="42" r="29" />
-                <ellipse cx="55" cy="42" rx="53" ry="12" transform="rotate(-34 55 42)" />
-                <ellipse cx="55" cy="42" rx="46" ry="18" transform="rotate(-34 55 42)" />
-                <circle cx="55" cy="42" r="11" />
-              </g>
-              <circle cx="55" cy="42" r="5" fill="currentColor" />
-              <circle cx="89" cy="11" r="3.6" fill="currentColor" />
-            </svg>
-          </div>
-          <div ref="focusContainer" class="lineup">
-            <button
-              v-for="(film, i) in lineup"
-              :key="film.key"
-              class="entry"
-              :class="{ active: film.key === current.key }"
-              :aria-pressed="film.key === current.key"
-              @click="film.key === current.key ? emit('details', film, main.id) : choose(first + i, true)"
-            >
-              <i class="number">{{ String(first + i + 1).padStart(2, '0') }}</i>
-              <Poster :src="film.image" />
-              <span class="entry-name"
-                ><strong :title="title(film)">{{ title(film) }}</strong
-                ><em v-if="lineupNote(film)" :class="{ metadata: !subtitle(film) }">{{ lineupNote(film) }}</em></span
+            <div class="db-resume">
+              <button v-for="f in row.items.slice(0, 3)" :key="f.key" @click="detailFor(f, row.id)">
+                <Poster :src="f.image" />
+                <span
+                  ><strong>{{ title(f) }}</strong
+                  ><small>{{ remaining(f) }}</small
+                  ><progress
+                    :value="f.progress_percent"
+                    max="100"
+                    :aria-label="title(f) + ' 的观看进度'"
+                  ></progress
+                ></span>
+                <ChevronRight />
+              </button>
+            </div>
+          </section>
+          <section class="recents" v-else-if="row.id === 'festival'">
+            <div class="block-title">
+              <h2>{{ row.title }}</h2>
+              <small>取自个人片库</small>
+            </div>
+            <RouterLink to="/discover?list=festival" class="db-special">
+              <Art :item="row.items[0]" :key="row.items[0].key" />
+              <span
+                ><strong>{{ row.subtitle }}</strong
+                ><small>片库 · {{ row.items.length }} 部</small></span
               >
-              <span class="state">{{ film.progress_percent ? badge(film) : film.year || badge(film) }}</span>
-              <span v-if="film.key === current.key" class="pointer"><ArrowLeft /></span
-              ><ChevronRight v-else class="faint" />
-            </button>
-          </div>
-        </aside>
-      </section>
-      <PosterShelf
-        v-for="section in shelves"
-        :key="section.id"
-        :section="section"
-        @details="emit('details', $event, section.id)"
-      />
+              <span>展开片单 <ArrowRight /></span>
+            </RouterLink>
+          </section>
+          <PosterShelf v-else :section="row" @details="detailFor($event, row.id)">
+            <RouterLink v-if="row.id === 'trending'" to="/discover?tab=ranking" class="link"
+              >完整榜单 <ChevronRight
+            /></RouterLink>
+            <RouterLink v-else-if="row.id === 'recent' && allowed('我的媒体库')" to="/library" class="link"
+              >全部 <ChevronRight
+            /></RouterLink>
+            <RouterLink v-else-if="row.id === 'saved'" to="/discover?list=saved" class="link"
+              >管理 <ChevronRight
+            /></RouterLink>
+          </PosterShelf>
+        </template>
+      </template>
     </template>
   </div>
 </template>
+<style src="./discover.css"></style>

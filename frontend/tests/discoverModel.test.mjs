@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  baseLayout,
+  bookmarkKey,
+  calendarEvent,
+  festival,
+  homeRows,
+  moved,
+  withEpisodes,
+} from '../src/discoverModel.ts'
+
+const film = (id) => ({ key: 'local:' + id, tmdbid: id, local: true, title: 'Film ' + id, genres: ['Drama'] })
+const section = (id, items) => ({ id, title: id, subtitle: '', items })
+const now = new Date(2026, 11, 15)
+test('episode removal is per episode while saving keeps the series identity', () => {
+  const show = {
+    key: 'local:ep',
+    item_id: 'series',
+    title: 'Series',
+    type: 'TV',
+    episode: 'S02E01',
+    progress_percent: 57,
+    last_played_date: '2026-12-15',
+  }
+  const rows = withEpisodes([section('continue', [{ ...film(1), last_played_date: '2026-12-14' }])], [show])
+  assert.deepEqual(
+    rows[0].items.map((i) => i.key),
+    ['local:ep', 'local:1'],
+  )
+  assert.equal(bookmarkKey(show), 'local:series')
+  assert.deepEqual(
+    homeRows(rows, { layout: baseLayout(), removed: { 'local:ep': 57 } })[0].items.map((i) => i.key),
+    ['local:1'],
+  )
+})
+test('festival uses at least three distinct local films with a shared genre and respects active playback', () => {
+  const unavailable = [
+    { ...film(3), local: false },
+    { ...film(4), type: 'TV' },
+    { ...film(5), progress_percent: 7 },
+    { ...film(6), genres: ['Adventure'] },
+  ]
+  const initial = [
+    section('top_picks', [film(1), film(2), ...unavailable]),
+    section('recent', [{ ...film(1), key: 'copy' }]),
+  ]
+  assert.equal(festival(initial, now), undefined)
+  const all = [...initial, section('high_rated', [film(7)])]
+  const special = festival(all, now)
+  assert.deepEqual(special.items.map(bookmarkKey).sort(), ['MOV:1', 'MOV:2', 'MOV:7'])
+  assert.deepEqual(festival(all, new Date(2026, 11, 19)), special)
+  assert.notDeepEqual(festival(all, new Date(2026, 11, 21)), special)
+})
+test('layout changes are immutable and resume hides only the removed progress', () => {
+  const original = baseLayout()
+  const layout = moved(original, 2, -1)
+  assert.equal(layout.order[1], 'recent')
+  assert.equal(original.order[1], 'festival')
+  assert.equal(moved(original, 0, -1), original)
+  const sections = [
+    section('continue', [{ ...film(1), progress_percent: 7.8 }]),
+    section('recent', [film(2)]),
+    section('trending', [film(9)]),
+  ]
+  const prefs = { layout: { ...layout, hidden: ['trending'] }, removed: { 'local:1': 7.8 }, saved: [film(8)] }
+  assert.deepEqual(
+    homeRows(sections, prefs).map((s) => s.id),
+    ['recent', 'saved'],
+  )
+  assert.equal(homeRows(sections, { ...prefs, removed: { 'local:1': 6.2 } })[0].id, 'continue')
+  assert.equal(sections[0].items.length, 1)
+})
+test('calendar exports escape provider text and contain a one-day alarm', () => {
+  assert.equal(calendarEvent(film(1)), '')
+  const ics = calendarEvent({
+    ...film(2),
+    title: 'A;B,C\r\nEND:VEVENT',
+    event_id: 'film:2:theatrical',
+    event_date: '2027-02-11',
+  })
+  assert.ok(ics.includes('DTSTART;VALUE=DATE:20270211\r\n'))
+  assert.ok(ics.includes('TRIGGER:-P1D\r\n'))
+  assert.ok(ics.includes('A\\;B\\,C\\nEND:VEVENT'))
+  assert.equal(ics.split('\r\nEND:VEVENT').length, 2)
+})

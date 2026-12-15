@@ -1,0 +1,150 @@
+import type { Film, Section } from './api'
+
+export const shelfNames = {
+  continue: '继续观看',
+  festival: '本周影展',
+  recent: '最近入库',
+  trending: '本周热门',
+  because_watched: '同类影片',
+  high_rated: '高分电影',
+  saved: '我的收藏',
+}
+export type ShelfId = keyof typeof shelfNames
+export const densities = { spacious: '宽松', standard: '标准', compact: '紧凑' }
+export type Layout = {
+  order: ShelfId[]
+  hidden: ShelfId[]
+  density: keyof typeof densities
+}
+export const baseLayout = (): Layout => ({
+  order: Object.keys(shelfNames) as ShelfId[],
+  hidden: [],
+  density: 'standard',
+})
+export type DiscoverySettings = {
+  layout: Layout
+  revision: string
+  saved: Film[]
+  removed: Record<string, number>
+}
+export type BrowseFilm = Film & {
+  event_id?: string
+  event_date?: string
+  event_type_name?: string
+  weekday?: string
+  role?: string
+}
+export type BrowseResult = { items: BrowseFilm[]; more: boolean; label: string; offset?: number }
+export type Credit = { id: string; name: string; role: 'creator' | 'actor' }
+
+export function moved(layout: Layout, index: number, step: number): Layout {
+  const order = [...layout.order]
+  if (index < 0 || index >= order.length || index + step < 0 || index + step >= order.length) return layout
+  order.splice(index + step, 0, ...order.splice(index, 1))
+  return { ...layout, order }
+}
+
+export function bookmarkKey(item: Film) {
+  if (item.tmdbid) return (item.type || 'MOV') + ':' + item.tmdbid
+  return item.item_id ? 'local:' + item.item_id : item.key
+}
+
+export function withEpisodes(sections: Section[], episodes: Film[]) {
+  if (!episodes.length) return sections
+  const resume = sections.find((row) => row.id === 'continue')
+  const stamp = (item: Film) =>
+    Date.parse((item as Film & { last_played_date?: string }).last_played_date || '') || 0
+  const items = [...(resume?.items || []), ...episodes].sort((a, b) => stamp(b) - stamp(a))
+  return [
+    ...sections.filter((row) => row.id !== 'continue'),
+    { id: 'continue', title: shelfNames.continue, subtitle: '', items },
+  ]
+}
+
+// Only films eligible for this viewer are considered. No extra external search or hidden-title replay.
+export function festival(sections: Section[], now = new Date()): Section | undefined {
+  const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000
+  const week = Math.floor((day + 3) / 7)
+  const groups = new Map<string, Map<string, Film>>()
+  for (const section of sections) {
+    if (['continue', 'saved', 'trending'].includes(section.id)) continue
+    for (const item of section.items) {
+      if (!item.local || item.type === 'TV' || item.progress_percent) continue
+      for (const g of item.genres || []) {
+        const name = g.trim()
+        if (!name) continue
+        const list = groups.get(name) || new Map<string, Film>()
+        list.set(bookmarkKey(item), item)
+        groups.set(name, list)
+      }
+    }
+  }
+  const genres = [...groups.keys()].filter((g) => groups.get(g)!.size >= 3).sort()
+  if (!genres.length) return
+  const genre = genres[week % genres.length]
+  const all = [...groups.get(genre)!.values()].sort((a, b) => a.key.localeCompare(b.key))
+  const offset = week % all.length
+  return {
+    id: 'festival',
+    title: '本周影展',
+    subtitle: genre,
+    items: [...all.slice(offset), ...all.slice(0, offset)].slice(0, 6),
+  }
+}
+
+export function homeRows(sections: Section[], settings?: DiscoverySettings, now = new Date()) {
+  const layout = settings?.layout || baseLayout()
+  const indexed = new Map(sections.map((s) => [s.id, s]))
+  const special = festival(sections, now)
+  if (special) indexed.set('festival', special)
+  if (settings?.saved?.length)
+    indexed.set('saved', {
+      id: 'saved',
+      title: shelfNames.saved,
+      subtitle: '仅自己可见',
+      items: settings.saved,
+    })
+  const resume = indexed.get('continue')
+  if (resume)
+    indexed.set('continue', {
+      ...resume,
+      items: resume.items.filter(
+        (f) => settings?.removed?.[f.key] == null || settings.removed[f.key] !== f.progress_percent,
+      ),
+    })
+  return layout.order
+    .filter((key) => !layout.hidden.includes(key))
+    .map((key) => indexed.get(key))
+    .filter((s): s is Section => !!s?.items.length)
+}
+
+export function calendarEvent(item: BrowseFilm) {
+  if (!item.event_date?.match(/^\d{4}-\d{2}-\d{2}$/)) return ''
+  const escape = (s: string) =>
+    s
+      .replace(/\\/g, '\\\\')
+      .replace(/\r?\n|\r/g, '\\n')
+      .replace(/[,;]/g, '\\$&')
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d+Z/, 'Z')
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Row 9//Release calendar//ZH',
+    'BEGIN:VEVENT',
+    'UID:' + escape(item.event_id || item.key) + '@row9',
+    'DTSTAMP:' + stamp,
+    'DTSTART;VALUE=DATE:' + item.event_date.replace(/-/g, ''),
+    'SUMMARY:' + escape(item.title + ' · ' + (item.event_type_name || '上映')),
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    'TRIGGER:-P1D',
+    'DESCRIPTION:' + escape(item.title),
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n')
+}

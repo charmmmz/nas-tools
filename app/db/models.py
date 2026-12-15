@@ -772,3 +772,14 @@ class MEDIASYNCSTATISTIC(BaseMedia):
     MOVIE_COUNT = Column(Text)
     TV_COUNT = Column(Text)
     UPDATE_TIME = Column(Text)
+
+
+class DiscoveryOption(Base):
+    """Account-wide layout; personal shelves also include the binding revision."""
+    __tablename__ = 'DISCOVERY_OPTION'
+
+    ACCOUNT = Column(Text, primary_key=True)
+    SCOPE = Column(Text, primary_key=True)
+    ITEM = Column(Text, primary_key=True)
+    VALUE = Column(Text, nullable=False)
+    UPDATED = Column(Integer, nullable=False)

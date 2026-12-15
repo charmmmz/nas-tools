@@ -1,0 +1,72 @@
+import { ref, computed } from 'vue'
+import { useQuery, useQueryClient, useIsMutating, useMutation } from '@tanstack/vue-query'
+import { allowed, request, title, type Film } from './api'
+import { baseLayout, bookmarkKey, type DiscoverySettings } from './discoverModel'
+
+const prefsKey = ['discover-settings']
+export function useDiscoverySettings() {
+  const cache = useQueryClient()
+  const message = ref('')
+  const query = useQuery({
+    queryKey: prefsKey,
+    queryFn: ({ signal }) => request<DiscoverySettings>('discover/preferences', signal),
+    enabled: allowed('探索'),
+    retry: false,
+    staleTime: 60000,
+    refetchOnWindowFocus: true,
+  })
+  const count = useIsMutating({ mutationKey: prefsKey })
+  const write = useMutation({
+    mutationKey: prefsKey,
+    mutationFn: (values: Record<string, unknown>) =>
+      request<DiscoverySettings>('discover/preferences', undefined, values),
+    onSuccess: (data) => {
+      cache.setQueryData(prefsKey, data)
+    },
+  })
+  const busy = computed(() => !!count.value || write.isPending.value)
+  const settings = query.data
+  async function change(action: string, values: Record<string, unknown> = {}) {
+    const revision = settings.value?.revision
+    if (!revision || busy.value) return false
+    message.value = ''
+    try {
+      await cache.cancelQueries({ queryKey: prefsKey })
+      await write.mutateAsync({ ...values, action, revision })
+      return true
+    } catch (e) {
+      message.value = (e as Error).message
+      if ((e as { status?: number }).status === 409) await query.refetch()
+      return false
+    }
+  }
+  const saved = (film: Film) =>
+    settings.value?.saved?.some((item) => bookmarkKey(item) === bookmarkKey(film)) || false
+  const toggle = (film: Film) => {
+    const key = bookmarkKey(film)
+    if (saved(film)) return change('unsave', { key })
+    // Omit playback progress, credentials, third-party links, and the server URL.
+    return change('save', {
+      key,
+      card: {
+        title: title(film),
+        type: film.type,
+        year: film.year,
+        tmdbid: film.tmdbid,
+        image: film.image,
+        item_id: film.item_id,
+      },
+    })
+  }
+  return {
+    settings,
+    busy,
+    change,
+    message,
+    saved,
+    toggle,
+    layout: computed(() => settings.value?.layout || baseLayout()),
+    error: query.error,
+    retry: query.refetch,
+  }
+}

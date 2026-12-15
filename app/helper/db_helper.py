@@ -1315,6 +1315,7 @@ class DbHelper:
                 self._db.query(ViewingProfile).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
                 self._db.query(ResourceTitlePreference).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
                 self._db.query(ResourceScorePreference).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
+                self._db.query(DiscoveryOption).filter_by(ACCOUNT=user.ACCOUNT_KEY).delete()
         users.delete()
 
     def resource_titles(self, account):

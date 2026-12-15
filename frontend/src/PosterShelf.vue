@@ -60,16 +60,19 @@ function focusPoster(index: number) {
   <section class="recents" :aria-label="section.title">
     <div class="block-title">
       <h2>{{ section.title }}</h2>
-      <small v-if="section.id === 'because_watched'" class="related-title" :title="section.subtitle">
+      <small v-if="section.subtitle" class="related-title" :title="section.subtitle">
         {{ section.subtitle }}
       </small>
-      <span class="shelf-tools" v-if="canBack || canForward">
-        <button class="small" aria-label="向前浏览" :disabled="!canBack" @click="turnPage(-1)">
-          <ArrowLeft />
-        </button>
-        <button class="small" aria-label="向后浏览" :disabled="!canForward" @click="turnPage(1)">
-          <ArrowRight />
-        </button>
+      <span class="shelf-tools">
+        <slot />
+        <template v-if="canBack || canForward">
+          <button class="small" aria-label="向前浏览" :disabled="!canBack" @click="turnPage(-1)">
+            <ArrowLeft />
+          </button>
+          <button class="small" aria-label="向后浏览" :disabled="!canForward" @click="turnPage(1)">
+            <ArrowRight />
+          </button>
+        </template>
       </span>
     </div>
     <div ref="rail" class="rail" :class="{ resume: section.id === 'continue' }" @scroll.passive="updateEdges">
@@ -89,7 +92,11 @@ function focusPoster(index: number) {
         </span>
         <span>
           <strong>{{ title(film) }}</strong>
-          <small>{{ [film.year, badge(film)].filter(Boolean).join(' · ') }}</small>
+          <small>{{
+            [film.year, section.id === 'saved' ? (film.type === 'TV' ? '剧集' : '电影') : badge(film)]
+              .filter(Boolean)
+              .join(' · ')
+          }}</small>
         </span>
       </button>
     </div>

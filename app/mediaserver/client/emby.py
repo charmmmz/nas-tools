@@ -631,6 +631,18 @@ class Emby(_IMediaClient):
             raise RuntimeError("Emby 影音规格暂不可用")
         return response.json()
 
+    def resume_episodes(self, user_id):
+        if not self.__valid_emby_id(user_id):
+            raise ValueError("无效的 Emby 用户")
+        response = RequestUtils().get_res(f"{self._host}emby/Users/{user_id}/Items", params={
+            "api_key": self._apikey, "Recursive": True, "IncludeItemTypes": "Episode",
+            "Filters": "IsResumable", "EnableUserData": True, "EnableImages": False,
+            "EnableTotalRecordCount": False, "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": 20,
+        })
+        if response is None or response.status_code != 200:
+            raise RuntimeError("Emby 续播记录暂不可用")
+        return response.json().get("Items") or []
+
     def film_episodes(self, series_id, season):
         if not self.__valid_emby_id(series_id):
             raise ValueError("无效的剧集编号")

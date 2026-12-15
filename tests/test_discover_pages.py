@@ -1,0 +1,197 @@
+"""Row 9 discovery. Providers and account storage are isolated from the operator's media library."""
+from unittest import TestCase
+from unittest.mock import patch
+
+from sqlalchemy import create_engine
+
+from app.db.models import DiscoveryOption, ViewingProfile
+from app.media.tmdbv3api.as_obj import AsObj
+from app.mediaserver.client.emby import Emby
+from app.mediaserver.client.jellyfin import Jellyfin
+from app.viewing_profiles import ViewingProfiles
+from tests import test_web_ui as webcase
+from web.backend import discover_pages
+from web.backend.film_detail import catalog
+
+
+class DiscoveryPagesTest(TestCase):
+    def setUp(self):
+        self.web = webcase.WebUiTest()
+        self.web.setUp()
+        self.addCleanup(self.web.doCleanups)
+        self.web.login()
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        for table in (DiscoveryOption, ViewingProfile):
+            table.__table__.create(engine)
+        connection = patch("app.viewing_profiles._Engine", engine)
+        connection.start()
+        self.addCleanup(connection.stop)
+        self.get = lambda path: self.web.client.get("/api/web/discover/" + path)
+        self.post = lambda body: self.web.post("discover/preferences", body)
+
+    def test_account_settings_and_binding_scoped_lists(self):
+        prefs = self.get("preferences").get_json()
+        self.assertEqual(prefs["layout"], discover_pages.DEFAULT)
+        layout = {"order": discover_pages.SHELVES[::-1], "density": "compact", "hidden": ["recent"]}
+        payload = {"action": "layout", "layout": layout, "revision": prefs["revision"]}
+        self.assertEqual(self.post(payload).get_json()["layout"], layout)
+        bad = dict(layout, order=["recent"] * len(layout["order"]))
+        self.assertEqual(self.post(dict(payload, layout=bad)).status_code, 400)
+        saved = {"action": "save", "revision": prefs["revision"], "key": "MOV:101",
+                 "card": {"title": "Film", "tmdbid": "101", "year": "2026",
+                          "image": "https://private.invalid/poster", "media_server_url": "private",
+                          "progress_percent": 66}}
+        card = self.post(saved).get_json()["saved"][0]
+        self.assertEqual(card, {"key": "MOV:101", "title": "Film", "type": "MOV", "tmdbid": "101",
+                                "year": "2026", "image": ""})
+        self.assertEqual(len(self.post(saved).get_json()["saved"]), 1)
+        mark = {"action": "remove", "key": "local:dev-1", "revision": prefs["revision"], "progress": 21.3}
+        self.assertEqual(self.post(mark).get_json()["removed"], {"local:dev-1": 21.3})
+        self.assertEqual(self.post(dict(mark, progress=True)).status_code, 400)
+        self.assertEqual(self.post(dict(mark, action="restore")).get_json()["removed"], {})
+        self.assertEqual(self.get("preferences").get_json()["saved"], [card])
+        self.assertEqual(self.post(dict(saved, action="unsave")).get_json()["saved"], [])
+        self.post(saved)
+        self.post(mark)
+        self.web.user.account_key = "other-viewer"
+        self.web.login()
+        other = self.get("preferences").get_json()
+        self.assertEqual(other["layout"], discover_pages.DEFAULT)
+        self.assertEqual(other["saved"], [])
+        self.assertEqual(other["removed"], {})
+        self.assertEqual(self.post(saved).status_code, 409)
+        self.web.user.account_key = "test-viewer"
+        self.web.login()
+        with patch.object(ViewingProfiles, "users", return_value={"guest": "Test"}):
+            ViewingProfiles().assign("test-viewer", "guest")
+        rebound = self.get("preferences").get_json()
+        self.assertEqual(rebound["layout"], layout)
+        self.assertEqual(rebound["saved"], [])
+        self.assertEqual(rebound["removed"], {})
+        self.assertEqual(self.post(mark).status_code, 409)
+
+    @patch.object(discover_pages, "WebAction")
+    def test_permissions_and_input_do_not_reach_providers(self, action):
+        for query in ("source=trakt", "source=tmdb&page=0", "source=upcoming&days=44",
+                      "source=bangumi&weekday=8", "source=../", "kind=bad"):
+            with self.subTest(query=query):
+                self.assertEqual(self.get("browse?" + query).status_code, 403 if query == "source=trakt" else 400)
+        self.assertEqual(self.web.post("discover/preferences", {}, csrf="x").status_code, 403)
+        self.assertEqual(self.web.post("discover/resume", {}, csrf="x").status_code, 403)
+        self.web.user.pris = "订阅管理"
+        for path in ("browse", "preferences", "people/12"):
+            self.assertEqual(self.get(path).status_code, 403)
+        self.assertEqual(self.post({}).status_code, 403)
+        self.assertEqual(self.web.post("discover/resume", {}).status_code, 403)
+        self.assertEqual(action.mock_calls, [])
+
+    @patch("app.mediaserver.client.emby.RequestUtils")
+    @patch.object(Jellyfin, "_request")
+    def test_episode_clients_never_use_the_default_user(self, jellyfin, emby):
+        for cls, request in ((Emby, emby), (Jellyfin, jellyfin)):
+            client = object.__new__(cls)
+            client._host = "https://example.org/"
+            client._apikey = "test"
+            client._user = "admin"
+            query = request.return_value.get_res
+            for invalid in ("", None, "bad/id"):
+                self.assertRaises(ValueError, client.resume_episodes, invalid)
+            query.assert_not_called()
+            query.return_value.status_code = 200
+            query.return_value.json.return_value = {"Items": [{"Id": "1"}]}
+            self.assertEqual(client.resume_episodes("viewer"), [{"Id": "1"}])
+            self.assertTrue(query.call_args.args[0].endswith("/Users/viewer/Items"))
+            params = query.call_args.kwargs["params"]
+            self.assertEqual(params["Filters"], "IsResumable")
+            self.assertEqual(params["IncludeItemTypes"], "Episode")
+            self.assertTrue(params["EnableUserData"])
+
+    @patch.object(discover_pages, "MediaDb")
+    @patch.object(discover_pages, "MediaServer")
+    def test_episode_resume_uses_the_bound_viewer_and_never_projects_other_userdata(self, server, synced):
+        client = server.return_value
+        profiles = ViewingProfiles()
+        owner = self.web.user.account_key
+        self.assertEqual(self.get("episodes?revision=old").status_code, 409)
+        self.assertEqual(self.get("episodes?revision=" + profiles.revision(owner)).get_json()["items"], [])
+        client.server.resume_episodes.assert_not_called()
+        client.get_type.return_value.value = profiles.kind.title()
+        client.get_web_item_url.return_value = "https://example.org/episode"
+        synced.return_value.film_rows.return_value = []
+        row = {"Id": "ep-1", "SeriesId": "show-1", "SeriesName": "Show", "Type": "Episode",
+               "RunTimeTicks": 9000000000, "ParentIndexNumber": 2, "IndexNumber": 3,
+               "ProviderIds": {"Tmdb": "789"}, "UserData": {"PlaybackPositionTicks": 4500000000, "Rating": 9}}
+        client.server.resume_episodes.return_value = [row, row, dict(row, SeriesId="invalid/id"),
+                                                     dict(row, SeriesId="show-2", UserData={"Played": True})]
+        with patch.object(ViewingProfiles, "users", return_value={"bound": "Viewer"}):
+            profiles.assign(owner, "bound")
+            items = self.get("episodes?revision=" + profiles.revision(owner) + "&user=another").get_json()["items"]
+        client.server.resume_episodes.assert_called_once_with("bound")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["progress_percent"], 50)
+        self.assertEqual(items[0]["episode"], "S02E03")
+        self.assertEqual(items[0]["tmdbid"], "")
+        self.assertEqual(items[0]["item_id"], "show-1")
+        self.assertNotIn("UserData", items[0])
+
+    @patch.object(discover_pages, "WebAction")
+    def test_emby_write_uses_current_binding_and_item_only(self, action):
+        revision = self.get("preferences").get_json()["revision"]
+        payload = {"item_id": "300", "user_id": "spoof", "revision": "stale"}
+        add = action.add_library_featured_to_continue
+        self.assertEqual(self.web.post("discover/resume", payload).status_code, 409)
+        self.assertEqual(self.web.post("discover/resume", dict(payload, revision=revision, item_id="-/")).status_code, 400)
+        add.assert_not_called()
+        add.return_value = {"code": 0, "already": True, "position_ticks": 1500}
+        self.assertEqual(self.web.post("discover/resume", dict(payload, revision=revision)).get_json(),
+                         {"already": True, "added": False})
+        add.assert_called_once_with({"item_id": "300"})
+        add.return_value = {"code": 1, "msg": "仅限 Emby"}
+        self.assertEqual(self.web.post("discover/resume", dict(payload, revision=revision)).status_code, 422)
+
+    @patch.object(discover_pages, "WebAction")
+    def test_provider_cards_filters_and_calendar(self, action):
+        request = action.return_value.get_recommend
+        request.side_effect = lambda data: {"code": 0, "Items": [
+            {"id": 26, "title": "A", "type": data["type"], "fav": "2", "rssid": "private",
+             "image": "https://image.tmdb.org/t/p/w500/26.jpg"}]}
+        items = self.get("browse?source=tmdb&kind=all&page=2").get_json()["items"]
+        self.assertEqual([i["key"] for i in items], ["MOV:26", "TV:26"])
+        self.assertTrue(items[0]["local"])
+        self.assertNotIn("rssid", items[0])
+        self.assertEqual(request.call_args.args[0], {"type": "TV", "subtype": "ht", "page": 2})
+        request.side_effect = None
+        request.return_value = {"code": 0, "Items": [{"id": "DB:12", "title": "Title", "vote": 9.0}]}
+        db = self.get("browse?source=top250").get_json()
+        self.assertEqual(db["items"][0]["tmdbid"], "DB:12")
+        self.assertEqual(db["items"][0]["rating"], {"label": "豆瓣", "display": "9.0"})
+        request.return_value = {"code": 0, "Items": [{"id": "BG:9", "type": "TV", "title": "Anime", "weekday": "星期一"}]}
+        bg = self.get("browse?source=bangumi&weekday=1").get_json()["items"][0]
+        self.assertEqual((bg["key"], bg["tmdbid"], bg["weekday"]), ("TV:BG:9", "", "星期一"))
+        self.assertEqual(request.call_args.args[0]["week"], 1)
+        action.get_up_next.return_value = {"code": 0, "Items": [
+            {"id": n, "title": "Event", "event_id": str(n), "event_date": f"2026-12-{n:02}"}
+            for n in range(21, 0, -1)]}
+        page = self.get("browse?source=upcoming&region=JP&days=30&page=2").get_json()
+        self.assertEqual(page["items"][0]["event_id"], "21")
+        self.assertFalse(page["more"])
+        action.get_up_next.assert_called_once_with({"region": "JP", "days": 30, "limit": 60})
+
+    @patch("web.backend.film_detail.Media")
+    @patch.object(discover_pages, "Media")
+    def test_cast_and_creator_links_filter_typed_works(self, media, metadata):
+        metadata.return_value.get_tmdb_info.return_value = AsObj(id=80, credits={
+            "crew": [{"name": "Director", "id": 45, "job": "Director"}],
+            "cast": [{"name": "Actor", "id": 46}, {"name": "Extra"}]})
+        film = catalog("MOV", "80")
+        self.assertEqual([c["id"] for c in film["people"]], ["45", "46"])
+        self.assertEqual(film["cast"], ["Actor", "Extra"])
+        credits = media.return_value.person.combined_credits
+        credits.return_value = AsObj(
+            cast=[{"id": 30, "name": "Show", "media_type": "tv"}, {"id": 10, "title": "Movie", "media_type": "movie"}],
+            crew=[{"id": 10, "title": "Movie", "media_type": "movie"}, {"id": 11, "title": "Other", "media_type": "movie"}])
+        self.assertEqual(self.get("people/oops").status_code, 400)
+        self.assertEqual([f["key"] for f in self.get("people/45").get_json()["items"]], ["MOV:10", "MOV:11"])
+        self.assertEqual([f["key"] for f in self.get("people/45?kind=TV").get_json()["items"]], ["TV:30"])
+        credits.assert_called_with(person_id="45")
