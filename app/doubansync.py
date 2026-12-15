@@ -1,9 +1,15 @@
 import datetime
+import hashlib
 import random
 from threading import Lock
 from time import sleep
 
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session
+
 import log
+from app.db.main_db import _Engine
+from app.db.models import DoubanWatched
 from app.downloader import Downloader
 from app.helper import DbHelper
 from app.media import Media, DouBan
@@ -16,6 +22,35 @@ from app.utils.types import SearchType, MediaType
 from config import Config
 
 lock = Lock()
+
+
+def actionable_marks(user, marks, engine):
+    """Resolve per-user intent before merging requests for the same subject."""
+    account = hashlib.sha256(str(user).strip().encode()).hexdigest()
+    candidates, watched = {}, []
+    with Session(engine) as db, db.begin():
+        for subject, states in marks.items():
+            if 'collect' in states:
+                watched.append(dict(account=account, subject=subject, marked=states['collect']))
+                continue
+            requested = max((states[k] for k in ('wish', 'do') if k in states), default=None)
+            if requested:
+                candidates[subject] = requested
+        if watched:
+            statement = insert(DoubanWatched)
+            db.execute(statement.on_conflict_do_update(
+                index_elements=["account", "subject"], set_={"marked": statement.excluded.marked},
+                where=statement.excluded.marked > DoubanWatched.marked,
+            ), watched)
+        # A newer explicit wish can opt back in. A stale wish cannot undo a watched mark.
+        keys = list(candidates)
+        for offset in range(0, len(keys), 400):
+            previous = db.query(DoubanWatched.subject, DoubanWatched.marked).filter(
+                DoubanWatched.account == account, DoubanWatched.subject.in_(keys[offset:offset + 400]))
+            for subject, when in previous:
+                if candidates[subject] <= when:
+                    candidates.pop(subject)
+    return candidates.keys()
 
 
 class DoubanSync:
@@ -44,6 +79,7 @@ class DoubanSync:
 
     def init_config(self):
         douban = Config().get_config('douban')
+        self._types, self._users, self._interval = [], [], None
         if douban:
             # 同步间隔
             self._interval = int(douban.get('interval')) if str(douban.get('interval')).isdigit() else None
@@ -58,9 +94,11 @@ class DoubanSync:
             # 时间范围
             self._days = int(douban.get('days')) if str(douban.get('days')).isdigit() else None
             # 类型
-            types = douban.get('types')
-            if types:
-                self._types = types.split(',')
+            types = douban.get('types') or []
+            if isinstance(types, str):
+                types = types.split(',')
+            self._types = list(dict.fromkeys(str(t).strip() for t in types
+                                             if str(t).strip() in ('wish', 'do', 'collect')))
 
     def sync(self):
         """
@@ -197,6 +235,7 @@ class DoubanSync:
                 user_name = userinfo.get("name")
             # 每一个类型成功数量
             user_succnum = 0
+            marks = {}
             for mtype in self._types:
                 if not mtype:
                     continue
@@ -234,10 +273,8 @@ class DoubanSync:
                             doubanid = item.get("id")
                             if str(doubanid).isdigit():
                                 log.info("【Douban】解析到媒体：%s" % doubanid)
-                                if doubanid not in douban_ids:
-                                    douban_ids[doubanid] = {
-                                        "user_name": user_name
-                                    }
+                                states = marks.setdefault(str(doubanid), {})
+                                states[mtype] = max(states.get(mtype, ''), mark_date.date().isoformat())
                                 sucess_urlnum += 1
                                 user_type_succnum += 1
                                 user_succnum += 1
@@ -254,6 +291,8 @@ class DoubanSync:
                         break
                 # 当前类型解析结束
                 log.debug(f"【Douban】用户 {user_name or user} 的 {mtype} 解析完成，共获取到 {user_type_succnum} 个媒体")
+            for subject in actionable_marks(user, marks, _Engine):
+                douban_ids.setdefault(subject, {"user_name": user_name})
             log.info(f"【Douban】用户 {user_name or user} 解析完成，共获取到 {user_succnum} 个媒体")
         log.info(f"【Douban】所有用户解析完成，共获取到 {len(douban_ids)} 个媒体")
         # 查询豆瓣详情

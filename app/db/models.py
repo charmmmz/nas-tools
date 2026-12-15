@@ -170,6 +170,15 @@ class CUSTOMWORDGROUPS(Base):
     NOTE = Column(Text)
 
 
+class DoubanWatched(Base):
+    """External watched marks, isolated from shared search and subscription state."""
+    __tablename__ = "DOUBAN_WATCHED"
+
+    account = Column(Text, primary_key=True)
+    subject = Column(Text, primary_key=True)
+    marked = Column(Text, nullable=False)
+
+
 class DOUBANMEDIAS(Base):
     __tablename__ = 'DOUBAN_MEDIAS'
     __table_args__ = (
