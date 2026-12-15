@@ -124,6 +124,14 @@ class Category:
 
     @staticmethod
     def get_category(categorys, tmdb_info):
+        return CategoryRules.get_category(categorys, tmdb_info)
+
+
+class CategoryRules:
+    """Evaluate a supplied ruleset without initializing or copying any configuration."""
+
+    @staticmethod
+    def get_category(categorys, tmdb_info):
         """
         根据 TMDB信息与分类配置文件进行比较，确定所属分类
         :param categorys: 分类配置

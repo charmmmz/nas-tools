@@ -31,6 +31,10 @@ if is_windows_exe:
     except Exception as err:
         print(str(err))
 
+if __name__ == "__main__" and os.environ.get("NASTOOL_CONFIG"):
+    from app.backup_restore import apply_pending
+    apply_pending(os.environ["NASTOOL_CONFIG"])
+
 from config import Config
 import log
 from web.main import App

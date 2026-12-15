@@ -258,21 +258,9 @@ def _catalog(db, section):
 
 
 def _resource_list():
-    sites = Indexer().get_builtin_indexers(check=False, public=False)
-    options = [{"id": str(s.id), "name": s.name} for s in sites]
-    current = request.args.get("site", "")
-    if not current:
-        return {"sites": options, "rows": []}
-    if not any(s["id"] == current for s in options):
-        raise ManagementError("站点不存在", 404)
-    page = min(500, max(0, request.args.get("page", 0, type=int)))
-    result = Indexer().list_builtin_resources(index_id=current, page=page,
-                                               keyword=request.args.get("q", "")[:120])
-    if result is None:
-        raise ManagementError("站点未响应", 503)
-    return {"sites": options, "rows": [_row(_clean(r.get("title")), r.get("date_elapsed"),
-                                              size=r.get("size"), seeds=r.get("seeders"))
-                                        for r in result if isinstance(r, dict)]}
+    from web.backend.site_actions import listing
+    return listing(request.args.get("site",""),min(500,max(0,request.args.get("page",0,type=int))),
+                   request.args.get("q","")[:120])
 
 
 def _read(section):
@@ -298,17 +286,16 @@ def _read(section):
     if section == "schedule":
         return _services()
     if section == "backups":
-        from web.backend.management_backup import archives
-        return {"rows": archives()}
+        from web.backend.management_backup import archives, pending
+        return {"rows": archives(), 'scheduled':pending().is_file()}
     if section == "users":
         return _users()
     if section in ("site", "filterrule", "customwords", "directorysync"):
         with Session(_Engine) as db:
             return _catalog(db, section)
     if section == "statistics":
-        return {"rows": [_row(r.get("site"), r.get("update_at"), r.get("ratio"),
-                              up=r.get("upload"), down=r.get("download"), seeds=r.get("seeding"))
-                         for r in Sites().get_site_user_statistics(encoding="DICT")]}
+        from web.backend.site_actions import history
+        return history()
     if section == "sitelist":
         return _resource_list()
     if section == "brushtask":
@@ -350,9 +337,8 @@ def _read(section):
         data = _sync_status()
         return {"rows": [_row(kind.value if kind else "未配置", "最近同步", data.get("time") or "暂无记录")]}
     if section == "tmdbcache":
-        count, rows = MetaHelper().dump_meta_data(request.args.get("q", "")[:100], 1, 100)
-        return {"count": count, "rows": [_row(r.get("title") or name, r.get("media_type"), r.get("year"))
-                                         for _, r, name in rows]}
+        from web.backend.management_cache import listing
+        return listing(MetaHelper(), request.args.get("q", "")[:100], is_admin())
     if section == "notification":
         return {"rows": [_row(m.NAME, m.TYPE, "已启用" if m.ENABLED else "已停用", id=m.ID)
                          for m in DbHelper().get_message_client()]}
@@ -553,12 +539,25 @@ def _operate(section, data):
         return _test(section, data)
     if data.get("confirm") is not True:
         raise ManagementError("请确认操作范围")
+    if section == "sitelist" and action == "site-download":
+        from web.backend.site_actions import listing
+
+        return listing(_text(data, "site", 100), data.get("page"), data.get("q"), data.get("ids"))
+    if section == "statistics" and action == "refresh":
+        name = _text(data, "name", 128)
+        if not any(r.get("name") == name for r in Sites().get_sites(statistic=True)):
+            raise ManagementError("未启用此站统计")
+        Sites().get_pt_date(specify_sites=[name], force=True)
+        return {"message": "已请求刷新，请核对更新时间"}
     if section == "system" and action == "version":
         from web.backend.web_utils import WebUtils
+
         upstream, _, ok = WebUtils.get_latest_version()
         if not ok:
             raise ManagementError("无法获取仓库提交信息，请稍后再试", 503)
-        return {"message": f"当前版本 {APP_VERSION} · main 最新提交 {upstream.split()[-1]}。稳定版以发布页为准。"}
+        return {
+            "message": f"当前版本 {APP_VERSION} · main 最新提交 {upstream.split()[-1]}。稳定版以发布页为准。"
+        }
     if section == "system" and action == "restart":
         if not (SystemUtils.is_docker() or SystemUtils.is_synology()):
             raise ManagementError("此部署方式请通过服务管理器重启", 409)
@@ -568,6 +567,16 @@ def _operate(section, data):
         return _test(section, data)
     if section in ("site", "filterrule", "customwords", "directorysync") and action == "edit":
         return _bulk_update(section, data)
+    if section == "filterrule" and action == "test-draft":
+        from web.backend.studio_records import records
+        from web.backend.studio_samples import rule
+
+        with Session(_Engine) as db:
+            row = db.get(CONFIGFILTERRULES, _positive(data.get("id")))
+            if not row or _rule_row(row, "")["version"] != data.get("version"):
+                raise ManagementError("规则已变化，请重新选择", 409)
+            card = next(c for c in records(db, section) if c["id"] == str(row.ID))
+            return rule(db, card, data)
     if section == "downloader" and action == "disk":
         name = _text(data, "disk", 120)
         if name not in download_disks(Config().get_config()):
@@ -577,7 +586,9 @@ def _operate(section, data):
             _assert_done(current)
             if _version(current["path"]) != data.get("version"):
                 raise ManagementError("当前下载盘已变化，请刷新", 409)
-            response = WebAction().action("qbittorrent_storage", {"disk": name, "expected_path": current["path"]})
+            response = WebAction().action(
+                "qbittorrent_storage", {"disk": name, "expected_path": current["path"]}
+            )
             if response.get("code") != 0:
                 raise ManagementError(_clean(response.get("msg")) or "未能切换下载盘", 409)
         return {"message": "已切换默认下载盘"}
@@ -607,6 +618,9 @@ def _operate(section, data):
                 raise ManagementError("周期已变更，请刷新", 409)
             _assert_done(WebAction().action("update_config", {"media.mediasync_interval": hours}))
         return {"message": "已保存片库同步周期"}
+    if section == "tmdbcache" and action in ("modify", "forget", "match-preview", "match-apply"):
+        from web.backend.management_cache import update
+        return update(MetaHelper(), data)
     if section == "tmdbcache" and action == "clear":
         result = WebAction().action("clear_tmdb_cache", {})
         if result.get("code") != 0 or result.get("msg"):
@@ -616,32 +630,76 @@ def _operate(section, data):
         return _trakt(action)
     if section == "backups":
         from web.backend.management_backup import create, download, verify
+
         if action == "create":
             return create()
         if action == "verify":
             return verify(_text(data, "id", 80))
         if action == "prepare":
-            report = verify(_text(data, "id", 80))
-            if report["checksum"] != data.get("checksum"):
-                raise ManagementError("备份已变化，请重新核对", 409)
-            snapshot = create()
-            return {"message": f"回退备份已创建 · {snapshot['id']}。当前数据未变更，请在原版完成恢复。"}
+            from web.backend.management_backup import prepare_restore
+
+            return prepare_restore(_text(data, "id", 80), data.get("checksum"))
+        if action == "restore":
+            from web.backend.management_backup import schedule
+
+            return schedule(data.get("ticket"))
+        if action == "cancel-restore":
+            from web.backend.management_backup import pending, _lock
+
+            with _lock:
+                pending().unlink(missing_ok=True)
+            return {"message": "已撤销恢复"}
         if action == "download":
             return download(_text(data, "id", 80))
     raise ManagementError()
 
 
 def register(ui, access):
+    @ui.post("/api/web/backup-upload")
+    @access(binary=True)
+    def upload_backup():
+        if not is_admin():
+            return {"msg": "仅管理员可操作"}, 403
+        from web.backend.management_backup import upload
+
+        try:
+            return upload(request.stream, request.content_length)
+        except ManagementError as exc:
+            return {"msg": str(exc)}, exc.status
+        except Exception:
+            return {"msg": "备份上传失败"}, 400
+
+    @ui.post("/api/web/service-tools")
+    @access("服务")
+    def service_tools():
+        section = request.json.get("section")
+        if not isinstance(section, str) or section not in CHECKS:
+            return {"msg": "不支持的连接测试"}, 400
+        try:
+            return _test(section, {})
+        except ManagementError as exc:
+            return {"msg": str(exc)}, exc.status
+        except Exception:
+            return {"msg": "服务未响应"}, 503
+
     @ui.route("/api/web/manage/<section>", methods=["GET", "POST"])
     @access()
     def management(section):
         try:
             write = request.method == "POST"
-            _allow(section, write)
+            if write and section == "sitelist" and request.json.get("action") == "site-download":
+                _allow(section, False)
+                if not is_admin() and "下载管理" not in (current_user.pris or "").split(","):
+                    raise ManagementError("需要下载管理权限", 403)
+            else:
+                _allow(section, write)
             return _operate(section, request.json) if write else _read(section)
         except ManagementError as exc:
             return {"msg": str(exc)}, exc.status
         except Exception as exc:
             log.warn(f"【管理与设置】{section}：{type(exc).__name__}")
-            return {"msg": "操作未能确认，请检查服务状态后重试" if request.method == "POST"
-                    else "无法读取该页面，请核对服务状态"}, 503
+            return {
+                "msg": "操作未能确认，请检查服务状态后重试"
+                if request.method == "POST"
+                else "无法读取该页面，请核对服务状态"
+            }, 503

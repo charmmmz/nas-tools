@@ -19,6 +19,15 @@ from app.utils.types import BrushDeleteType
 from config import BRUSH_REMOVE_TORRENTS_INTERVAL, Config
 
 
+def in_brush_window(rule, now=None):
+    start, end = rule.get("window_start"), rule.get("window_end")
+    if not start and not end:
+        return True
+    if not start or not end or start == end:
+        return False
+    current = (now or datetime.now(pytz.timezone(Config().get_timezone() or 'Asia/Shanghai'))).strftime("%H:%M")
+    return start <= current < end if start < end else current >= start or current < end
+
 @singleton
 class BrushTask(object):
     message = None
@@ -136,6 +145,14 @@ class BrushTask(object):
         else:
             return _brush_tasks
 
+    def preview_candidates(self, rule, site):
+        items = Rss.parse_rssxml(site.get("rssurl"))
+        if not items:
+            raise ValueError("订阅源暂时不可用")
+        return [r["title"] for r in items[:100] if r.get("title") and r.get("enclosure") and self.__check_rss_rule(
+            rss_rule=rule, title=r["title"], torrent_url=r.get("link"), torrent_size=r.get("size"),
+            pubdate=r.get("pubdate"), cookie=site.get("cookie"), ua=site.get("ua"), proxy=site.get("proxy"))]
+
     def check_task_rss(self, taskid):
         """
         检查RSS并添加下载，由定时服务调用
@@ -153,6 +170,8 @@ class BrushTask(object):
         site_id = taskinfo.get("site_id")
         rss_url = taskinfo.get("rss_url")
         rss_rule = taskinfo.get("rss_rule")
+        if not in_brush_window(rss_rule or {}):
+            return
         cookie = taskinfo.get("cookie")
         rss_free = taskinfo.get("free")
         ua = taskinfo.get("ua")
