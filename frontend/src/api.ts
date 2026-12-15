@@ -12,6 +12,7 @@ export type Film = {
   local?: boolean
   media_server?: string
   media_server_url?: string
+  resolution?: string
   runtime_minutes?: number
   progress_percent?: number
   image?: string
@@ -65,7 +66,7 @@ export async function request<T>(
   signal?.addEventListener('abort', cancel)
   if (signal?.aborted) cancel()
   try {
-    const res = await fetch('/api/web/' + path, {
+    const res = await fetch(path.startsWith('/api/v1/search/films?') ? path : '/api/web/' + path, {
       signal: controller.signal,
       credentials: 'same-origin',
       ...(body

@@ -2,6 +2,7 @@ import threading
 
 import log
 from app.conf import ModuleConf
+from app import library_search
 from app.db import MediaDb
 from app.helper import ProgressHelper, SubmoduleHelper
 from app.utils import ExceptionUtils
@@ -267,6 +268,7 @@ class MediaServer:
                     server_type=server.server_type,
                     items=snapshot.values()
                 )
+                library_search.invalidate()
                 from app.activity_monitor import library_synced
                 library_synced(server, snapshot.values())
                 total_count = sync_result.get("total_count")

@@ -24,6 +24,15 @@ GitHub Actions 发布 Linux amd64 和 arm64 两种架构。镜像已经包含代
 
 如果自行挂载整个 `web/` 或静态资源目录，请确保资源和后端来自同一版本，以免覆盖镜像里的新版页面。
 
+### 可选的多语言片库搜索
+
+仅在已接入 Jellyfin 且插件维护多语言索引时启用。NAStool 使用现有索引，不执行建索引、写文档或更改匹配设置的管理操作。使用其他媒体服务器或没有配置搜索引擎时仍从同步片库查找。反向代理需将 `/api/v1/search/films` 转发给 NAStool，并保留会话和移动端的 Authorization 请求头。
+
+1. 让两个容器通过内部网络互通。使用两个 Compose 项目时可创建共享网络 `docker network create --internal media-search`，在两个项目的顶层 `networks` 下声明 `media-search: {external: true}`。只将 NAStool、Meilisearch 加入该网络，同时保留各自原有的网络。无需向宿主机或公网发布 7700 端口。
+2. 为 NAStool 新建专用密钥，仅允许对指定 Jellyfin 索引执行 `search`。在新版 Web 的「管理与设置 → 片库搜索引擎」中填写内部服务地址（例如 `http://meilisearch:7700`）、实际索引名称及专用密钥。测试成功后保存，配置会写入与 `config.yaml` 同目录的 `library-search.json`，仅文件属主可读写。持久化并保护此目录及其备份。
+3. 用一部已同步的电影和一部剧集核对中文、英文和原名。插件需支持以 `guid` 关联 Jellyfin 条目，并已将 `name`、`sortName`、`originalTitle` 和 `localizedSearchTitles` 设为可搜索字段。超出单次上限时，服务端按类型、父目录拆分搜索。无法取全时会提示结果不完整。
+4. 要停用时，将引擎改回「本地搜索」并保存。彻底移除时再撤销专用密钥，移除两个服务对该网络的引用。使用新版本前的镜像时，已有搜索配置文件会被忽略。
+
 ### 通过反向代理直接打开新版（可选）
 
 如果 Nginx Proxy Manager 已为 Row 9 配好 HTTPS，且对外端口为 8443，可在该代理主机的「Settings → Custom Nginx Configuration」中追加以下规则。先确认登录后能访问 `/ui/`，并将示例里的 `tool.example.com`、正则中的 `tool[.]example[.]com` 和端口换成实际值。

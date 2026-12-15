@@ -15,6 +15,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 import log
+from app import library_search
 from app import row9_discovery
 from app.activity import ActivityLog, Task
 from app.activity_monitor import control_download, keep_both
@@ -27,9 +28,10 @@ from app.mediaserver import MediaServer
 from app.subscribe import Subscribe
 from app.utils.types import MediaType
 from config import Config
+from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow
-from web.backend.library import shelf
+from web.backend.library import search_shelf, shelf
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
 from app.viewing_profiles import ViewingProfiles
@@ -410,7 +412,8 @@ def suggestions():
 def companion_capabilities():
     if not account_key():
         return {"msg": "请使用个人账号登录"}, 401
-    return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True}
+    return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
+            "unifiedSearch": True, "streamSpecs": True}
 
 
 @ui.get("/api/v1/mobile/companion/locations")
@@ -424,6 +427,10 @@ def companion_locations():
 @ui.get("/api/web/films")
 @access(SEARCH, mobile="films")
 def films():
+    return _online_films(request.endpoint == "ui.companion_films")
+
+
+def _online_films(native):
     word, source = request.args.get("q", "").strip(), request.args.get("source")
     page = request.args.get("page", "1")
     if not 0 < len(word) <= 120 or source not in ("tmdb", "douban") or not re.fullmatch(r"[1-9]\d{0,2}", page):
@@ -442,13 +449,44 @@ def films():
             except Exception as err:
                 log.warn(f"【影视搜索】读取{permission}失败：{type(err).__name__}")
                 unavailable.append(permission)
-    if request.endpoint == "ui.companion_films" and items and allowed.intersection({DOWNLOAD, ORGANIZE, FOLLOW}):
+    if native and items and allowed.intersection({DOWNLOAD, ORGANIZE, FOLLOW}):
         try:
             enrich_results(items, account_key(), is_admin())
         except Exception as err:
             log.warn(f"【移动搜索】动态暂不可用：{type(err).__name__}")
             unavailable.append("动态")
     return {"items": items, "more": more and int(page) < 999, "unavailable": unavailable}
+
+
+@ui.get("/api/v1/search/films")
+def unified_search():
+    # An explicit mobile credential must never fall through to a browser session.
+    native = "Authorization" in request.headers
+    if native:
+        token = request.headers["Authorization"]
+        g.api_user = None
+        if token.strip() and not security.is_api_key_authorized(token):
+            g.api_user = security.token_user(security.extract_authorization_value(token))
+    if not account_key():
+        return {"msg": "请使用个人账号登录"}, 401
+    allowed = permissions(request_user())
+    scope = request.args.get("scope", "library")
+    if scope not in ("library", "online"):
+        return {"msg": "搜索来源无效"}, 400
+    if (LIBRARY if scope == "library" else SEARCH) not in allowed:
+        return {"msg": "没有访问权限"}, 403
+    if scope == "online":
+        return _online_films(native)
+    server = MediaServer().get_type()
+    if not server:
+        return {"msg": "请先配置媒体服务器"}, 503
+    rows = MediaDb().shelf_rows(server.value, LIBRARY_TYPES["movie"] + LIBRARY_TYPES["series"])
+    try:
+        return search_shelf(rows, server.value, LIBRARY_TYPES["movie"], request.args, ORGANIZE in allowed)
+    except ValueError:
+        return {"msg": "请检查搜索条件或搜索配置"}, 400
+    except (library_search.SearchUnavailable, OSError):
+        return {"msg": "片库搜索暂不可用，请检查搜索引擎配置"}, 503
 
 
 @ui.get("/api/web/discovery")
@@ -480,6 +518,30 @@ def server_access():
     data = row9_discovery.settings(config.get_config("app"))
     return {**data, "publishing": bool(row9_discovery.publisher.identity),
             "preferred": bool(row9_discovery.advertised_url(data["domain"]))}
+
+
+@ui.route("/api/web/library/search-settings", methods=["GET", "POST"])
+@access()
+def library_search_settings():
+    if not is_admin():
+        return {"msg": "仅管理员可设置搜索引擎"}, 403
+    try:
+        current = library_search.settings()
+        if request.method == "GET":
+            return library_search.public_settings(current)
+        opts = library_search.validate(request.json.get("settings"), current)
+        if request.json.get("action") == "test" and opts["engine"] == "meilisearch":
+            return {"total": library_search.test_connection(opts)}
+        if request.json.get("action") != "save":
+            return {"msg": "操作无效"}, 400
+        library_search.save_settings(opts)
+        return library_search.public_settings(opts)
+    except ValueError:
+        return {"msg": "请检查配置，修改服务地址或索引时需要重新填写密钥"}, 400
+    except library_search.SearchUnavailable:
+        return {"msg": "测试失败，请检查地址、索引和搜索密钥"}, 503
+    except OSError:
+        return {"msg": "无法读写搜索配置"}, 503
 
 
 @ui.get("/api/web/films/<kind>/<mid>/info")

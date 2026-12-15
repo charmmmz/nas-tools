@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lookup } from './filmLookup'
 import { computed, ref, watch, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
@@ -103,10 +104,7 @@ const { data, isFetching, isFetchingNextPage, error, fetchNextPage, hasNextPage,
     initialPageParam: 1,
     enabled: computed(() => !!query.value),
     queryFn: ({ queryKey: [, provider, word], pageParam, signal }) =>
-      request<FilmPage>(
-        'films?' + new URLSearchParams({ q: word, source: provider, page: String(pageParam) }),
-        signal,
-      ),
+      lookup<FilmPage>('online', { q: word, source: provider, page: String(pageParam) }, signal),
     getNextPageParam: (last, pages) => (last.more ? pages.length + 1 : undefined),
   },
 )
