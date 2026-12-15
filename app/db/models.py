@@ -99,6 +99,13 @@ class ViewingProfile(Base):
     REVISION = Column(Text, nullable=False, default=lambda: uuid4().hex)
 
 
+class WebHome(Base):
+    __tablename__ = 'WEB_HOME'
+
+    ACCOUNT = Column(Text, primary_key=True)
+    DESTINATION = Column(Text, nullable=False)
+
+
 class ResourceTitlePreference(Base):
     __tablename__ = 'RESOURCE_TITLE_PREFERENCE'
 

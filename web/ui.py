@@ -1,4 +1,4 @@
-"""Session-scoped browser views for the opt-in Vue interface."""
+"""Session-scoped browser views for the Vue interface."""
 
 import hashlib
 import json
@@ -9,9 +9,9 @@ from copy import deepcopy
 from functools import wraps
 from pathlib import Path
 
-from flask import Blueprint, current_app, g, render_template, request, session
+from flask import Blueprint, current_app, g, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, logout_user
-from itsdangerous import BadData, URLSafeTimedSerializer
+from itsdangerous import URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 import log
@@ -34,9 +34,10 @@ from app.utils.types import MediaType
 from config import Config
 from web import security
 from web.action import WebAction, download_feed
-from web.backend import following as follow, subscriptions
+from web.backend import following as follow, subscriptions, resource_actions, web_home, studio
 from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management
 from web.backend.library import search_shelf, shelf
+from app.media.ratings import fetch_external_ratings
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
 from app.viewing_profiles import ViewingProfiles
@@ -66,7 +67,7 @@ def permissions(user):
 
 
 def ui_assets():
-    """A source checkout without a frontend build still has a working classic UI."""
+    """Only serve a complete bundle, including lazy routes and their assets."""
     root = Path(current_app.static_folder) / "ui"
     try:
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
@@ -87,17 +88,17 @@ def ui_assets():
     return None
 
 
-def can_preview(user):
-    return bool(permissions(user) & UI_ENTRY_PERMISSIONS and ui_assets())
+def _csrf():
+    if "_ui_csrf" not in session:
+        session["_ui_csrf"] = secrets.token_urlsafe(32)
+    return session["_ui_csrf"]
 
 
 def browser_identity(*, renew=False):
     if renew and session.permanent:
         session.modified = True
-    if "_ui_csrf" not in session:
-        session["_ui_csrf"] = secrets.token_urlsafe(32)
     revision = ViewingProfiles().revision(account_key())
-    return hashlib.sha256((session["_ui_csrf"] + revision).encode()).hexdigest()
+    return hashlib.sha256((_csrf() + revision).encode()).hexdigest()
 
 
 @ui.after_request
@@ -106,15 +107,21 @@ def no_store(response):
     return response
 
 
+def unavailable(message, status, detail=""):
+    _csrf()
+    return render_template("ui.html", bootstrap={}, error=message, detail=detail), status
+
+
 @ui.get("/ui/")
 @login_required
 def index():
     allowed = permissions(current_user)
     if not allowed & UI_ENTRY_PERMISSIONS:
-        return render_template("ui.html", bootstrap={}, error="当前账号没有新版页面权限"), 403
+        return unavailable("当前账号没有可访问的页面，请联系管理员分配权限。", 403)
     entry = ui_assets()
     if not entry:
-        return render_template("ui.html", bootstrap={}, error="新版界面的资源尚未构建，请先使用原版"), 503
+        return unavailable("前端资源不完整", 503,
+                           "请检查镜像和静态目录挂载。源码部署请在 frontend 目录执行 npm ci 和 npm run build。")
     identity = browser_identity(renew=True)
     source = "douban" if (Config().get_config("laboratory") or {}).get("use_douban_titles") else "tmdb"
     return render_template(
@@ -123,6 +130,7 @@ def index():
         AccountVersion=identity,
         bootstrap={
             "admin": is_admin(),
+            "home": web_home.preference(current_user),
             "username": current_user.username,
             "scope": hashlib.sha256(str(account_key()).encode()).hexdigest()[:24],
             "permissions": sorted(allowed),
@@ -132,7 +140,7 @@ def index():
     )
 
 
-def access(*required, mobile=None, mobile_methods=("GET",)):
+def access(*required, mobile=None, mobile_methods=("GET",), binary=False):
     def wrap(view):
         # Only explicitly shared routes accept a personal API session. A browser
         # session can never authorize a native write, or vice versa.
@@ -162,7 +170,10 @@ def access(*required, mobile=None, mobile_methods=("GET",)):
                 supplied = request.headers.get("X-UI-CSRF", "")
                 if not token or not supplied.isascii() or not secrets.compare_digest(token, supplied):
                     return {"msg": "会话已更新，请刷新页面"}, 403
-                if not request.is_json or not isinstance(request.get_json(silent=True), dict):
+                if binary:
+                    if request.mimetype != "application/zip":
+                        return {"msg": "请选择 ZIP 备份"}, 400
+                elif not request.is_json or not isinstance(request.get_json(silent=True), dict):
                     return {"msg": "请求格式错误"}, 400
             return view(*args, **kwargs)
 
@@ -178,6 +189,9 @@ def result(payload, *keys):
 
 
 discover_pages.register(ui, access)
+resource_actions.register(ui, access, permissions)
+web_home.register(ui, access, permissions)
+studio.register(ui, access)
 file_manager.register(ui, access)
 subscriptions.register(ui, access, permissions)
 management.register(ui, access)
@@ -187,6 +201,19 @@ management.register(ui, access)
 @access()
 def account_version():
     return {"version": browser_identity()}
+
+
+@ui.post("/logout")
+@login_required
+def sign_out():
+    # Also available on the server-rendered error page when the bundle cannot load.
+    token = session.get("_ui_csrf")
+    supplied = request.form.get("csrf", "")
+    if not token or not supplied.isascii() or not secrets.compare_digest(token, supplied):
+        return "会话已更新，请刷新页面", 403
+    session.clear()
+    logout_user()
+    return redirect(url_for("login"), code=303)
 
 
 @ui.post("/api/web/logout")
@@ -652,6 +679,19 @@ def film_info(kind, mid):
     return {"msg": "暂时无法补充影片资料"}, 503
 
 
+@ui.get("/api/web/films/<kind>/ratings/<imdb_id>")
+@access(*PAGE_PERMISSIONS, mobile="films/<kind>/ratings/<imdb_id>")
+def film_ratings(kind, imdb_id):
+    # Isolate the optional provider's timeout from the catalog, artwork and actions.
+    if kind not in ("MOV", "TV") or not re.fullmatch(r"tt[0-9]{7,12}", imdb_id):
+        return {"msg": "无效的影片编号"}, 400
+    try:
+        return {"ratings": fetch_external_ratings(imdb_id, kind)}
+    except Exception as err:
+        log.warn(f"【影片详情】读取外部评分失败：{type(err).__name__}")
+        return {"ratings": []}
+
+
 @ui.get("/api/web/films/<kind>/<mid>/library")
 @access(LIBRARY, mobile="films/<kind>/<mid>/library")
 def film_library(kind, mid):
@@ -672,11 +712,26 @@ def film_library(kind, mid):
 @ui.get("/api/web/films/<kind>/<mid>/subscriptions")
 @access(FOLLOW, mobile="films/<kind>/<mid>/subscriptions")
 def film_subscriptions(kind, mid):
-    if kind not in ("MOV", "TV") or not re.fullmatch(r"[1-9][0-9]{0,15}", mid):
+    if kind not in ("MOV", "TV") or not re.fullmatch(r"(?:DB:)?[1-9][0-9]{0,15}", mid):
         return {"msg": "无效的影片编号"}, 400
+    douban = mid.startswith("DB:")
+    if douban:
+        direct = {"type": kind, "tmdbid": mid}
+        add_subscriptions([direct], details=True)
+        if direct["subscriptions"]:
+            return {"items": direct["subscriptions"], "mid": mid}
+        from web.backend.web_utils import WebUtils
+        try:
+            media = WebUtils.get_mediainfo_from_id(MediaType.TV if kind == "TV" else MediaType.MOVIE, mid)
+            resolved = str(getattr(media, "tmdb_id", "") or "")
+            if not re.fullmatch(r"[1-9][0-9]{0,15}", resolved):
+                return {"items": [], "mid": None}
+            mid = resolved
+        except Exception:
+            return {"msg": "暂时无法核对豆瓣关联的订阅"}, 503
     item = {"type": kind, "tmdbid": mid}
     add_subscriptions([item], details=True)
-    return {"items": item["subscriptions"]}
+    return {"items": item["subscriptions"], **({"mid": mid} if douban else {})}
 
 
 @ui.get("/api/web/films/version/<int:row_id>")
@@ -896,6 +951,7 @@ def activity():
         account_key(), is_admin(), tab=tab, before=int(before) if before else None,
         query=request.args.get("q", "").strip()[:120], count_only=request.args.get("count") == "1",
         files=ORGANIZE in permissions(request_user()), item_id=int(item) if item else None,
+        plans=DOWNLOAD in permissions(request_user()) and bool(film or item),
         film=film.split(":") if film else None,
     )
 
@@ -1072,7 +1128,7 @@ def _preview_signer():
 
 def _movie_plan(record, tmdb):
     result = FileTransfer().preview_movie_destination(record["path"], record["to"], tmdb)
-    # Only a fingerprint travels to the classic UI. Neither file paths nor metadata belong in URLs.
+    # Keep paths and file metadata out of the signed preview token.
     snapshot = json.dumps([current_user.id, record, result], sort_keys=True).encode()
     result.pop("identity")
     return result, hashlib.sha256(snapshot).hexdigest()
@@ -1110,30 +1166,15 @@ def preview():
     return data
 
 
-def verify_movie_preview(item, ticket):
-    """Recheck the selection before prefilling the existing manual form. Never submit it."""
-    if not item or not session.get("_ui_csrf") or SEARCH not in permissions(current_user):
-        return None
-    try:
-        record_id, tmdb, previous = _preview_signer().loads(ticket, max_age=300)
-        if record_id != item["id"]:
-            return None
-        data, current = _movie_plan({key: item[key] for key in ("id", "path", "to", "sync_mode")}, tmdb)
-        if not data["conflict"] and secrets.compare_digest(previous, current):
-            return tmdb
-    except (BadData, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
-        current_app.logger.warning("无法再次核对电影预览")
-    return None
-
-
 @ui.get("/api/web/downloads/manager")
 @access(DOWNLOAD)
 def download_manager_list():
     if not account_key():
         return {"msg": "请重新登录"}, 401
     try:
+        rights = permissions(current_user)
         return download_manager.queue(Downloader(), request.args.get("client"), account_key(), is_admin(),
-                                      SEARCH in permissions(current_user))
+                                      SEARCH in rights)
     except ReviewError as error:
         return {"msg": str(error)}, error.status
     except Exception as error:
@@ -1144,6 +1185,13 @@ def download_manager_list():
 @ui.get("/api/web/downloads/history")
 @access(DOWNLOAD)
 def download_manager_history():
+    if request.args.get("scope") == "tasks":
+        if not account_key():
+            return {"msg": "请重新登录"}, 401
+        before = request.args.get("before")
+        if before is not None and not re.fullmatch(r"[1-9][0-9]{0,17}", before):
+            return {"msg": "无效的任务编号"}, 400
+        return download_manager.task_history(ActivityLog(), account_key(), is_admin(), int(before) if before else None)
     page = max(1, min(10000, request.args.get("page", 1, type=int)))
     rows = DbHelper().get_download_history(page=page, num=30)
     return {"items": [{"id": str(r.ID), "title": r.TITLE, "name": r.TORRENT or r.TITLE,
@@ -1189,13 +1237,15 @@ def downloads():
             "noprogress",
             "nomenu",
         )
-        data["changed"] = [{k: row[k] for k in fields if k in row} for row in data["changed"]]
+        data["changed"] = [{k: row[k] for k in (*fields, "_digest") if k in row} for row in data["changed"]]
         if include_media:
             try:
                 add_task_identity(data["changed"])
             except Exception as err:
                 log.warn(f"【影视搜索】下载关联失败：{type(err).__name__}")
                 return {"msg": "无法关联下载任务"}, 503
+        for item in data["changed"]:
+            item.pop("_digest", None)
     return result(data, "cursor", "reset", "changed", "removed")
 
 

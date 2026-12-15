@@ -1,4 +1,4 @@
-// The Vue and classic results pages share this control and the same account preference.
+// Keep desktop and mobile resource title preferences independent for this account.
 (() => {
   const csrf = document.currentScript.dataset.csrf;
   const mobile = window.matchMedia("(max-width: 800px)");
@@ -13,15 +13,15 @@
         <style>
           :host { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
           div { display:flex; padding:3px; border-radius:10px;
-                background:var(--wash, var(--tblr-bg-surface-secondary, #8080801f)); }
+                background:var(--wash); }
           button { border:0; background:none; padding:0 13px; cursor:pointer;
-                   color:var(--quiet,var(--tblr-secondary,inherit)); border-radius:7px;
+                   color:var(--quiet); border-radius:7px;
                    font:inherit; font-size:13px; font-weight:550; min-height:32px; }
-          button[aria-pressed=true] { color:var(--paper,var(--tblr-bg-surface));
-                   background:var(--ink,var(--tblr-body-color)); box-shadow:0 1px 4px #0002; }
-          button:focus-visible { outline:2px solid var(--signal,var(--tblr-primary)); outline-offset:2px; }
+          button[aria-pressed=true] { color:var(--paper);
+                   background:var(--ink); box-shadow:0 1px 4px #0002; }
+          button:focus-visible { outline:2px solid var(--signal); outline-offset:2px; }
           button[aria-disabled=true] { cursor:progress }
-          span { font-size:13px; color:var(--signal,var(--tblr-danger)) }
+          span { font-size:13px; color:var(--signal) }
           span:empty { display:none }
           @media (pointer:coarse) { button { min-height:38px } }
         </style>

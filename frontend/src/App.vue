@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onErrorCaptured } from 'vue'
-import { useRoute } from 'vue-router'
-import { Search, Sun, Moon, ArrowLeft, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
-import { allowed, session, type Film } from './api'
+import { useRoute, useRouter } from 'vue-router'
+import { Search, Sun, Moon, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
+import { allowed, session, validFilmId, type Film } from './api'
 import { pages } from './pages'
 import { useActivityCount } from './data'
 import { useFeedback } from './feedback'
@@ -14,11 +14,26 @@ import { provideQueue } from './queue'
 import DownloadFloat from './DownloadFloat.vue'
 
 const route = useRoute()
+const router = useRouter()
 provideFilmFeed()
 const { open: queueOpen } = provideQueue()
 const filmPanel = ref<InstanceType<typeof FilmDetail>>()
 const nav = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
+const nested=ref<HTMLDialogElement>()
+const nestedOpen=ref(false)
+const detailContext=ref<Film>()
+function closeNested(){
+  nested.value?.close()
+  nestedOpen.value=false
+}
+async function manageFilm(item:Film){
+  if(!allowed('订阅管理'))return
+  if(nestedOpen.value)closeNested()
+  else openFilm(item)
+  await nextTick()
+  filmPanel.value?.manageSubscription()
+}
 const mode = computed(() => (appearance.dark ? 'dark' : 'light'))
 const online = ref(navigator.onLine)
 const expired = ref(false)
@@ -96,11 +111,26 @@ function show(type: 'search' | 'detail') {
   })
 }
 function openFilm(film: Film, section = '') {
+  closeNested()
+  detailContext.value=film
   selected.value = film
   origin.value = section
   show('detail')
 }
+// Consume a bookmarked film once. The panel uses the same authorized APIs as a search result.
+watch(
+  () => route.query.film,
+  (id) => {
+    if (typeof id !== 'string' || !validFilmId(id)) return
+    if (!['探索', '我的媒体库', '资源搜索', '订阅管理', '下载管理', '媒体整理'].some(allowed)) return
+    const type = route.query.kind === 'TV' ? 'TV' : 'MOV'
+    openFilm({ key: type + ':' + id, tmdbid: id, type, title: '' })
+    router.replace({ query: { ...route.query, film: undefined, kind: undefined } })
+  },
+  { immediate: true },
+)
 async function close() {
+  closeNested()
   if (closing.value) return
   const el = dialog.value
   if (panel.value === 'detail' && el?.open) {
@@ -131,7 +161,16 @@ function keys(e: KeyboardEvent) {
     return
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    if (panel.value === 'search') close()
+    if(nestedOpen.value)closeNested()
+    else if(panel.value==='detail'&&!closing.value){
+      nestedOpen.value=true
+      nextTick(()=>{
+        if(!nestedOpen.value)return
+        nested.value?.showModal()
+        nested.value?.querySelector('input')?.focus()
+      })
+    }
+    else if (panel.value === 'search') close()
     else if (!panel.value) show('search')
   }
 }
@@ -161,7 +200,7 @@ onUnmounted(() => {
     <LockKeyhole aria-hidden="true"/>
     <h1>登录已过期</h1>
     <p>用同一账号重新登录，可返回刚才的页面。</p>
-    <a class="primary" href="/?next=ui/">重新登录</a>
+    <a class="primary" href="/">重新登录</a>
   </section>
   <template v-else>
     <header class="mast">
@@ -219,7 +258,7 @@ onUnmounted(() => {
       <section class="r9-state" v-if="broken">
         <h1>页面暂时无法显示</h1>
         <button class="primary" @click="reloadPage">重新载入</button>
-        <a href="/" class="link">返回原版</a>
+        <a href="/ui/" class="link">返回首页</a>
       </section>
       <RouterView v-else v-slot="{ Component }">
         <Transition name="page" mode="out-in">
@@ -227,9 +266,6 @@ onUnmounted(() => {
         </Transition>
       </RouterView>
     </main>
-    <footer class="frame">
-      <span>Row 9 <i></i> 新版体验</span><a href="/"><ArrowLeft /> 返回原版</a>
-    </footer>
     <Transition name="toast">
       <div v-if="notice" role="status" class="toast">
         {{ notice }}
@@ -246,6 +282,7 @@ onUnmounted(() => {
       <Palette
         v-if="panel === 'search'"
         :context="context"
+        @manage="manageFilm"
         @close="close"
         @details="openFilm"
         @theme="toggleTheme"
@@ -255,6 +292,7 @@ onUnmounted(() => {
         ref="filmPanel"
         :key="selected.key"
         :film="selected"
+        @target="detailContext=$event"
         :dismissible="!!origin && allowed('探索')"
         :message="!undoToken ? notice : ''"
         :pending="pending"
@@ -270,6 +308,9 @@ onUnmounted(() => {
         @close="close"
         @dismiss="dismissFilm"
       />
+    </dialog>
+    <dialog ref="nested" v-if="nestedOpen" class="quick" aria-label="作品命令" @cancel.prevent="closeNested" @click.self="closeNested">
+      <Palette :context="detailContext" @manage="manageFilm" @close="closeNested" @details="openFilm" @theme="toggleTheme"/>
     </dialog>
   </template>
 </template>

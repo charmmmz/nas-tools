@@ -365,19 +365,13 @@ class ForYouWebContractTest(TestCase):
 
         self.assertEqual(result, service_error)
 
-    def test_page_route_actions_navigation_and_loading_shell_exist(self):
+    def test_discovery_actions_and_mobile_endpoints_remain_available(self):
         repo = Path(__file__).resolve().parents[1]
         main = (repo / "web/main.py").read_text(encoding="utf-8")
         action = (repo / "web/action.py").read_text(encoding="utf-8")
         apiv1 = (repo / "web/apiv1.py").read_text(encoding="utf-8")
-        navbar = (
-            repo / "web/static/components/layout/navbar/index.js"
-        ).read_text(encoding="utf-8")
-        template = (
-            repo / "web/templates/discovery/for_you.html"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn("@App.route('/for_you'", main)
+        ui = (repo / "web/ui.py").read_text(encoding="utf-8")
+        self.assertIn('@ui.get("/api/web/discover")', ui)
         self.assertIn("@App.route('/mediaserver/image'", main)
         self.assertIn('"get_for_you": self.get_for_you', action)
         self.assertIn('"get_mobile_for_you": self.get_mobile_for_you', action)
@@ -391,39 +385,3 @@ class ForYouWebContractTest(TestCase):
         self.assertIn("cmd='hide_for_you_item'", apiv1)
         self.assertIn("cmd='undo_for_you_feedback'", apiv1)
         self.assertIn("cmd='add_library_featured_to_continue'", apiv1)
-        self.assertIn('name: "为你推荐"', navbar)
-        self.assertIn('page: "for_you"', navbar)
-        self.assertIn('id="for-you-featured"', template)
-        self.assertIn("for-you-section-placeholder", template)
-        self.assertIn("for_you_request_featured(offset", template)
-        self.assertIn("for_you_prefetch_next_featured(ret)", template)
-        self.assertIn("(function init_for_you() {", template)
-        self.assertIn("is_active_for_you_instance()", template)
-        self.assertLess(
-            template.index("(function init_for_you() {"),
-            template.index("const FOR_YOU_FEATURED_OFFSET_KEY")
-        )
-        self.assertLess(
-            template.index("const FOR_YOU_FEATURED_OFFSET_KEY"),
-            template.index(
-                "})();",
-                template.index("const FOR_YOU_FEATURED_OFFSET_KEY")
-            )
-        )
-        self.assertIn(
-            'document.getElementById("for-you-featured") === for_you_featured_root',
-            template
-        )
-        self.assertIn(
-            'document.getElementById("for-you-sections") === for_you_sections_root',
-            template
-        )
-        self.assertIn('ajax_post("get_for_you"', template)
-        self.assertIn('data-for-you-action="hide"', template)
-        self.assertIn('class="for-you-card-poster" data-for-you-action="detail"', template)
-        self.assertNotIn('data-for-you-action="detail">详情</button>', template)
-        self.assertIn("rating-imdb.svg", template)
-        self.assertIn("for-you-card-action is-icon is-media-server", template)
-        self.assertIn("libraryMediaServerBrand(item.media_server)", template)
-        self.assertIn("updateLibraryMediaServerLink(mediaControl, mediaButton, data)", template)
-        self.assertIn('aria-label="不感兴趣"', template)

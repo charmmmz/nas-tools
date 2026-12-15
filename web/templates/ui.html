@@ -1,31 +1,51 @@
+{% import 'macro/head.html' as HEAD -%}
 <!doctype html>
-{% import 'macro/head.html' as HEAD %}
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
+  {{ HEAD.meta_link() }}
   <title>Row 9</title>
-  {{ HEAD.app_icons() }}
   {% if entry %}
+  <script>
+    // Match the current account's appearance before the first Vue render.
+    try {
+      const prefix = 'row9:' + {{ bootstrap.scope|default('')|tojson }} + ':'
+      const mode = localStorage.getItem(prefix + 'theme')
+      const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+      const theme = dark ? 'dark' : 'light'
+      document.documentElement.dataset.theme = theme
+      document.documentElement.dataset.preset = localStorage.getItem(prefix + theme + 'Preset') || '0'
+    } catch {}
+  </script>
   <script defer src="/static/js/account-session.js" data-version="{{ AccountVersion }}"></script>
   <script defer src="/static/js/resource-titles.js" data-csrf="{{ session.get('_ui_csrf', '') }}"></script>
   <link rel="stylesheet" href="/static/css/resource-titles.css">
-  <script>
-    try {
-      const mode = localStorage.getItem('nastool-ui-mode') || localStorage.getItem('tabler-theme')
-      document.documentElement.dataset.theme = mode || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light')
-    } catch {}
-  </script>
   {% for css in entry.css %}
   <link rel="stylesheet" href="{{ url_for('static', filename='ui/' ~ css) }}">
   {% endfor %}
   <script type="module" src="{{ url_for('static', filename='ui/' ~ entry.file) }}"></script>
+  {% else %}
+  <link rel="stylesheet" href="/static/css/status.css">
   {% endif %}
 </head>
 <body>
+  {% if entry %}
   <div id="app" data-session="{{ bootstrap|tojson|forceescape }}">
-    <p>{{ error or '正在打开 Row 9' }} · <a href="/">返回原版</a></p>
+    <p role="status">正在打开 Row 9</p>
+    <noscript>请启用 JavaScript 后刷新页面。</noscript>
   </div>
+  {% else %}
+  <main>
+    <span class="wordmark" role="img" aria-label="Row 9"></span>
+    <h1>{{ error }}</h1>
+    {% if detail %}<p>{{ detail }}</p>{% endif %}
+    <div class="actions">
+      <a href="/ui/">刷新页面</a>
+      <form action="/logout" method="post">
+        <input type="hidden" name="csrf" value="{{ session.get('_ui_csrf', '') }}">
+        <button type="submit">退出并切换账号</button>
+      </form>
+    </div>
+  </main>
+  {% endif %}
 </body>
 </html>

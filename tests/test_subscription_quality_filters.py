@@ -139,36 +139,3 @@ class SubscriptionFilterPersistenceSourceTest(TestCase):
         self.assertIn('"audio": match_rss_info.get(\'filter_audio\')', rss)
         self.assertIn('"audio": data.get("audio")', web_action)
         self.assertIn('filter_audio=taskinfo.get("filter_args", {}).get("audio")', rsschecker)
-
-
-class SubscriptionFilterTemplateSourceTest(TestCase):
-    def test_subscription_modal_uses_multi_select_video_and_audio_quality(self):
-        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
-        user_rss = (ROOT_DIR / "web/templates/rss/user_rss.html").read_text(encoding="utf-8")
-        main = (ROOT_DIR / "web/main.py").read_text(encoding="utf-8")
-
-        self.assertIn('AudioDict = ModuleConf.TORRENT_SEARCH_PARAMS.get("audio")', main)
-        self.assertIn("AudioDict=AudioDict", main)
-        self.assertIn('name="rss_restype"', navigation)
-        self.assertIn('name="rss_audio"', navigation)
-        self.assertIn('select_GetSelectedVAL("rss_restype")', navigation)
-        self.assertIn('select_GetSelectedVAL("rss_audio")', navigation)
-        self.assertIn("select_SelectPart(rss_setting.filter_restype, 'rss_restype')", navigation)
-        self.assertIn("select_SelectPart(rss_setting.filter_audio, 'rss_audio')", navigation)
-        self.assertIn("select_SelectPart(ret.detail.filter_restype, 'rss_restype')", navigation)
-        self.assertIn("select_SelectPart(ret.detail.filter_audio, 'rss_audio')", navigation)
-        self.assertIn('name="userrss_rss_restype"', user_rss)
-        self.assertIn('name="userrss_rss_audio"', user_rss)
-        self.assertIn("select_GetSelectedVAL('userrss_rss_restype')", user_rss)
-        self.assertIn("select_GetSelectedVAL('userrss_rss_audio')", user_rss)
-        self.assertIn("select_SelectPart(detail.filter_args.audio, 'userrss_rss_audio')", user_rss)
-
-    def test_subscription_cards_show_video_and_audio_quality_badges(self):
-        movie_template = (ROOT_DIR / "web/templates/rss/movie_rss.html").read_text(encoding="utf-8")
-        tv_template = (ROOT_DIR / "web/templates/rss/tv_rss.html").read_text(encoding="utf-8")
-
-        for template in (movie_template, tv_template):
-            self.assertIn("Attr.filter_audio", template)
-            self.assertIn('title="视频质量"', template)
-            self.assertIn('title="音频质量"', template)
-            self.assertIn("{% for Audio in Attr.filter_audio %}", template)

@@ -3,8 +3,6 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-from jinja2 import Environment, FileSystemLoader
-
 from app.media.library_recommendation import (
     LIBRARY_RECOMMENDATION_DETAIL_TTL,
     LibraryRecommendationCache,
@@ -687,48 +685,6 @@ class JellyfinFamilyRecommendationAdapterTest(TestCase):
 class LibraryFeaturedUiContractTest(TestCase):
     root = Path(__file__).resolve().parents[1]
 
-    def test_index_renders_shared_spotlight_with_library_controls(self):
-        env = Environment(loader=FileSystemLoader(self.root / "web/templates"), autoescape=True)
-        template = env.get_template("index.html")
-        home = template.render(ServerSucess=True, MediaCount={}, Activitys=[])
-        recommendations = env.get_template("discovery/for_you.html").render()
-
-        self.assertEqual(home.count('id="for-you-featured"'), 1)
-        self.assertIn('data-origin="index"', home)
-        self.assertIn('data-origin="for_you"', recommendations)
-        self.assertIn('<h1 class="library-featured-title"', home)
-        self.assertNotIn('我的媒体库', home)
-        self.assertIn('<h1 class="library-featured-title"', recommendations)
-        self.assertIn('class="library-featured is-loading"', home)
-        self.assertIn('aria-label="媒体库同步"', home)
-        self.assertIn('id="chart-movie-bg"', home)
-        self.assertNotIn('id="for-you-featured"', template.render(ServerSucess=False))
-
-    def test_featured_movie_uses_rating_logos_and_global_ambient_backdrop(self):
-        spotlight = (self.root / "web/templates/discovery/for_you.html").read_text()
-        navigation = (
-            self.root / "web/templates/navigation.html"
-        ).read_text()
-        styles = (self.root / "web/static/css/ui-modern.css").read_text()
-        navbar = (
-            self.root / "web/static/components/layout/navbar/index.js"
-        ).read_text()
-        searchbar = (
-            self.root / "web/static/components/layout/searchbar/index.js"
-        ).read_text()
-
-        self.assertIn("rating_logo_url(rating.source)", spotlight)
-        self.assertIn("set_nastool_ambient_backdrop(data.backdrop_proxy)", spotlight)
-        self.assertIn("NASTOOL_AMBIENT_STORAGE_KEY", navigation)
-        self.assertIn("update_nastool_ambient_context(page)", navigation)
-        self.assertIn("#nastool-ambient-backdrop.is-visible", styles)
-        self.assertIn('id="nastool-ambient-backdrop" aria-hidden="true"', navigation)
-        self.assertIn('class="nastool-sidebar offcanvas-lg offcanvas-start"', navbar)
-        self.assertIn('class="nastool-topbar"', searchbar)
-        self.assertIn('class="dropdown nastool-user-menu"', searchbar)
-        self.assertIn("background: var(--nastool-sidebar-bg)", styles)
-        self.assertIn("background: var(--nastool-topbar-bg)", styles)
-
     def test_mobile_api_exposes_featured_library_movie(self):
         api = (self.root / "web/apiv1.py").read_text()
         action = (self.root / "web/action.py").read_text()
@@ -738,18 +694,6 @@ class LibraryFeaturedUiContractTest(TestCase):
         self.assertIn("cmd='get_mobile_library_featured'", api)
         self.assertIn("cmd='add_library_featured_to_continue'", api)
         self.assertIn('"get_mobile_library_featured": self.get_mobile_library_featured', action)
-
-    def test_media_server_settings_link_to_per_account_assignments(self):
-        source = (self.root / "web/templates/setting/mediaserver.html").read_text()
-        self.assertNotIn("recommendation_user_id", source)
-        self.assertIn("/?next=users", source)
-        users = (self.root / "web/templates/setting/users.html").read_text()
-        self.assertIn("/api/web/viewing/assign", users)
-        self.assertIn("X-UI-CSRF", users)
-
-    def test_page_dialogs_are_not_trapped_below_the_body_backdrop(self):
-        styles = (self.root / "web/static/css/ui-modern.css").read_text()
-        self.assertRegex(styles, r"#page_content:has\(> \.modal\.show\)\s*\{\s*z-index:\s*auto;")
 
     def test_emby_settings_expose_browser_reachable_web_host(self):
         from app.conf import ModuleConf

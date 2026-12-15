@@ -1,6 +1,7 @@
 /* Paper, ink and the red used for the active film. */
 :root {
   --paper: #f7f6f1;
+  --mark-ink: light-dark(#373730, #dfded5);
   --ink: #22221f;
   --quiet: #6d6c64;
   --soft: #87847b;
@@ -198,9 +199,15 @@ nav .lucide {
   height: 16px;
 }
 nav sup {
-  font: 600 11px/18px Arial;
-  width: 18px;
-  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 3px;
+  font: 600 11px/1 Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
   background: var(--signal);
   color: var(--paper);
 }
@@ -536,28 +543,8 @@ main {
   background: var(--red);
   border-radius: 4px;
 }
-footer.frame {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 21px 0 28px;
-  border-top: 1px solid var(--line);
-  color: var(--quiet);
-  font-size: 12px;
-  margin-top: 24px;
-}
-footer i {
-  display: inline-block;
-  vertical-align: middle;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-  margin: 0 6px;
-}
-footer :is(button, a) svg.lucide {
-  width: 14px;
-  height: 14px;
+main.frame {
+  padding-bottom: 28px;
 }
 
 /* Follow, collection and activity */
@@ -969,8 +956,7 @@ code {
   .activity:hover,
   .tile:hover,
   .spec:hover,
-  .schedule:hover,
-  footer :is(button, a):hover {
+  .schedule:hover {
     color: var(--signal);
   }
   .entry:not(.active):hover img {
@@ -1151,9 +1137,9 @@ code {
     position: absolute;
     top: 2px;
     right: 5px;
-    width: 15px;
+    min-width: 16px;
+    height: 16px;
     font-size: 10px;
-    line-height: 15px;
   }
   .toast {
     bottom: calc(94px + env(safe-area-inset-bottom));
@@ -1287,8 +1273,7 @@ code {
   .shortcuts {
     display: none;
   }
-  footer.frame {
-    margin-top: 14px;
+  main.frame {
     padding-bottom: calc(110px + env(safe-area-inset-bottom));
   }
 }
@@ -1399,8 +1384,7 @@ code {
   .round,
   .tabs button,
   .link,
-  .query button,
-  footer :is(button, a) {
+  .query button {
     min-height: 44px;
     min-width: 44px;
   }
@@ -1480,11 +1464,6 @@ a {
 button:disabled {
   opacity: 0.52;
   cursor: default;
-}
-nav sup {
-  width: auto;
-  min-width: 18px;
-  padding-inline: 3px;
 }
 nav:before {
   pointer-events: none;
@@ -1928,4 +1907,20 @@ nav:before {
   .transfer button {
     grid-column: 3;
   }
+}
+
+:root[data-theme="light"][data-preset="1"] {
+  --paper:#eaeff1; --ink:#223e4b; --panel:#f7fafc; --quiet:#516471; --wash:#dce5e9; --line:#cbd6da;
+}
+:root[data-theme="light"][data-preset="2"] {
+  --paper:#eee9e0; --ink:#472e20; --panel:#fcf7ee; --quiet:#705e4f; --wash:#e4dbca; --line:#cec3b5;
+}
+:root[data-theme="dark"][data-preset="1"] {
+  --paper:#162029; --ink:#daeaf9; --panel:#1c2934; --quiet:#afc1ce; --wash:#243543; --line:#374856;
+}
+:root[data-theme="dark"][data-preset="2"] {
+  --paper:#232320; --ink:#f6e3c0; --panel:#2b2923; --quiet:#c9bba8; --wash:#3a352b; --line:#494336; --signal:#f0b961;
+}
+:root.row9-compact :is(.mg-line, .r9-entry, .results .identity, .follow-page .agenda .f-row) {
+  min-height:44px;padding-block:8px
 }

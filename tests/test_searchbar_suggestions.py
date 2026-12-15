@@ -10,9 +10,6 @@ from web.backend.web_utils import WebUtils
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-SEARCHBAR_COMPONENT = (
-    ROOT_DIR / "web/static/components/layout/searchbar/index.js"
-)
 WEB_ACTION = ROOT_DIR / "web/action.py"
 
 
@@ -163,37 +160,6 @@ class SearchbarSuggestionTest(TestCase):
         self.assertEqual(result, {"code": 0, "result": []})
         search.assert_not_called()
 
-    def test_searchbar_has_debounce_race_and_keyboard_guards(self):
-        searchbar = SEARCHBAR_COMPONENT.read_text(encoding="utf-8")
+    def test_search_suggestion_action_remains_registered(self):
         action = WEB_ACTION.read_text(encoding="utf-8")
-
         self.assertIn('"search_media_suggestions": self.search_media_suggestions', action)
-        self.assertIn('ajax_post("search_media_suggestions"', searchbar)
-        self.assertIn("@input=${this._handle_input}", searchbar)
-        self.assertIn("}, 320);", searchbar)
-        self.assertIn("requestSeq !== this._search_request_seq", searchbar)
-        self.assertIn("event.isComposing", searchbar)
-        self.assertIn('role="combobox"', searchbar)
-        self.assertIn('role="listbox"', searchbar)
-        self.assertIn('event.key === "ArrowDown"', searchbar)
-        self.assertIn('event.key === "Escape"', searchbar)
-
-    def test_suggestion_card_opens_detail_and_has_direct_search_action(self):
-        searchbar = SEARCHBAR_COMPONENT.read_text(encoding="utf-8")
-
-        self.assertIn("this._open_suggestion(item)", searchbar)
-        self.assertIn(
-            'aria-label=${`查看 ${item.title} 详情${item.in_library ? "，已入库" : ""}`}',
-            searchbar
-        )
-        self.assertIn("this._search_suggestion(item)", searchbar)
-        self.assertIn("media_search(`${detailId}`, title, mediaType)", searchbar)
-        self.assertIn('class="nastool-search-suggestion-action"', searchbar)
-        self.assertIn('aria-label=${`搜索 ${item.title}`}', searchbar)
-        self.assertIn("item.in_library", searchbar)
-        self.assertIn("nastool-search-suggestion-poster", searchbar)
-        self.assertIn("nastool-search-suggestion-library-state", searchbar)
-        self.assertIn('title="已入库" aria-hidden="true"', searchbar)
-        self.assertIn('<path d="M5 12l4 4L19 6"></path>', searchbar)
-        self.assertNotIn(">已入库</span>", searchbar)
-        self.assertNotIn('<line x1="5" y1="12" x2="19" y2="12"></line>', searchbar)

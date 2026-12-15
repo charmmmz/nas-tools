@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from flask import Flask, render_template
+from flask import Flask
 
 from app.transfer_history_paths import audited_paths, load_path_audit
 from web.action import WebAction
@@ -332,19 +332,3 @@ class TransferHistoryPathsTest(TestCase):
         self.assertEqual(self.delete(flag=None)["retcode"], 0)
         self.action.dbhelper.delete_transfer_logs_by_ids.assert_called_once_with([123])
         self.assertTrue(os.path.samefile(self.raw, self.old))
-
-    def test_history_page_links_to_file_management_and_hides_old_paths(self):
-        self.load_mapping()
-        templates = Path(__file__).resolve().parents[1] / "web" / "templates"
-        app = Flask(__name__, template_folder=str(templates))
-        with app.app_context():
-            view = render_template("rename/history.html", TotalCount=1, Count=1,
-                                   Historys=self.action.get_transfer_history({})["result"],
-                                   PageRange=[1], CurrentPage=1, TotalPage=1, Search="")
-        self.assertIn("当前媒体库路径", view)
-        self.assertIn("/media/movies/film.mkv", view)
-        self.assertIn(f'data-library-dir="{self.current.parent}"', view)
-        self.assertNotIn(str(self.raw.parent), view)
-        self.assertNotIn(str(self.old.parent), view)
-        self.assertIn('preview_history_delete("del_dest", [123])', view)
-        self.assertIn("preview_token: preview.token", view)

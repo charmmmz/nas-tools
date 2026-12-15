@@ -87,6 +87,25 @@ class LoginWallpaperTest(TestCase):
         self.assertIn('name="remember" checked', html)
         self.assertEqual(2, html.count('aria-describedby="login_retmsg"'))
 
+    def test_login_uses_standalone_assets_and_escapes_redirect_and_errors(self):
+        template = Environment(
+            loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "web/templates"),
+            autoescape=select_autoescape(),
+        ).get_template("login.html")
+        html = template.render(LoginWallpaper=wallpaper.LoginWallpaper("aW1hZ2U="),
+                               GoPage='ui/" autofocus="', err_msg="<script>unsafe</script>")
+        self.assertLess(html.index("/static/js/login-theme.js"), html.index("/static/css/login.css"))
+        self.assertIn('src="/static/js/login.js"', html)
+        self.assertIn('id="login-theme"', html)
+        self.assertIn('id="login-reveal"', html)
+        self.assertIn('id="login-wallpaper"', html)
+        self.assertIn('autocomplete="username"', html)
+        self.assertIn('autocomplete="current-password"', html)
+        self.assertIn('name="next" value="ui/&#34; autofocus=&#34;"', html)
+        self.assertIn("&lt;script&gt;unsafe&lt;/script&gt;", html)
+        self.assertNotIn("/static/ui/", html)
+        self.assertNotIn("/static/vendor/", html)
+
     def test_caption_uses_the_original_title_and_hides_missing_fields(self):
         template = Environment(
             loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "web/templates"),

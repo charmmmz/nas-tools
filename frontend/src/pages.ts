@@ -8,7 +8,6 @@ import {
   User,
   Settings,
   Activity,
-  Shield,
   Folder,
   Layers,
   Rss,
@@ -86,15 +85,8 @@ export const additional: Page[] = [
     path: '/operations',
     name: '运行与维护',
     icon: Activity,
-    visible: session.admin,
+    visible: session.admin || allowed('服务'),
     component: () => import('./Management.vue'),
-  },
-  {
-    path: '/release',
-    name: '入口切换评审',
-    icon: Shield,
-    visible: session.admin,
-    component: () => import('./ReleaseReview.vue'),
   },
   {
     path: '/files',
@@ -136,19 +128,20 @@ export function recentPages() {
 }
 
 export const shortcuts = [
-  ['探索', '榜单推荐', 'ranking?tab=ranking'],
-  ['订阅管理', '订阅日历', 'rss_calendar'],
-  ['下载管理', '正在下载', 'downloading'],
-  ['媒体整理', '手动识别', 'unidentification'],
-  ['媒体整理', '整理历史', 'history'],
-  ['媒体整理', '文件管理', 'mediafile'],
-  ['站点管理', '站点维护', 'site'],
-  ['服务', '服务', 'service'],
-  ['系统设置', '系统设置', 'basic'],
-  ['系统设置', '用户管理', 'users'],
-  ['系统设置', '媒体服务器', 'mediaserver'],
-  ['系统设置', '下载盘设置', 'downloader'],
-].filter(
-  ([permission, , path]) =>
-    allowed(permission) && (session.admin || !['users', 'basic', 'mediaserver'].includes(path)),
-)
+  ['探索', '榜单推荐', '/discover?tab=ranking'],
+  ['订阅管理', '订阅日历', '/following?calendar=1'],
+  ['下载管理', '正在下载', '/activity?tools=1'],
+  ['媒体整理', '手动识别', '/activity?tab=issues'],
+  ['媒体整理', '整理历史', '/files?tab=history'],
+  ['媒体整理', '文件管理', '/files'],
+  ['站点管理', '站点维护', '/manage?item=site'],
+  ['服务', '服务', '/operations?tab=schedule'],
+  ['系统设置', '下载盘设置', '/manage?item=downloader'],
+  ...(session.admin
+    ? [
+        ['系统设置', '系统设置', '/manage?item=basic'],
+        ['系统设置', '用户管理', '/manage?item=users'],
+        ['系统设置', '媒体服务器', '/manage?item=mediaserver'],
+      ]
+    : []),
+].filter(([permission]) => allowed(permission))

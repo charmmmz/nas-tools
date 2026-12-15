@@ -22,6 +22,12 @@
     font-display: swap;
 }
 
+*, *::before, *::after { box-sizing: border-box; }
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+button, input { font: inherit; }
+[hidden] { display: none !important; }
+
 .nastool-login-page {
     --paper: #f7f6f1;
     --ink: var(--nastool-palette-text, #22221f);
@@ -39,7 +45,7 @@
     font: 400 1rem/1.5 "NAStool Login", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
-[data-bs-theme="dark"] .nastool-login-page {
+[data-theme="dark"] .nastool-login-page {
     --paper: #171817;
     --ink: var(--nastool-palette-text, #f3f1e9);
     --muted: var(--nastool-palette-muted, #b3b2aa);
@@ -65,7 +71,12 @@
 .nastool-login-page .icon {
     width: 1.3rem;
     height: 1.3rem;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
     stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .nastool-login-page :is(button, input[type="checkbox"]):focus-visible {
@@ -91,13 +102,18 @@
     padding: max(2rem, env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right)) 0 max(var(--edge), env(safe-area-inset-left));
 }
 
-.row9-mast .row9-wordmark {
-    width: clamp(8.25rem, 11vw, 10.75rem);
-    margin-right: auto;
+.nastool-login-page .row9-wordmark {
+    display: block;
+    aspect-ratio: 672 / 204;
     background: url("../img/row9/wordmark-light.webp") left center / contain no-repeat;
 }
 
-[data-bs-theme="dark"] .row9-mast .row9-wordmark,
+.row9-mast .row9-wordmark {
+    width: clamp(8.25rem, 11vw, 10.75rem);
+    margin-right: auto;
+}
+
+[data-theme="dark"] .row9-wordmark,
 .show-wallpaper .row9-mast .row9-wordmark {
     background-image: url("../img/row9/wordmark-dark.webp");
 }
@@ -113,8 +129,8 @@
     background: color-mix(in srgb, var(--accent) 11%, var(--panel));
 }
 
-[data-bs-theme="dark"] #login-theme .icon-tabler-moon,
-[data-bs-theme="light"] #login-theme .icon-tabler-sun,
+[data-theme="dark"] #login-theme .moon,
+:root:not([data-theme="dark"]) #login-theme .sun,
 .nastool-login-wallpaper,
 .nastool-login-film,
 .show-wallpaper .row9-horizon {
@@ -136,7 +152,7 @@
     outline-offset: -4px;
 }
 
-[data-bs-theme="dark"] .row9-horizon {
+[data-theme="dark"] .row9-horizon {
     background-image: url("../img/row9/horizon-dark.webp");
 }
 
@@ -290,7 +306,6 @@
     font: 600 1.0625rem/1.4 "NAStool Login", sans-serif;
 }
 
-.nastool-login-submit .icon { transform: rotate(180deg); }
 .nastool-login-submit:hover { filter: brightness(1.12); }
 
 .row9-ticket {
@@ -315,6 +330,7 @@
     font: 0.75rem monospace;
 }
 .row9-ticket .row9-wordmark { margin-right: auto; width: 6.875rem; }
+.row9-ticket header button { margin-right: -0.5rem; }
 .row9-ticket img {
     width: min(72%, 27dvh);
     height: auto;

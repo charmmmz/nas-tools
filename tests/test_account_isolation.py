@@ -268,13 +268,10 @@ class AccountIsolation(TestCase):
         self.assertEqual(rows["No.Metadata"]["tmdbid"], "")
         self.assertEqual(rows["No.Metadata"]["spec_title"], "No.Metadata")
         self.assertEqual(self.anonymous.get("/api/web/searches/" + key).json["items"], [])
-        with patch("web.main.Indexer"):
-            classic = self.viewer.get("/search?search_id=" + key + "&pick=" + str(rows[name]["id"]))
-        self.assertEqual(classic.status_code, 200)
-        self.assertIn("open_search_download(target)", classic.text)
-        self.assertIn("<resource-titles", classic.text)
-        self.assertIn("&lt;group&gt;", classic.text)
-        self.assertNotIn("<group>", classic.text)
+        link = self.viewer.get("/search?search_id=" + key + "&pick=" + str(rows[name]["id"]))
+        self.assertEqual(link.status_code, 302)
+        self.assertEqual(link.location, f"/ui/#/resources/{key}?view=download&pick={rows[name]['id']}")
+        self.assertNotIn("<group>", link.text)
 
     @patch("web.action.ThreadHelper")
     def test_resource_search_task_is_session_scoped(self, threads):
@@ -290,7 +287,9 @@ class AccountIsolation(TestCase):
 
     def test_assign_permissions_conflict_old_setting_and_server_rotation(self):
         self.assertFalse(self.admin.get("/api/web/viewing").json["bound"])
-        self.assertIn("Alice", self.admin.get("/users").text)
+        self.assertEqual(self.admin.get("/users").location, "/ui/#/manage?item=users")
+        self.assertIn("Alice", self.admin.get("/api/web/manage/users").text)
+        self.assertEqual(self.viewer.get("/api/web/manage/users").status_code, 403)
         data = dict(server=self.profiles.server, account=self.a.account_key, media_user="a")
         self.assertEqual(self.admin.post("/api/web/viewing/assign", json=data).status_code, 403)
         self.assertEqual(self.post(self.viewer, "viewing/assign", **data).status_code, 403)
@@ -298,8 +297,8 @@ class AccountIsolation(TestCase):
         data["account"] = self.b.account_key
         self.assertEqual(self.post(self.admin, "viewing/assign", **data).status_code, 409)
         self.assertFalse(self.viewer.get("/api/web/viewing").json["bound"])
-        self.assertNotIn("Alice", self.viewer.get("/viewing").text)
-        self.assertIn("Alice", self.admin.get("/viewing").text)
+        self.assertNotIn("Alice", self.viewer.get("/api/web/viewing").text)
+        self.assertIn("Alice", self.admin.get("/api/web/viewing").text)
         self.config["jellyfin"]["host"] = "http://another.invalid"
         self.assertEqual(self.post(self.admin, "viewing/assign", **data).status_code, 409)
         self.assertFalse(self.admin.get("/api/web/viewing").json["bound"])

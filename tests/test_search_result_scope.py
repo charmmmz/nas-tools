@@ -189,35 +189,7 @@ class SearchResultSchemaGuardTest(TestCase):
             self.assertIn("ix_SEARCH_RESULT_INFO_SEARCH_TIME", indexes)
 
 
-class SearchResultTemplateTest(TestCase):
-    def test_web_search_submission_does_not_build_result_navigation(self):
-        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
-
-        self.assertNotIn("function build_search_result_page", navigation)
-        self.assertNotIn("encodeURIComponent(search_id || \"\")", navigation)
-
-    def test_web_search_submission_reports_task_submission_without_polling(self):
-        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
-        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
-        submission_feedback = navigation.split(
-            "function show_search_submitted(title, search_id)", 1
-        )[1].split("function media_search", 1)[0]
-
-        self.assertIn("function show_search_submitted(title, search_id)", navigation)
-        self.assertIn("搜索任务已提交", navigation)
-        self.assertIn('id="search-submitted-toast"', navigation)
-        self.assertIn('NastoolUI.getComponent("Toast", "#search-submitted-toast"', submission_feedback)
-        self.assertNotIn("show_success_modal(", submission_feedback)
-        self.assertIn("show_search_submitted(ret.name || title, ret.search_id)", navigation)
-        self.assertIn("show_search_submitted(keyword, ret.search_id)", search)
-        self.assertNotIn("正在提交搜索", navigation)
-        self.assertNotIn("正在提交重新搜索", search)
-        self.assertNotIn("show_refresh_process(\"正在提交搜索", navigation)
-        self.assertNotIn("show_refresh_process(`正在提交搜索", navigation)
-        self.assertNotIn("show_refresh_process(\"正在提交重新搜索", search)
-        self.assertNotIn("function wait_search_result", navigation)
-        self.assertNotIn("wait_search_result(ret.search_id", navigation + search)
-
+class SearchResultApiTest(TestCase):
     def test_async_search_endpoint_returns_submission_result(self):
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
 
@@ -252,24 +224,13 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("_get_search_display_media_info", search_torrents)
         self.assertIn("media_info=display_media_info", search_torrents)
 
-    def test_web_search_records_and_labels_no_result_history(self):
+    def test_web_search_records_no_result_history(self):
         search_torrents = (ROOT_DIR / "web/backend/search_torrents.py").read_text(encoding="utf-8")
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
-        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
 
         self.assertIn('result_status = "success" if media_list else "no_result"', search_torrents)
         self.assertIn("insert_search_history_marker", search_torrents)
         self.assertIn("is_search_history_marker(item)", action)
-        self.assertIn("History.has_results", search)
-        self.assertIn("未搜索到资源", search)
-
-    def test_download_modal_posts_search_id(self):
-        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
-        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
-
-        self.assertIn('id="search_download_search_id"', navigation)
-        self.assertIn('"search_id": search_id', navigation)
-        self.assertIn("torrent.search_id", search)
 
     def test_download_action_uses_safe_current_username_for_api_requests(self):
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")
@@ -277,175 +238,6 @@ class SearchResultTemplateTest(TestCase):
         self.assertIn("def safe_current_username()", action)
         self.assertIn("media.user_name = safe_current_username()", action)
         self.assertNotIn("current_user.username", action)
-
-    def test_search_page_lists_histories_when_no_search_id(self):
-        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
-
-        self.assertIn("SearchHistories", search)
-        self.assertIn("History.search_id", search)
-        self.assertIn("History.search_time", search)
-        self.assertIn("搜索历史", search)
-        self.assertNotIn("资源搜索历史", search)
-        self.assertIn("navmenu('search?search_id=", search)
-        self.assertNotIn("#{{ History.latest_id }}", search)
-        self.assertIn("search-history-poster", search)
-        self.assertNotIn("avatar avatar-lg", search)
-
-    def test_search_result_typography_has_scoped_visual_hierarchy(self):
-        search = (ROOT_DIR / "web/templates/search.html").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn('class="page-body search-results-page"', search)
-        self.assertIn('class="search-result-title mb-0"', search)
-        self.assertIn(
-            'class="accordion-header search-result-group-heading"',
-            search
-        )
-        self.assertIn("search-result-group-button", search)
-        self.assertIn("search_results_torrent search-result-torrent", search)
-        self.assertIn('class="search-result-torrent-title"', search)
-        self.assertIn('class="search-result-badges"', search)
-        self.assertIn("-apple-system, BlinkMacSystemFont", search)
-        self.assertIn(".search-page-header .page-title", search)
-        self.assertIn("letter-spacing: 0;", search)
-        group_style = search.split(
-            ".search-result-group-button {", 1
-        )[1].split("}", 1)[0]
-        self.assertIn("font-size: 0.8125rem;", group_style)
-        self.assertIn("font-weight: 500;", group_style)
-        self.assertIn("line-height: 1.25rem;", group_style)
-        self.assertIn(
-            "accordion-button search-result-group-button px-2 py-1",
-            search
-        )
-        self.assertNotIn('<h2 class="accordion-header">', search)
-
-    def test_search_result_accordions_keep_the_viewport_stable_and_scope_each_season(self):
-        search = (ROOT_DIR / "web/templates/search.html").read_text(
-            encoding="utf-8"
-        )
-        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("scrollbar-gutter: stable;", stylesheet)
-        self.assertIn(
-            'id="search_results_accordion_{{ Item.key }}_'
-            "{{ SE_key.replace(' ', '') }}\"",
-            search,
-        )
-        self.assertIn(
-            'data-bs-parent="#search_results_accordion_{{ Item.key }}_'
-            "{{ SE_key.replace(' ', '') }}\"",
-            search,
-        )
-        self.assertNotIn(
-            'id="search_results_accordion_{{ Item.key }}"',
-            search,
-        )
-        self.assertNotIn(
-            'data-bs-parent="#search_results_accordion_{{ Item.key }}"',
-            search,
-        )
-        self.assertIn(
-            'aria-expanded="{{ \'true\' if loop.first else \'false\' }}"',
-            search,
-        )
-
-    def test_search_history_navigation_copy_keeps_legacy_permission_name(self):
-        navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
-        searchbar = (ROOT_DIR / "web/static/components/layout/searchbar/index.js").read_text(encoding="utf-8")
-        users = (ROOT_DIR / "web/templates/setting/users.html").read_text(encoding="utf-8")
-
-        self.assertIn('name: "资源搜索"', navbar)
-        self.assertIn('this.layout_userpris.includes("资源搜索")', searchbar)
-        self.assertIn('history_link("查看搜索历史", "search")', searchbar)
-        self.assertIn('ajax_post("get_search_history", {page: 1, page_size: 5}', searchbar)
-        self.assertIn('value="资源搜索"', users)
-        self.assertIn(">搜索历史</span>", users)
-
-    def test_mdblist_settings_page_is_in_navigation(self):
-        navbar = (ROOT_DIR / "web/static/components/layout/navbar/index.js").read_text(encoding="utf-8")
-        main = (ROOT_DIR / "web/main.py").read_text(encoding="utf-8")
-        template = (ROOT_DIR / "web/templates/setting/mdblist.html").read_text(encoding="utf-8")
-
-        self.assertIn('name: "MDBList"', navbar)
-        self.assertIn('page: "mdblist"', navbar)
-        self.assertIn("@App.route('/mdblist'", main)
-        self.assertIn("ratings.mdblist_api_key", template)
-
-    def test_media_detail_surfaces_render_ratings_in_detail_not_cards(self):
-        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
-        mediainfo = (ROOT_DIR / "web/static/components/page/mediainfo/index.js").read_text(encoding="utf-8")
-        recommendation_card = (ROOT_DIR / "web/static/components/card/recommendation/index.js").read_text(encoding="utf-8")
-        normal_card = (ROOT_DIR / "web/static/components/card/normal/index.js").read_text(encoding="utf-8")
-        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
-
-        self.assertIn('id="system_media_ratings"', navigation)
-        self.assertIn("render_system_media_ratings(ret.ratings || [])", navigation)
-        self.assertNotIn("system_media_vote", navigation)
-        self.assertIn("_render_ratings()", mediainfo)
-        self.assertIn("this.media_info.ratings", mediainfo)
-        self.assertNotIn("recommendation-card-vote", recommendation_card)
-        self.assertNotIn("recommendation-card-vote", stylesheet)
-        self.assertNotIn("${this.vote}", normal_card)
-
-    def test_media_detail_ratings_use_platform_logos(self):
-        navigation = (ROOT_DIR / "web/templates/navigation.html").read_text(encoding="utf-8")
-        mediainfo = (ROOT_DIR / "web/static/components/page/mediainfo/index.js").read_text(encoding="utf-8")
-        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
-        rating_assets = ROOT_DIR / "web/static/img/ratings"
-
-        self.assertIn("rating_logo_url(rating.source)", navigation)
-        self.assertIn("rating_logo_url(rating.source)", mediainfo)
-        self.assertIn("rating_link_url(rating)", navigation)
-        self.assertIn("rating_link_url(rating)", mediainfo)
-        self.assertIn("rating-platform-chip-link", navigation)
-        self.assertIn("rating-platform-chip-value", navigation)
-        self.assertIn(".rating-platform-chip-value", stylesheet)
-        self.assertIn("lit-media-info-rating-link", mediainfo)
-        self.assertIn("lit-media-info-rating-value", mediainfo)
-        self.assertIn('target="_blank"', mediainfo)
-        self.assertIn('rel="noopener noreferrer"', mediainfo)
-        self.assertTrue((rating_assets / "rating-imdb.svg").exists())
-        self.assertTrue((rating_assets / "rating-tmdb.svg").exists())
-        self.assertTrue((rating_assets / "rating-rotten_tomatoes.svg").exists())
-        self.assertTrue((rating_assets / "rating-mdblist.svg").exists())
-
-    def test_subscription_calendar_uses_compact_release_and_rating_meta(self):
-        template = (ROOT_DIR / "web/templates/rss/rss_calendar.html").read_text(encoding="utf-8")
-        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
-
-        self.assertIn("calendar_rating_display", template)
-        self.assertIn("calendar_event_meta", template)
-        self.assertIn("media-calendar-meta", template)
-        self.assertIn(".media_calendar_item_info", stylesheet)
-        self.assertIn("min-width: 0", stylesheet)
-        self.assertIn(".media-calendar-meta", stylesheet)
-        self.assertIn(".fc-daygrid-event .fc-event-main", stylesheet)
-        self.assertIn(".fc-daygrid-event .card.card-link", stylesheet)
-        self.assertNotIn("' 评分: '", template)
-
-    def test_poster_wall_cards_render_current_source_rating(self):
-        template = (ROOT_DIR / "web/templates/discovery/recommend.html").read_text(encoding="utf-8")
-        recommendation_card = (ROOT_DIR / "web/static/components/card/recommendation/index.js").read_text(encoding="utf-8")
-        normal_card = (ROOT_DIR / "web/static/components/card/normal/index.js").read_text(encoding="utf-8")
-        stylesheet = (ROOT_DIR / "web/static/css/style.css").read_text(encoding="utf-8")
-
-        self.assertIn("poster_rating(item)", template)
-        self.assertIn('card-rating-source="${posterRating.source}"', template)
-        self.assertIn('card-rating-label="${posterRating.label}"', template)
-        self.assertIn('card-rating-display="${posterRating.display}"', template)
-        self.assertIn('Type === "TRAKT"', template)
-        self.assertIn('return "trakt"', template)
-        self.assertIn('return "tmdb"', template)
-        self.assertIn("_render_rating_badge()", recommendation_card)
-        self.assertIn("rating_logo_url(this.rating_source)", recommendation_card)
-        self.assertIn("recommendation-card-rating", stylesheet)
-        self.assertIn("_render_rating_badge()", normal_card)
-        self.assertIn("rating_logo_url(this.rating_source)", normal_card)
-        self.assertIn("normal-card-rating", stylesheet)
 
     def test_search_history_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")

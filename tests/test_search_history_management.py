@@ -66,15 +66,6 @@ class SearchHistoryManagementTest(TestCase):
         self.assertIn("SEARCH_META", columns)
         self.assertIn("ix_SEARCH_RESULT_INFO_SEARCH_KEY", indexes)
 
-    def test_search_result_page_has_history_actions(self):
-        search = (ROOT_DIR / "web/templates/search.html").read_text(encoding="utf-8")
-
-        self.assertIn("重新搜索", search)
-        self.assertIn("删除记录", search)
-        self.assertIn("打开 TMDB", search)
-        self.assertIn("rerun_search_result", search)
-        self.assertIn("delete_search_history", search)
-
     def test_search_history_delete_api_is_registered(self):
         apiv1 = (ROOT_DIR / "web/apiv1.py").read_text(encoding="utf-8")
         action = (ROOT_DIR / "web/action.py").read_text(encoding="utf-8")

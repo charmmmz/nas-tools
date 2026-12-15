@@ -3,7 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import App from './App.vue'
 import { destinations, filmSearch, pages, resourceHistory, recentKey, recentPages } from './pages'
-import { session } from './api'
+import { allowed, session } from './api'
 import './style.css'
 import './workspace.css'
 
@@ -22,6 +22,8 @@ try {
       history.replaceState(null, '', location.pathname + '#' + path)
   }
 } catch {}
+// Explicit hashes (including bookmarked pages) and account-checked session returns win.
+const home = destinations.find((page) => page.path === '/' + session.home)
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -29,7 +31,8 @@ const router = createRouter({
     ...(resourceHistory.visible
       ? [{ path: '/resources/:id([A-Za-z0-9_-]+)', component: () => import('./ResourceList.vue') }]
       : []),
-    { path: '/', redirect: pages[0].path },
+    { path: '/release', redirect: '/profile' },
+    { path: '/', redirect: home?.path || pages[0].path },
     { path: '/:pathMatch(.*)*', component: () => import('./Unavailable.vue') },
   ],
   scrollBehavior: (to, from, saved) =>
@@ -39,6 +42,13 @@ const router = createRouter({
       : to.path === filmSearch.path && from.path === to.path && from.query.q === to.query.q
         ? false
         : { top: 0 }),
+})
+
+// Older bookmarks and accounts with only file permissions enter through the activity tools.
+router.beforeEach((to) => {
+  if (to.path !== '/activity' || to.query.tools !== '1' || !allowed('媒体整理')) return
+  if (to.query.view === 'transfer' || !allowed('下载管理'))
+    return { path: '/files', query: { tab: 'history', from: 'activity' } }
 })
 
 router.afterEach((to, from, failed) => {

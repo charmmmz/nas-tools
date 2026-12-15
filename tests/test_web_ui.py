@@ -1,8 +1,7 @@
-"""Contract tests for the optional Vue interface, independent of a Node build."""
+"""Contract tests for the Vue interface, independent of a Node build."""
 
 import json
 import tempfile
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
@@ -16,7 +15,7 @@ from app.utils.types import MediaType
 from web.action import WebAction
 from web.backend.user import User
 from web.main import App
-from web.ui import can_preview
+from web.ui import ui_assets
 
 
 class WebUiTest(TestCase):
@@ -84,28 +83,30 @@ class WebUiTest(TestCase):
             self.assertIn("Max-Age=0", logout.headers["Set-Cookie"])
             self.assertEqual(self.client.get("/api/web/account-version").status_code, 401)
 
-    def test_missing_or_incomplete_build_keeps_classic_available(self):
+    def test_missing_or_incomplete_build_reports_recovery_without_redirecting(self):
         self.login()
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(App, "_static_folder", folder),
             App.app_context(),
         ):
-            self.assertFalse(can_preview(self.user))
+            self.assertFalse(ui_assets())
             root = Path(folder) / "ui"
             root.mkdir()
             (root / "manifest.json").write_text(
                 json.dumps({"src/main.ts": {"file": "ui.js", "css": ["ui.css"]}})
             )
             (root / "ui.js").touch()
-            self.assertFalse(can_preview(self.user))
+            self.assertFalse(ui_assets())
             response = self.client.get("/ui/")
             self.assertEqual(response.status_code, 503)
-            self.assertIn('href="/"', response.text)
+            self.assertIn('href="/ui/"', response.text)
+            self.assertIn("npm run build", response.text)
+            self.assertNotIn("/static/ui/", response.text)
             (root / "ui.css").touch()
-            self.assertTrue(can_preview(self.user))
+            self.assertTrue(ui_assets())
 
-    def test_incomplete_lazy_page_keeps_classic_fallback(self):
+    def test_incomplete_lazy_page_serves_recovery_until_ready(self):
         self.login()
         with (
             tempfile.TemporaryDirectory() as folder,
@@ -125,7 +126,9 @@ class WebUiTest(TestCase):
             (root / "logo.svg").touch()
             response = self.client.get("/ui/")
             self.assertEqual(response.status_code, 503)
-            self.assertIn('href="/"', response.text)
+            self.assertIn('href="/ui/"', response.text)
+            self.assertIn("npm run build", response.text)
+            self.assertNotIn("/static/ui/", response.text)
             (root / "page.css").touch()
             response = self.client.get("/ui/")
             self.assertEqual(response.status_code, 200)
@@ -202,16 +205,13 @@ class WebUiTest(TestCase):
     @patch("web.main.WebAction")
     @patch("web.ui.DbHelper")
     @patch("web.ui.FileTransfer")
-    def test_preview_rechecks_the_movie_and_file_on_handoff_without_running_transfer(
+    def test_preview_checks_selection_but_a_bookmark_never_replays_a_transfer(
         self, transfer, db, classic
     ):
         self.login()
         item = {"id": 7, "path": "/test.mkv", "to": "/movies", "sync_mode": "硬链接", "tmdbid": 42}
         row = SimpleNamespace(ID=7, STATE="N", PATH=item["path"], DEST=item["to"], MODE="硬链接")
         db.return_value.get_unknown_path_by_id.return_value = [row]
-        classic.return_value.get_unknown_list.return_value = {
-            "items": [dict(item, name=item["path"], rmt_mode="link")]
-        }
         plan = {"identity": [12, 5, 10000], "conflict": "", "destination": "/movies/Test.mkv"}
         reader = transfer.return_value.preview_movie_destination
         reader.side_effect = lambda *_: plan.copy()
@@ -224,12 +224,9 @@ class WebUiTest(TestCase):
         self.assertNotIn("identity", response.json)
         handoff = "/unidentification?focus=7&preview=" + response.json["ticket"]
         result = self.client.get(handoff)
-        self.assertIn('$("#rename_tmdb").val("42")', result.text)
-        self.assertNotIn("queueMicrotask", self.client.get(handoff + "x").text)
-        with patch("itsdangerous.timed.TimestampSigner.get_timestamp", return_value=int(time.time()) + 302):
-            self.assertIn("预览已失效", self.client.get(handoff).text)
-        plan["identity"][2] += 1
-        self.assertNotIn("queueMicrotask", self.client.get(handoff).text)
+        self.assertEqual(result.location, "/ui/#/activity?tab=issues")
+        self.assertNotIn(response.json["ticket"], result.text)
+        reader.assert_called_once()
         plan["conflict"] = "/movies/Test.mp4"
         self.assertNotIn("ticket", self.post("unknown/preview", item).json)
         row.STATE = "Y"
@@ -508,6 +505,21 @@ class WebUiTest(TestCase):
 
     @patch("web.ui.WebAction.get_download_progress")
     @patch("web.backend.film_search.DbHelper")
+    def test_transmission_uses_hash_for_movie_but_queue_id_for_controls(self, helper, read):
+        self.login()
+        digest = "ab" * 20
+        helper.return_value.get_download_media_identities.return_value = [
+            SimpleNamespace(DOWNLOAD_ID=digest, TORRENT_NAME="old", TYPE="MOV", TMDBID="42", RESPIX="2160p"),
+        ]
+        delta = [{"id": "12", "name": "renamed", "_digest": digest.upper()}]
+        read.return_value = dict(code=0, cursor="new", reset=False, changed=delta, removed=[])
+        row = self.client.get("/api/web/downloads?media=1").json["changed"][0]
+        self.assertEqual((row["id"], row["film_key"]), ("12", "MOV:42"))
+        self.assertNotIn("_digest", row)
+        self.assertEqual(helper.return_value.get_download_media_identities.call_args.kwargs["download_ids"], [digest])
+
+    @patch("web.ui.WebAction.get_download_progress")
+    @patch("web.backend.film_search.DbHelper")
     def test_search_only_links_unambiguous_automatic_downloads(self, helper, read):
         self.login()
         helper.return_value.get_download_media_identities.return_value = []
@@ -663,12 +675,30 @@ class WebUiTest(TestCase):
         downloader.return_value.stop_torrents.assert_called_once_with(ids="abc123")
         downloader.return_value.start_torrents.assert_not_called()
 
+    @patch("web.ui.fetch_external_ratings")
+    def test_film_scores_require_permission_and_valid_provider_identity(self, fetch):
+        route = "/api/web/films/TV/ratings/tt1234567"
+        self.assertEqual(self.client.get(route).status_code, 401)
+        self.login()
+        self.user.pris = "系统设置"
+        self.assertEqual(self.client.get(route).status_code, 403)
+        self.user.pris = "我的媒体库"
+        for invalid in ("TV/ratings/xx1234567", "MOV/ratings/0", "OTHER/ratings/tt1234567"):
+            self.assertEqual(self.client.get("/api/web/films/" + invalid).status_code, 400)
+        fetch.assert_not_called()
+        fetch.return_value = [{"source": "imdb", "display": "8.3"}]
+        self.assertEqual(self.client.get(route).json, {"ratings": fetch.return_value})
+        fetch.assert_called_once_with("tt1234567", "TV")
+        fetch.side_effect = TimeoutError
+        self.assertEqual(self.client.get(route).json, {"ratings": []})
+
     @patch("web.backend.film_detail.Media")
     def test_film_catalog_exposes_display_data_and_checks_identity(self, media):
         self.login()
         self.user.pris = "资源搜索"
         details = media.return_value.get_tmdb_info
         details.return_value = AsObj(**{
+            "external_ids": {"imdb_id": "tt1234567", "other": "private-id"},
             "id": 21, "name": "Series", "episode_run_time": [40], "genres": [{"name": "科幻"}],
             "seasons": [{"season_number": 0}, {"season_number": 1, "episode_count": 10}],
             "last_episode_to_air": {"season_number": 1, "episode_number": 8},
@@ -679,6 +709,8 @@ class WebUiTest(TestCase):
         response = self.client.get("/api/web/films/TV/21/info")
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("not-for-display", response.text)
+        self.assertEqual(response.json["imdb_id"], "tt1234567")
+        self.assertNotIn("private-id", response.text)
         self.assertEqual(response.json["seasons"], [{"number": 1, "total": 10, "date": None}])
         self.assertEqual(response.json["last_aired"], {"season": 1, "episode": 8})
         self.assertEqual(response.json["related"][0]["key"], "TV:12")
@@ -788,24 +820,3 @@ class WebUiTest(TestCase):
         params = start.call_args.args[1]
         self.assertEqual(params["tmdbid"], "2")
         self.assertEqual(StringUtils.get_keyword_from_string(params["search_word"])[1:4], ("苍穹浩瀚", 2, 10))
-
-    @patch("web.main.WebAction")
-    def test_only_focuses_a_record_present_in_the_current_list(self, action):
-        self.login()
-        action.return_value.get_unknown_list.return_value = {
-            "items": [
-                {
-                    "id": 7,
-                    "path": "/file",
-                    "name": "/file",
-                    "to": "/movie",
-                    "rmt_mode": "link",
-                    "sync_mode": "硬链接",
-                }
-            ]
-        }
-        self.assertIn(
-            'show_rename_modal(7, "/file", "link")', self.client.get("/unidentification?focus=7").text
-        )
-        self.assertNotIn("queueMicrotask", self.client.get("/unidentification?focus=8").text)
-        action.return_value.action.assert_not_called()

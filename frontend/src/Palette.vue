@@ -2,14 +2,15 @@
 import { computed, ref, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ArrowUpRight, Command, Search, ArrowUp, ArrowDown } from '@lucide/vue'
-import { allowed, classic, session, title, detailLink, type Film } from './api'
+import { allowed, request, session, title, validFilmId, type Film } from './api'
+import {filmTarget} from './filmCommands'
 import { destinations, filmSearch, shortcuts, recentPages } from './pages'
 import { useQueue, destination, description, jobTitle } from './queue'
 import { lookup, searchNotice, type LibraryHits } from './filmLookup'
 import Poster from './Poster.vue'
 
 const props = defineProps<{ context?: Film }>()
-const emit = defineEmits<{ close: []; theme: []; details: [item: Film] }>()
+const emit = defineEmits<{ close: []; theme: []; details: [item: Film];manage:[item:Film] }>()
 const router = useRouter()
 const route = useRoute()
 const {
@@ -66,7 +67,7 @@ watch([word, source], ([term, provider]) => {
     if (online) {
       lookup<{ items: Film[] }>('online', { q: term, source: provider }, signal)
         .then((data) => {
-          if (!signal.aborted) results.value = data.items.filter((i) => detailLink(i))
+          if (!signal.aborted) results.value = data.items.filter((i) => validFilmId(i.tmdbid))
         })
         .catch((e) => {
           if (!signal.aborted) onlineError.value = e.message
@@ -75,11 +76,32 @@ watch([word, source], ([term, provider]) => {
     }
   }, 200)
 })
-onUnmounted(cancel)
+const looking=ref(false),findError=ref('')
+const releaseController=new AbortController()
+onUnmounted(()=>{cancel();releaseController.abort()})
+async function find(item:Film){
+  const params=filmTarget(item)
+  if(!canOnline||!params||looking.value)return
+  const origin=route.fullPath
+  looking.value=true
+  findError.value=''
+  try {
+    const result=await request<{search_id:string}>('searches',releaseController.signal,params)
+    if(releaseController.signal.aborted||route.fullPath!==origin)return
+    if(route.path===filmSearch.path&&!route.query.pick&&item.key)
+      await router.replace({query:{...route.query,pick:item.key}})
+    if(releaseController.signal.aborted)return
+    emit('close')
+    await router.push({path:'/resources/'+result.search_id,state:{returnToWork:route.fullPath}})
+  }catch(e){findError.value=(e as Error).message}
+  finally{looking.value=false}
+}
 type Choice = { group?: string; name: string; sub: string; item?: Film; search?: boolean; run: () => void }
 const choices = computed<Choice[]>(() => {
   const needle = word.value.replace(/^>/, '').trim().toLowerCase()
   const context = props.context
+  const target=filmTarget(context)
+  const scope=target?[target.title,target.season?'第 '+target.season+' 季':''].filter(Boolean).join(' · '):''
   const jump = (path: string, query?: Record<string, string>) => () => {
     emit('close')
     router.push({ path, query })
@@ -93,6 +115,8 @@ const choices = computed<Choice[]>(() => {
   const active = route.query.tools === '1' ? rows.value.find((t) => t.id === route.query.id) : undefined
   const commands: Choice[] = [
     ...(context ? [{ name: '影片详情', sub: title(context), run: () => emit('details', context) }] : []),
+    ...(context&&target&&allowed('订阅管理')?[{name:'管理订阅',sub:scope,run:()=>emit('manage',context)}]:[]),
+    ...(context&&target&&canOnline?[{name:'查找资源',sub:scope+(target.episode?' · 第 '+target.episode+' 集':''),run:()=>find(context)}]:[]),
     ...(context?.tmdbid && allowed('资源搜索') && allowed('我的媒体库') && context.local
       ? [{ name: '版本升级', sub: title(context), run: jump('/upgrade', { key: context.key }) }]
       : []),
@@ -142,7 +166,10 @@ const choices = computed<Choice[]>(() => {
         emit('close')
       },
     },
-    ...shortcuts.map(([, name, path]) => ({ name, sub: '原版', run: () => location.assign(classic(path)) })),
+    ...shortcuts.map(([, name, path]) => ({
+      name, sub: '快捷入口',
+      run: () => { emit('close'); router.push(path) },
+    })),
   ]
   const filtered = commands.filter(
     (x) =>
@@ -234,6 +261,8 @@ function key(e: KeyboardEvent) {
       <button aria-label="关闭搜索" @click="emit('close')"><kbd>esc</kbd></button>
     </div>
     <div class="matches">
+      <p v-if="looking" class="result-note" role="status">正在提交资源搜索…</p>
+      <p v-if="findError" class="result-note" role="alert">{{findError}}</p>
       <p v-if="pending && !library && !results.length" class="result-note" role="status">正在查找…</p>
       <p v-if="!pending && !choices.length && !libraryError && !onlineError" class="empty">没有匹配的结果</p>
       <p v-if="libraryError || searchNotice(library)" class="result-note" role="status">
