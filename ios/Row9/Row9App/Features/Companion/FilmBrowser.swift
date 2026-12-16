@@ -54,7 +54,7 @@ struct FilmBrowser: View {
             }
         } detail: { film, wide in
             if wide {
-                FilmSummary(session: session, film: film, origin: library ? "片库" : "搜索", wide: true) {
+                FilmSummary(session: session, film: film) {
                     selected = nil
                 }
             } else {

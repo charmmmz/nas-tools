@@ -3,8 +3,6 @@ import SwiftUI
 struct FilmSummary: View {
     let session: CompanionSession
     let film: CompanionFilm
-    let origin: String
-    let wide: Bool
     var originTaskID: Int?
     var detent: Binding<PresentationDetent>?
     var home: MediaDetailItem?
@@ -181,9 +179,6 @@ struct FilmSummary: View {
 
     private func content(_ scroll: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !wide && detent == nil {
-                FilmBack(title: origin, action: close).padding(.horizontal, 20)
-            }
             cover
             VStack(alignment: .leading, spacing: 0) {
                 if film.isTV, let seasons = info?.seasons, seasons.count > 1 {

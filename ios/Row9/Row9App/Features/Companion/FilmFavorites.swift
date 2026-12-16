@@ -151,11 +151,12 @@ struct FavoritesPage: View {
 struct MovieSheet: View {
     let session: CompanionSession
     let film: CompanionFilm
+    var originTaskID: Int?
     @State private var size = PresentationDetent.large
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        FilmSummary(session: session, film: film, origin: "影片详情", wide: false, detent: $size) {
+        FilmSummary(session: session, film: film, originTaskID: originTaskID, detent: $size) {
             dismiss()
         }
         .presentationDetents([.medium, .large], selection: $size)

@@ -129,7 +129,7 @@ final class NastoolAPIClientTests: XCTestCase {
             MockURLProtocol.requestHandler = nil
         }
         window.rootViewController = UIHostingController(rootView:
-            FilmSummary(session: CompanionSession(api: api), film: film, origin: "片库", wide: false, close: {}))
+            MovieSheet(session: CompanionSession(api: api), film: film))
         window.isHidden = false
         let expectations = source == nil ? [details, replacement] : [primary, details, replacement]
         let result = await XCTWaiter.fulfillment(of: expectations, timeout: 1.5)

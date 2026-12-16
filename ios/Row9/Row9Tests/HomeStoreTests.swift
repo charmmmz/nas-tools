@@ -464,8 +464,8 @@ final class HomeStoreTests: XCTestCase {
         }
 
         for size: PresentationDetent? in [.medium, .large, nil] {
-            let summary = FilmSummary(session: CompanionSession(api: api), film: film, origin: "片库",
-                                      wide: size == nil, detent: size.map { .constant($0) }, close: {})
+            let summary = FilmSummary(session: CompanionSession(api: api), film: film,
+                                      detent: size.map { .constant($0) }, close: {})
             let host = UIHostingController(rootView: summary)
             window.rootViewController = host
             window.isHidden = false

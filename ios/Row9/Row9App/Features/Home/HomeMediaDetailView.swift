@@ -30,8 +30,7 @@ struct HomeMediaDetailView: View {
 
     var body: some View {
         if let companion, companion.supportsFavorites, let seed = CompanionFilm(home: item) {
-            FilmSummary(session: companion, film: seed, origin: "发现", wide: false,
-                        detent: $selectedDetent, home: displayItem, detail: detail) {
+            FilmSummary(session: companion, film: seed, detent: $selectedDetent, home: displayItem, detail: detail) {
                 dismiss()
             }
             .task(id: item.id) { await loadDetail() }

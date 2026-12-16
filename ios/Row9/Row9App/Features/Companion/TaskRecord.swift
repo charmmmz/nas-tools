@@ -45,12 +45,7 @@ struct TaskRecord: View {
         }
         .refreshable { await refresh() }
         .sheet(item: $presentedFilm) { film in
-            FilmSummary(session: session, film: film, origin: "任务详情", wide: false, originTaskID: initial.id) {
-                presentedFilm = nil
-            }
-            .foregroundStyle(Cinema.ink)
-            .background(Cinema.paper)
-            .presentationDragIndicator(.visible)
+            MovieSheet(session: session, film: film, originTaskID: initial.id)
         }
         .task(id: opened) {
             if opened && item.unread { await mark(false) }
