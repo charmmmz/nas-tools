@@ -209,7 +209,11 @@ struct VersionFlow: View {
         switch store.page {
         case .list:
             if store.loading {
-                ProgressView("正在查找资源…").padding(.top, 70)
+                VStack(spacing: 14) {
+                    ProgressView("正在读取搜索结果…")
+                    Button("返回，搜索将在后台继续") { dismiss() }
+                        .font(.subheadline).foregroundStyle(Cinema.accent)
+                }.padding(.top, 44)
             } else if let failure = store.failure {
                 ContentUnavailableView {
                     Label("资源暂不可用", systemImage: "film")

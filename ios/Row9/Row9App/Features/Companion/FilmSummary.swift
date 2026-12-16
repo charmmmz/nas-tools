@@ -18,6 +18,8 @@ struct FilmSummary: View {
     @State private var season: Int?
     @State private var selected: InboxItem?
     @State private var resources = false
+    @State private var review: VersionEntry?
+    @State private var searchError: String?
     @State private var compare = false
     @State private var confirm = false
     @State private var saving = false
@@ -107,8 +109,10 @@ struct FilmSummary: View {
                                 ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
                             }.padding(.top, 5)
                         }
-                        if session.can("资源搜索"), film.mediaID != nil {
-                            actions.padding(.top, 16)
+                        if session.can("资源搜索"), let mediaID = film.mediaID {
+                            actions(for: ResourceSearchSubject(type: film.type, mediaID: mediaID,
+                                                              season: film.isTV ? number : nil))
+                                .padding(.top, 16)
                         } else if session.can("订阅管理"), film.mediaID != nil {
                             subscriptionLine
                         }
@@ -183,14 +187,17 @@ struct FilmSummary: View {
             }
         }
         .fullScreenCover(isPresented: $resources) {
-            if session.resourceReview {
-                VersionFlow(session: session, entry: VersionEntry(
-                    title: film.title, year: film.released, original: film.original_title,
-                    backdrop: backdrop, poster: film.image, film: film,
-                    season: film.isTV ? number : nil))
-            } else {
-                ResourceWorkspace(session: session, film: film)
-            }
+            ResourceWorkspace(session: session, film: film)
+        }
+        .fullScreenCover(item: $review) { entry in
+            VersionFlow(session: session, entry: entry)
+        }
+        .alert("搜索未提交", isPresented: Binding(
+            get: { searchError != nil }, set: { if !$0 { searchError = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(searchError ?? "")
         }
         .confirmationDialog(
             subscription == nil ? "添加共享订阅？" : "取消共享订阅？", isPresented: $confirm,
@@ -260,15 +267,31 @@ struct FilmSummary: View {
         return holdings.versions.enumerated().map { "版本 \($0.offset + 1) · " + label($0.element) }
     }
 
-    private var actions: some View {
+    @ViewBuilder private func actions(for subject: ResourceSearchSubject) -> some View {
+        let searches = session.resourceSearches
+        let submitted = searches.entry(for: subject)
+        let submitting = searches.submitting.contains(subject)
         let layout = typeSize.isAccessibilitySize || scoreWidth < 280
             ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            Button { resources = true } label: {
-                Label("搜索资源", systemImage: "magnifyingglass")
+        layout {
+            Button {
+                if !session.resourceReview {
+                    resources = true
+                } else if let submitted {
+                    review = submitted
+                } else {
+                    Task { [backdrop] in
+                        do { try await searches.submit(subject, film: film, backdrop: backdrop, api: session.api) }
+                        catch { searchError = error.localizedDescription }
+                    }
+                }
+            } label: {
+                Label(submitting ? "提交中…" : submitted == nil ? "搜索资源" : "查看结果",
+                      systemImage: submitted == nil ? "magnifyingglass" : "list.bullet")
                     .frame(maxWidth: .infinity, minHeight: 47)
                     .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Capsule())
             }
+            .disabled(submitting)
             if session.can("订阅管理") {
                 Button { confirm = true } label: {
                     Label(subscriptionTitle, systemImage: subscription == nil ? "bookmark" : "bookmark.fill")
@@ -281,6 +304,10 @@ struct FilmSummary: View {
                 .accessibilityHint(subscription == nil ? "确认订阅" : "管理订阅")
             }
         }.buttonStyle(.plain).font(.subheadline.weight(.semibold))
+        if submitted != nil {
+            Text("已提交后台搜索，可随时到「资源搜索历史」查看。")
+                .font(.footnote).foregroundStyle(Cinema.quiet).padding(.top, 8)
+        }
     }
 
     private var subscriptionTitle: String {

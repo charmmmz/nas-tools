@@ -326,6 +326,17 @@ def resource_preferences():
     return db.resource_preferences(owner)
 
 
+@ui.get("/api/web/search-tasks")
+@access(SEARCH, mobile="search-tasks")
+def running_search_tasks():
+    from app.search_result_scope import running_searches
+
+    owner = account_key()
+    if not owner:
+        return {"msg": "请重新登录"}, 401
+    return {"items": running_searches(owner=owner)}
+
+
 @ui.route("/api/web/searches", methods=["GET", "POST"])
 @access(SEARCH, mobile="searches", mobile_methods=("POST",))
 def searches():
@@ -534,7 +545,7 @@ def companion_capabilities():
     if not account_key():
         return {"msg": "请使用个人账号登录"}, 401
     return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
-            "unifiedSearch": True, "streamSpecs": True}
+            "unifiedSearch": True, "streamSpecs": True, "searchTasks": True}
 
 
 @ui.get("/api/v1/mobile/companion/locations")

@@ -456,6 +456,7 @@ function weight(n: Preferences['weight']) {
         </ResourceModal>
         <p v-if="data?.running && !error" class="notice" role="status">
           <span class="loading" />正在检索站点… <span class="waiting-title">{{ data.title }}</span>
+          <RouterLink class="link" :to="{ path: '/resources', query: route.query }">返回列表，后台继续</RouterLink>
           <button v-if="data.can_stop" type="button" class="link" :disabled="resubmitting" @click="stop">
             停止搜索
           </button>

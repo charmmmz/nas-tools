@@ -5,8 +5,8 @@ import FormatMark from './FormatMark.vue'
 import { badges, type Edition } from './library'
 import { useQuery } from '@tanstack/vue-query'
 import { filmScores, type Score } from './providerMarks'
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import ResourceSubmitted from './ResourceSubmitted.vue'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -77,7 +77,6 @@ const emit = defineEmits<{
   resolution: [value: string]
   target:[film:Film]
 }>()
-const router = useRouter()
 const tv = props.seed.type === 'TV'
 const tag = props.seed.episode?.match(/^S(\d{1,3})(?:\s*E(\d{1,4}))?$/i)
 const season = ref(seasonNumber(tag?.[1] || props.seed.season) || 1)
@@ -222,14 +221,12 @@ const primary = computed(() => {
 })
 const busy = ref(false)
 const searchError = ref('')
-let disposed = false
-onUnmounted(() => {
-  disposed = true
-})
+const submittedSearch = ref('')
 async function find(ep?: number) {
   if (!canSearch || busy.value) return
   busy.value = true
   searchError.value = ''
+  submittedSearch.value = ''
   try {
     const result = await request<{ search_id: string }>('searches', undefined, {
       type: tv ? 'TV' : 'MOV',
@@ -237,7 +234,7 @@ async function find(ep?: number) {
       id: String(film.value.tmdbid),
       ...(tv ? { season: season.value, episode: ep || undefined } : {}),
     })
-    if (!disposed) await router.push('/resources/' + result.search_id)
+    submittedSearch.value = result.search_id
   } catch (e) {
     searchError.value = (e as Error).message
   } finally {
@@ -377,7 +374,7 @@ function finishSwipe(e: TouchEvent) {
             @click="find()"
           >
             <Search />{{
-              primary === 'find' ? (busy ? '正在查找…' : '查找资源') : primary === 'play' ? '找版本' : ''
+              primary === 'find' ? (busy ? '提交中…' : '查找资源') : primary === 'play' ? '找版本' : ''
             }}
           </button>
           <button
@@ -394,6 +391,7 @@ function finishSwipe(e: TouchEvent) {
       </div>
     </section>
     <div class="fd-inset">
+      <ResourceSubmitted :id="submittedSearch" inline />
       <p v-if="searchError || controlError" role="alert" class="fd-warning">
         {{ searchError || controlError }}
       </p>

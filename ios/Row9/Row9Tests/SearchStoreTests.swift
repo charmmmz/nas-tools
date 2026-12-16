@@ -461,7 +461,8 @@ final class SearchStoreTests: XCTestCase {
         let api = SearchAPISpy()
         let result = try makeSearchResult(id: "101", title: "Arrival")
         api.results = SearchResultsResponse(code: 0, total: 1, result: ["Arrival": result])
-        let store = SearchStore(api: api)
+        let searches = ResourceSearches()
+        let store = SearchStore(api: api, resourceSearches: searches)
         let candidate = MediaCandidate(
             id: "101",
             title: "Arrival",
@@ -476,6 +477,9 @@ final class SearchStoreTests: XCTestCase {
 
         await store.searchResources(for: candidate)
 
+        XCTAssertEqual(store.submitted.map(\.searchID), ["search-123"])
+        let reopened = SearchStore(api: api, resourceSearches: searches)
+        XCTAssertEqual(reopened.submitted.first?.title, "Arrival")
         XCTAssertEqual(api.searchedRequests, [
             SearchAPISpy.SearchRequest(keyword: "Arrival", quickMode: false, tmdbID: "101", mediaType: "电影")
         ])
@@ -486,6 +490,23 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(store.statusMessage, "Search task submitted.")
         XCTAssertFalse(store.isSearching)
         XCTAssertNil(store.errorMessage)
+    }
+
+    func testRepeatedSearchReplacesSavedRowUntilComplete() async throws {
+        let api = SearchAPISpy()
+        let history = SearchHistoryItem(searchID: "again", title: "Arrival", mediaCount: 1,
+                                        torrentCount: 2, siteCount: 1, latestID: 9)
+        api.histories = SearchHistoryResponse(code: 0, total: 1, result: [history])
+        let searches = ResourceSearches()
+        let store = SearchStore(api: api, resourceSearches: searches)
+        await store.loadHistory()
+        await store.searchAgain(from: history)
+        XCTAssertTrue(store.histories.isEmpty)
+        XCTAssertEqual(store.submitted.map(\.searchID), ["again"])
+        XCTAssertTrue(api.fetchedSearchResultIDs.isEmpty)
+        searches.finish(try XCTUnwrap(store.submitted.first))
+        XCTAssertTrue(store.submitted.isEmpty)
+        XCTAssertEqual(store.histories, [history])
     }
 
     func testSelectingHistoryLoadsScopedResults() async throws {

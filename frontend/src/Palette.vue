@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ArrowUpRight, Command, Search, ArrowUp, ArrowDown } from '@lucide/vue'
+import { ArrowUpRight, Command, Search, ArrowUp, ArrowDown, History } from '@lucide/vue'
 import { allowed, request, session, title, validFilmId, type Film } from './api'
 import {filmTarget} from './filmCommands'
-import { destinations, filmSearch, shortcuts, recentPages } from './pages'
+import { destinations, filmSearch, resourceHistory, shortcuts, recentPages } from './pages'
 import { useQueue, destination, description, jobTitle } from './queue'
 import { lookup, searchNotice, type LibraryHits } from './filmLookup'
 import Poster from './Poster.vue'
+import ResourceSubmitted from './ResourceSubmitted.vue'
 
 const props = defineProps<{ context?: Film }>()
 const emit = defineEmits<{ close: []; theme: []; details: [item: Film];manage:[item:Film] }>()
@@ -76,23 +77,17 @@ watch([word, source], ([term, provider]) => {
     }
   }, 200)
 })
-const looking=ref(false),findError=ref('')
-const releaseController=new AbortController()
-onUnmounted(()=>{cancel();releaseController.abort()})
+const looking=ref(false),findError=ref(''),submittedSearch=ref('')
+onUnmounted(cancel)
 async function find(item:Film){
   const params=filmTarget(item)
   if(!canOnline||!params||looking.value)return
-  const origin=route.fullPath
   looking.value=true
   findError.value=''
+  submittedSearch.value=''
   try {
-    const result=await request<{search_id:string}>('searches',releaseController.signal,params)
-    if(releaseController.signal.aborted||route.fullPath!==origin)return
-    if(route.path===filmSearch.path&&!route.query.pick&&item.key)
-      await router.replace({query:{...route.query,pick:item.key}})
-    if(releaseController.signal.aborted)return
-    emit('close')
-    await router.push({path:'/resources/'+result.search_id,state:{returnToWork:route.fullPath}})
+    const result=await request<{search_id:string}>('searches',undefined,params)
+    submittedSearch.value=result.search_id
   }catch(e){findError.value=(e as Error).message}
   finally{looking.value=false}
 }
@@ -258,10 +253,13 @@ function key(e: KeyboardEvent) {
       >
         {{ source === 'tmdb' ? 'TMDB' : '豆瓣' }}
       </button>
+      <button v-if="canOnline" class="small" aria-label="资源搜索历史" title="资源搜索历史"
+              @click="emit('close'); router.push(resourceHistory.path)"><History /></button>
       <button aria-label="关闭搜索" @click="emit('close')"><kbd>esc</kbd></button>
     </div>
     <div class="matches">
       <p v-if="looking" class="result-note" role="status">正在提交资源搜索…</p>
+      <ResourceSubmitted :id="submittedSearch" inline />
       <p v-if="findError" class="result-note" role="alert">{{findError}}</p>
       <p v-if="pending && !library && !results.length" class="result-note" role="status">正在查找…</p>
       <p v-if="!pending && !choices.length && !libraryError && !onlineError" class="empty">没有匹配的结果</p>

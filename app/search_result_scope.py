@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import uuid
+from datetime import datetime
 from threading import RLock
 
 
@@ -345,13 +346,30 @@ def start_search_task(search_id, keyword=None, *, owner=None):
     记录一个后台 Web 搜索任务已开始。
     """
     with _TASK_LOCK:
+        # A mobile repeat may reuse its ID. Keep newest submissions first when
+        # reading the active list, independently of the result history.
+        _SEARCH_TASKS.pop((owner, search_id), None)
         _SEARCH_TASKS[owner, search_id] = {
             "search_id": search_id,
             "keyword": keyword,
+            "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "state": "running",
             "code": None,
             "msg": "",
         }
+
+
+def running_searches(*, owner):
+    """Return only the caller's waiting rows, without fetching any search results."""
+    if not owner:
+        return []
+    with _TASK_LOCK:
+        return [
+            {"search_id": task["search_id"], "title": task["keyword"] or "资源搜索",
+             "started_at": task["started_at"]}
+            for (user, _), task in reversed(_SEARCH_TASKS.items())
+            if user == owner and task["state"] == "running"
+        ]
 
 
 def finish_search_task(search_id, code=0, msg="", *, owner=None):

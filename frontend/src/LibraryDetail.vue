@@ -349,7 +349,7 @@ watch(
           class="lib-primary lib-find"
           @click="emit('find', tv ? season : 0, tv ? episode : 0)"
         >
-          <Search />{{ busy ? '正在搜索…' : tv && episode ? '查找本集' : '找资源' }}
+          <Search />{{ busy ? '提交中…' : tv && episode ? '查找本集' : '找资源' }}
         </button>
       </template>
     </div>

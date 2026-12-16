@@ -8,14 +8,90 @@ struct VersionEntry: Identifiable {
     var original: String?
     var backdrop: String?
     var poster: String?
-    var searchID: String?
-    var film: CompanionFilm?
-    var season: Int?
+    let searchID: String
+    var subject: ResourceSearchSubject?
+    var season: Int? { subject?.season }
+
+    var validID: Bool { searchID.wholeMatch(of: /[a-zA-Z0-9_-]{1,128}/) != nil }
+}
+
+struct ResourceSearchSubject: Hashable {
+    let type: String
+    let mediaID: String
+    let season: Int?
+}
+
+// The server only writes history after completion. Keep the receipt with the
+// authenticated session so leaving a film doesn't lose an in-flight search.
+@MainActor @Observable
+final class ResourceSearches {
+    private(set) var submitted: [VersionEntry] = []
+    private(set) var submitting: Set<ResourceSearchSubject> = []
+
+    func entry(for subject: ResourceSearchSubject) -> VersionEntry? {
+        submitted.first { $0.subject == subject }
+    }
+
+    func register(_ entry: VersionEntry) {
+        guard entry.validID else { return }
+        submitted.removeAll { $0.searchID == entry.searchID }
+        submitted.insert(entry, at: 0)
+    }
+
+    func submit(_ subject: ResourceSearchSubject, film: CompanionFilm, backdrop: String?,
+                api: NastoolAPIClient) async throws {
+        guard entry(for: subject) == nil, submitting.insert(subject).inserted else { return }
+        defer { submitting.remove(subject) }
+        struct Start: Decodable { let search_id: String }
+        var fields: [String: any Sendable] = ["title": film.title, "type": subject.type, "id": subject.mediaID]
+        if let season = subject.season { fields["season"] = season }
+        let started: Start = try await api.companion("searches", body: fields)
+        let receipt = VersionEntry(title: film.title, year: film.released, original: film.original_title,
+                                   backdrop: backdrop, poster: film.image, searchID: started.search_id,
+                                   subject: subject)
+        guard receipt.validID else { throw NastoolAPIError.invalidResponse }
+        register(receipt)
+    }
+
+    func finish(_ entry: VersionEntry) {
+        // A repeat can reuse the search ID while an older GET is still returning.
+        submitted.removeAll { $0.id == entry.id }
+    }
+
+    // Keep local artwork and season information for known receipts. Only retire
+    // entries present before the request, after the saved history is refreshed.
+    func synchronize(api: NastoolAPIClient) async throws -> [VersionEntry] {
+        struct Tasks: Decodable {
+            struct Row: Decodable { let search_id, title: String }
+            let items: [Row]
+        }
+        let previous = submitted
+        let tasks: Tasks = try await api.companion("search-tasks")
+        try Task.checkCancellation()
+        let running = Set(tasks.items.map(\.search_id))
+        for task in tasks.items.reversed() where !submitted.contains(where: { $0.searchID == task.search_id }) {
+            register(VersionEntry(title: task.title, searchID: task.search_id))
+        }
+        return previous.filter { !running.contains($0.searchID) }
+    }
+
+    // Older servers can only report the state of a known search.
+    func completed(api: NastoolAPIClient) async -> [VersionEntry] {
+        struct Status: Decodable { let running: Bool }
+        var finished: [VersionEntry] = []
+        for entry in submitted {
+            if Task.isCancelled { break }
+            let status: Status? = try? await api.companion("searches/" + entry.searchID)
+            if status?.running == false { finished.append(entry) }
+        }
+        return finished
+    }
 }
 
 private struct ReleasePage: Decodable {
     let running: Bool
     let failed: Bool?
+    let stopped, expired: Bool?
     let items: [ReleaseOption]
     let backdrop, title: String?
 }
@@ -36,7 +112,6 @@ final class VersionStore {
     }
     let entry: VersionEntry
     let session: CompanionSession
-    private(set) var searchID: String?
     private(set) var releases: [ReleaseOption] = []
     private(set) var selected: [ReleaseOption] = []
     private(set) var current: ReleaseOption? {
@@ -72,7 +147,6 @@ final class VersionStore {
     init(session: CompanionSession, entry: VersionEntry) {
         self.session = session
         self.entry = entry
-        searchID = entry.searchID
         title = entry.title
         backdrop = entry.backdrop
     }
@@ -146,11 +220,11 @@ final class VersionStore {
     }
 
     func confirm(_ option: ReleaseOption) {
-        guard let searchID, page != .confirm, session.can("下载管理") else { return }
+        guard entry.validID, page != .confirm, session.can("下载管理") else { return }
         confirmFrom = page
         if page == .list { beforeScore = current }
         current = option
-        plan = DownloadPlan(session: session, searchID: searchID, option: option)
+        plan = DownloadPlan(session: session, searchID: entry.searchID, option: option)
         page = .confirm
     }
 
@@ -175,28 +249,24 @@ final class VersionStore {
         failure = nil
         defer { loading = false }
         do {
-            if searchID == nil, let film = entry.film, let mid = film.mediaID {
-                struct Start: Decodable { let search_id: String }
-                var fields: [String: any Sendable] = ["title": film.title, "type": film.type, "id": mid]
-                if film.isTV { fields["season"] = entry.season }
-                let started: Start = try await session.api.companion("searches", body: fields)
-                searchID = started.search_id
-            }
-            guard let searchID, searchID.wholeMatch(of: /[a-zA-Z0-9_-]{1,128}/) != nil else {
+            guard entry.validID else {
                 failure = "搜索记录无效，请重新搜索。"
                 return
             }
             for _ in 0..<120 {
-                let result: ReleasePage = try await session.api.companion("searches/" + searchID)
+                let result: ReleasePage = try await session.api.companion("searches/" + entry.searchID)
                 try Task.checkCancellation()
                 if result.running {
                     try await Task.sleep(for: .seconds(1.4))
                     continue
                 }
+                session.resourceSearches.finish(entry)
                 releases = result.items
-                if entry.film == nil { title = result.title?.filmText ?? entry.title }
+                if entry.subject == nil { title = result.title?.filmText ?? entry.title }
                 if backdrop == nil { backdrop = result.backdrop?.filmText }
-                if releases.isEmpty { failure = result.failed == true ? "搜索未完成，请重试。" : "没有可用资源。" }
+                if result.stopped == true { failure = "搜索已停止。" }
+                else if result.expired == true { failure = "搜索记录已失效，请重新搜索。" }
+                else if releases.isEmpty { failure = result.failed == true ? "搜索未完成，请重试。" : "没有可用资源。" }
                 return
             }
             failure = "仍在搜索，可稍后从搜索历史查看。"

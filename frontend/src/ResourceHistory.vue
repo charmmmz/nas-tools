@@ -25,6 +25,7 @@ type Search = {
   site_count: number
 }
 type History = { page: number; pages: number; items: Search[]; indexer: string }
+type PendingSearch = { search_id: string; title: string; started_at?: string }
 const route = useRoute(),
   router = useRouter(),
   cache = useQueryClient()
@@ -46,20 +47,49 @@ const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 const { data, error, isFetching, refetch } = useQuery({
   queryKey: ['searches', page],
   queryFn: ({ signal, queryKey }) => request<History>('searches?page=' + queryKey[1], signal),
+  refetchOnWindowFocus: true,
   staleTime: 0,
+})
+// The active list contains no release data. Refresh the saved page only when
+// a task leaves the list, keeping its waiting row visible during the handoff.
+const taskKey = ['search-tasks']
+const { data: running, error: taskError, refetch: refreshTasks, isPending: loadingTasks } = useQuery({
+  queryKey: taskKey,
+  queryFn: async ({ signal }) => {
+    const { items } = await request<{ items: PendingSearch[] }>('search-tasks', signal)
+    const previous = cache.getQueryData<PendingSearch[]>(taskKey)
+    const activeIDs = new Set(items.map((item) => item.search_id))
+    if (previous?.some((row) => !activeIDs.has(row.search_id)))
+      await cache.invalidateQueries({ queryKey: ['searches'] })
+    return items
+  },
+  refetchInterval: (query) => (query.state.data?.length ? 2500 : 12000),
+  refetchOnWindowFocus: true,
+  staleTime: 0,
+})
+const saved = computed(() => {
+  const pending = new Set(running.value?.map((row) => row.search_id))
+  return data.value?.items.filter((row) => !pending.has(row.search_id)) ?? []
 })
 async function submit(item?: Search) {
   if (busy.value || (!item && !word.value.trim())) return
+  const keyword = item?.keyword || item?.title || word.value.trim()
   busy.value = true
   message.value = ''
   try {
     const result = await request<{ search_id: string }>(
       item ? 'searches/' + item.search_id + '/repeat' : 'searches/release',
       undefined,
-      item ? {} : { keyword: word.value.trim() },
+      item ? {} : { keyword },
     )
-    if (!disposed)
-      await router.push({ path: '/resources/' + result.search_id, query: { page: String(page.value) } })
+    if (disposed) return
+    cache.setQueryData<PendingSearch[]>(taskKey, (old = []) => [
+      { search_id: result.search_id, title: keyword },
+      ...old.filter((row) => row.search_id !== result.search_id),
+    ])
+    if (page.value !== 1) await router.replace({ query: { ...route.query, page: '1' } })
+    else window.scrollTo({ top: 0 })
+    void refreshTasks()
   } catch (e) {
     message.value = (e as Error).message
   } finally {
@@ -121,16 +151,26 @@ async function deleteRecord() {
       <h2>搜索历史</h2>
       <small>仅自己可见</small>
     </div>
+    <p v-if="taskError" role="alert">无法更新搜索进度。<button class="link" @click="refreshTasks()">重试</button></p>
+    <article v-for="task in running" :key="task.search_id" class="spec pending">
+      <RouterLink :to="{ path: '/resources/' + task.search_id, query: { page: String(page) } }">
+        <span>
+          <strong>{{ task.title }}</strong>
+          <small><i class="loading" aria-hidden="true" />搜索中<span v-if="task.started_at"> · {{ task.started_at }}</span></small>
+        </span>
+        <ChevronRight />
+      </RouterLink>
+    </article>
     <Notice
-      v-if="!data?.items.length"
-      :busy="isFetching"
+      v-if="!saved.length && (error || (!running?.length && !taskError))"
+      :busy="isFetching || loadingTasks"
       :error="error"
       empty="还没有搜索记录"
       @retry="refetch()"
     />
     <template v-else>
-      <article v-for="search in data.items" :key="search.search_id" class="spec">
-        <RouterLink :to="{ path: '/resources/' + search.search_id, query: { page: String(data.page) } }">
+      <article v-for="search in saved" :key="search.search_id" class="spec">
+        <RouterLink :to="{ path: '/resources/' + search.search_id, query: { page: String(page) } }">
           <span>
             <strong>{{ search.keyword || search.title }}</strong>
             <small
@@ -159,7 +199,7 @@ async function deleteRecord() {
           <Trash2 />
         </button>
       </article>
-      <div class="pager" v-if="data.pages > 1">
+      <div class="pager" v-if="data && data.pages > 1">
         <RouterLink
           v-if="data.page > 1"
           class="small"
@@ -253,6 +293,19 @@ h2 {
 }
 .spec button {
   color: var(--quiet);
+}
+.pending small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--signal);
+}
+.pending small span {
+  color: var(--quiet);
+}
+.pending .loading {
+  width: 14px;
+  height: 14px;
 }
 .archive-name {
   overflow-wrap: anywhere;

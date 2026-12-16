@@ -25,6 +25,7 @@ import {
   Sparkles,
 } from '@lucide/vue'
 import { allowed, request, title, type Film } from './api'
+import ResourceSubmitted from './ResourceSubmitted.vue'
 import {
   types,
   sorts,
@@ -394,7 +395,9 @@ onBeforeUnmount(() => {
 })
 const busy = ref(false),
   message = ref('')
+const submittedSearch = ref('')
 function announce(text: string) {
+  submittedSearch.value = ''
   message.value = text
   window.clearTimeout(timer)
   timer = window.setTimeout(() => (message.value = ''), 4200)
@@ -403,6 +406,8 @@ async function find(f: ShelfItem, season = 0, episode = 0) {
   if (busy.value || !allowed('资源搜索') || !canIdentify(f)) return
   busy.value = true
   popup.value = undefined
+  submittedSearch.value = ''
+  message.value = ''
   try {
     const res = await request<{ search_id: string }>('searches', undefined, {
       id: String(f.tmdbid),
@@ -410,7 +415,7 @@ async function find(f: ShelfItem, season = 0, episode = 0) {
       type: f.type,
       ...(season ? { season, episode: episode || undefined } : {}),
     })
-    if (!disposed) await router.push('/resources/' + res.search_id)
+    if (!disposed) submittedSearch.value = res.search_id
   } catch (e) {
     if (!disposed) announce((e as Error).message)
   } finally {
@@ -617,6 +622,7 @@ const options = [
       </aside>
     </div>
     <div v-if="message" class="toast" role="status">{{ message }}</div>
+    <ResourceSubmitted v-else :id="submittedSearch" />
     <LibraryDialog
       v-if="popup"
       :key="popup"

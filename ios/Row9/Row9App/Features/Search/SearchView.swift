@@ -4,6 +4,7 @@ struct SearchView: View {
     @State private var store: SearchStore
     @State private var presentedResult: SearchMediaResult?
     @State private var review: VersionEntry?
+    @State private var taskRefreshFailed = false
     private let reviewSession: CompanionSession?
     private let imageBaseURL: URL?
 
@@ -13,6 +14,7 @@ struct SearchView: View {
     @State private var started = false
     let navigate: (AppTab) -> Void
     @FocusState private var typing: Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     init(api: SearchAPI, imageBaseURL: URL? = nil, isActive: Bool = true,
          initialFilm: MediaCandidate? = nil,
@@ -23,7 +25,7 @@ struct SearchView: View {
         self.client = api as? NastoolAPIClient
         self.isActive = isActive
         self.navigate = navigate
-        _store = State(initialValue: SearchStore(api: api))
+        _store = State(initialValue: SearchStore(api: api, resourceSearches: reviewSession?.resourceSearches))
         self.imageBaseURL = imageBaseURL
     }
 
@@ -90,7 +92,9 @@ struct SearchView: View {
     }
 
     private var results: some View {
-        List {
+        let recent = store.submitted
+        let showingHistory = scenePhase == .active && review == nil && store.candidates.isEmpty && store.results.isEmpty
+        return List {
             if let statusToast {
                 SearchStatusBanner(content: statusToast)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -115,13 +119,7 @@ struct SearchView: View {
                 Section("匹配影片") {
                     ForEach(store.candidates) { candidate in
                         Button {
-                            Task {
-                                await store.searchResources(for: candidate)
-                                if reviewSession != nil, store.errorMessage == nil, let id = store.activeSearchID {
-                                    review = VersionEntry(title: candidate.title, year: candidate.year,
-                                                          poster: candidate.posterPath, searchID: id)
-                                }
-                            }
+                            Task { await store.searchResources(for: candidate) }
                         } label: {
                             MediaCandidateRow(
                                 candidate: candidate,
@@ -131,6 +129,27 @@ struct SearchView: View {
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.clear)
+                    }
+                }
+            }
+
+            if taskRefreshFailed && showingHistory {
+                Text("暂时无法更新搜索进度，将自动重试。").font(.footnote).foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            }
+            if !recent.isEmpty {
+                Section("正在搜索") {
+                    ForEach(recent) { entry in
+                        Button { review = entry } label: {
+                            HStack(spacing: 12) {
+                                ProgressView().controlSize(.small).tint(Cinema.accent).accessibilityHidden(true)
+                                Text(filmLine(entry.title, entry.season.map { "第 \($0) 季" }))
+                                    .font(.headline).foregroundStyle(Cinema.ink).lineLimit(2)
+                                Spacer()
+                                Text("搜索中").font(.subheadline).foregroundStyle(Cinema.accent).fixedSize()
+                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).listRowBackground(Color.clear)
                     }
                 }
             }
@@ -160,13 +179,7 @@ struct SearchView: View {
                         .listRowBackground(Color.clear)
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
                             Button {
-                                Task {
-                                    await store.searchAgain(from: history)
-                                    if reviewSession != nil, store.errorMessage == nil, let id = store.activeSearchID {
-                                        review = VersionEntry(title: history.title, backdrop: history.backdropPath,
-                                                              poster: history.posterPath, searchID: id)
-                                    }
-                                }
+                                Task { await store.searchAgain(from: history) }
                             } label: {
                                 Image(systemName: "arrow.clockwise")
                             }
@@ -207,14 +220,14 @@ struct SearchView: View {
                 }
             }
 
-            if store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+            if store.isLoadingHistory && recent.isEmpty && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                     .listRowBackground(Color.clear)
             }
 
-            if !store.isSearching && !store.isLoadingHistory && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+            if !store.isSearching && !store.isLoadingHistory && recent.isEmpty && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
                 ContentUnavailableView(emptyTitle, systemImage: emptySystemImage)
             }
         }
@@ -235,6 +248,10 @@ struct SearchView: View {
                 if store.errorMessage != nil { return }
             }
             await store.loadHistory()
+        }
+        .task(id: showingHistory ? recent.map(\.id) : nil) {
+            guard showingHistory, let reviewSession else { return }
+            await watchSearches(in: reviewSession)
         }
         .task(id: statusToast) {
             guard statusToast?.kind == .success else {
@@ -261,6 +278,30 @@ struct SearchView: View {
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func watchSearches(in session: CompanionSession) async {
+        let searches = session.resourceSearches
+        while !Task.isCancelled && (session.searchTasks || !searches.submitted.isEmpty) {
+            do {
+                let finished = session.searchTasks
+                    ? try await searches.synchronize(api: session.api)
+                    : await searches.completed(api: session.api)
+                try Task.checkCancellation()
+                taskRefreshFailed = false
+                if !finished.isEmpty && !store.isLoadingHistory {
+                    await store.loadHistory()
+                    try Task.checkCancellation()
+                    if store.errorMessage == nil {
+                        for entry in finished { searches.finish(entry) }
+                    }
+                }
+            } catch {
+                if Task.isCancelled { return }
+                taskRefreshFailed = true
+            }
+            try? await Task.sleep(for: .seconds(searches.submitted.isEmpty ? 12 : 3))
         }
     }
 

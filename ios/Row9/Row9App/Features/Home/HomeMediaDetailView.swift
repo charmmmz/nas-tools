@@ -15,6 +15,8 @@ struct HomeMediaDetailView: View {
     @State private var detail: HomeMediaDetail?
     @State private var loadFailed = false
     @State private var searchState: HomeDetailSearchSubmissionState = .idle
+    @State private var submittedSearch: VersionEntry?
+    @State private var review: VersionEntry?
     @State private var subscribing = false
     @State private var subscribed = false
     @State private var errorMessage: String?
@@ -62,6 +64,9 @@ struct HomeMediaDetailView: View {
         }
         .foregroundStyle(Cinema.ink)
         .modifier(DetailPageSizing())
+        .fullScreenCover(item: $review) { entry in
+            if let companion { VersionFlow(session: companion, entry: entry) }
+        }
         .task(id: item.id) { await loadDetail() }
         .task(id: companion?.can("我的媒体库")) {
             holdings = nil
@@ -111,9 +116,10 @@ struct HomeMediaDetailView: View {
         let hasSubscription = subscribed || film.rssID != nil
         return layout {
             Button {
-                Task { await search(film) }
+                if let submittedSearch { review = submittedSearch }
+                else { Task { await search(film) } }
             } label: {
-                Label(HomeDetailSearchActionPresentation.title(for: searchState),
+                Label(submittedSearch == nil ? HomeDetailSearchActionPresentation.title(for: searchState) : "查看结果",
                       systemImage: HomeDetailSearchActionPresentation.systemImageName(for: searchState))
                     .frame(width: buttonWidth).padding(.vertical, 3).frame(minHeight: 47)
                     .foregroundStyle(Cinema.paper)
@@ -172,6 +178,14 @@ struct HomeMediaDetailView: View {
             let response = try await api.searchKeyword(
                 film.title, quickMode: false, tmdbID: film.tmdbID, mediaType: film.mediaType, searchID: nil)
             searchState = response.isSuccess ? .submitted : .idle
+            if response.isSuccess, let companion, companion.resourceReview, let id = response.searchID {
+                let entry = VersionEntry(title: film.title, year: film.year, backdrop: film.backdropPath,
+                                         poster: film.posterPath, searchID: id)
+                if entry.validID {
+                    companion.resourceSearches.register(entry)
+                    submittedSearch = entry
+                }
+            }
             if !response.isSuccess { showError(response) }
         } catch {
             searchState = .idle

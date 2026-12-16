@@ -261,9 +261,11 @@ struct CompanionReply: Decodable {
 @MainActor @Observable
 final class CompanionSession {
     let api: NastoolAPIClient
+    let resourceSearches = ResourceSearches()
     private(set) var permissions: Set<String>?
     private(set) var legacy = false
     private(set) var resourceReview = false
+    private(set) var searchTasks = false
     private(set) var unifiedSearch = false
     private(set) var streamSpecs = false
     private(set) var connectionError: String?
@@ -278,6 +280,7 @@ final class CompanionSession {
         struct Access: Decodable {
             let permissions: Set<String>
             let resourceReview: Bool?
+            let searchTasks: Bool?
             let unifiedSearch: Bool?
             let streamSpecs: Bool?
         }
@@ -286,6 +289,7 @@ final class CompanionSession {
             try Task.checkCancellation()
             permissions = access.permissions
             resourceReview = access.resourceReview == true
+            searchTasks = access.searchTasks == true
             unifiedSearch = access.unifiedSearch == true
             streamSpecs = access.streamSpecs == true
             legacy = false
@@ -294,6 +298,7 @@ final class CompanionSession {
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
             resourceReview = false
+            searchTasks = false
             unifiedSearch = false
             streamSpecs = false
             permissions = nil

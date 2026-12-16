@@ -23,11 +23,20 @@ extension NastoolAPIClient: SearchAPI {}
 @Observable
 final class SearchStore {
     private let api: SearchAPI
+    private let resourceSearches: ResourceSearches?
 
     var query = ""
     private(set) var candidates: [MediaCandidate] = []
     private(set) var selectedCandidate: MediaCandidate?
-    private(set) var histories: [SearchHistoryItem] = []
+    private var savedHistory: [SearchHistoryItem] = []
+    var submitted: [VersionEntry] {
+        guard candidates.isEmpty, results.isEmpty else { return [] }
+        return resourceSearches?.submitted ?? []
+    }
+    var histories: [SearchHistoryItem] {
+        let pending = Set(submitted.map(\.searchID))
+        return pending.isEmpty ? savedHistory : savedHistory.filter { !pending.contains($0.searchID) }
+    }
     private(set) var selectedHistory: SearchHistoryItem?
     private(set) var results: [SearchMediaResult] = []
     private(set) var isSearching = false
@@ -39,8 +48,9 @@ final class SearchStore {
     private var downloadedMediaKeys: Set<SearchDownloadedMediaKey> = []
     private var downloadedTitleYearKeys: Set<SearchDownloadedTitleYearKey> = []
 
-    init(api: SearchAPI) {
+    init(api: SearchAPI, resourceSearches: ResourceSearches? = nil) {
         self.api = api
+        self.resourceSearches = resourceSearches
     }
 
     func loadHistory() async {
@@ -49,7 +59,7 @@ final class SearchStore {
 
         do {
             let response = try await api.fetchSearchHistory()
-            histories = response.result
+            savedHistory = response.result
             await refreshDownloadedMarkers()
             errorMessage = nil
             statusMessage = nil
@@ -103,6 +113,7 @@ final class SearchStore {
     }
 
     func searchResources(for candidate: MediaCandidate) async {
+        guard !isSearching else { return }
         isSearching = true
         defer { isSearching = false }
 
@@ -124,6 +135,10 @@ final class SearchStore {
             selectedCandidate = nil
             selectedHistory = nil
             activeSearchID = command.searchID
+            if let id = command.searchID {
+                resourceSearches?.register(VersionEntry(title: candidate.title, year: candidate.year,
+                                                        poster: candidate.posterPath, searchID: id))
+            }
             errorMessage = nil
             statusMessage = command.message ?? command.msg ?? command.retmsg ?? "Search task submitted."
         } catch {
@@ -187,7 +202,7 @@ final class SearchStore {
                 return
             }
 
-            histories.removeAll { $0.searchID == history.searchID }
+            savedHistory.removeAll { $0.searchID == history.searchID }
             if selectedHistory?.searchID == history.searchID {
                 selectedHistory = nil
                 results = []
@@ -202,7 +217,7 @@ final class SearchStore {
     }
 
     func searchAgain(from history: SearchHistoryItem) async {
-        guard let request = makeSearchAgainRequest(from: history) else {
+        guard !isSearching, let request = makeSearchAgainRequest(from: history) else {
             return
         }
 
@@ -228,6 +243,10 @@ final class SearchStore {
             selectedHistory = nil
             results = []
             activeSearchID = command.searchID
+            if let id = command.searchID {
+                resourceSearches?.register(VersionEntry(title: history.title, backdrop: history.backdropPath,
+                                                        poster: history.posterPath, searchID: id))
+            }
             errorMessage = nil
             statusMessage = command.message ?? command.msg ?? command.retmsg ?? "Search task submitted."
         } catch {

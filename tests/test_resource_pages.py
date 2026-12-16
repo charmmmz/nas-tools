@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from app.db.models import SEARCHRESULTINFO
 from app.media.meta import MetaVideo
+from app.search_result_scope import finish_search_task
 from app.utils.types import MediaType
 from tests import test_account_isolation
 from web.backend.search_torrents import search_medias_for_web
@@ -15,6 +16,32 @@ class ResourcePages(TestCase):
         self.addCleanup(fx.doCleanups)
         fx.setUp()
         fx.config["pt"] = {"search_indexer": "jackett", "api_key": "hidden"}
+
+    @patch("web.action.ThreadHelper")
+    def test_active_searches_follow_the_account_across_web_and_mobile(self, threads):
+        fx = self.fx
+        token = {"Authorization": fx.token("viewer")}
+        web = "/api/web/search-tasks"
+        mobile = "/api/v1/mobile/companion/"
+        first = fx.post(fx.viewer, "searches/release", keyword="Example 2024").json["search_id"]
+        self.addCleanup(finish_search_task, first, owner=fx.b.account_key)
+        response = fx.viewer.post(mobile + "searches", headers=token,
+                                  json={"type": "TV", "id": "95", "title": "Show", "season": 2})
+        self.assertEqual(response.status_code, 200)
+        second = response.json["search_id"]
+        self.addCleanup(finish_search_task, second, owner=fx.b.account_key)
+        rows = fx.viewer.get(web).json["items"]
+        self.assertEqual([(item["search_id"], item["title"]) for item in rows],
+                         [(second, "Show 第2季"), (first, "Example 2024")])
+        self.assertEqual(set(rows[0]), {"search_id", "title", "started_at"})
+        self.assertEqual(fx.admin.get(web + "?owner=" + fx.b.account_key).json["items"], [])
+        self.assertEqual(fx.admin.get(mobile + "search-tasks", headers=token).json["items"], rows)
+        self.assertNotIn("items", fx.viewer.get(mobile + "search-tasks").json)
+        finish_search_task(first, code=-1, owner=fx.b.account_key)
+        self.assertEqual(fx.viewer.get(web).json["items"], [rows[0]])
+        finish_search_task(second, owner=fx.b.account_key)
+        self.assertEqual(fx.admin.get(mobile + "search-tasks", headers=token).json["items"], [])
+        self.assertEqual(threads.return_value.start_thread.call_count, 2)
 
     @patch("web.action.ThreadHelper")
     def test_raw_search_uses_full_release_not_submitted_owner_or_flags(self, threads):
@@ -86,6 +113,7 @@ class ResourcePages(TestCase):
             self.assertTrue(fx.viewer.get("/api/web/" + path).json["can_stop"])
             self.assertEqual(fx.post(fx.admin, path + "/stop").status_code, 409)
             self.assertTrue(fx.post(fx.viewer, path + "/stop").json["stopped"])
+            self.assertNotIn(key, [t["search_id"] for t in fx.viewer.get("/api/web/search-tasks").json["items"]])
             return []
 
         with patch("web.backend.search_torrents.Searcher") as indexer, \

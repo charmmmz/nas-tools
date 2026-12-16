@@ -294,6 +294,143 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.result.map(\.title), ["Arrival"])
     }
 
+    @MainActor
+    func testResourceSearchReturnsReceiptWithoutWaitingAndReopensBySeason() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+                                   session: URLSession(configuration: configuration), token: "personal")
+        let session = CompanionSession(api: api)
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: Data(
+            #"{"key":"TV:101","tmdbid":"101","title":"Show","type":"TV"}"#.utf8))
+        let subject = ResourceSearchSubject(type: "TV", mediaID: "101", season: 2)
+        let searches = session.resourceSearches
+        var posts = 0
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/api/v1/mobile/companion/searches")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBodyData(from: request)) as? [String: Any])
+            XCTAssertEqual(body["season"] as? Int, 2)
+            XCTAssertEqual(body["id"] as? String, "101")
+            XCTAssertEqual(body["type"] as? String, "TV")
+            posts += 1
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)),
+                    Data(#"{"search_id":"show-2"}"#.utf8))
+        }
+        try await searches.submit(subject, film: film, backdrop: nil, api: api)
+        try await searches.submit(subject, film: film, backdrop: nil, api: api)
+        XCTAssertEqual(posts, 1)
+        XCTAssertTrue(searches.submitting.isEmpty)
+        XCTAssertNil(searches.entry(for: .init(type: "TV", mediaID: "101", season: 1)))
+        XCTAssertTrue(CompanionSession(api: api).resourceSearches.submitted.isEmpty)
+        let entry = try XCTUnwrap(searches.entry(for: subject))
+        XCTAssertEqual(entry.searchID, "show-2")
+        XCTAssertEqual(entry.season, 2)
+
+        let reading = XCTestExpectation(description: "Read only when explicitly opened")
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/api/v1/mobile/companion/searches/show-2")
+            XCTAssertEqual(request.httpMethod, "GET")
+            reading.fulfill()
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)),
+                    Data(#"{"running":true,"items":[]}"#.utf8))
+        }
+        let viewing = Task { await VersionStore(session: session, entry: entry).load() }
+        let result = await XCTWaiter.fulfillment(of: [reading], timeout: 2)
+        XCTAssertEqual(result, .completed)
+        viewing.cancel()
+        await viewing.value
+        XCTAssertEqual(searches.entry(for: subject)?.id, entry.id)
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(url.path, "/api/v1/mobile/companion/searches/show-2")
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)),
+                    Data(#"{"running":false,"items":[]}"#.utf8))
+        }
+        let finished = await searches.completed(api: api)
+        XCTAssertEqual(finished.map(\.id), [entry.id])
+        let reopened = VersionStore(session: session, entry: entry)
+        await reopened.load()
+        XCTAssertEqual(reopened.failure, "没有可用资源。")
+        XCTAssertTrue(searches.submitted.isEmpty)
+    }
+
+    @MainActor
+    func testSearchHistoryIncludesRemoteTasksAndKeepsLocalSeasonUntilHistoryRefresh() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+                                   session: URLSession(configuration: configuration), token: "personal")
+        let searches = ResourceSearches()
+        let subject = ResourceSearchSubject(type: "TV", mediaID: "9", season: 3)
+        let local = VersionEntry(title: "Show", searchID: "local", subject: subject)
+        searches.register(local)
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(url.path, "/api/v1/mobile/companion/search-tasks")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)),
+                    Data(#"{"items":[{"search_id":"web","title":"Remote"},{"search_id":"local","title":"Show 第3季"}]}"#.utf8))
+        }
+        for _ in 0..<2 {
+            let finished = try await searches.synchronize(api: api)
+            XCTAssertTrue(finished.isEmpty)
+            XCTAssertEqual(searches.submitted.map(\.searchID), ["web", "local"])
+            XCTAssertEqual(searches.entry(for: subject)?.id, local.id)
+        }
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)),
+                    Data(#"{"items":[{"search_id":"local","title":"Show 第3季"}]}"#.utf8))
+        }
+        let finished = try await searches.synchronize(api: api)
+        XCTAssertEqual(finished.map(\.searchID), ["web"])
+        XCTAssertEqual(searches.submitted.count, 2)
+        searches.finish(try XCTUnwrap(finished.first))
+        XCTAssertEqual(searches.submitted.map(\.id), [local.id])
+    }
+
+    @MainActor
+    func testResourceSearchRejectsInvalidReceiptAndProtectsNewerRepeat() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+                                   session: URLSession(configuration: configuration))
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: Data(
+            #"{"key":"MOV:1","tmdbid":"1","title":"Film","type":"MOV"}"#.utf8))
+        let searches = ResourceSearches()
+        let subject = ResourceSearchSubject(type: "MOV", mediaID: "1", season: nil)
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBodyData(from: request)) as? [String: Any])
+            XCTAssertNil(body["season"])
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)),
+                    Data(#"{"search_id":"../invalid"}"#.utf8))
+        }
+        do {
+            try await searches.submit(subject, film: film, backdrop: nil, api: api)
+            XCTFail("Invalid search ID was accepted")
+        } catch {
+            XCTAssertEqual(error as? NastoolAPIError, .invalidResponse)
+        }
+        XCTAssertTrue(searches.submitting.isEmpty)
+        XCTAssertTrue(searches.submitted.isEmpty)
+        let old = VersionEntry(title: "Film", searchID: "existing")
+        let repeatSearch = VersionEntry(title: "Film", searchID: "existing")
+        searches.register(old)
+        searches.register(repeatSearch)
+        searches.finish(old)
+        XCTAssertEqual(searches.submitted.map(\.id), [repeatSearch.id])
+    }
+
     func testSearchKeywordWithCandidateSubmitsAsyncTaskAndPostsTMDBIdentity() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]

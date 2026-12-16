@@ -49,7 +49,7 @@ struct VersionTests {
 
     @MainActor @Test func selectionIsBoundToOneTitleAndEpisode() throws {
         let session = CompanionSession(api: NastoolAPIClient(baseURL: URL(fileURLWithPath: "/")))
-        let store = VersionStore(session: session, entry: VersionEntry(title: "Film"))
+        let store = VersionStore(session: session, entry: VersionEntry(title: "Film", searchID: "selection"))
         let a = try option(1)
         let b = try option(2, group: "Luma")
         store.toggle(a)
