@@ -244,8 +244,8 @@ onUnmounted(() => {
             <button
               v-if="active === '/discover' && allowed('探索')"
               class="small"
-              aria-label="今晚看什么"
-              title="今晚看什么"
+              aria-label="今晚放映"
+              title="今晚放映"
               aria-haspopup="dialog"
               @click="openTonight"
             ><Dice5 /></button>

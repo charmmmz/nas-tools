@@ -5,7 +5,7 @@ import { drawThree, tonightDeck } from '../src/tonight.ts'
 function film(key, runtime_minutes, ...genres) {
   return { key, item_id: key, local: true, runtime_minutes, genres }
 }
-const prefs = { duration: '不限', genre: '不限', mood: '随缘' }
+const prefs = { duration: '不限', genre: '不限', mood: '不限' }
 
 test('the draw uses distinct local movies outside the continue rail', () => {
   const first = film('a')
@@ -18,15 +18,32 @@ test('the draw uses distinct local movies outside the continue rail', () => {
     deck.map((f) => f.key),
     ['a', 'd'],
   )
-  assert.deepEqual(drawThree(deck, prefs), [])
+  assert.deepEqual(drawThree(deck, prefs), { cards: [], canShuffle: false })
 })
 
 test('genre is mandatory, with no substitutions for a short hand', () => {
   const deck = [film('a', 110, ' 科幻 '), film('b', 89, 'Science Fiction'), film('c', 90, '剧情')]
   const science = { ...prefs, genre: '科幻奇幻' }
-  assert.deepEqual(drawThree(deck, science), [])
+  assert.deepEqual(drawThree(deck, science), { cards: [], canShuffle: false })
   deck.push(film('d', 87, 'Fantasy'))
-  assert.deepEqual(new Set(drawThree(deck, science).map((f) => f.key)), new Set(['a', 'b', 'd']))
+  const hand = drawThree(deck, science)
+  assert.equal(hand.canShuffle, false)
+  assert.deepEqual(new Set(hand.cards.map((f) => f.key)), new Set(['a', 'b', 'd']))
+})
+
+test('a new group favors fresh films without changing the selected genre', () => {
+  const previous = ['a', 'b', 'c'].map(key => film(key, 90, 'Drama'))
+  const extra = ['d', 'e', 'f'].map(key => film(key, 155, 'Drama'))
+  const drama = { ...prefs, duration: '少于 105 分钟', genre: '剧情爱情' }
+  const deck = [...previous, film('other', 90, 'Comedy')]
+  const small = drawThree([...deck, extra[0]], drama, previous)
+  assert.equal(small.canShuffle, true)
+  assert.equal(small.cards[0].key, 'd')
+  assert.equal(new Set(small.cards.map(f => f.key)).size, 3)
+  const full = drawThree([...deck, ...extra], drama, previous)
+  assert.deepEqual(full.cards.map(f => f.key).sort(), ['d', 'e', 'f'])
+  const again = drawThree([...deck, extra[0]], drama, [previous[0]])
+  assert.deepEqual(again.cards.map(f => f.key).sort(), ['b', 'c', 'd'])
 })
 
 test('duration takes priority over mood at the iOS boundaries, and missing runtime is not short', () => {
@@ -37,12 +54,12 @@ test('duration takes priority over mood at the iOS boundaries, and missing runti
     film('long', 146),
     film('unknown', 0, '悬疑'),
   ]
-  const first = (duration) => drawThree(deck, { ...prefs, duration, mood: '烧脑一点' })[0].key
-  assert.equal(first('轻松一部'), 'short')
-  assert.equal(first('标准片长'), 'end')
-  assert.equal(first('沉浸长片'), 'long')
+  const first = (duration) => drawThree(deck, { ...prefs, duration, mood: '悬疑' }).cards[0].key
+  assert.equal(first('少于 105 分钟'), 'short')
+  assert.equal(first('105–145 分钟'), 'end')
+  assert.equal(first('超过 145 分钟'), 'long')
   assert.deepEqual(
-    drawThree(deck, { ...prefs, duration: '标准片长', mood: '烧脑一点' }).map((f) => f.key),
+    drawThree(deck, { ...prefs, duration: '105–145 分钟', mood: '悬疑' }).cards.map((f) => f.key),
     ['end', 'start', 'unknown'],
   )
   assert.deepEqual(

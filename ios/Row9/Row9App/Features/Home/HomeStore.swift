@@ -222,11 +222,11 @@ enum ForYouDrawDuration: String, CaseIterable, Identifiable {
         case .any:
             "不限"
         case .short:
-            "轻松一部"
+            "少于 105 分钟"
         case .standard:
-            "标准片长"
+            "105–145 分钟"
         case .long:
-            "沉浸长片"
+            "超过 145 分钟"
         }
     }
 
@@ -314,13 +314,13 @@ enum ForYouDrawMood: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .anything:
-            "随缘"
+            "不限"
         case .relax:
-            "放松一下"
+            "轻松"
         case .exciting:
-            "来点刺激"
+            "紧张"
         case .thoughtful:
-            "烧脑一点"
+            "悬疑"
         }
     }
 
@@ -372,25 +372,24 @@ struct ForYouDrawPreferences: Equatable {
 }
 
 enum ForYouDrawBuilder {
+    private static func candidates(in cards: [ForYouDeckCard], genre: ForYouDrawGenre) -> [ForYouDeckCard] {
+        let keywords = genre.keywords
+        guard !keywords.isEmpty else { return cards }
+        return cards.filter { !normalizedGenres(for: $0).isDisjoint(with: keywords) }
+    }
+
     static func draw(
         from cards: [ForYouDeckCard],
         preferences: ForYouDrawPreferences,
         seed: Int,
-        count: Int = 3
+        count: Int = 3,
+        avoiding previous: Set<String> = []
     ) -> [ForYouDeckCard] {
-        let eligibleCards: [ForYouDeckCard]
-        if preferences.genre.keywords.isEmpty {
-            eligibleCards = cards
-        } else {
-            eligibleCards = cards.filter {
-                matchesSelectedGenre($0, genre: preferences.genre)
-            }
-        }
-
-        return eligibleCards
+        candidates(in: cards, genre: preferences.genre)
             .map { card in
                 (
                     card: card,
+                    repeatFilm: previous.contains(card.item.key),
                     preferenceScore: preferenceScore(
                         card,
                         preferences: preferences
@@ -401,6 +400,8 @@ enum ForYouDrawBuilder {
                 )
             }
             .sorted { lhs, rhs in
+                // On an explicit redraw, reuse a film only if fewer than three others qualify.
+                if lhs.repeatFilm != rhs.repeatFilm { return !lhs.repeatFilm }
                 if lhs.preferenceScore != rhs.preferenceScore {
                     return lhs.preferenceScore > rhs.preferenceScore
                 }
@@ -431,13 +432,6 @@ enum ForYouDrawBuilder {
             score += 4
         }
         return score
-    }
-
-    private static func matchesSelectedGenre(
-        _ card: ForYouDeckCard,
-        genre: ForYouDrawGenre
-    ) -> Bool {
-        !normalizedGenres(for: card).isDisjoint(with: genre.keywords)
     }
 
     private static func normalizedGenres(

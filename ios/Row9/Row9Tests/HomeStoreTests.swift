@@ -193,6 +193,24 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(Set(hand.map(\.id)).count, 3)
     }
 
+    func testScreeningShufflePrefersFreshFilmsAndDoesNotRelaxGenre() {
+        let cards = (1...7).map { id in
+            ForYouDeckCard(
+                item: makeForYouItem(id: "movie-\(id)", title: "Film \(id)",
+                                     genres: [id == 7 ? "Comedy" : "Drama"], runtimeMinutes: id <= 3 ? 90 : 120),
+                sectionID: "top_picks", sectionTitle: "馆内精选")
+        }
+        let preferences = ForYouDrawPreferences(duration: .short, genre: .drama)
+        let first = ForYouDrawBuilder.draw(from: cards, preferences: preferences, seed: 42)
+        let seen = Set(first.map { $0.item.key })
+        let next = ForYouDrawBuilder.draw(from: cards, preferences: preferences, seed: 42, avoiding: seen)
+        XCTAssertEqual(Set(next.map { $0.item.key }), ["local:movie-4", "local:movie-5", "local:movie-6"])
+        let small = ForYouDrawBuilder.draw(from: Array(cards.prefix(4)), preferences: preferences,
+                                           seed: 42, count: 4, avoiding: seen)
+        XCTAssertEqual(small.first?.item.key, "local:movie-4")
+        XCTAssertEqual(Set(small.map(\.id)).count, 4)
+    }
+
     func testForYouDrawBuilderDoesNotFillAcrossSelectedGenre() {
         let cards = [
             ForYouDeckCard(

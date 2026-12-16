@@ -71,6 +71,7 @@
 		E4F8056B9CE282F772D113C6 /* FilmSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B98E41AF1D945E3D721487B /* FilmSummary.swift */; };
 		EFE26CDFD38FC0FA901199F3 /* TaskRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9FE51B657D772E3AF83E0B /* TaskRecord.swift */; };
 		F0EBBE1EBDB3B998A25601EA /* Row9Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B74D0FE3A74DEAB06005EFB6 /* Row9Widgets.swift */; };
+		F80922DB032463383D1CB287 /* TonightDraw.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC05F12FD075F7C9772BCCD0 /* TonightDraw.swift */; };
 		F8BBE34BF051DDCEBB62DD47 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08A59C769D6A867C7DF3E773 /* KeychainStore.swift */; };
 /* End PBXBuildFile section */
 
@@ -173,6 +174,7 @@
 		D6A559A79E4413C961D8169A /* Row9App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Row9App.swift; sourceTree = "<group>"; };
 		DA3F9FEFA4DC7BB5E93C43DD /* VersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionTests.swift; sourceTree = "<group>"; };
 		DA61D2CC4CC10281932315F3 /* LibraryShelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryShelf.swift; sourceTree = "<group>"; };
+		DC05F12FD075F7C9772BCCD0 /* TonightDraw.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TonightDraw.swift; sourceTree = "<group>"; };
 		DEF5D4C700C796EBC1E02036 /* VersionComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionComparison.swift; sourceTree = "<group>"; };
 		E1D78F1FC8D0654F68557829 /* LiveActivityPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityPayloadTests.swift; sourceTree = "<group>"; };
 		E943E081C5312D9C67D0CDE6 /* ScaffoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScaffoldTests.swift; sourceTree = "<group>"; };
@@ -410,6 +412,7 @@
 				D08294C4AD87608C79313162 /* HomeStore.swift */,
 				8F6858326B128C219C234371 /* HomeView.swift */,
 				DA61D2CC4CC10281932315F3 /* LibraryShelf.swift */,
+				DC05F12FD075F7C9772BCCD0 /* TonightDraw.swift */,
 			);
 			path = Home;
 			sourceTree = "<group>";
@@ -624,6 +627,7 @@
 				6474304BFE7A5A01D8A6D162 /* SubscriptionsStore.swift in Sources */,
 				94BCEC612E21BC532B1E69B8 /* SubscriptionsView.swift in Sources */,
 				EFE26CDFD38FC0FA901199F3 /* TaskRecord.swift in Sources */,
+				F80922DB032463383D1CB287 /* TonightDraw.swift in Sources */,
 				3D9A380F98B71A4034C941CE /* VersionComparison.swift in Sources */,
 				0889E699E4336871B9D1C035 /* VersionConfirmation.swift in Sources */,
 				6F40B5C73A10C5D57E401A58 /* VersionFlow.swift in Sources */,

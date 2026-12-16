@@ -55,39 +55,36 @@ class IOSHomeViewSourceTest(TestCase):
 
     def test_tonight_toolbar_opens_empty_deck_and_supports_retry(self):
         workspace = (HOME_DIR.parents[1] / "AppRootView.swift").read_text(encoding="utf-8")
-        home = (HOME_DIR / "HomeView.swift").read_text(encoding="utf-8")
-        button, deck = home.split("struct TonightButton: View", 1)[1].split("private struct ForYouDeckView", 1)
+        screen = (HOME_DIR / "TonightDraw.swift").read_text(encoding="utf-8")
+        button, deck = screen.split("struct TonightDraw: View", 1)
 
         self.assertRegex(workspace, r"if tab == \.home \{\s*TonightButton\(store: recommendations, api: api\)")
-        self.assertIn('Button("今晚看什么", systemImage: "die.face.5") { showingDeck = true }', button)
+        self.assertIn('Button("今晚放映", systemImage: "die.face.5") { showingDeck = true }', button)
         self.assertIn(".disabled(store.isLoading)", button)
         self.assertNotIn(".disabled(store.cards.isEmpty", button)
         self.assertIn(".fullScreenCover(isPresented: $showingDeck)", button)
         self.assertIn("if store.cards.isEmpty { await store.reload() }", button)
-        self.assertIn("馆内推荐加载失败", deck)
-        self.assertIn('Button("重新加载馆内推荐") { Task { await store.reload() } }', deck)
+        self.assertIn("暂时无法加载影片", deck)
+        self.assertIn('Button("重试") { Task { await store.reload() } }', deck)
 
     def test_for_you_draw_uses_preferences_and_three_hidden_cards(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
-        deck = home_view.split(
-            "private struct ForYouDeckView: View",
-            1,
-        )[1].split(
-            "private struct ForYouDeckBackground",
-            1,
-        )[0]
+        screen = (HOME_DIR / "TonightDraw.swift").read_text(encoding="utf-8")
+        deck, result = screen.split("private struct TonightResult", 1)
+        toolbar = deck.split("ToolbarItemGroup(placement: .topBarTrailing)", 1)[1].split(".onChange", 1)[0]
+        seats = deck.split("private var seats:", 1)[1].split("private func deal", 1)[0]
 
-        self.assertIn('Text("先说说今晚想看什么")', deck)
-        self.assertIn('Label("洗牌，给我三张"', deck)
-        self.assertIn('Text("从三张里选一张")', deck)
-        self.assertIn('mediaServer: card.item.mediaServer', deck)
-        self.assertIn('title: "今晚就看它"', deck)
+        self.assertIn('Button("换一组"', toolbar)
+        self.assertIn('Button("关闭"', toolbar)
+        self.assertNotIn('换一组', seats)
+        self.assertNotIn('任选一张', seats)
+        self.assertIn('ForEach(0..<3', seats)
+        self.assertIn('Image("Row9Horizon")', seats)
+        self.assertNotIn("HomeAuthenticatedRemoteImage", seats)
+        self.assertIn(".onChange(of: preferences)", deck)
         self.assertIn("ForYouDrawBuilder.draw(", deck)
-        self.assertNotIn("moveToNext", deck)
-        self.assertNotIn('Label("详情"', deck)
+        self.assertIn("item.playbackLink", result)
+        self.assertIn("HomeMediaDetailView(", result)
+        self.assertIn('Button("再选一张"', result)
 
     def test_featured_hero_adds_movie_to_continue_watching(self):
         home_view = (
