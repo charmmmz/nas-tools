@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 import log
 from app.db.media_db import MediaDb
 from app.db.models import DiscoveryOption
+from app.film_favorites import BindingChanged, FavoriteShelf, favorite_lock
 from app.media import Media
 from app.media.upnext import UP_NEXT_DAY_OPTIONS, UP_NEXT_REGIONS
 from app.mediaserver import MediaServer
@@ -109,7 +110,7 @@ def _saved_card(raw, key):
     title, mid, kind = raw.get("title"), str(raw.get("tmdbid") or ""), raw.get("type", "MOV")
     if not isinstance(title, str) or not title.strip() or len(title) > 350 or kind not in ("MOV", "TV"):
         return None
-    if mid and not re.fullmatch(r"(DB:)?[1-9][0-9]{0,15}", mid):
+    if mid and not re.fullmatch(r"(?:BG:|DB:)?[1-9][0-9]{0,15}", mid):
         return None
     saved = {"key": key, "title": title, "type": kind, "tmdbid": mid, "image": _image(raw.get("image")),
              "year": str(raw.get("year") or "")[:4]}
@@ -120,7 +121,7 @@ def _saved_card(raw, key):
     return saved
 
 
-def _update(db, owner, revision, data, profiles):
+def _update(db, owner, revision, data, profiles, favorites):
     if data.get("revision") != revision:
         return {"msg": "观看账号已变更，请刷新后重试"}, 409
     action = data.get("action")
@@ -158,8 +159,20 @@ def _update(db, owner, revision, data, profiles):
         card = _saved_card(data.get("card"), key)
         if not card:
             return {"msg": "缺少作品资料"}, 400
-        _put(db, owner, revision, "save:" + key, card)
+        if key.startswith("local:") and not re.fullmatch(r"local:[a-zA-Z0-9-]{1,100}", key):
+            return {"msg": "无效的馆藏编号"}, 400
+        # Bangumi uses a provider-specific key and intentionally has no TMDB id.
+        bangumi = not card["tmdbid"] and re.fullmatch(rf"{card['type']}:BG:[1-9][0-9]{{0,15}}", key)
+        if not key.startswith("local:") and not bangumi and key != f"{card['type']}:{card['tmdbid']}":
+            return {"msg": "收藏编号与作品不符"}, 400
+        if favorites.change(key, True):
+            rows.filter_by(ITEM="save:" + key).delete()
+        else:
+            if favorites.user and re.fullmatch(r"(MOV|TV):[1-9][0-9]{0,15}", key):
+                card["pending"] = True
+            _put(db, owner, revision, "save:" + key, card)
     elif action == "unsave":
+        favorites.change(key, False)
         rows.filter_by(ITEM="save:" + key).delete()
     else:
         return {"msg": "无效的操作"}, 400
@@ -295,19 +308,54 @@ def register(ui, access):
             return {"msg": "暂时无法读取剧集续播记录"}, 503
 
     @ui.route("/api/web/discover/preferences", methods=["GET", "POST"])
-    @access("探索")
+    @access("探索", mobile="favorites", mobile_methods=("GET", "POST"))
     def discovery_preferences():
         owner = account_key()
         if not owner:
             return {"msg": "请先登录个人账号"}, 401
         profiles = ViewingProfiles()
         revision = profiles.revision(owner)
-        with Session(profiles.engine) as db, db.begin():
-            if request.method == "POST":
-                error = _update(db, owner, revision, request.json, profiles)
-                if error:
-                    return error
-            return _preferences(db, owner, revision)
+        mobile = request.endpoint == "ui.companion_discovery_preferences"
+        write = request.method == "POST"
+        favorite = write and request.json.get("action") in ("save", "unsave")
+        if mobile and write and not favorite:
+            return {"msg": "无效的收藏操作"}, 400
+        changed = {"msg": "观看账号已变更，请刷新后重试"}, 409
+        if write and request.json.get("revision") != revision:
+            return changed
+        with favorite_lock(owner):
+            warning = ""
+            try:
+                shelf = FavoriteShelf(profiles, owner, revision, _library_allowed())
+            except BindingChanged:
+                return changed
+            except Exception as exc:
+                log.warn(f"【收藏】无法读取 Jellyfin 收藏：{type(exc).__name__}")
+                warning = "暂时无法读取 Jellyfin 收藏，请稍后重试"
+                if favorite:
+                    return {"msg": warning}, 503
+                shelf = FavoriteShelf(profiles, owner, revision, False)
+            try:
+                with Session(profiles.engine) as db, db.begin():
+                    if write:
+                        error = _update(db, owner, revision, request.json, profiles, shelf)
+                        if error:
+                            return error
+                    result = _preferences(db, owner, revision)
+                    result["saved"] = shelf.merge(db, result["saved"])
+                shelf.check()
+            except BindingChanged:
+                return changed
+            except Exception as exc:
+                if not favorite:
+                    raise
+                log.warn(f"【收藏】无法保存收藏：{type(exc).__name__}")
+                return {"msg": "收藏未确认，请刷新后重试"}, 503
+            if warning:
+                result["favorites_error"] = warning
+            if mobile:
+                return {k: result[k] for k in ("revision", "saved", "favorites_error") if k in result}
+            return result
 
     @ui.post("/api/web/discover/resume")
     @access("探索")

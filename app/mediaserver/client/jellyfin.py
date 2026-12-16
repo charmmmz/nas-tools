@@ -1,4 +1,5 @@
 import re
+import requests
 from pathlib import PurePath
 from urllib.parse import quote, urlencode
 
@@ -49,6 +50,49 @@ class Jellyfin(_IMediaClient):
 
     def _request(self):
         return RequestUtils(headers=self.auth_headers(self._apikey))
+
+    def _favorite_request(self, method, user_id, path, **params):
+        # Favorites are private. Never fall back to the server's administrator.
+        if not self._host or not self._apikey or not re.fullmatch(r"[a-zA-Z0-9-]{1,100}", user_id or ""):
+            raise ValueError("Jellyfin 收藏账号不可用")
+        response = requests.request(
+            method, self._host + path, params={"UserId": user_id, **params},
+            headers=self.auth_headers(self._apikey), allow_redirects=False, timeout=(3, 8))
+        if response.status_code != 200:
+            raise RuntimeError("Jellyfin 收藏请求失败")
+        return response.json()
+
+    def favorite_items(self, user_id, ids=None):
+        """List favorites, or verify specific candidates in the viewer's accessible library."""
+        options = {"Recursive": True, "IncludeItemTypes": "Movie,Series", "Fields": "ProviderIds",
+                   "EnableUserData": True, "EnableImages": False, "EnableTotalRecordCount": True}
+        if ids is None:
+            options["IsFavorite"] = True
+        elif not ids:
+            return []
+        else:
+            if not all(re.fullmatch(r"[a-zA-Z0-9-]{1,100}", item_id) for item_id in ids):
+                raise ValueError("无效的收藏条目")
+            options["Ids"] = ",".join(ids)
+        items = []
+        while True:
+            page = self._favorite_request("GET", user_id, "Items", StartIndex=len(items), Limit=200, **options)
+            batch = page["Items"]
+            if not isinstance(batch, list) or any(
+                    not isinstance((row.get("UserData") or {}).get("IsFavorite"), bool) for row in batch):
+                raise ValueError("缺少 Jellyfin 用户收藏状态")
+            items.extend(batch)
+            if len(items) >= page["TotalRecordCount"]:
+                return items
+            if not batch:
+                raise ValueError("Jellyfin 收藏列表不完整")
+
+    def set_favorite(self, user_id, item_id, favorite):
+        if not re.fullmatch(r"[a-zA-Z0-9-]{1,100}", item_id) or type(favorite) is not bool:
+            raise ValueError("无效的收藏条目")
+        data = self._favorite_request("POST" if favorite else "DELETE", user_id, "UserFavoriteItems/" + item_id)
+        if data.get("IsFavorite") is not favorite:
+            raise RuntimeError("Jellyfin 未确认收藏状态")
 
     @classmethod
     def match(cls, ctype):

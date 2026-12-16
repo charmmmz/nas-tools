@@ -13,7 +13,7 @@ export function useDiscoverySettings() {
     enabled: allowed('探索'),
     retry: false,
     staleTime: 60000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
   })
   const count = useIsMutating({ mutationKey: prefsKey })
   const write = useMutation({
@@ -36,15 +36,20 @@ export function useDiscoverySettings() {
       return true
     } catch (e) {
       message.value = (e as Error).message
-      if ((e as { status?: number }).status === 409) await query.refetch()
+      if ((e as { status?: number }).status === 409 || action === 'save' || action === 'unsave')
+        await query.refetch()
       return false
     }
   }
-  const saved = (film: Film) =>
-    settings.value?.saved?.some((item) => bookmarkKey(item) === bookmarkKey(film)) || false
+  const favorite = (film: Film) =>
+    settings.value?.saved?.find((item) => bookmarkKey(item) === bookmarkKey(film) ||
+      (!!film.item_id && item.item_id === film.item_id && item.type === film.type))
+  const saved = (film: Film) => !!favorite(film)
   const toggle = (film: Film) => {
+    if (settings.value?.favorites_error) return query.refetch()
     const key = bookmarkKey(film)
-    if (saved(film)) return change('unsave', { key })
+    const existing = favorite(film)
+    if (existing) return change('unsave', { key: existing.key })
     // Omit playback progress, credentials, third-party links, and the server URL.
     return change('save', {
       key,
@@ -61,6 +66,7 @@ export function useDiscoverySettings() {
   return {
     settings,
     busy,
+    refreshing: query.isFetching,
     change,
     message,
     saved,

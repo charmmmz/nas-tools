@@ -9,6 +9,7 @@ export type Film = {
   episode?: string
   item_id?: string
   tmdbid?: string | number
+  pending?: boolean
   local?: boolean
   media_server?: string
   media_server_url?: string

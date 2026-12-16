@@ -25,6 +25,7 @@ export type DiscoverySettings = {
   layout: Layout
   revision: string
   saved: Film[]
+  favorites_error?: string
   queue?: Film[]
   removed: Record<string, number>
 }

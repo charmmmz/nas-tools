@@ -43,9 +43,11 @@ const {
   message,
   toggle,
   saved,
+  refreshing,
   error: prefError,
   retry,
 } = useDiscoverySettings()
+watch(mode, () => { if (mode.value === 'saved') retry({ cancelRefetch: false }) }, { immediate: true })
 const { data, isPending, error, refetch, isFetching } = useQuery({
   queryKey: ['discover'],
   queryFn: ({ signal }) => request<Discovery>('discover', signal),
@@ -185,6 +187,9 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
       <p v-if="mode === 'continue' && episodes.error.value" class="error" role="alert">
         {{ episodes.error.value.message }} <button class="link" @click="episodes.refetch()">重试</button>
       </p>
+      <p v-if="mode === 'saved' && settings?.favorites_error" role="alert" class="error">
+        {{ settings.favorites_error }} <button class="link" @click="retry()">重试</button>
+      </p>
       <p v-if="message" role="alert" class="error">{{ message }}</p>
       <div v-for="(f, n) of listItems" :key="f.key" class="db-listing">
         <button @click="detailFor(f, String(mode))">
@@ -193,7 +198,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           <span
             >{{ title(f)
             }}<small>{{
-              [f.year, mode === 'continue' ? remaining(f) : subtitle(f)].filter(Boolean).join(' · ')
+              [f.year, mode === 'continue' ? remaining(f) : subtitle(f), f.pending ? '待入库同步' : ''].filter(Boolean).join(' · ')
             }}</small></span
           >
           <ChevronRight />
@@ -206,13 +211,13 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         >
           移除
         </button>
-        <button v-if="mode === 'saved'" class="link" :disabled="busy" @click="toggle(f)">取消收藏</button>
+        <button v-if="mode === 'saved'" class="link" :disabled="busy || refreshing || !!settings?.favorites_error" @click="toggle(f)">取消收藏</button>
       </div>
       <Notice
-        v-if="!activeList"
-        :busy="isFetching || (mode === 'continue' && episodes.isFetching.value)"
-        :error="error"
-        empty="暂无内容"
+        v-if="!activeList && !(mode === 'saved' && settings?.favorites_error)"
+        :busy="isFetching || (mode === 'saved' && refreshing) || (mode === 'continue' && episodes.isFetching.value)"
+        :error="mode === 'saved' ? prefError : error"
+        :empty="mode === 'saved' ? '暂无收藏' : '暂无内容'"
         @retry="
           () => {
             refetch()
@@ -247,6 +252,9 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         <p v-if="prefError" class="error" role="alert">
           未能读取首页设置 <button class="link" @click="retry()">重试</button>
         </p>
+        <p v-if="settings?.favorites_error" class="error" role="alert">
+          {{ settings.favorites_error }} <button class="link" @click="retry()">重试</button>
+        </p>
         <p v-if="message" class="error" role="alert">{{ message }}</p>
         <DiscoverLineup
           v-if="main && current"
@@ -255,7 +263,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           :full="fullLineup"
           :preview="preview"
           :saved="saved(current)"
-          :busy="!settings || busy"
+          :busy="!settings || busy || refreshing || !!settings.favorites_error"
           @select="selectPick"
           @details="detailFor(current, main.id)"
           @save="toggle(current)"

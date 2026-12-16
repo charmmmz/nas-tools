@@ -14,7 +14,7 @@ const props = defineProps<{ tab: string }>()
 const emit = defineEmits<{ details: [film: Film]; select: [film?: Film] }>()
 const route = useRoute(),
   router = useRouter()
-const { saved, toggle, busy, settings, message } = useDiscoverySettings()
+const { saved, toggle, busy, settings, message, refreshing, error: settingsError, retry } = useDiscoverySettings()
 const rank = computed(() => props.tab === 'ranking')
 const upcoming = computed(() => props.tab === 'upcoming')
 const providers = computed(() => [
@@ -163,6 +163,9 @@ function remind(item: BrowseFilm) {
         >剧集日程 <ChevronRight
       /></RouterLink>
     </div>
+    <p v-if="settings?.favorites_error || settingsError" class="error" role="alert">
+      {{ settings?.favorites_error || '未能读取收藏' }} <button class="link" @click="retry()">重试</button>
+    </p>
     <p v-if="message" class="error" role="alert">{{ message }}</p>
     <Notice
       v-if="!data?.items?.length"
@@ -227,7 +230,7 @@ function remind(item: BrowseFilm) {
         class="small db-heart"
         :aria-pressed="saved(item)"
         :aria-label="(saved(item) ? '取消收藏' : '收藏') + title(item)"
-        :disabled="busy || !settings"
+        :disabled="busy || refreshing || !settings || !!settings.favorites_error || !!settingsError"
         @click="toggle(item)"
       >
         <Heart />

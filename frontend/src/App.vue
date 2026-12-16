@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onErrorCaptured } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search, Dice5, SlidersHorizontal, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
+import { Search, Dice5, Heart, SlidersHorizontal, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
 import { allowed, session, validFilmId, type Film } from './api'
 import { pages } from './pages'
 import { useActivityCount } from './data'
@@ -249,6 +249,13 @@ onUnmounted(() => {
               aria-haspopup="dialog"
               @click="openTonight"
             ><Dice5 /></button>
+            <RouterLink
+              v-if="active === '/discover' && allowed('探索')"
+              to="/discover?list=saved" custom v-slot="{ href, navigate }"
+            >
+              <a :href="href" class="small" aria-label="我的收藏" title="我的收藏"
+                :aria-current="route.query.list === 'saved' ? 'page' : undefined" @click="navigate"><Heart /></a>
+            </RouterLink>
             <RouterLink class="small" to="/profile" aria-label="设置" title="设置">
               <SlidersHorizontal />
             </RouterLink>

@@ -275,6 +275,12 @@ class MediaServer:
                 library_search.invalidate()
                 from app.activity_monitor import library_synced
                 library_synced(server, snapshot.values())
+                if server.server_type == MediaServerType.JELLYFIN.value:
+                    try:
+                        from app.film_favorites import sync_pending_favorites
+                        sync_pending_favorites(snapshot.values())
+                    except Exception as exc:
+                        log.warn(f"【收藏】暂时无法同步待入库收藏：{type(exc).__name__}")
                 total_count = sync_result.get("total_count")
                 self.progress.update(
                     ptype="mediasync",
