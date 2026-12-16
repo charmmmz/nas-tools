@@ -50,6 +50,9 @@ class IOSAppearanceSourceTest(TestCase):
                 if tab == "Settings":
                     self.assertIn(".background(Cinema.paper.ignoresSafeArea())", source)
                     self.assertIn("AppearanceOptions(choice: $appearance)", source)
+                elif tab == "Subscriptions":
+                    self.assertIn(".scrollContentBackground(.hidden)", source)
+                    self.assertIn(".background(Cinema.paper.ignoresSafeArea())", source)
                 else:
                     self.assertIn(".scrollContentBackground(.hidden)", source)
                     self.assertIn(".background(Cinema.paper)", source)

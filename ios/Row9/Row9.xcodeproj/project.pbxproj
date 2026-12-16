@@ -48,6 +48,7 @@
 		91E1822494D8316FB216D2A8 /* NastoolModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12E0D1C235D3FFC2BF3B784D /* NastoolModels.swift */; };
 		91E8C3E585123FCB17B1CC60 /* ServerDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91F48F310E6E640AC8B97B45 /* ServerDiscovery.swift */; };
 		94BCEC612E21BC532B1E69B8 /* SubscriptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE3ACDEC7097A696614534EC /* SubscriptionsView.swift */; };
+		9C8C9EE6E683E4BBA36C902B /* SubscriptionSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B08252A991874FD3EE761452 /* SubscriptionSchedule.swift */; };
 		A004D50FF3587E4158546784 /* DownloadPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D640FA95B131DCE31A55654B /* DownloadPlan.swift */; };
 		A20347945B92E95503453BE0 /* LibraryShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA61D2CC4CC10281932315F3 /* LibraryShelf.swift */; };
 		A5529F4EB20107A475A99713 /* DownloadsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96EC1605D8EDBD3AC0CA4B22 /* DownloadsStoreTests.swift */; };
@@ -67,6 +68,7 @@
 		D771F8FEB81B8297E1E9AE9B /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F6858326B128C219C234371 /* HomeView.swift */; };
 		D9F392823F9C601C9B81773E /* LiveActivityPayloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D78F1FC8D0654F68557829 /* LiveActivityPayloadTests.swift */; };
 		DC0D0ACA080B06ADF7D38F2F /* Cinema.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75E0B8FB6931610EBED9744 /* Cinema.swift */; };
+		DEC48C1399B7F6FE2C9FB922 /* SubscriptionCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A857EDC9F4B9F4B896E4C296 /* SubscriptionCalendar.swift */; };
 		E4B02AF722DE1D60881D2553 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F1622C69BEEDB13E838F5 /* LoginView.swift */; };
 		E4F8056B9CE282F772D113C6 /* FilmSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B98E41AF1D945E3D721487B /* FilmSummary.swift */; };
 		EFE26CDFD38FC0FA901199F3 /* TaskRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9FE51B657D772E3AF83E0B /* TaskRecord.swift */; };
@@ -157,10 +159,12 @@
 		A2465C289DE98B7AEDD83CE9 /* Row9Tests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = Row9Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A4E64915F84B24BF4E12A35F /* LoginSmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSmokeUITests.swift; sourceTree = "<group>"; };
 		A75E0B8FB6931610EBED9744 /* Cinema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cinema.swift; sourceTree = "<group>"; };
+		A857EDC9F4B9F4B896E4C296 /* SubscriptionCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionCalendar.swift; sourceTree = "<group>"; };
 		A9511E774DBD59AD92699D2D /* SearchStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchStore.swift; sourceTree = "<group>"; };
 		AB693811DBE54D58D1A02FE6 /* FilmEditions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmEditions.swift; sourceTree = "<group>"; };
 		AD43ABD97F1985D2BFFE14DF /* SubscriptionsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionsStore.swift; sourceTree = "<group>"; };
 		AE9FE51B657D772E3AF83E0B /* TaskRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRecord.swift; sourceTree = "<group>"; };
+		B08252A991874FD3EE761452 /* SubscriptionSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionSchedule.swift; sourceTree = "<group>"; };
 		B30B04B2E1260BFDCA430005 /* SessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreTests.swift; sourceTree = "<group>"; };
 		B5184034946DCA7D0A8DF2E2 /* NastoolAPIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NastoolAPIClientTests.swift; sourceTree = "<group>"; };
 		B52506DE1CDB57DDBDFDB3F8 /* HomeDetailPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeDetailPresentation.swift; sourceTree = "<group>"; };
@@ -396,6 +400,8 @@
 		EA4A781C2D7E33E815242F7D /* Subscriptions */ = {
 			isa = PBXGroup;
 			children = (
+				A857EDC9F4B9F4B896E4C296 /* SubscriptionCalendar.swift */,
+				B08252A991874FD3EE761452 /* SubscriptionSchedule.swift */,
 				AD43ABD97F1985D2BFFE14DF /* SubscriptionsStore.swift */,
 				EE3ACDEC7097A696614534EC /* SubscriptionsView.swift */,
 			);
@@ -624,6 +630,8 @@
 				862490C25F38ACB8F3B9193D /* SessionStore.swift in Sources */,
 				B02170F71F208D21254F2FBF /* SessionStoreFactory.swift in Sources */,
 				47E22DEFC3633EDB70C09B3D /* SettingsView.swift in Sources */,
+				DEC48C1399B7F6FE2C9FB922 /* SubscriptionCalendar.swift in Sources */,
+				9C8C9EE6E683E4BBA36C902B /* SubscriptionSchedule.swift in Sources */,
 				6474304BFE7A5A01D8A6D162 /* SubscriptionsStore.swift in Sources */,
 				94BCEC612E21BC532B1E69B8 /* SubscriptionsView.swift in Sources */,
 				EFE26CDFD38FC0FA901199F3 /* TaskRecord.swift in Sources */,

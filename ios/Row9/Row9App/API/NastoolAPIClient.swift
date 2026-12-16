@@ -146,6 +146,7 @@ final class NastoolAPIClient: @unchecked Sendable {
                 || path.hasPrefix("/api/v1/mobile/playback/")
                 || path.hasPrefix("/api/v1/mobile/device/") || path == "/api/v1/mobile/settings"
                 || path.hasPrefix("/api/v1/search/")
+                || path == "/api/v1/subscribe/movie/date" || path == "/api/v1/subscribe/tv/date"
                 || path == "/api/v1/download/search" || path == "/api/v1/mobile/viewing"
             guard includeAuth, !personal, case .authorizationFailure = error, let fallbackAuthorization else {
                 throw error

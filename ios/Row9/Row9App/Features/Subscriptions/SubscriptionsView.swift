@@ -5,7 +5,8 @@ struct SubscriptionsView: View {
     @State private var isShowingAddSheet = false
 
     private let imageBaseURL: URL?
-    @State private var filter = "all"
+    @State private var filter = "schedule"
+    @State private var selectedDay = BroadcastDay.calendar.startOfDay(for: .now)
 
     init(api: SubscriptionsAPI, imageBaseURL: URL? = nil) {
         _store = State(initialValue: SubscriptionsStore(api: api))
@@ -21,26 +22,48 @@ struct SubscriptionsView: View {
                         .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Circle())
                 }.accessibilityLabel("添加订阅")
             }.padding(18)
-            CinemaFilter(items: [("all","全部"), ("missing","缺集"), ("tv","剧集"), ("movies","电影")],
+            CinemaFilter(items: [("schedule", "日程"), ("all","全部"), ("missing","缺集"), ("tv","剧集"), ("movies","电影")],
                          selection: $filter)
                 .padding(.horizontal, 18)
-            List {
-                if let message = store.errorMessage {
+            if let message = store.errorMessage {
+                HStack {
                     Text(message).foregroundStyle(Cinema.accent)
+                    Spacer()
+                    Button("重试") { Task { await store.load(refresh: true) } }.disabled(store.isLoading)
                 }
-                if store.isLoading && shows.isEmpty && movies.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if shows.isEmpty && movies.isEmpty {
-                    ContentUnavailableView(filter == "missing" ? "没有缺集" : "暂无订阅", systemImage: "bookmark")
-                }
-                if !shows.isEmpty { rows(shows, kind: .tv) }
-                if !movies.isEmpty { rows(movies, kind: .movie) }
+                .font(.subheadline).padding(.horizontal, 18).frame(minHeight: 44)
             }
-            .listStyle(.plain).scrollContentBackground(.hidden)
-            .refreshable { await store.load() }
-            .task { await store.load() }
+            if filter == "schedule" {
+                SubscriptionCalendar(store: store, imageBaseURL: imageBaseURL,
+                                     add: { isShowingAddSheet = true }, showAll: { filter = "all" },
+                                     selection: $selectedDay)
+            } else if shows.isEmpty && movies.isEmpty {
+                ScrollView {
+                    if store.isLoading {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 44)
+                    } else if store.errorMessage == nil {
+                        if filter == "missing" {
+                            SubscriptionEmpty(title: "没有缺集", symbol: "checkmark.circle", text: "当前没有需要补齐的剧集。")
+                        } else {
+                            SubscriptionEmpty(title: filter == "tv" ? "暂无剧集订阅" : filter == "movies" ? "暂无电影订阅" : "暂无订阅",
+                                              symbol: "bookmark", text: "添加想追的电影或剧集。", add: { isShowingAddSheet = true })
+                        }
+                    }
+                }
+                .refreshable { await store.load(refresh: true) }
+            } else {
+                List {
+                    if !shows.isEmpty { rows(shows, kind: .tv) }
+                    if !movies.isEmpty { rows(movies, kind: .movie) }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .refreshable { await store.load(refresh: true) }
+            }
         }
-        .background(Cinema.paper)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .foregroundStyle(Cinema.ink)
+        .background(Cinema.paper.ignoresSafeArea())
+        .task { await store.load() }
         .sheet(isPresented: $isShowingAddSheet) {
             AddSubscriptionSheet { request in Task { await store.add(request) } }
         }
@@ -71,6 +94,34 @@ struct SubscriptionsView: View {
     }
 }
 
+struct SubscriptionEmpty: View {
+    let title: String
+    let symbol: String
+    let text: String
+    var add: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 30, weight: .light))
+                .foregroundStyle(Cinema.accent).accessibilityHidden(true).padding(.bottom, 6)
+            Text(title).font(Cinema.heading(23))
+            Text(text).font(.subheadline).foregroundStyle(Cinema.quiet)
+            if let add {
+                Button(action: add) {
+                    Label("添加订阅", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Cinema.ink)
+                        .padding(.horizontal, 20).frame(minHeight: 44)
+                        .background(Cinema.wash, in: Capsule())
+                }.buttonStyle(.plain).padding(.top, 10)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16).padding(.vertical, 46)
+    }
+}
+
 private struct SubscriptionRow: View {
     let item: SubscriptionItem
     let imageBaseURL: URL?
@@ -98,7 +149,9 @@ private struct SubscriptionRow: View {
         if let season = item.season?.nilIfEmpty {
             parts.append(season.uppercased().hasPrefix("S") ? season : "S" + season)
         }
-        if let missing = item.missingEpisodes {
+        if item.isPaused {
+            parts.append("订阅已暂停")
+        } else if let missing = item.missingEpisodes {
             parts.append(missing > 0 ? "缺 \(missing) 集" : "已收齐")
         } else if let state = item.state?.nilIfEmpty, state.count > 1 { parts.append(state) }
         return parts.joined(separator: " · ")
@@ -179,6 +232,8 @@ private struct AddSubscriptionSheet: View {
 }
 
 private struct PreviewSubscriptionsAPI: SubscriptionsAPI {
+    func fetchBroadcasts(for source: SubscriptionSource, name: String) async throws -> [Broadcast] { [] }
+
     func fetchMovieSubscriptions() async throws -> NastoolResultResponse<[String: SubscriptionItem]> {
         let item = try previewItem(id: "movie", name: "Example Movie")
         return NastoolResultResponse(code: 0, success: true, message: nil, msg: nil, total: 1, result: [item.id: item])

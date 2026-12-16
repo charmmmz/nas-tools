@@ -1643,6 +1643,48 @@ final class NastoolAPIClientTests: XCTestCase {
         try await client.revokeSession()
     }
 
+    @MainActor
+    func testSubscriptionCalendarUsesMediaIDAndSeparatesAirDatesFromDigitalReleases() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let client = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://nas.example.com")),
+                                      session: URLSession(configuration: config), token: "user")
+        let data = Data(#"{"id":17,"name":"Show","tmdbid":42,"season":"S02"}"#.utf8)
+        let item = try JSONDecoder().decode(SubscriptionItem.self, from: data)
+        let tv = try XCTUnwrap(SubscriptionSource(item, kind: .tv))
+        let movie = try XCTUnwrap(SubscriptionSource(item, kind: .movie))
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "user")
+            let url = try XCTUnwrap(request.url)
+            let body = String(decoding: try requestBodyData(from: request), as: UTF8.self)
+            let json: String
+            if url.path == "/api/v1/subscribe/tv/date" {
+                XCTAssertEqual(Set(body.components(separatedBy: "&")), ["id=42", "season=2", "name=Show"])
+                json = #"{"code":0,"data":{"events":[{"title":"Show 第2季第3集","start":"2026-12-16"},{"title":"Show 第2季第4集","start":null}]}}"#
+            } else {
+                XCTAssertEqual(url.path, "/api/v1/subscribe/movie/date")
+                XCTAssertEqual(body, "id=42")
+                json = #"{"code":0,"data":{"start":"2026-12-18","release_type":"数字发行"}}"#
+            }
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(json.utf8))
+        }
+        let episodes = try await client.fetchBroadcasts(for: tv, name: item.name)
+        let releases = try await client.fetchBroadcasts(for: movie, name: item.name)
+        XCTAssertEqual(episodes.map(\.label), ["S02E03"])
+        XCTAssertEqual(episodes.first?.date, BroadcastDay.parse("2026-12-16"))
+        XCTAssertEqual(releases.map(\.label), ["数字发行"])
+        XCTAssertEqual(releases.first?.date, BroadcastDay.parse("2026-12-18"))
+        MockURLProtocol.requestHandler = { request in
+            let json = #"{"code":1,"success":false,"message":"数字发行日期不正确","data":{}}"#
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, Data(json.utf8))
+        }
+        let unknown = try await client.fetchBroadcasts(for: movie, name: item.name)
+        XCTAssertTrue(unknown.isEmpty)
+    }
+
     func testPersonalEndpointsNeverRetryWithSharedKey() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
@@ -1660,7 +1702,8 @@ final class NastoolAPIClientTests: XCTestCase {
         }
         defer { MockURLProtocol.requestHandler = nil }
         let paths = ["mobile/viewing", "mobile/for-you", "mobile/for-you/hide",
-                     "mobile/home/featured/continue", "mobile/playback/now", "search/history", "download/search"]
+                     "mobile/home/featured/continue", "mobile/playback/now", "search/history", "download/search",
+                     "subscribe/movie/date", "subscribe/tv/date"]
         for path in paths {
             do {
                 let _: NastoolCommandResponse = try await client.postForm(path: "/api/v1/" + path)

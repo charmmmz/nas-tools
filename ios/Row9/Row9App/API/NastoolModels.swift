@@ -2422,6 +2422,7 @@ struct SearchTorrent: Decodable, Equatable, Hashable, Identifiable {
 
 struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
     let id: String
+    let tmdbID: String?
     let name: String
     let year: String?
     let season: String?
@@ -2434,6 +2435,7 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id
+        case tmdbID = "tmdbid"
         case name
         case year
         case season
@@ -2450,6 +2452,7 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeFlexibleString(forKey: .id)
+        tmdbID = try container.decodeFlexibleStringIfPresent(forKey: .tmdbID)?.nilIfEmpty
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? id
         year = try container.decodeFlexibleStringIfPresent(forKey: .year)
         season = try container.decodeFlexibleStringIfPresent(forKey: .season)
