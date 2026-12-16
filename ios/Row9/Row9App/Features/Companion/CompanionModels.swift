@@ -197,11 +197,14 @@ struct FilmHoldings: Decodable {
         struct Subtitle: Decodable {
             let label: String
             let external: Bool
+            let language, format: String?
+            let commentary, sdh, forced: Bool?
         }
         struct AudioTrack: Decodable, Identifiable {
             let id: Int
             let label: String
-            let codec, spatial, language, layout: String?
+            let codec, spatial, language, layout, channel_label, title: String?
+            let commentary: Bool?
             let channels, bitrate: Int?
             let lossless, is_default, is_best: Bool?
             var description: String {
@@ -222,7 +225,7 @@ struct FilmHoldings: Decodable {
             let notice = default_audio == nil ? ["默认音轨未标注"] : []
             return notice + tracks.map(\.description)
         }
-        let resolution, range, size, codec, file, folder: String?
+        let resolution, range, size, codec, file, folder, url, file_key: String?
         var displayPath: String? {
             guard let file = file?.filmText else { return nil }
             guard let folder = folder?.filmText else { return file }

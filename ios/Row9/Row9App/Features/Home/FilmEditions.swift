@@ -132,19 +132,22 @@ struct FilmFormats: Equatable {
         self.episode = episode.map { String(format: "E%02d", $0) }
     }
 
+    static func audioMark(fields: [String]) -> FilmFormat? {
+        if fields.contains("DTS:X") { return .dtsx }
+        let atmos = fields.contains("Dolby Atmos")
+        if fields.contains("TrueHD") { return atmos ? .thdatmos : .thd }
+        if fields.contains("DD+") { return atmos ? .ddpatmos : .ddp }
+        if fields.contains("Dolby Digital") { return .dd }
+        if fields.contains("DTS-HD MA") { return .ma }
+        return atmos ? .atmos : nil
+    }
+
     private static func audio(_ sound: String?, _ carrier: String?, _ label: String?) -> FilmFormat? {
         // Older search responses carry a normalized, dot-separated single-track label.
         // Never search the title, file path or a different track for a matching codec.
         guard let code = sound?.filmText ?? carrier?.filmText else {
             guard let label else { return nil }
-            let fields = label.components(separatedBy: " · ")
-            if fields.contains("DTS:X") { return .dtsx }
-            let atmos = fields.contains("Dolby Atmos")
-            if fields.contains("TrueHD") { return atmos ? .thdatmos : .thd }
-            if fields.contains("DD+") { return atmos ? .ddpatmos : .ddp }
-            if fields.contains("Dolby Digital") { return .dd }
-            if fields.contains("DTS-HD MA") { return .ma }
-            return atmos ? .atmos : nil
+            return audioMark(fields: label.components(separatedBy: " · "))
         }
         switch (code, carrier) {
         case ("atmos", "thd"): return .thdatmos
@@ -316,15 +319,24 @@ struct FilmFormatLine: View {
 
 struct FilmEditions: View {
     let holdings: FilmHoldings
+    var episode: Int?
+    var selection: Binding<Int>?
+    private var versions: [FilmHoldings.Version] {
+        guard let episode else { return holdings.versions }
+        return holdings.episodes[String(episode)] ?? []
+    }
     @State private var expanded = false
     @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 14
 
     var body: some View {
-        let versions = holdings.versions
         VStack(alignment: .leading, spacing: 0) {
-            if !versions.isEmpty { edition(0) }
-            if versions.count >= 2 { edition(1) }
-            if versions.count > 2 {
+            if let selection, versions.indices.contains(selection.wrappedValue) {
+                edition(selection.wrappedValue)
+            } else {
+                if !versions.isEmpty { edition(0) }
+                if versions.count >= 2 { edition(1) }
+            }
+            if selection == nil, versions.count > 2 {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(2..<versions.count, id: \.self) { number in
                         edition(number)
@@ -332,10 +344,10 @@ struct FilmEditions: View {
                 }
                 .cinemaReveal(expanded)
             }
-            if !holdings.complete {
+            if !holdings.complete && episode == nil {
                 Text("未能获取完整版本信息").font(.caption).foregroundStyle(Cinema.quiet).padding(.top, 13)
             }
-            if versions.count > 2 {
+            if selection == nil, versions.count > 2 {
                 CinemaDisclosureButton(
                     expanded: $expanded,
                     title: expanded ? "收起 \(versions.count) 个版本" : "全部 \(versions.count) 个版本"
@@ -346,14 +358,14 @@ struct FilmEditions: View {
     }
 
     @ViewBuilder private func edition(_ index: Int) -> some View {
-        if index > 0 { Divider().padding(.vertical, 13) }
-        let version = holdings.versions[index]
+        if selection == nil, index > 0 { Divider().padding(.vertical, 13) }
+        let version = versions[index]
         let formats = version.formats()
         let note = filmLine(formats.text, version.codec, version.size)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    provider(index)
+                    provider(index).fixedSize()
                     Spacer(minLength: 12)
                     Text(note).fixedSize()
                 }
@@ -365,22 +377,44 @@ struct FilmEditions: View {
             if !formats.marks.isEmpty {
                 FilmFormatLine(marks: formats.marks, scale: min(height, 17), spacing: 12, audio: formats.audio)
             }
-            if let note = version.inference_note?.nilIfEmpty {
+            if let note = version.inference_note?.nilIfEmpty, selection == nil || !version.onlySourceInferred {
                 Text("推断项 · \(note)").font(.caption).foregroundStyle(Cinema.quiet)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: selection != nil && versions.count > 1 ? .contain : .combine)
     }
 
     @ViewBuilder private func provider(_ index: Int) -> some View {
+        if let selection, versions.count > 1 {
+            Menu {
+                Picker("选择版本", selection: selection) {
+                    ForEach(versions.indices, id: \.self) { i in
+                        let v = versions[i]
+                        Text(filmLine("版本 \(i + 1)", v.spec, v.codec, v.size)).tag(i)
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    providerLabel(index)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.bold()).foregroundStyle(Cinema.accent)
+                }
+                .frame(minHeight: 44)
+            }
+            .accessibilityHint("切换馆藏版本")
+        } else {
+            providerLabel(index)
+        }
+    }
+
+    private func providerLabel(_ index: Int) -> some View {
         let server = holdings.server?.lowercased()
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             if server == "jellyfin" || server == "emby" {
                 MediaServerBrandLabel(mediaServer: server)
             } else {
                 Text(holdings.server?.nilIfEmpty ?? "媒体库")
             }
-            if holdings.versions.count > 1 { Text("·  版本 \(index + 1)") }
+            if versions.count > 1 { Text("·  版本 \(index + 1)") }
         }.foregroundStyle(Cinema.mark).font(.subheadline.weight(.semibold))
     }
 }

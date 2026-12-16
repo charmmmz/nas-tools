@@ -100,6 +100,58 @@ struct VersionTests {
         #expect(VersionSpecs(file, server: "emby")[.resolution] == "未知")
     }
 
+    @Test func audioGroupsKeepTitlesAndIsolateCommentary() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"audio_tracks":[
+              {"id":0,"label":"英语 · DTS:X","language":"eng","codec":"DTS-HD MA","spatial":"DTS:X",
+               "title":"Original","channel_label":"7.1","is_best":true,"lossless":true},
+              {"id":1,"label":"国语","language":"cmn","codec":"DD+","channels":6,"is_default":true},
+              {"id":2,"label":"粤语","language":"yue","codec":"DD+","layout":"5.1(side)"},
+              {"id":3,"label":"粤语评论","codec":"DD+","channel_label":"5.1","commentary":true},
+              {"id":4,"label":"另一条","codec":"DD+","channels":2}]}
+            """.utf8))
+        let audio = FilmAudioGroups(file)
+        #expect(audio.primary?.id == 1)
+        #expect(audio.groups.map { $0.map(\.id) } == [[0], [1, 2], [4]])
+        #expect(audio.groups.first?.first?.track.mark == .dtsx)
+        #expect(audio.groups.first?.first?.title == "Original")
+        #expect(audio.comments.map(\.id) == [3])
+        #expect(audio.primary?.languageNameOrIndex == "普通话")
+    }
+
+    @Test func tracksKeepMissingFieldsAndSubtitleFlagsDistinct() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"file":"Movie.Atmos.mkv","audio":["Audio 1","Audio 2","English Commentary"],
+             "audio_tracks":[{"id":0,"label":"AAC","codec":"AAC"},{"id":1,"label":"AAC","codec":"AAC"},
+                             {"id":2,"label":"English"}],
+             "subtitles":[{"label":"Chinese Simplified","format":"SRT","external":true,"forced":true},
+                          {"label":"English - PGS","language":"eng","external":false,"sdh":true},
+                          {"label":"中文","external":false,"commentary":true}]}
+            """.utf8))
+        let audio = FilmAudioGroups(file)
+        #expect(audio.groups.count == 2)
+        #expect(audio.primary?.mark == nil)
+        #expect(audio.primary?.is_default == nil)
+        #expect(audio.comments.first?.title == "English Commentary")
+        let subs = try #require(file.subtitles)
+        #expect(subs.map(\.name) == ["简中", "英语", "中文"])
+        #expect(FilmHoldings.Version.Subtitle.preview(subs) == "简中 · 英语 · 3 条")
+        #expect(subs.first?.summary == "SRT · 外挂 · 强制")
+        #expect(subs[1].summary == "PGS · 内嵌 · 听障")
+        #expect(subs.last?.isCommentary == true)
+    }
+
+    @Test func compactFileSummaryPreservesVideoDetailsAndSourceAttribution() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"file":"Sample.mkv","inferred":["source"],"source":"蓝光","range":"DV / HDR10",
+             "video_detail":"3840 × 1600 · 10 bit · 23.976 fps · 20.14 Mbps"}
+            """.utf8))
+        #expect(file.videoLines.summary == "3840 × 1600 · 23.976 fps")
+        #expect(file.videoLines.detail == "DV / HDR10 · 10 bit · 20.14 Mbps")
+        #expect(file.containerLabel == "MKV")
+        #expect(file.onlySourceInferred)
+    }
+
     @Test func changingClientDiscardsDiskAndRename() throws {
         let bytes = Data(
             #"{"reference":"r","size":128,"profiles":[{"id":"p","label":"Test"}],"setting":"p","disks":[{"id":"d","free":120,"label":"Media"}],"disk":"d","method":"link","canOrganize":true,"rename":true,"ticket":"sample"}"#

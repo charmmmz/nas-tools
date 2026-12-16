@@ -31,7 +31,8 @@ struct FilmSummary: View {
     @State private var resources = false
     @State private var review: VersionEntry?
     @State private var searchError: String?
-    @State private var compare = false
+    @State private var episode: Int?
+    @State private var version = 0
     @State private var confirm = false
     @State private var saving = false
     @State private var message: String?
@@ -74,8 +75,17 @@ struct FilmSummary: View {
         }
         return ""
     }
+    private var episodeNumbers: [Int] {
+        holdings?.episodes.keys.compactMap(Int.init).sorted() ?? []
+    }
+    private var currentEpisode: Int? { film.isTV ? episode ?? episodeNumbers.first : nil }
+    private var currentFile: FilmHoldings.Version? {
+        guard let holdings else { return nil }
+        let files = currentEpisode.map { holdings.episodes[String($0)] ?? [] } ?? holdings.versions
+        return files.indices.contains(version) ? files[version] : nil
+    }
     private var playback: URL? {
-        guard let value = holdings?.url?.filmText ?? film.media_server_url,
+        guard let value = currentFile?.url?.filmText ?? holdings?.url?.filmText ?? film.media_server_url,
             let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased())
         else { return nil }
         return url
@@ -340,44 +350,27 @@ struct FilmSummary: View {
                     }
                 }
             }
-            if let holdings, !film.isTV, holdings.local, !holdings.versions.isEmpty {
-                FilmEditions(holdings: holdings)
-            } else if !description.isEmpty {
+            if film.isTV, !description.isEmpty {
                 Text(description).font(.caption).foregroundStyle(Cinema.quiet)
             }
-            if let holdings, !holdings.versions.isEmpty || !holdings.episodes.isEmpty {
-                VStack(spacing: 0) {
-                    CinemaDisclosureButton(
-                        expanded: $compare, title: film.isTV ? "已收录剧集" : "文件与音轨", alignment: .leading
-                    )
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(versions(holdings), id: \.self) { version in
-                            Text(version).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 5).textSelection(.enabled)
-                        }
-                    }
-                    .cinemaReveal(compare)
+            if let currentEpisode {
+                Picker("已收录剧集", selection: Binding(get: { currentEpisode }, set: {
+                    episode = $0
+                    version = 0
+                })) {
+                    ForEach(episodeNumbers, id: \.self) { n in Text("第 \(n) 集").tag(n) }
                 }
+                .pickerStyle(.menu).tint(Cinema.accent).accessibilityLabel("已收录剧集")
+            }
+            if let holdings, let file = currentFile {
+                FilmEditions(holdings: holdings, episode: currentEpisode, selection: $version)
+                FileStreams(file: file, showFolder: session.can("媒体整理"))
+                    .id(file.file_key?.filmText ?? "\(currentEpisode ?? 0):\(version)")
+                    .padding(.top, 6)
+            } else if !film.isTV, !description.isEmpty {
+                Text(description).font(.caption).foregroundStyle(Cinema.quiet)
             }
         }.padding(.vertical, 15)
-    }
-
-    private func versions(_ holdings: FilmHoldings) -> [String] {
-        func label(_ version: FilmHoldings.Version) -> String {
-            var lines = [filmLine(version.spec, version.codec, version.size)]
-            if let detail = version.video_detail?.filmText { lines.append(detail) }
-            lines += version.audioLines
-            if let inferred = version.inference_note?.filmText { lines.append("推断项 · " + inferred) }
-            if let file = version.file?.filmText { lines.append(file) }
-            return lines.joined(separator: "\n")
-        }
-        if film.isTV {
-            return holdings.episodes.keys.compactMap(Int.init).sorted().map { n in
-                filmLine(
-                    String(format: "E%02d", n), holdings.episodes[String(n)]?.map(label).joined(separator: "\n"))
-            }
-        }
-        return holdings.versions.enumerated().map { "版本 \($0.offset + 1) · " + label($0.element) }
     }
 
     @ViewBuilder private var actions: some View {
@@ -474,7 +467,8 @@ struct FilmSummary: View {
         if firstBackdrop == nil { firstBackdrop = film.art }
         fetching = true
         message = nil
-        compare = false
+        episode = nil
+        version = 0
         holdings = nil
         defer { if !Task.isCancelled { fetching = false } }
         async let catalog = try? session.api.catalog(film)
