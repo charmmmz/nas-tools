@@ -5,7 +5,6 @@ typealias HomeViewAPI = HomeAPI & HomeFeaturedAPI & HomeDetailAPI
     & PlaybackAPI & ForYouAPI & AuthenticatedImageAPI
 
 struct HomeView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @State private var store: HomeStore
     @State private var featuredStore: HomeFeaturedStore
@@ -35,22 +34,12 @@ struct HomeView: View {
     }
 
     var body: some View {
-        ScrollViewReader { reader in feed(reader) }
-    }
-
-    private func feed(_ reader: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if !forYouStore.lineup.isEmpty || forYouStore.canUndoFeedback {
-                    CinemaLineup(store: forYouStore, api: authenticatedImageAPI, baseURL: imageBaseURL,
-                                 returnToHero: {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
-                            reader.scrollTo("cinema.hero", anchor: .top)
-                        }
-                    }, show: openFilm)
-                    .padding(.horizontal, 18)
+                    CinemaLineup(store: forYouStore, api: authenticatedImageAPI, baseURL: imageBaseURL, show: openFilm)
                 } else if forYouStore.isLoading {
-                    HomeFeaturedSkeleton().padding(.horizontal, 18)
+                    LineupPlaceholder()
                 } else if featuredStore.movie != nil || featuredStore.isLoading {
                     HomeFeaturedSection(
                         movie: featuredStore.movie,

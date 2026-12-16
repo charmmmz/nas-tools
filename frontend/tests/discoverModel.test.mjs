@@ -6,6 +6,7 @@ import {
   calendarEvent,
   festival,
   homeRows,
+  lineupPage,
   moved,
   withEpisodes,
 } from '../src/discoverModel.ts'
@@ -13,6 +14,22 @@ import {
 const film = (id) => ({ key: 'local:' + id, tmdbid: id, local: true, title: 'Film ' + id, genres: ['Drama'] })
 const section = (id, items) => ({ id, title: id, subtitle: '', items })
 const now = new Date(2026, 11, 15)
+test('lineup keeps rank and selection by film key through paging and removed films', () => {
+  const films = Array.from({ length: 10 }, (_, n) => film(n + 1))
+  const first = lineupPage(films)
+  assert.deepEqual(first.visible, films.slice(0, 5))
+  assert.equal(first.previous, undefined)
+  assert.equal(first.next, films[5])
+  const last = lineupPage(films, films[9].key)
+  assert.equal(last.current, films[9])
+  assert.equal(last.previous, films[0])
+  assert.equal(last.next, undefined)
+  const shorter = lineupPage(films.slice(1), films[9].key)
+  assert.equal(shorter.current, films[9])
+  assert.deepEqual(shorter.visible, films.slice(6))
+  assert.equal(lineupPage(films.slice(0, 4), films[9].key).current, films[0])
+  assert.equal(lineupPage([]).current, undefined)
+})
 test('personal queue shows no artificial progress and gives real playback priority', () => {
   const queue = [
     { ...film(1), item_id: 'a' },

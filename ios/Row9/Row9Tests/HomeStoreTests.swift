@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
+    func testLineupPageUsesStableSelectionAndHandlesShortOrEmptyPages() {
+        let films = (1...10).map { makeForYouItem(id: String($0), title: "电影 \($0)") }
+        let first = LineupPage(items: films, selection: nil)
+        XCTAssertEqual(first.rangeLabel, "1–5")
+        XCTAssertNil(first.adjacent(-1))
+        XCTAssertEqual(first.adjacent(1), films[5])
+        let second = LineupPage(items: films, selection: films[9].key)
+        XCTAssertEqual(second.rangeLabel, "6–10")
+        XCTAssertEqual(second.adjacent(-1), films.first)
+        XCTAssertNil(second.adjacent(1))
+        let shorter = LineupPage(items: Array(films.dropFirst()), selection: films[9].key)
+        XCTAssertEqual(shorter.rangeLabel, "6–9")
+        XCTAssertEqual(shorter.selectedIndex, 8)
+        XCTAssertEqual(shorter.visible.last, films[9])
+        XCTAssertEqual(LineupPage(items: Array(films.dropLast()), selection: films[9].key).selectedIndex, 0)
+        XCTAssertTrue(LineupPage(items: [], selection: nil).visible.isEmpty)
+    }
+
     func testCinemaLineupKeepsSourceOrderAndTitlesThroughHideAndUndo() async throws {
         let api = ForYouAPISpy()
         api.response = makeForYouResponse()

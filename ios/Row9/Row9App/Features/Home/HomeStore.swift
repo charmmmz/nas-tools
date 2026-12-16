@@ -538,12 +538,12 @@ final class ForYouStore {
         hiddenCard != nil && !isSendingFeedback
     }
 
+    func isInContinueWatching(_ item: ForYouItem) -> Bool {
+        item.playbackPositionTicks > 0 || continueWatchingItemIDs.contains(item.itemID)
+    }
+
     var isCurrentInContinueWatching: Bool {
-        guard let item = currentCard?.item else {
-            return false
-        }
-        return item.playbackPositionTicks > 0
-            || continueWatchingItemIDs.contains(item.itemID)
+        currentCard.map { isInContinueWatching($0.item) } ?? false
     }
 
     func loadIfNeeded() async {

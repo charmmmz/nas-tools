@@ -2,12 +2,10 @@
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ArrowRight, ChevronLeft, ChevronRight, Heart, Play, SlidersHorizontal } from '@lucide/vue'
+import { ArrowRight, ChevronLeft, ChevronRight, SlidersHorizontal } from '@lucide/vue'
 import {
   allowed,
   badge,
-  facts,
-  playLink,
   request,
   serverName,
   subtitle,
@@ -15,8 +13,8 @@ import {
   type Film,
   type Discovery,
 } from './api'
-import { homeRows, progressItems, withEpisodes } from './discoverModel'
-import { ratingLabel } from './providerMarks'
+import { homeRows, lineupPage, progressItems, withEpisodes } from './discoverModel'
+import DiscoverLineup from './DiscoverLineup.vue'
 import { useDiscoverySettings } from './discoverySettings'
 import DiscoveryCustomize from './DiscoveryCustomize.vue'
 import DiscoverBrowse from './DiscoverBrowse.vue'
@@ -88,10 +86,9 @@ const listItems = computed(() =>
     : activeList.value?.items || [],
 )
 const resumeHidden = computed(() => Object.keys(settings.value?.removed || {}).length > 0)
-const pick = ref(0)
-const count = computed(() => main.value?.items.length || 0)
-const current = computed(() => main.value?.items[pick.value])
-const hero = ref<HTMLElement>()
+const selection = ref<string>()
+const page = computed(() => lineupPage(main.value?.items ?? [], selection.value))
+const current = computed(() => page.value.current)
 const detailFor = (f: Film, id: string) =>
   emit('details', f, ['saved', 'browse', 'continue'].includes(id) ? '' : id)
 const closeList = () => router.replace({ path: '/discover' })
@@ -104,15 +101,9 @@ function remaining(film: Film) {
       : 0
   return minutes ? '剩余 ' + minutes + ' 分钟' : badge(film)
 }
-watch(count, (n) => {
-  if (pick.value >= n) pick.value = Math.max(0, n - 1)
-})
 watch([current, home, mode], () => emit('select', home.value && !mode.value ? current.value : undefined), {
   immediate: true,
 })
-function choose(index: number) {
-  if (count.value) pick.value = (index + count.value) % count.value
-}
 function keys(e: KeyboardEvent) {
   if (
     e.isComposing ||
@@ -128,24 +119,6 @@ function keys(e: KeyboardEvent) {
     closeList()
     return
   }
-  if (!home.value || !hero.value || hero.value.getBoundingClientRect().bottom < 120) return
-  if (!hero.value.contains(e.target as Node) && e.target !== document.body) return
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    e.preventDefault()
-    choose(pick.value + (e.key === 'ArrowLeft' ? -1 : 1))
-  }
-}
-let touch: Touch | undefined
-function begin(e: TouchEvent) {
-  touch = e.touches.length === 1 && !(e.target as Element).closest('button,a') ? e.touches[0] : undefined
-}
-function swipe(e: TouchEvent) {
-  const start = touch
-  touch = undefined
-  if (!start) return
-  const dx = e.changedTouches[0].clientX - start.clientX
-  const dy = e.changedTouches[0].clientY - start.clientY
-  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) choose(pick.value + (dx < 0 ? 1 : -1))
 }
 onMounted(() => {
   if (!props.preview) document.addEventListener('keydown', keys)
@@ -261,65 +234,17 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           未能读取首页设置 <button class="link" @click="retry()">重试</button>
         </p>
         <p v-if="message" class="error" role="alert">{{ message }}</p>
-        <article
-          v-if="current && main"
-          ref="hero"
-          class="hero db-hero"
-          :aria-label="main.title"
-          @touchstart.passive="begin"
-          @touchend.passive="swipe"
-          @touchcancel="touch = undefined"
-        >
-          <Transition name="dissolve"><Art :key="current.key" :item="current" /></Transition>
-          <div class="shade"></div>
-          <div class="words">
-            <Transition name="label" mode="out-in">
-              <div :key="current.key" aria-live="polite">
-                <div class="db-eyebrow">
-                  {{ main.title }}　/　{{ String(pick + 1).padStart(2, '0') }} <span> / {{ count }}</span>
-                </div>
-                <h2 :class="{ long: title(current).length > 12 }" :title="title(current)">
-                  {{ title(current) }}
-                </h2>
-                <div class="facts">
-                  <span v-if="subtitle(current)">{{ subtitle(current) }}</span>
-                  <span v-for="fact in facts(current)" :key="fact">{{ fact }}</span>
-                  <span v-if="current.rating?.display"
-                    >{{ ratingLabel(current.rating) }} {{ current.rating.display }}</span
-                  >
-                </div>
-              </div>
-            </Transition>
-            <div class="db-actions">
-              <div class="hero-actions">
-                <button class="primary" @click="detailFor(current, main.id)">查看详情 <ArrowRight /></button>
-                <button
-                  class="round"
-                  :aria-label="saved(current) ? '取消收藏' : '收藏'"
-                  :aria-pressed="saved(current)"
-                  :disabled="!settings || busy"
-                  @click="toggle(current)"
-                >
-                  <Heart />
-                </button>
-                <a
-                  v-if="playLink(current)"
-                  class="round"
-                  :href="playLink(current)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  :aria-label="'打开 ' + serverName(current)"
-                  :title="'打开 ' + serverName(current)"
-                  ><Play
-                /></a>
-              </div>
-              <div v-if="count > 1" class="db-turn">
-                <button class="round" aria-label="上一部" @click="choose(pick - 1)"><ChevronLeft /></button>
-                <button class="round" aria-label="下一部" @click="choose(pick + 1)"><ChevronRight /></button>
-              </div>
-            </div>
-          </div>
-        </article>
+        <DiscoverLineup
+          v-if="main && current"
+          :section="main"
+          :page="page"
+          :preview="preview"
+          :saved="saved(current)"
+          :busy="!settings || busy"
+          @select="selection = $event.key"
+          @details="detailFor(current, main.id)"
+          @save="toggle(current)"
+        />
         <Notice
           v-if="!current && (!shelves.length || error)"
           :busy="isPending || isFetching"
