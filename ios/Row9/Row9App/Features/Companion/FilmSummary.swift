@@ -107,27 +107,18 @@ struct FilmSummary: View {
                     self.selected = nil
                 }
             } else {
-                ScrollViewReader { scroll in
-                    ScrollView { content(scroll) }
-                        .onChange(of: detent?.wrappedValue) { _, size in
-                            if size == .medium { section = .overview }
-                        }
-                }
-                .background(Cinema.paper).foregroundStyle(Cinema.ink)
-                .onChange(of: home?.backdropPath, initial: true) { _, path in
-                    if firstBackdrop == nil { firstBackdrop = film.art ?? path?.filmText }
-                }
-                .refreshable {
-                    if session.canFavorite { await session.favorites.reload(session.api) }
-                    await load()
-                }
-                .task(id: number) { await load() }
-                .task(id: info?.imdb_id) {
-                    struct Response: Decodable { let ratings: [HomeMediaRating] }
-                    guard let id = info?.imdb_id, id.wholeMatch(of: /tt[0-9]{7,12}/) != nil else { return }
-                    let data: Response? = try? await session.api.companion("films/\(film.type)/ratings/\(id)")
-                    if !Task.isCancelled { extraRatings = data?.ratings ?? [] }
-                }
+                scrollingDetail
+                    .background(Cinema.paper).foregroundStyle(Cinema.ink)
+                    .onChange(of: home?.backdropPath, initial: true) { _, path in
+                        if firstBackdrop == nil { firstBackdrop = film.art ?? path?.filmText }
+                    }
+                    .task(id: number) { await load() }
+                    .task(id: info?.imdb_id) {
+                        struct Response: Decodable { let ratings: [HomeMediaRating] }
+                        guard let id = info?.imdb_id, id.wholeMatch(of: /tt[0-9]{7,12}/) != nil else { return }
+                        let data: Response? = try? await session.api.companion("films/\(film.type)/ratings/\(id)")
+                        if !Task.isCancelled { extraRatings = data?.ratings ?? [] }
+                    }
             }
         }
         .sheet(item: $related) { MovieSheet(session: session, film: $0) }
@@ -156,6 +147,25 @@ struct FilmSummary: View {
             Button("返回", role: .cancel) {}
         } message: {
             Text("《\(film.title)》\(film.isTV ? "第 \(number) 季" : "")的订阅由服务器用户共享。")
+        }
+    }
+
+    @ViewBuilder private var scrollingDetail: some View {
+        let scroller = ScrollViewReader { scroll in
+            ScrollView { content(scroll) }
+        }
+        if let detent {
+            // Pull-to-refresh competes with the sheet's pan gesture in both detents.
+            scroller
+                .presentationContentInteraction(.resizes)
+                .onChange(of: detent.wrappedValue) { _, size in
+                    if size == .medium { section = .overview }
+                }
+        } else {
+            scroller.refreshable {
+                if session.canFavorite { await session.favorites.reload(session.api) }
+                await load()
+            }
         }
     }
 

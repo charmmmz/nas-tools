@@ -447,6 +447,35 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertFalse(HomeDetailSearchActionPresentation.showsSuccessAlert)
     }
 
+    func testDetailOnlyOffersPullToRefreshOutsideResizableSheets() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://example.invalid")))
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: Data(
+            #"{"key":"local:test","type":"MOV","title":"Test"}"#.utf8))
+
+        func firstScrollView(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = firstScrollView(in: child) { return scroll }
+            }
+            return nil
+        }
+
+        for size: PresentationDetent? in [.medium, .large, nil] {
+            let summary = FilmSummary(session: CompanionSession(api: api), film: film, origin: "片库",
+                                      wide: size == nil, detent: size.map { .constant($0) }, close: {})
+            let host = UIHostingController(rootView: summary)
+            window.rootViewController = host
+            window.isHidden = false
+            host.view.layoutIfNeeded()
+            let scroll = try XCTUnwrap(firstScrollView(in: host.view))
+            XCTAssertTrue(scroll.isScrollEnabled)
+            XCTAssertEqual(scroll.refreshControl != nil, size == nil)
+        }
+    }
+
     func testDetailPaddedContentWidthStaysInsideContainer() {
         XCTAssertEqual(HomeDetailLayout.contentWidth(for: 390), 350)
         XCTAssertEqual(HomeDetailLayout.contentWidth(for: 31), 0)
