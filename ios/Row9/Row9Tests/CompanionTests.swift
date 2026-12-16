@@ -4,6 +4,40 @@ import Testing
 @testable import Row9
 
 struct CompanionTests {
+    @Test func taskCoverUsesCatalogIdentityAndArtwork() throws {
+        let row = try JSONDecoder().decode(
+            InboxItem.self, from: Data(
+                """
+                {"id":8,"revision":5,"title":"Example","year":"2024","type":"MOV","tmdbid":42,
+                 "backdrop":"/tmdb/image?url=art","state":"ready","events":[],"unread":false}
+                """.utf8))
+        let film = try #require(CompanionFilm(task: row))
+        #expect(film.mediaID == "42")
+        #expect(film.art == row.backdrop)
+        #expect(film.released == "2024")
+        #expect(film.local == nil)
+    }
+
+    @Test func taskCoverRequiresIdentificationAndKeepsSeriesSeason() throws {
+        func film(_ type: String, _ id: String) throws -> CompanionFilm? {
+            let row = try JSONDecoder().decode(
+                InboxItem.self, from: Data(
+                    """
+                    {"id":9,"revision":6,"title":"Example","type":"\(type)","tmdbid":"\(id)",
+                     "episode":"S03E01-E03","state":"running","events":[],"unread":false}
+                    """.utf8))
+            return CompanionFilm(task: row)
+        }
+        let series = try #require(try film("TV", "123"))
+        #expect(series.seasonNumber == 3)
+        #expect(series.key == "TV:123")
+        #expect(try film("MOV", "DB:42")?.catalogID == "DB:42")
+        #expect(try film("unknown", "123") == nil)
+        for invalid in ["", "0", "-1", "42/1"] {
+            #expect(try film("MOV", invalid) == nil)
+        }
+    }
+
     @Test func downloadCapacityHonorsBinaryUnitsAndUnknownSpace() {
         #expect(DownloadChoice.parseBytes("1.5 GiB") == 1_610_612_736)
         #expect(DownloadChoice.parseBytes(" 800 MB ") == 838_860_800)

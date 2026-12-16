@@ -5,7 +5,10 @@ struct TaskRecord: View {
     let initial: InboxItem
     let backTitle: String?
     var opened = true
+    var parentFilm: CompanionFilm?
+    var onOpenFilm: (() -> Void)?
     let close: () -> Void
+    @State private var presentedFilm: CompanionFilm?
     @State private var update: InboxItem?
     @State private var message: String?
     @State private var busy = false
@@ -31,9 +34,7 @@ struct TaskRecord: View {
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel(item.unread ? "标为已读" : "标为未读").disabled(busy)
                 }.foregroundStyle(Cinema.quiet)
-                FilmBanner(
-                    api: session.api, image: item.image, backdrop: item.backdrop,
-                    original: item.original_title, title: item.title, subtitle: item.subtitle)
+                cover
                 headline
                 if let message {
                     Text(message).font(.footnote).foregroundStyle(Cinema.accent).padding(.bottom, 8)
@@ -43,6 +44,14 @@ struct TaskRecord: View {
             }.padding(.horizontal, 20).padding(.bottom, 20)
         }
         .refreshable { await refresh() }
+        .sheet(item: $presentedFilm) { film in
+            FilmSummary(session: session, film: film, origin: "任务详情", wide: false, originTaskID: initial.id) {
+                presentedFilm = nil
+            }
+            .foregroundStyle(Cinema.ink)
+            .background(Cinema.paper)
+            .presentationDragIndicator(.visible)
+        }
         .task(id: opened) {
             if opened && item.unread { await mark(false) }
         }
@@ -75,6 +84,33 @@ struct TaskRecord: View {
                     "原文件 \(pair.old) · \(Self.bytes(pair.oldSize))\n新文件 \(pair.new) · \(Self.bytes(pair.newSize))"
                 )
             }
+        }
+    }
+
+    @ViewBuilder private var cover: some View {
+        let film = CompanionFilm(task: item)
+        let banner = FilmBanner(
+            api: session.api, image: item.image, backdrop: item.backdrop,
+            original: item.original_title, title: item.title, subtitle: item.subtitle,
+            showsDetailLink: film != nil)
+        if let film {
+            let returnsToFilm = parentFilm?.type == film.type && parentFilm?.catalogID == film.catalogID
+            Button {
+                if returnsToFilm {
+                    close()
+                } else {
+                    onOpenFilm?()
+                    presentedFilm = film
+                }
+            } label: {
+                banner.contentShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(item.title)，\(returnsToFilm ? "返回影片详情" : "查看影片详情")")
+            .accessibilityValue(item.subtitle)
+            .accessibilityIdentifier("activity.film.\(item.id)")
+        } else {
+            banner
         }
     }
 

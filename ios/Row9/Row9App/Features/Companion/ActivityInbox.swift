@@ -26,6 +26,7 @@ struct ActivityInbox: View {
     @State private var page: InboxPage?
     @State private var items: [InboxItem] = []
     @State private var selected: Int?
+    @State private var selectedByCover = false
     @State private var filter = "all"
     @State private var term = ""
     @State private var find = false
@@ -92,6 +93,7 @@ struct ActivityInbox: View {
                                         .padding(.top, 14).padding(.bottom, 5).padding(.leading, 14)
                                 }
                                 Button {
+                                    selectedByCover = false
                                     selected = item.id
                                 } label: {
                                     ActivityRow(item: item, api: session.api, selected: current == item.id)
@@ -109,11 +111,19 @@ struct ActivityInbox: View {
         } detail: { item, wide in
             TaskRecord(
                 session: session, initial: item, backTitle: wide ? nil : "动态",
-                opened: selected == item.id
+                opened: selected == item.id && !selectedByCover,
+                onOpenFilm: {
+                    // Pin the automatic preview during refresh without marking it read.
+                    if selected != item.id {
+                        selectedByCover = true
+                        selected = item.id
+                    }
+                }
             ) { selected = nil }
         }
         .task(id: [filter, term]) {
             selected = nil
+            selectedByCover = false
             page = nil
             items = []
             if !term.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }

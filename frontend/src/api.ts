@@ -1,5 +1,6 @@
 export type Film = {
   key: string
+  originTaskId?: number
   title: string
   display_title?: string
   original_title?: string
@@ -100,9 +101,7 @@ export async function request<T>(
   }
 }
 
-export function validFilmId(id: unknown) {
-  return /^(DB:)?[1-9]\d{0,15}$/.test(String(id || ''))
-}
+export { validFilmId } from './filmCommands'
 export function playLink(film: Film) {
   const href = film.media_server_url || ''
   return /^https?:\/\//i.test(href) ? href : ''

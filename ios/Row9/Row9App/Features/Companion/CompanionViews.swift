@@ -191,6 +191,7 @@ struct FilmBanner: View {
     let title: String
     let subtitle: String
     var kind: String? = nil
+    var showsDetailLink = false
     var immersive = false
     var onBackdropFailure: (() -> Void)? = nil
 
@@ -205,6 +206,9 @@ struct FilmBanner: View {
                     Text(title).font(Cinema.heading(kind == nil ? 31 : 36))
                         .lineLimit(immersive ? 2 : nil).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
+                    if showsDetailLink {
+                        Image(systemName: "arrow.up.right").font(.headline.bold()).accessibilityHidden(true)
+                    }
                 }
                 if let kind {
                     FilmByline(kind: kind, metadata: subtitle)

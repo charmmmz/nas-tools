@@ -39,7 +39,7 @@ import Notice from './Notice.vue'
 import DownloadRing from './DownloadRing.vue'
 import {reviewRef,reviewSelection,reviewQuery} from './reviewSelection'
 
-defineEmits<{ details: [film: Film] }>()
+const emit = defineEmits<{ details: [film: Film] }>()
 const route = useRoute()
 const router = useRouter()
 const cache = useQueryClient()
@@ -110,6 +110,11 @@ const current = computed(() => {
     (phoneDetail.value ? undefined : rows.value[0])
   )
 })
+function openDetails(film: Film) {
+  // Keep the initial desktop selection even when a new task arrives behind the dialog.
+  selected.value = current.value
+  emit('details', film)
+}
 const batchAvailable=computed(()=>filter.value==='issues'&&session.admin&&allowed('媒体整理'))
 const eligible=computed(()=>rows.value.filter(r=>r.review==='identify').map(reviewRef))
 const marked=computed(()=>checked.value.filter(v=>eligible.value.includes(v)))
@@ -535,7 +540,7 @@ const reviewed = computed(() =>
         :item="current"
         :marking="marking"
         :refresh="acted"
-        @details="$emit('details', $event)"
+        @details="openDetails"
         @back="back"
         @mark="mark($event, current)"
       />

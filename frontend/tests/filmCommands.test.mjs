@@ -1,7 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filmTarget } from '../src/filmCommands.ts'
+import { activityFilm, filmTarget } from '../src/filmCommands.ts'
 import { reviewSelection, reviewQuery } from '../src/reviewSelection.ts'
+
+test('a task cover opens the identified film, keeping artwork and the return path', () => {
+  const item = { id: 8, type: 'MOV', title: 'Example', year: '2024', tmdbid: 42,
+    backdrop: '/tmdb/image?url=art', episode: 'S02E01', files: ['private.mkv'] }
+  const film = activityFilm(item)
+  assert.equal(film.originTaskId, 8)
+  assert.equal(film.backdrop, item.backdrop)
+  assert.equal(film.year, '2024')
+  assert.equal(film.episode, undefined)
+  assert.equal('files' in film, false)
+  assert.equal(filmTarget(film).id, '42')
+  const series = activityFilm({ ...item, type: 'TV', episode: 'S03E01-E03' })
+  assert.equal(filmTarget(series).season, 3)
+  assert.equal(filmTarget(series).episode, undefined)
+})
+
+test('unidentified task covers do not offer film details', () => {
+  const item = { id: 8, type: 'MOV', title: 'Example', tmdbid: '42' }
+  for (const tmdbid of [undefined, '', 0, '-1', '42/1', [42]]) {
+    assert.equal(activityFilm({ ...item, tmdbid }), undefined)
+  }
+  assert.equal(activityFilm({ ...item, type: 'unknown' }), undefined)
+  assert.equal(activityFilm({ ...item, title: ' ' }), undefined)
+})
 
 test('commands retain the provider and selected season, never targeting a stale episode', () => {
   const film = { title: 'Example', type: 'TV', tmdbid: 'DB:42', episode: 'S03 E05' }

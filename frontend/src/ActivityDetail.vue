@@ -16,6 +16,7 @@ import {
   RefreshCw,
 } from '@lucide/vue'
 import { allowed, imageUrl, request, progress, type Film } from './api'
+import { activityFilm } from './filmCommands'
 import { status, task, day, labels, volume, toolsLink, type Activity } from './activity'
 import ActivityTimeline from './ActivityTimeline.vue'
 import ActivityQueueLink from './ActivityQueueLink.vue'
@@ -23,12 +24,8 @@ import Poster from './Poster.vue'
 import DownloadRing from './DownloadRing.vue'
 
 const props = defineProps<{ item: Activity; marking: boolean; refresh: (item: Activity) => Promise<void> }>()
-defineEmits<{ mark: [operation: string]; back: []; details:[film:Film] }>()
-const film=computed<Film>(()=>({
-  key:'activity:'+props.item.id, title:props.item.title, type:props.item.type, tmdbid:props.item.tmdbid,
-  original_title:props.item.original_title, year:props.item.year, episode:props.item.episode,
-  image:props.item.image, backdrop:props.item.backdrop,
-}))
+defineEmits<{ mark: [operation: string]; back: []; details: [film: Film] }>()
+const film = computed(() => activityFilm(props.item))
 const pane = ref<'log' | 'files' | 'review'>('log')
 const failed = ref(false)
 const pending = ref(false)
@@ -124,7 +121,14 @@ async function send(operation: string) {
       <div class="caption">
         <em v-if="item.original_title && item.original_title !== item.title">{{ item.original_title }}</em>
         <h2>
-          <button v-if="item.tmdbid" class="film-link" :aria-label="item.title+' 影片详情'" @click="$emit('details',film)">{{item.title}} <ArrowUpRight/></button>
+          <button
+            v-if="film"
+            type="button"
+            class="film-link"
+            aria-haspopup="dialog"
+            :aria-label="item.title + ' 影片详情'"
+            @click="$emit('details', film)"
+          >{{ item.title }} <ArrowUpRight aria-hidden="true" /></button>
           <template v-else>{{ item.title }}</template>
         </h2>
         <div class="film-spec">
@@ -290,8 +294,49 @@ async function send(operation: string) {
   font-size: clamp(30px, 8cqw, 54px);
   line-height: 1.18;
 }
-.caption .film-link { color:inherit; font:inherit; text-align:left; display:inline; overflow-wrap:anywhere }
-.caption .film-link svg { vertical-align:middle }
+.caption .film-link {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  display: inline;
+  overflow-wrap: anywhere;
+  text-shadow: inherit;
+  transform: none;
+}
+/* Stretch the title's native button to the cover, leaving the mail control above it. */
+.film-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 13px;
+}
+.film-link:focus-visible {
+  outline: none;
+}
+.film-link:focus-visible::after {
+  outline: 3px solid var(--signal);
+  outline-offset: -4px;
+}
+.film-link svg {
+  vertical-align: middle;
+  width: 0.55em;
+  height: 0.55em;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .picture :is(.backdrop, .art-print, .blur) {
+    transition: scale 220ms ease-in-out;
+  }
+  .film-link svg {
+    transition: transform 220ms ease-in-out;
+  }
+  .picture:has(.film-link:hover) :is(.backdrop, .art-print, .blur) {
+    scale: 1.025;
+  }
+  .film-link:hover svg {
+    transform: translate(2px, -2px);
+  }
+}
 .caption em {
   display: block;
   font:
@@ -309,6 +354,7 @@ async function send(operation: string) {
 }
 .mail {
   position: absolute;
+  z-index: 2;
   top: 13px;
   right: 13px;
   background: #131514ad;

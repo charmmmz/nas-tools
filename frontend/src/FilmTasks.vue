@@ -3,7 +3,7 @@ import InlineReveal from './InlineReveal.vue'
 import ActivityFormats from './ActivityFormats.vue'
 import { computed, ref } from 'vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
-import { ChevronDown, ArrowUpRight, Play, Pause } from '@lucide/vue'
+import { ChevronDown, ArrowUpRight, ArrowLeft, Play, Pause } from '@lucide/vue'
 import { allowed, request, type Download } from './api'
 import { status, day, time, task, type Inbox } from './activity'
 import { taskLabel } from './filmStatus'
@@ -12,14 +12,22 @@ import ActivityTimeline from './ActivityTimeline.vue'
 import DeliveryInfo from './DeliveryInfo.vue'
 const props = defineProps<{
   filmKey: string
+  originTaskId?: number
   tasks: Download[]
   submitted: ReadonlyMap<string, unknown>
   offline: boolean
   busy: boolean
 }>()
-defineEmits<{ control: [t: Download]; close: [] }>()
+const emit = defineEmits<{ control: [t: Download]; close: [] }>()
 const canRead = allowed('订阅管理') || allowed('下载管理') || allowed('媒体整理')
 const selected = ref<number>()
+function selectRecord(id: number) {
+  if (id === props.originTaskId) {
+    emit('close')
+    return
+  }
+  selected.value = selected.value === id ? undefined : id
+}
 const { data, error, isFetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
   queryKey: ['activity', 'film', props.filmKey],
   enabled: canRead && /^(TV|MOV):[1-9]\d*$/.test(props.filmKey),
@@ -67,8 +75,8 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
     <article v-for="record of records" :key="record.id">
       <button
         class="fd-row inline-toggle"
-        :aria-expanded="selected === record.id"
-        @click="selected = selected === record.id ? undefined : record.id"
+        :aria-expanded="originTaskId === record.id ? undefined : selected === record.id"
+        @click="selectRecord(record.id)"
       >
         <component :is="status[record.state][1]" :class="{ 'fd-green': record.state === 'ready' }" />
         <span
@@ -80,8 +88,9 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
             [record.client, day(record.events[0].time), time(record.events[0].time)]
               .filter(Boolean)
               .join(' · ')
-          }}</small></span
-        ><ChevronDown />
+          }}</small></span>
+        <template v-if="originTaskId === record.id"><ArrowLeft />返回任务</template>
+        <ChevronDown v-else />
       </button>
       <InlineReveal :open="selected === record.id">
         <DeliveryInfo v-if="record.plan" :plan="record.plan" />

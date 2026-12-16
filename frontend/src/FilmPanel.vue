@@ -544,6 +544,7 @@ function finishSwipe(e: TouchEvent) {
         <FilmTasks
           v-else-if="tab === '任务记录'"
           :film-key="key"
+          :origin-task-id="seed.originTaskId"
           :tasks="tasks"
           :busy="waiting && canSearch && allowed('下载管理')"
           :submitted="submitted"

@@ -5,6 +5,7 @@ struct FilmSummary: View {
     let film: CompanionFilm
     let origin: String
     let wide: Bool
+    var originTaskID: Int?
     var detent: Binding<PresentationDetent>?
     var home: MediaDetailItem?
     var detail: HomeMediaDetail?
@@ -102,7 +103,7 @@ struct FilmSummary: View {
     var body: some View {
         Group {
             if let selected {
-                TaskRecord(session: session, initial: selected, backTitle: "影片详情") {
+                TaskRecord(session: session, initial: selected, backTitle: "影片详情", parentFilm: film) {
                     self.selected = nil
                 }
             } else {
@@ -284,8 +285,9 @@ struct FilmSummary: View {
                 Text("暂无任务记录").font(.callout).foregroundStyle(Cinema.quiet).padding(.vertical)
             }
             ForEach(jobs) { task in
+                let isOrigin = task.id == originTaskID
                 Button {
-                    self.selected = task
+                    if isOrigin { close() } else { self.selected = task }
                 } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 7) {
@@ -298,9 +300,9 @@ struct FilmSummary: View {
                             Text(task.summary).font(.caption).foregroundStyle(Cinema.quiet)
                         }
                         Spacer(minLength: 0)
-                        Text("查看任务")
+                        Text(isOrigin ? "返回任务" : "查看任务")
                             .font(.footnote).foregroundStyle(Cinema.accent)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(
+                        Image(systemName: isOrigin ? "chevron.left" : "chevron.right").font(.caption).foregroundStyle(
                             Cinema.accent)
                     }.padding(.vertical, 17).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("film.task.\(task.id)")
@@ -476,7 +478,7 @@ struct FilmSummary: View {
                 let page: InboxPage? = try? await session.api.companion(
                     "activity", query: ["film": film.type + ":" + mid])
                 guard !Task.isCancelled else { return }
-                jobs = page?.items.filter { $0.state != "ready" }
+                jobs = page?.items.filter { $0.state != "ready" || $0.id == originTaskID }
             }
             if session.can("订阅管理") {
                 struct Subscriptions: Decodable { let items: [FilmSubscription] }

@@ -282,6 +282,8 @@ struct InboxItem: Decodable, Identifiable {
     }
     let id, revision: Int
     let title, state: String
+    let type: String?
+    fileprivate let tmdbid: FilmString?
     let unread: Bool
     let shared: Bool?
     let image, backdrop, episode, year, original_title, size, effect, resolution, client: String?
@@ -326,6 +328,23 @@ struct InboxItem: Decodable, Identifiable {
         case "conflict" where conflict != nil: ("keep", "核对文件", "媒体整理")
         default: nil
         }
+    }
+}
+
+extension CompanionFilm {
+    init?(task: InboxItem) {
+        guard let kind = task.type, kind == "MOV" || kind == "TV",
+              let id = task.tmdbid, !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let season = kind == "TV" ? task.episode?.uppercased().firstMatch(of: /^S([0-9]{1,3})(?:\s*E|$)/) : nil
+        self.init(
+            key: "\(kind):\(id.value)", title: task.title, type: kind,
+            original_title: task.original_title, image: task.image, backdrop: task.backdrop,
+            media_server_url: nil, item_id: nil, media_server: nil, resolution: nil, effect: nil,
+            sound: nil, carrier: nil, default_audio: nil, best_audio: nil, enhanced: nil, spec_episode: nil,
+            year: task.year.map(FilmString.init), tmdbid: id, season: season.map { FilmString(String($0.1)) },
+            local: nil, subscriptions: nil, task: nil, pending: nil)
+        guard catalogID != nil else { return nil }
     }
 }
 

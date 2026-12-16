@@ -320,7 +320,7 @@ onUnmounted(() => {
             ? '季集'
             : route.path === '/library'
               ? '版本与文件'
-              : route.path === '/activity'
+              : route.path === '/activity' && !selected.originTaskId
                 ? '任务记录'
                 : '概览'
         "
