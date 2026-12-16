@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InlineReveal from './InlineReveal.vue'
+import ActivityFormats from './ActivityFormats.vue'
 import { computed, ref } from 'vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { ChevronDown, ArrowUpRight, Play, Pause } from '@lucide/vue'
@@ -72,8 +73,9 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
         <component :is="status[record.state][1]" :class="{ 'fd-green': record.state === 'ready' }" />
         <span
           ><strong>{{
-            [record.episode, record.resolution, status[record.state][0]].filter(Boolean).join(' · ')
+            [record.episode, status[record.state][0]].filter(Boolean).join(' · ')
           }}</strong>
+          <ActivityFormats :item="record" />
           <small>{{
             [record.client, day(record.events[0].time), time(record.events[0].time)]
               .filter(Boolean)

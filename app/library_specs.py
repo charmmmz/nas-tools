@@ -1,5 +1,6 @@
 """Technical metadata shared by the shelf index and live file inspector."""
 
+import hashlib
 import json
 import re
 from collections import defaultdict
@@ -152,6 +153,16 @@ _SHELF_FIELDS = ("resolution", "codec", "size", "effect", "sound", "carrier", "c
                  "source", "lossless_surround", "default_audio", "best_audio", "basis", "inferred")
 
 
+def file_match(path):
+    """Match the parent and filename across different mounts without storing source paths."""
+    if not isinstance(path, str) or re.search(r"://|[?#]", path):
+        return None
+    parts = path.replace("\\", "/").rstrip("/").rsplit("/", 2)
+    if len(parts) != 3 or not all(parts[-2:]):
+        return None
+    return hashlib.sha256("/".join(parts[-2:]).encode()).hexdigest()
+
+
 def _source_summaries(item, require_tracks=False):
     sources = item.get("MediaSources") or [item]
     for source in sources:
@@ -169,7 +180,11 @@ def _source_summaries(item, require_tracks=False):
                 return
         path = source.get("Path") or (item.get("Path") if len(sources) == 1 else "")
         details = source_specs(source, streams, path)
-        yield {k: details[k] for k in _SHELF_FIELDS}
+        summary = {k: details[k] for k in _SHELF_FIELDS}
+        summary["file_match"] = file_match(path)
+        if "resolution" in details["inferred"]:
+            summary["measured"] = bool(_video_resolution(_primary(streams))[0])
+        yield summary
 
 
 def movie_spec_batches(targets, fetch):

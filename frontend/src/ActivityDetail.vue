@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityFormats from './ActivityFormats.vue'
 import { computed, ref, watch } from 'vue'
 import {
   ArrowLeft,
@@ -64,7 +65,7 @@ const info = computed(() => {
   return f.events[0].detail || origin.value
 })
 const spec = computed(() =>
-  [props.item.episode || props.item.year, props.item.resolution, props.item.effect, props.item.size].filter(
+  [props.item.episode || props.item.year, props.item.size].filter(
     Boolean,
   ),
 )
@@ -127,8 +128,7 @@ async function send(operation: string) {
           <template v-else>{{ item.title }}</template>
         </h2>
         <div class="film-spec">
-          <span>{{ spec.slice(0, 2).join(' · ') }}</span>
-          <span v-if="spec.length > 2">{{ spec.slice(2).join(' · ') }}</span>
+          <span>{{ spec.join(' · ') }}</span>
         </div>
       </div>
       <button
@@ -149,6 +149,7 @@ async function send(operation: string) {
           {{ status[stage][0]
           }}<span v-if="stage === 'running' && item.live">{{ progress(item.live.progress) }}%</span>
         </div>
+        <ActivityFormats :item="item" />
         <small>{{ info }}</small>
       </div>
       <button class="pill secondary" v-if="pane !== 'log'" @click="pane = 'log'">
@@ -306,10 +307,6 @@ async function send(operation: string) {
   font-size: 13px;
   margin-top: 10px;
 }
-.film-spec span + span:before {
-  content: '·';
-  margin-right: 7px;
-}
 .mail {
   position: absolute;
   top: 13px;
@@ -443,10 +440,6 @@ p.error {
   }
   .soft .film-spec {
     display: grid;
-  }
-  .soft .film-spec span + span:before {
-    content: none;
-    margin: 0;
   }
   .picture {
     min-height: 191px;

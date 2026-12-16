@@ -324,3 +324,120 @@ class ActivityTest(TestCase):
         with sqlite3.connect(path) as db:
             self.assertIsNone(db.execute("SELECT ACTIVITY_OWNER FROM RSS_TVS").fetchone()[0])
             self.assertIsNone(db.execute("SELECT ACTIVITY_OWNER FROM RSS_MOVIES").fetchone()[0])
+
+    def test_only_release_picture_before_confirmation_and_no_library_query(self):
+        self.media.update(resolution="2160p", effect="Dolby Vision / HDR10", title="Film DTS:X")
+        job = self.create()
+        with patch("app.activity_specs.MediaDb.activity_specs") as read:
+            for state in ("running", "complete", "sorted"):
+                if state == "sorted":
+                    self.store.transfer(job, files=["/data/Film/version.mkv"])
+                else:
+                    self.store.observe(job, state)
+                item, = self.feed()["items"]
+                self.assertEqual(item["formats"], {"resolution": "4K", "effect": "DV"})
+            read.assert_not_called()
+
+    @patch("app.mediaserver.media_server.MediaServer")
+    def test_ready_formats_follow_the_same_file_and_permissions_without_writing_events(self, server):
+        from app.db.media_db import MediaDb
+        from app.db.models import BaseMedia, MEDIASYNCITEMS
+        from app.library_specs import index_tracks
+
+        server.return_value.get_type.return_value = MediaServerType.JELLYFIN
+        entries = create_engine("sqlite://")
+        self.addCleanup(entries.dispose)
+        BaseMedia.metadata.create_all(entries)
+        self.media.update(resolution="720p", effect="SDR")
+        job = self.create()
+        self.store.observe(job, "complete")
+        self.store.transfer(job, files=["/data/library/Film/B.mkv"])
+        self.store.ready(job, self.task(job).latest, "Jellyfin")
+        revision = self.task(job).latest
+        self.user.pris = "下载管理,我的媒体库"
+        movie = {"Type": "Movie", "Id": "movie", "Path": "/srv/Film/A.mkv", "MediaSources": [
+            {"Path": "/srv/Film/A.mkv", "MediaStreams": [
+                {"Type": "Video", "Width": 1920}, {"Type": "Audio", "Codec": "ac3"}]},
+            {"Path": "/srv/Film/B.mkv", "MediaStreams": [
+                {"Type": "Video", "Width": 3840, "VideoRangeType": "DOVIWithHDR10"},
+                {"Type": "Audio", "Codec": "dts", "Profile": "DTS-HD MA", "AudioSpatialFormat": "DTSX"}]}]}
+        rows = {"movie": {"type": "Movie"}}
+        index_tracks(rows, lambda _: {"TotalRecordCount": 1, "Items": [movie]}, Mock())
+        with patch("app.db.media_db._Engine", entries), patch.object(
+                MediaDb, "activity_specs", wraps=MediaDb.activity_specs) as read:
+            self.assertEqual(self.feed("?count=1"), {"unread": 1})
+            read.assert_not_called()
+            self.assertEqual(self.feed()["items"][0]["formats"], {})
+            with Session(entries) as db:
+                db.add(MEDIASYNCITEMS(SERVER="Jellyfin", ITEM_TYPE="Movie", TMDBID="14",
+                                      PATH=movie["Path"], SHELF_SPECS=rows["movie"]["shelf_specs"]))
+                db.commit()
+            read.reset_mock()
+            result = self.feed("?item=" + str(job))
+            read.assert_called_once_with("Jellyfin", {"14"})
+            item, = result["items"]
+            self.assertEqual(item["formats"], {"resolution": "4K", "effect": "vision",
+                                               "sound": "dtsx", "carrier": "ma"})
+            self.assertNotIn("files", item)
+            for hidden in ("file_match", "/srv", "/data/", "B.mkv", "MediaStreams"):
+                self.assertNotIn(hidden, json.dumps(result))
+            self.assertEqual((item["revision"], result["unread"]), (revision, 1))
+            self.user.pris = "下载管理"
+            read.reset_mock()
+            self.assertEqual(self.feed()["items"][0]["formats"], {})
+            read.assert_not_called()
+
+    @patch("app.mediaserver.media_server.MediaServer")
+    @patch("app.activity_specs.MediaDb.activity_specs")
+    def test_legacy_movie_paths_and_episode_packs_never_mix_badges(self, read, server):
+        from app.library_specs import file_match
+
+        server.return_value.get_type.return_value = MediaServerType.JELLYFIN
+        first = self.create()
+        self.store.observe(first, "complete")
+        self.store.transfer(first, files=["/media/Film/B.mkv"])
+        self.store.ready(first, self.task(first).latest, "Jellyfin")
+        self.media.update(type="TV", episode="S01E01-E02")
+        second = self.create()
+        paths = ["/data/S1/S01E01.mkv", "/data/S1/S01E02.mkv"]
+        self.store.observe(second, "complete")
+        self.store.transfer(second, files=paths)
+        self.store.ready(second, self.task(second).latest, "Jellyfin")
+        spec = dict(resolution="1080p", basis="server", effect="hdr", sound="atmos", carrier="thd")
+        read.return_value = [
+            SimpleNamespace(TMDBID="14", ITEM_TYPE="Movie", PATH="/srv/Film/A.mkv", SHELF_SPECS=json.dumps([spec])),
+            SimpleNamespace(TMDBID="14", ITEM_TYPE="Movie", PATH="/srv/Film/B.mkv",
+                            SHELF_SPECS=json.dumps([dict(spec, inferred=["audio", "range"])])),
+            SimpleNamespace(TMDBID="14", ITEM_TYPE="Series", PATH="/srv/S1", SHELF_SPECS=json.dumps([
+                dict(spec, file_match=file_match(paths[0])),
+                dict(spec, carrier="ddp", file_match=file_match(paths[1])),
+                dict(spec, resolution="4K", file_match=file_match("/data/S1/S01E03.mkv"))]))]
+        items = self.feed()["items"]
+        read.assert_called_once_with("Jellyfin", {"14"})
+        self.assertEqual({item["id"]: item["formats"] for item in items},
+                         {first: {"resolution": "1080p"}, second: {"resolution": "1080p", "effect": "hdr"}})
+        read.return_value.pop()
+        self.assertEqual(self.feed("?film=TV:14")["items"][0]["formats"], {})
+        read.side_effect = RuntimeError("unavailable")
+        self.assertEqual(self.feed("?film=MOV:14")["items"][0]["formats"], {})
+
+    @patch("app.mediaserver.media_server.MediaServer")
+    @patch("app.activity_specs.MediaDb.activity_specs")
+    def test_legacy_episode_requires_an_unambiguous_match(self, read, server):
+        server.return_value.get_type.return_value = MediaServerType.JELLYFIN
+        self.media.update(type="TV", episode="S01E05")
+        job = self.create()
+        self.store.observe(job, "complete")
+        self.store.transfer(job, files=["/target/S01/Show.S01E05.mkv"])
+        self.store.ready(job, self.task(job).latest, "Jellyfin")
+        spec = dict(basis="server", season=1, episode=5, resolution="720p", sound="dd")
+        row = SimpleNamespace(TMDBID="14", ITEM_TYPE="Series", PATH="/srv/S01")
+        read.return_value = [row]
+        for records, expected in (
+            ([dict(spec, episode=6)], {}),
+            ([spec], {"resolution": "720p", "sound": "dd"}),
+            ([spec, dict(spec, resolution="1080p")], {}),
+            ([dict(spec, basis="filename")], {}),
+        ):
+            row.SHELF_SPECS = json.dumps(records)
+            self.assertEqual(self.feed()["items"][0]["formats"], expected)

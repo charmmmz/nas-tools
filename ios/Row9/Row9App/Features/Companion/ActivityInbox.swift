@@ -206,12 +206,19 @@ private struct ActivityRow: View {
                     Text(item.title).font(.body.weight(.semibold)).lineLimit(2)
                     Text(item.episode?.filmText ?? item.year ?? "").font(.caption).foregroundStyle(Cinema.quiet)
                 }
-                HStack(spacing: 5) {
-                    StageMark(state: item.state, progress: item.progress).accessibilityHidden(true)
-                    Text(
-                        filmLine(InboxItem.label(item.state), item.resolution, item.shared == true ? "共享订阅" : nil)
-                    )
-                    .font(.caption).foregroundStyle(Cinema.quiet)
+                if let formats = item.listFormats {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 9) {
+                            status
+                            FilmListFormats(formats: formats)
+                        }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 3) {
+                            status
+                            FilmListFormats(formats: formats)
+                        }
+                    }
+                } else {
+                    status
                 }
             }
             Spacer(minLength: 0)
@@ -225,6 +232,14 @@ private struct ActivityRow: View {
             }
             .contentShape(Rectangle()).accessibilityElement(children: .combine)
             .accessibilityValue(item.unread ? "未读" : "已读")
+    }
+
+    private var status: some View {
+        HStack(spacing: 5) {
+            StageMark(state: item.state, progress: item.progress).accessibilityHidden(true)
+            Text(filmLine(InboxItem.label(item.state), item.shared == true ? "共享订阅" : nil))
+                .font(.caption).foregroundStyle(Cinema.quiet)
+        }
     }
 }
 

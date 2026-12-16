@@ -958,11 +958,12 @@ def activity():
         before is not None and not re.fullmatch("[1-9][0-9]{0,17}", before)
     ):
         return {"msg": "无效的动态筛选条件"}, 400
+    rights = permissions(request_user())
     return ActivityLog().inbox(
         account_key(), is_admin(), tab=tab, before=int(before) if before else None,
         query=request.args.get("q", "").strip()[:120], count_only=request.args.get("count") == "1",
-        files=ORGANIZE in permissions(request_user()), item_id=int(item) if item else None,
-        plans=DOWNLOAD in permissions(request_user()) and bool(film or item),
+        files=ORGANIZE in rights, item_id=int(item) if item else None,
+        plans=DOWNLOAD in rights and bool(film or item), library=LIBRARY in rights,
         film=film.split(":") if film else None,
     )
 

@@ -15,6 +15,7 @@ import {
   Plus,
   Send,
 } from '@lucide/vue'
+import type { Specs } from './library'
 import type { Download } from './api'
 
 export const status = {
@@ -46,6 +47,7 @@ export type DeliveryPlan = {
   destination?: string
 }
 export type Activity = {
+  formats?: Pick<Specs, 'resolution' | 'sound' | 'carrier' | 'enhanced'> & { effect?: string }
   plan?: DeliveryPlan
   removal?: { time: number; erase: boolean }
   review?: 'identify' | 'conflict'

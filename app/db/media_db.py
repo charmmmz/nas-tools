@@ -320,6 +320,14 @@ class MediaDb:
         items = query.order_by(*order_by).offset((page - 1) * page_size).limit(page_size).all()
         return items, total
 
+    @staticmethod
+    def activity_specs(server_type, tmdbids):
+        row = MEDIASYNCITEMS
+        query = select(row.ITEM_TYPE, row.TMDBID, row.PATH, row.SHELF_SPECS).where(
+            row.SERVER == server_type, row.TMDBID.in_(tmdbids), row.SHELF_SPECS.is_not(None))
+        with _Engine.connect() as connection:
+            return connection.execute(query).all()
+
     def shelf_rows(self, server_type, types):
         row = MEDIASYNCITEMS
         return self.session.query(row).filter(

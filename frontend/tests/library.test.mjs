@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import {
   badges, guideMarks, formats, formatGroups, groupAudio, audioMark, emptyFilters, pick, subset, order, seasonList,
-  listFormats, searchFormats,
+  listFormats, searchFormats, activityFormats,
 } from '../src/library.ts'
 
 const movie = {
@@ -169,4 +169,16 @@ test('lossless surround and 4K must be present on one version', () => {
   ] }
   assert.equal(pick(film, { ...filters, lossless: true }).resolution, '1080p')
   assert.equal(pick(film, { ...filters, lossless: true, resolution: '4K' }), undefined)
+})
+
+test('activity uses advertised video until confirmed, never combines versions or guesses audio', () => {
+  const formats = { resolution: '4K', effect: 'vision', sound: 'dtsx', carrier: 'ma' }
+  for (const state of ['running', 'paused', 'copying', 'sorted']) {
+    assert.equal(activityFormats({ state, formats }).label, '4K UHD · Dolby Vision')
+  }
+  assert.equal(activityFormats({ state: 'ready', formats }).label, '4K UHD · Dolby Vision · DTS:X')
+  assert.equal(activityFormats({ state: 'ready', resolution: '4K' }), undefined)
+  assert.equal(activityFormats({ state: 'ready', formats: {}, effect: 'DV' }), undefined)
+  assert.equal(activityFormats({ state: 'running', resolution: '1080p', effect: 'SDR' }).label, 'FHD · SDR')
+  assert.equal(activityFormats({ state: 'running', formats: {} }), undefined)
 })

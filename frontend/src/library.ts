@@ -121,6 +121,13 @@ export function listFormats(spec?: ListSpecs): ListFormats | undefined {
   return { picture, audio, label: names.join(' · ') }
 }
 
+export function activityFormats(item: { state: string; formats?: ListSpecs; resolution?: string; effect?: string }) {
+  if (item.state === 'ready') return listFormats(item.formats)
+  // Older servers provide release fields only. Never advertise a soundtrack from a release name.
+  const { resolution, effect } = item.formats ?? item
+  return listFormats({ resolution, effect })
+}
+
 export function searchFormats(film: Film & ListSpecs, fallback?: string) {
   if (!film.local || (film.type === 'TV' && !film.spec_episode)) return
   // Never splice the resolution of a different version into indexed badges.

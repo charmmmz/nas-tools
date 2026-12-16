@@ -136,6 +136,25 @@ struct CompanionTests {
         #expect(holdings.label(tv: true, season: 1, total: 10).isEmpty)
     }
 
+    @Test func activityFormatsSeparateDeclaredPictureFromConfirmedTracks() throws {
+        func item(_ state: String, _ formats: String) throws -> InboxItem {
+            try JSONDecoder().decode(InboxItem.self, from: Data("""
+            {"id":8,"title":"A","revision":19,"state":"\(state)","unread":true,"resolution":"720p",
+             "effect":"HDR10","events":[],"formats":\(formats)}
+            """.utf8))
+        }
+        let reported = #"{"resolution":"4K","effect":"vision","sound":"dtsx","carrier":"ma"}"#
+        for state in ["running", "complete", "copying", "sorted"] {
+            let job = try item(state, reported)
+            #expect(job.listFormats?.marks == [.uhd, .vision])
+        }
+        let ready = try item("ready", reported)
+        #expect(ready.listFormats?.marks == [.uhd, .vision, .dtsx])
+        #expect(try item("ready", "{}").listFormats == nil)
+        #expect(try item("ready", "null").listFormats == nil)
+        #expect(try item("running", "null").listFormats?.resolution?.listLabel == "HD")
+    }
+
     @Test func acknowledgedDownloadsHaveOneStartEvent() throws {
         let data = Data(
             """

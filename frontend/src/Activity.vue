@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityFormats from './ActivityFormats.vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
@@ -460,7 +461,7 @@ const reviewed = computed(() =>
                 <component v-else :is="status[item.state][1]" />
                 <span>{{ status[item.state][0] }}</span>
                 <small v-if="item.state === 'awaiting'">· 等待开始</small>
-                <small v-else-if="item.resolution">· {{ item.resolution }}</small>
+                <ActivityFormats :item="item" />
               </span>
             </span>
             <time>{{ time(item.events[0].time) }}</time

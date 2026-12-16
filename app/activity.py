@@ -288,7 +288,9 @@ class ActivityLog:
         return db.query(Task).filter(Task.owner.in_(owners))
 
     def inbox(self, owner, admin, *, count_only=False, tab="all", query="", limit=50, before=None,
-              files=False, item_id=None, film=None, plans=False):
+              files=False, item_id=None, film=None, plans=False, library=False):
+        from app.activity_specs import declared_formats, library_formats
+
         with Session(self.engine) as db:
             # SQLite otherwise starts the read transaction only after the first write.
             db.execute(text("BEGIN"))
@@ -326,6 +328,7 @@ class ActivityLog:
             for event in db.query(Event).filter(Event.task.in_(timelines)).order_by(Event.id.desc()):
                 timelines[event.task].append({"kind": event.kind, "time": event.time, "detail": event.detail})
             items = []
+            destinations = {}
             for r in rows:
                 media = json.loads(r.media)
                 unknown_id = media.pop("_unknown", None)
@@ -334,6 +337,9 @@ class ActivityLog:
                         "unread": bool(r.unread), "shared": r.owner == SHARED,
                         "state": r.state, "events": timelines[r.id], "client": r.client,
                         "live": json.loads(r.live) if r.live and r.state in ACTIVE else None}
+                item["formats"] = {} if r.state == "ready" else declared_formats(media)
+                if library and r.state == "ready" and r.files and media.get("tmdbid"):
+                    destinations[r.id] = json.loads(r.files)
                 if plans and r.client:
                     item["plan"] = delivery_plan(orders.get(r.id), media, files and r.owner == owner)
                 if files:
@@ -349,7 +355,9 @@ class ActivityLog:
                         item["conflict"] = {key: os.path.basename(info[key]) for key in ("old", "new")}
                         item["conflict"].update(oldSize=info["oldSize"], newSize=info["newSize"])
                 items.append(item)
-            return {**result, "items": items}
+        if destinations:
+            optional(library_formats)(items, destinations)
+        return {**result, "items": items}
 
     def mark(self, owner, admin, operation, revision=None, task_id=None, batch=None, *, directory=False):
         with self.writer() as db:

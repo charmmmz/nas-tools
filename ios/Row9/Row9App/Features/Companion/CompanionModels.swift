@@ -191,6 +191,22 @@ struct FilmHoldings: Decodable {
 }
 
 struct InboxItem: Decodable, Identifiable {
+    struct Formats: Decodable {
+        let resolution, effect, sound, carrier: String?
+        let enhanced: Bool?
+    }
+    let formats: Formats?
+    var listFormats: FilmFormats? {
+        // Old servers only know the release description, even for imported jobs.
+        let advertised = formats == nil && state != "ready"
+        let result = FilmFormats(
+            resolution: advertised ? resolution : formats?.resolution,
+            effect: advertised ? effect : formats?.effect,
+            enhanced: formats?.enhanced,
+            sound: state == "ready" ? formats?.sound : nil,
+            carrier: state == "ready" ? formats?.carrier : nil)
+        return result.isEmpty ? nil : result
+    }
     struct Event: Decodable {
         let kind: String
         let time: Double
@@ -215,7 +231,7 @@ struct InboxItem: Decodable, Identifiable {
     let live: Live?
     let conflict: Conflict?
     var date: Date { Date(timeIntervalSince1970: events.first?.time ?? 0) }
-    var subtitle: String { filmLine(episode?.filmText ?? year, resolution, effect, size) }
+    var subtitle: String { filmLine(episode?.filmText ?? year, size) }
     var progress: Double? { live.map { min(max(0, $0.progress), 100) } }
     var timeline: [Event] {
         let acknowledged = events.contains { ["running", "awaiting", "paused", "queued"].contains($0.kind) }

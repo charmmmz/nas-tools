@@ -47,9 +47,17 @@ struct TaskRecord: View {
             if opened && item.unread { await mark(false) }
         }
         .task(id: phase) {
+            // A late stream analysis changes the formats, not the task revision.
+            var checks = [35, 120, 300].makeIterator()
             while phase == .active && !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(6)) } catch { return }
-                if !busy && item.state != "ready" { await refresh() }
+                var delay = 6
+                if item.state == "ready" {
+                    guard item.formats != nil, item.listFormats == nil, session.can("我的媒体库"),
+                          let next = checks.next() else { return }
+                    delay = next
+                }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                if !busy { await refresh() }
             }
         }
         .onChange(of: session.revision) { if !busy { Task { await refresh() } } }
@@ -77,6 +85,7 @@ struct TaskRecord: View {
                     StageMark(state: item.state, progress: item.progress)
                     Text(InboxItem.label(item.state)).font(.headline)
                 }
+                if let formats = item.listFormats { FilmListFormats(formats: formats) }
                 if !item.summary.isEmpty { Text(item.summary).font(.caption).foregroundStyle(Cinema.quiet) }
                 if item.shared == true { Text("共享订阅").font(.caption).foregroundStyle(Cinema.quiet) }
             }
