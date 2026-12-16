@@ -5,22 +5,48 @@ import XCTest
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
-    func testLineupPageUsesStableSelectionAndHandlesShortOrEmptyPages() {
+    func testLineupPreviewStaysOnFirstFiveAndFullListUsesStableSelection() {
         let films = (1...10).map { makeForYouItem(id: String($0), title: "电影 \($0)") }
-        let first = LineupPage(items: films, selection: nil)
-        XCTAssertEqual(first.rangeLabel, "1–5")
-        XCTAssertNil(first.adjacent(-1))
-        XCTAssertEqual(first.adjacent(1), films[5])
-        let second = LineupPage(items: films, selection: films[9].key)
-        XCTAssertEqual(second.rangeLabel, "6–10")
-        XCTAssertEqual(second.adjacent(-1), films.first)
-        XCTAssertNil(second.adjacent(1))
-        let shorter = LineupPage(items: Array(films.dropFirst()), selection: films[9].key)
-        XCTAssertEqual(shorter.rangeLabel, "6–9")
-        XCTAssertEqual(shorter.selectedIndex, 8)
-        XCTAssertEqual(shorter.visible.last, films[9])
-        XCTAssertEqual(LineupPage(items: Array(films.dropLast()), selection: films[9].key).selectedIndex, 0)
-        XCTAssertTrue(LineupPage(items: [], selection: nil).visible.isEmpty)
+        let preview = LineupSelection(items: films, selection: films[3].key, full: false)
+        XCTAssertEqual(preview.visible, films.prefix(5))
+        XCTAssertEqual(preview.current, films[3])
+        let full = LineupSelection(items: films, selection: preview.current?.key, full: true)
+        XCTAssertEqual(Array(full.visible), films)
+        XCTAssertEqual(full.current, films[3])
+        XCTAssertEqual(LineupSelection(items: films, selection: films[9].key, full: false).current, films.first)
+        let shorter = LineupSelection(items: Array(films.dropFirst()), selection: films[9].key, full: true)
+        XCTAssertEqual(shorter.current, films[9])
+        XCTAssertEqual(LineupSelection(items: Array(films.prefix(3)), selection: films[9].key, full: true).current, films.first)
+        XCTAssertNil(LineupSelection(items: [], selection: nil, full: true).current)
+    }
+
+    func testLineupArtworkNeverUsesPortraitAsSceneAndReusesDecodedBackdrop() async throws {
+        actor Images: AuthenticatedImageAPI {
+            private(set) var requests: [URL] = []
+            let bytes: [URL: Data]
+            init(_ bytes: [URL: Data]) { self.bytes = bytes }
+            func fetchAuthenticatedImage(from url: URL) async throws -> Data {
+                requests.append(url)
+                return bytes[url] ?? Data()
+            }
+        }
+        let poster = try XCTUnwrap(URL(string: "https://example.com/poster"))
+        let scene = try XCTUnwrap(URL(string: "https://example.com/scene"))
+        let api = Images([
+            poster: UIGraphicsImageRenderer(size: CGSize(width: 10, height: 15)).pngData { _ in },
+            scene: UIGraphicsImageRenderer(size: CGSize(width: 24, height: 10)).pngData { _ in }
+        ])
+        let artwork = LineupArtwork()
+        let missing = await artwork.backdrop(poster, poster: poster, scale: 2, api: api)
+        let wrongAspect = await artwork.backdrop(poster, poster: nil, scale: 2, api: api)
+        XCTAssertNil(missing)
+        XCTAssertNil(wrongAspect)
+        let first = await artwork.backdrop(scene, poster: poster, scale: 2, api: api)
+        let cached = await artwork.backdrop(scene, poster: poster, scale: 2, api: api)
+        XCTAssertNotNil(first)
+        XCTAssertTrue(first === cached)
+        let requests = await api.requests
+        XCTAssertEqual(requests, [poster, scene])
     }
 
     func testCinemaLineupKeepsSourceOrderAndTitlesThroughHideAndUndo() async throws {

@@ -38,18 +38,10 @@ export type BrowseFilm = Film & {
 export type BrowseResult = { items: BrowseFilm[]; more: boolean; label: string; offset?: number }
 export type Credit = { id: string; name: string; role: 'creator' | 'actor' }
 
-export function lineupPage(items: Film[], selection?: string) {
-  const size = 5
-  const index = Math.max(0, items.findIndex((film) => film.key === selection))
-  const start = index - (index % size)
-  return {
-    current: items[index],
-    index,
-    start,
-    visible: items.slice(start, start + size),
-    previous: items[start - size],
-    next: items[start + size],
-  }
+export function lineupView(items: Film[], selection: string | undefined, full: boolean) {
+  const visible = full ? items : items.slice(0, 5)
+  const index = Math.max(0, visible.findIndex((film) => film.key === selection))
+  return { current: visible[index], index, visible }
 }
 
 export function moved(layout: Layout, index: number, step: number): Layout {

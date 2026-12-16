@@ -13,7 +13,7 @@ import {
   type Film,
   type Discovery,
 } from './api'
-import { homeRows, lineupPage, progressItems, withEpisodes } from './discoverModel'
+import { homeRows, lineupView, progressItems, withEpisodes } from './discoverModel'
 import DiscoverLineup from './DiscoverLineup.vue'
 import { useDiscoverySettings } from './discoverySettings'
 import DiscoveryCustomize from './DiscoveryCustomize.vue'
@@ -34,6 +34,7 @@ const tab = computed(() =>
 const custom = computed(() => !props.preview && route.query.customize === '1')
 const mode = computed(() => (props.preview ? undefined : route.query.list))
 const home = computed(() => tab.value === 'today' && !custom.value)
+const fullLineup = computed(() => home.value && mode.value === 'top_picks')
 const {
   settings,
   layout,
@@ -74,7 +75,7 @@ const sections = computed(() =>
   ),
 )
 const main = computed(() => sections.value.find((s) => s.id === 'top_picks'))
-const shelves = computed(() => homeRows(sections.value, settings.value))
+const shelves = computed(() => fullLineup.value ? [] : homeRows(sections.value, settings.value))
 const available = computed(() =>
   homeRows(sections.value, settings.value && { ...settings.value, layout: { ...layout.value, hidden: [] } }),
 )
@@ -86,9 +87,21 @@ const listItems = computed(() =>
     : activeList.value?.items || [],
 )
 const resumeHidden = computed(() => Object.keys(settings.value?.removed || {}).length > 0)
-const selection = ref<string>()
-const page = computed(() => lineupPage(main.value?.items ?? [], selection.value))
-const current = computed(() => page.value.current)
+const homeSelection = ref<string>()
+const fullSelection = ref<string>()
+watch(fullLineup, (full) => {
+  if (full) fullSelection.value = homeSelection.value
+})
+const lineup = computed(() => lineupView(
+  main.value?.items ?? [],
+  fullLineup.value ? fullSelection.value : homeSelection.value,
+  fullLineup.value,
+))
+const current = computed(() => lineup.value.current)
+function selectPick(film: Film) {
+  if (fullLineup.value) fullSelection.value = film.key
+  else homeSelection.value = film.key
+}
 const detailFor = (f: Film, id: string) =>
   emit('details', f, ['saved', 'browse', 'continue'].includes(id) ? '' : id)
 const closeList = () => router.replace({ path: '/discover' })
@@ -101,7 +114,7 @@ function remaining(film: Film) {
       : 0
   return minutes ? '剩余 ' + minutes + ' 分钟' : badge(film)
 }
-watch([current, home, mode], () => emit('select', home.value && !mode.value ? current.value : undefined), {
+watch([current, home, mode], () => emit('select', home.value && (!mode.value || fullLineup.value) ? current.value : undefined), {
   immediate: true,
 })
 function keys(e: KeyboardEvent) {
@@ -210,11 +223,12 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
       />
     </template>
     <template v-else>
-      <div class="db-heading">
+      <button v-if="fullLineup" class="link" @click="closeList"><ChevronLeft />返回发现</button>
+      <div v-else class="db-heading">
         <h1>发现</h1>
         <RouterLink class="db-edit" to="/discover?customize=1"><SlidersHorizontal />定制首页</RouterLink>
       </div>
-      <div class="db-tabs" aria-label="发现栏目">
+      <div v-if="!fullLineup" class="db-tabs" aria-label="发现栏目">
         <RouterLink
           v-for="(label, k) of tabs"
           :key="k"
@@ -237,11 +251,12 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         <DiscoverLineup
           v-if="main && current"
           :section="main"
-          :page="page"
+          :lineup="lineup"
+          :full="fullLineup"
           :preview="preview"
           :saved="saved(current)"
           :busy="!settings || busy"
-          @select="selection = $event.key"
+          @select="selectPick"
           @details="detailFor(current, main.id)"
           @save="toggle(current)"
         />
@@ -249,7 +264,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           v-if="!current && (!shelves.length || error)"
           :busy="isPending || isFetching"
           :error="error"
-          empty="暂无可展示的推荐，请查看榜单或调整首页栏目。"
+          :empty="fullLineup ? '暂无推荐影片' : '暂无可展示的推荐，请查看榜单或调整首页栏目。'"
           @retry="refetch()"
         />
         <template v-for="row of shelves" :key="row.id">

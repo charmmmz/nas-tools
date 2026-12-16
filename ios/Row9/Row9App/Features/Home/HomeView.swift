@@ -12,6 +12,9 @@ struct HomeView: View {
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
     @State private var selectedItem: MediaDetailItem?
+    @State private var fullLineupStart: String?
+    @State private var lineupArtwork = LineupArtwork()
+    @State private var lineupDetail: MediaDetailItem?
     @State private var selectedDetailDetent: PresentationDetent = .medium
     @State private var detailCache = HomeMediaDetailCache()
 
@@ -37,7 +40,8 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if !forYouStore.lineup.isEmpty || forYouStore.canUndoFeedback {
-                    CinemaLineup(store: forYouStore, api: authenticatedImageAPI, baseURL: imageBaseURL, show: openFilm)
+                    CinemaLineup(store: forYouStore, api: authenticatedImageAPI, baseURL: imageBaseURL,
+                                 display: .preview { fullLineupStart = $0 }, artwork: lineupArtwork, show: openFilm)
                 } else if forYouStore.isLoading {
                     LineupPlaceholder()
                 } else if featuredStore.movie != nil || featuredStore.isLoading {
@@ -173,24 +177,37 @@ struct HomeView: View {
                 onSelect: selectRegion
             )
         }
-        .sheet(item: $selectedItem) { item in
-            HomeMediaDetailView(
-                item: item,
-                api: detailAPI,
-                detailCache: $detailCache,
-                imageBaseURL: imageBaseURL,
-                selectedDetent: $selectedDetailDetent
-            )
-            .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(28)
+        .navigationDestination(item: $fullLineupStart) { start in
+            ScrollView {
+                CinemaLineup(store: forYouStore, api: authenticatedImageAPI, baseURL: imageBaseURL,
+                             display: .full(start: start), artwork: lineupArtwork, show: openFilm)
+                    .padding(.bottom, 24)
+            }
+            .background(Cinema.paper)
+            .navigationTitle(forYouStore.lineupTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $lineupDetail, content: filmDetail)
         }
+        .sheet(item: $selectedItem, content: filmDetail)
+    }
+
+    private func filmDetail(_ item: MediaDetailItem) -> some View {
+        HomeMediaDetailView(
+            item: item,
+            api: detailAPI,
+            detailCache: $detailCache,
+            imageBaseURL: imageBaseURL,
+            selectedDetent: $selectedDetailDetent
+        )
+        .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
     }
 
     private func openFilm(_ film: ForYouItem) {
         if let item = film.mediaDetailItem {
             selectedDetailDetent = .medium
-            selectedItem = item
+            if fullLineupStart != nil { lineupDetail = item } else { selectedItem = item }
         } else if let url = film.playbackLink {
             openURL(url)
         }

@@ -36,37 +36,38 @@ extension ForYouItem {
     }
 }
 
-struct LineupPage {
-    static let size = 5
-    let items: [ForYouItem]
-    let selectedIndex: Int
+struct LineupSelection {
+    static let previewCount = 5
+    let visible: ArraySlice<ForYouItem>
+    let current: ForYouItem?
 
-    init(items: [ForYouItem], selection: String?) {
-        self.items = items
-        selectedIndex = items.firstIndex { $0.key == selection } ?? 0
-    }
-
-    var start: Int { selectedIndex / Self.size * Self.size }
-    var visible: ArraySlice<ForYouItem> { items.dropFirst(start).prefix(Self.size) }
-    var rangeLabel: String { "\(start + 1)–\(start + visible.count)" }
-
-    func adjacent(_ direction: Int) -> ForYouItem? {
-        let target = start + direction * Self.size
-        return items.indices.contains(target) ? items[target] : nil
+    init(items: [ForYouItem], selection: String?, full: Bool) {
+        let visible = items.prefix(full ? items.count : Self.previewCount)
+        self.visible = visible
+        current = visible.first { $0.key == selection } ?? visible.first
     }
 }
 
+private let lineupDuration = 0.22
+
 struct CinemaLineup: View {
+    enum Display {
+        case preview(open: (String) -> Void)
+        case full(start: String)
+    }
+
     let store: ForYouStore
     let api: any AuthenticatedImageAPI
     let baseURL: URL?
+    let display: Display
+    let artwork: LineupArtwork
     let show: (ForYouItem) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var selection: String?
-    @State private var showingAll = false
 
     var body: some View {
-        let page = LineupPage(items: store.lineup, selection: selection)
+        let items = store.lineup
+        let lineup = visibleLineup(items)
         VStack(alignment: .leading, spacing: 10) {
             if store.canUndoFeedback {
                 HStack {
@@ -79,65 +80,48 @@ struct CinemaLineup: View {
             } else if let message = store.errorMessage ?? store.statusMessage {
                 Text(message).font(.footnote).foregroundStyle(Cinema.quiet).padding(.horizontal, 18)
             }
-            if !page.items.isEmpty {
-                let active = page.items[page.selectedIndex]
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) {
-                        heading(page.items.count).fixedSize()
-                        Spacer(minLength: 4)
-                        controls(page, active: active)
+            if let active = lineup.current {
+                HStack(spacing: 8) {
+                    switch display {
+                    case .preview(let open):
+                        heading(items.count) { open(active.key) }
+                    case .full:
+                        Text("电影  ·  共 \(items.count) 部")
+                            .font(.subheadline).foregroundStyle(Cinema.quiet)
                     }
-                    VStack(alignment: .leading, spacing: 0) {
-                        heading(page.items.count)
-                        controls(page, active: active)
-                    }
+                    Spacer(minLength: 4)
+                    controls(active)
                 }
                 .padding(.leading, 18).padding(.trailing, 6)
                 VStack(spacing: 0) {
-                    ForEach(Array(page.visible.enumerated()), id: \.element.key) { offset, item in
-                        LineupPreviewRow(item: item, number: page.start + offset + 1, active: active.key == item.key,
-                                         api: api, baseURL: baseURL) {
-                            if active.key == item.key { show(item) } else { select(item) }
-                        }
-                    }
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 24).onEnded { value in
-                        let delta = value.translation
-                        guard abs(delta.width) > 44, abs(delta.width) > abs(delta.height) * 1.5,
-                              let target = page.adjacent(delta.width < 0 ? 1 : -1) else { return }
-                        select(target)
-                    })
-            }
-        }
-        .sheet(isPresented: $showingAll) {
-            NavigationStack {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(page.items.enumerated()), id: \.element.key) { index, item in
-                            LineupRow(item: item, number: index + 1, active: index == page.selectedIndex,
-                                      api: api, baseURL: baseURL) {
-                                select(item)
-                                showingAll = false
+                    ForEach(Array(lineup.visible.enumerated()), id: \.element.key) { offset, item in
+                        LineupPreviewRow(item: item, number: offset + 1, active: active.key == item.key,
+                                         api: api, baseURL: baseURL, artwork: artwork) {
+                            if active.key == item.key {
+                                show(item)
+                            } else {
+                                withAnimation(reduced ? nil : .easeInOut(duration: lineupDuration)) { selection = item.key }
                             }
-                            Divider()
                         }
                     }
-                    .padding(.horizontal, 18)
                 }
-                .background(Cinema.paper)
-                .navigationTitle(store.lineupTitle)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("关闭") { showingAll = false } }
-                }
+            } else if !store.canUndoFeedback {
+                ContentUnavailableView("暂无推荐影片", systemImage: "film")
             }
-            .presentationDragIndicator(.visible)
         }
     }
 
-    private func heading(_ count: Int) -> some View {
-        Button { showingAll = true } label: {
+    private func visibleLineup(_ items: [ForYouItem]) -> LineupSelection {
+        switch display {
+        case .preview:
+            LineupSelection(items: items, selection: selection, full: false)
+        case .full(let start):
+            LineupSelection(items: items, selection: selection ?? start, full: true)
+        }
+    }
+
+    private func heading(_ count: Int, open: @escaping () -> Void) -> some View {
+        Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text("电影")
@@ -157,54 +141,32 @@ struct CinemaLineup: View {
         .accessibilityIdentifier("cinema.all")
     }
 
-    private func controls(_ page: LineupPage, active: ForYouItem) -> some View {
-        HStack(spacing: 0) {
-            if page.items.count > LineupPage.size {
-                pageButton("chevron.left", label: "上一页", target: page.adjacent(-1))
-                Text(page.rangeLabel).font(.subheadline.monospacedDigit()).fixedSize()
-                pageButton("chevron.right", label: "下一页", target: page.adjacent(1))
+    private func controls(_ active: ForYouItem) -> some View {
+        Menu {
+            if let url = active.playbackLink {
+                Link(destination: url) { MediaServerBrandLabel(mediaServer: active.mediaServer) }
             }
-            Menu {
-                if let url = active.playbackLink {
-                    Link(destination: url) { MediaServerBrandLabel(mediaServer: active.mediaServer) }
+            Button("加入继续观看", systemImage: "text.badge.plus") {
+                Task {
+                    store.select(active)
+                    guard store.currentCard?.item.key == active.key else { return }
+                    await store.addCurrentToContinueWatching()
                 }
-                Button("加入继续观看", systemImage: "text.badge.plus") {
-                    Task {
-                        store.select(active)
-                        guard store.currentCard?.item.key == active.key else { return }
-                        await store.addCurrentToContinueWatching()
-                    }
-                }
-                .disabled(store.isInContinueWatching(active))
-                Button("不感兴趣", systemImage: "hand.thumbsdown") {
-                    Task {
-                        store.select(active)
-                        guard store.currentCard?.item.key == active.key else { return }
-                        await store.hideCurrent()
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .accessibilityLabel("影片操作，\(active.headline)")
-            .disabled(store.isSendingFeedback || store.isAddingToContinue || store.isLoading)
-        }
-        .foregroundStyle(Cinema.quiet)
-    }
-
-    private func pageButton(_ symbol: String, label: String, target: ForYouItem?) -> some View {
-        Button {
-            if let target { select(target) }
+            .disabled(store.isInContinueWatching(active))
+            Button("不感兴趣", systemImage: "hand.thumbsdown") {
+                Task {
+                    store.select(active)
+                    guard store.currentCard?.item.key == active.key else { return }
+                    await store.hideCurrent()
+                }
+            }
         } label: {
-            Image(systemName: symbol).font(.subheadline.weight(.medium))
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(target == nil).opacity(target == nil ? 0.3 : 1)
-        .accessibilityLabel(label)
-    }
-
-    private func select(_ item: ForYouItem) {
-        withAnimation(reduced ? nil : .easeInOut(duration: 0.21)) { selection = item.key }
+        .accessibilityLabel("影片操作，\(active.headline)")
+        .disabled(store.isSendingFeedback || store.isAddingToContinue || store.isLoading)
+        .foregroundStyle(Cinema.quiet)
     }
 }
 
@@ -214,6 +176,7 @@ private struct LineupPreviewRow: View {
     let active: Bool
     let api: any AuthenticatedImageAPI
     let baseURL: URL?
+    let artwork: LineupArtwork
     let action: () -> Void
     @Environment(\.displayScale) private var scale
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -233,76 +196,49 @@ private struct LineupPreviewRow: View {
         let posterURL = HomeImageURLResolver.resolvedURL(path: item.imagePath, baseURL: baseURL)
         let sceneURL = HomeImageURLResolver.resolvedURL(path: item.heroPath, baseURL: baseURL)
         Button(action: action) {
+            // Keep the inner layout at its final size. Only the outer clip changes height.
             GeometryReader { proxy in
-                let wide = proxy.size.width >= 610
-                let artWidth = min(proxy.size.width * 0.65, expandedHeight * 3.9)
+                let width = proxy.size.width
+                let artWidth = min(width * 0.63, expandedHeight * 3.9)
                 HStack(spacing: 11) {
                     Text(String(format: "%02d", number)).font(.custom("Baskerville-Italic", fixedSize: 19))
                         .foregroundStyle(active ? Cinema.accent : Cinema.quiet).frame(width: 23)
-                    if !active {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 4).fill(Cinema.wash)
-                            if let poster {
-                                Image(decorative: poster, scale: scale).resizable().scaledToFill()
-                            } else {
-                                Image(systemName: "film").font(.caption).foregroundStyle(Cinema.quiet)
+                    // Each title stays at its own origin, even while the other layout fades away.
+                    ZStack(alignment: .leading) {
+                        HStack(spacing: 11) {
+                            portrait
+                            titles(expanded: false, wide: width >= 610)
+                            if !typeSize.isAccessibilitySize {
+                                Text(item.year ?? "").font(.caption).monospacedDigit().fixedSize()
                             }
                         }
-                        .frame(width: 32, height: 46).clipShape(RoundedRectangle(cornerRadius: 4))
-                        .rotationEffect(.degrees(-4))
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.headline).font(.body.weight(.semibold)).lineLimit(2)
-                            .foregroundStyle(active ? Cinema.accent : Cinema.ink)
-                        if let original = item.secondTitle, !typeSize.isAccessibilitySize {
-                            Text(original).font(.custom("Baskerville-Italic", size: 14, relativeTo: .subheadline))
-                                .lineLimit(1)
-                        } else if !active && !item.lineupNote.isEmpty && !typeSize.isAccessibilitySize {
-                            Text(item.lineupNote).font(.caption).lineLimit(1)
-                        }
-                        if active {
-                            Text(wide ? item.programFacts : facts)
-                                .font(.caption).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if active {
-                        Spacer(minLength: artWidth * (typeSize.isAccessibilitySize ? 0.28 : 0.6) - 34)
-                    } else if !typeSize.isAccessibilitySize {
-                        Text(item.year ?? "").font(.caption).monospacedDigit().fixedSize()
+                        .opacity(active ? 0 : 1)
+                        .animation(layerFade(appearing: !active), value: active)
+
+                        titles(expanded: true, wide: width >= 610)
+                            .padding(.trailing, typeSize.isAccessibilitySize ? 0 : max(0, artWidth * 0.6 - 42))
+                            .opacity(active ? 1 : 0)
+                            .animation(layerFade(appearing: active), value: active)
                     }
                     Image(systemName: active ? "arrow.up.right" : "chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(active ? .white : Cinema.quiet)
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 15)
+                        .foregroundStyle(active && !typeSize.isAccessibilitySize ? .white : Cinema.quiet)
                         .shadow(color: active ? .black.opacity(0.7) : .clear, radius: 2)
                 }
                 .padding(.horizontal, 18)
-                .frame(width: proxy.size.width, height: proxy.size.height)
+                .frame(width: width, height: expandedHeight)
                 .background(alignment: .trailing) {
-                    ZStack {
-                        LinearGradient(colors: [Cinema.wash, Cinema.quiet], startPoint: .leading, endPoint: .trailing)
-                        if let image = scene ?? poster {
-                            Image(decorative: image, scale: scale).resizable().scaledToFill()
-                        }
-                    }
-                    .frame(width: artWidth, height: expandedHeight).clipped()
-                    .overlay {
-                        LinearGradient(colors: [.clear, .black.opacity(0.45)],
-                                       startPoint: UnitPoint(x: 0.8, y: 0.5), endPoint: .trailing)
-                    }
-                    .mask {
-                        LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black.opacity(0.12), location: 0.35),
-                            .init(color: .black, location: 0.69)
-                        ], startPoint: .leading, endPoint: .trailing)
-                    }
-                    .opacity(active ? (typeSize.isAccessibilitySize ? 0.22 : 1) : 0)
-                    .accessibilityHidden(true)
+                    LineupBackdrop(scene: scene, active: active).frame(width: artWidth, height: expandedHeight)
                 }
             }
+            .frame(height: expandedHeight)
+            .animation(nil, value: active)
             .frame(height: active ? expandedHeight : max(56, rowHeight))
             .clipped().contentShape(Rectangle())
-            .overlay(alignment: .top) { Divider().padding(.horizontal, 18) }
+            .overlay(alignment: .top) {
+                Rectangle().fill(Cinema.line).frame(height: 1 / scale).padding(.horizontal, 18)
+            }
         }
         .foregroundStyle(Cinema.quiet).buttonStyle(.plain)
         .accessibilityLabel([String(number), item.headline, item.secondTitle, active ? item.programFacts : item.year]
@@ -310,26 +246,146 @@ private struct LineupPreviewRow: View {
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityHint(active ? "查看影片详情" : "展开影片")
         .accessibilityIdentifier("cinema.row.\(number)")
-        // The five mounted rows keep both crops ready, even while their backdrop is transparent.
         .task(id: posterURL) {
-            poster = nil
-            let value = await thumbnail(posterURL, size: 100)
-            if !Task.isCancelled { poster = value }
+            let image = await artwork.thumbnail(posterURL, size: 100, scale: scale, api: api)
+            if !Task.isCancelled { poster = image }
         }
         .task(id: sceneURL, priority: .utility) {
-            scene = nil
-            guard sceneURL != posterURL else { return }
-            let value = await thumbnail(sceneURL, size: 420)
-            guard !Task.isCancelled else { return }
-            withAnimation(reduced ? nil : .easeOut(duration: 0.18)) { scene = value }
+            let image = await artwork.backdrop(sceneURL, poster: posterURL, scale: scale, api: api)
+            if !Task.isCancelled { scene = image }
         }
     }
 
-    private func thumbnail(_ url: URL?, size: CGFloat) async -> CGImage? {
-        guard let url, let data = try? await api.fetchAuthenticatedImage(from: url), !Task.isCancelled else {
-            return nil
+    private func layerFade(appearing: Bool) -> Animation? {
+        guard !reduced else { return nil }
+        let out = lineupDuration * 0.4
+        return appearing ? .easeOut(duration: lineupDuration - out).delay(out) : .easeIn(duration: out)
+    }
+
+    private func titles(expanded: Bool, wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.headline).font(.body.weight(.semibold)).lineLimit(2).foregroundStyle(Cinema.ink)
+            if let original = item.secondTitle, !typeSize.isAccessibilitySize {
+                Text(original).font(.custom("Baskerville-Italic", size: 14, relativeTo: .subheadline))
+                    .lineLimit(1)
+            } else if !expanded && !item.lineupNote.isEmpty && !typeSize.isAccessibilitySize {
+                Text(item.lineupNote).font(.caption).lineLimit(1)
+            }
+            if expanded {
+                Text(wide ? item.programFacts : facts)
+                    .font(.caption).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
+            }
         }
-        return await Self.decode(data, maxPixels: Int(size * scale))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var portrait: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 4).fill(Cinema.wash)
+            if let poster {
+                Image(decorative: poster, scale: scale).resizable().scaledToFill()
+            } else {
+                Image(systemName: "film").font(.caption).foregroundStyle(Cinema.quiet)
+            }
+        }
+        .frame(width: 32, height: 46).clipShape(RoundedRectangle(cornerRadius: 4))
+        .rotationEffect(.degrees(-4))
+        .accessibilityHidden(true)
+    }
+}
+
+struct LineupBackdrop: View {
+    let scene: CGImage?
+    let active: Bool
+    @Environment(\.displayScale) private var scale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var fade: Animation? { reduced ? nil : .easeOut(duration: lineupDuration) }
+
+    var body: some View {
+        LinearGradient(colors: [Cinema.wash, Cinema.quiet], startPoint: .leading, endPoint: .trailing)
+            .overlay {
+                if let scene {
+                    Image(decorative: scene, scale: scale).resizable().scaledToFill().transition(.opacity)
+                }
+            }
+            .clipped()
+            .animation(fade, value: scene != nil)
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.45)],
+                               startPoint: UnitPoint(x: 0.8, y: 0.5), endPoint: .trailing)
+            }
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black.opacity(0.12), location: 0.4),
+                    .init(color: .black, location: 0.7)
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+            .opacity(active ? (typeSize.isAccessibilitySize ? 0.18 : 1) : 0)
+            .animation(fade, value: active)
+            .accessibilityHidden(true)
+    }
+}
+
+// Scoped to the current home screen so navigation can reuse decoded images without sharing across accounts.
+@MainActor
+final class LineupArtwork {
+    private let images = NSCache<NSString, CGImage>()
+    private var pending: [String: (task: Task<CGImage?, Never>, readers: Set<UUID>)] = [:]
+
+    init() {
+        images.totalCostLimit = 24 * 1024 * 1024
+    }
+
+    func backdrop(_ url: URL?, poster: URL?, scale: CGFloat, api: any AuthenticatedImageAPI) async -> CGImage? {
+        guard let url, url != poster, !Task.isCancelled,
+              let image = await thumbnail(Self.previewURL(url), size: 420, scale: scale, api: api),
+              image.width > image.height else { return nil }
+        return image
+    }
+
+    static func previewURL(_ url: URL) -> URL {
+        guard url.path == "/tmdb/image",
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.queryItems?.contains(where: { $0.name == "size" }) != true else { return url }
+        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "size", value: "w780")]
+        return parts.url ?? url
+    }
+
+    func thumbnail(_ url: URL?, size: CGFloat, scale: CGFloat, api: any AuthenticatedImageAPI) async -> CGImage? {
+        guard let url, !Task.isCancelled else { return nil }
+        let pixels = Int(size * scale)
+        let key = "\(pixels):\(url.absoluteString)"
+        if let image = images.object(forKey: key as NSString) { return image }
+
+        // A speculative load can become a visible row before the transfer finishes.
+        let reader = UUID()
+        let task: Task<CGImage?, Never>
+        if let flight = pending[key] {
+            task = flight.task
+            pending[key]?.readers.insert(reader)
+        } else {
+            task = Task {
+                guard !Task.isCancelled, let data = try? await api.fetchAuthenticatedImage(from: url),
+                      !Task.isCancelled else { return nil }
+                return await Self.decode(data, maxPixels: pixels)
+            }
+            pending[key] = (task, [reader])
+        }
+        return await withTaskCancellationHandler {
+            defer { release(reader, key: key) }
+            guard let image = await task.value, !Task.isCancelled else { return nil }
+            images.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+            return image
+        } onCancel: {
+            Task { @MainActor in self.release(reader, key: key) }
+        }
+    }
+
+    private func release(_ reader: UUID, key: String) {
+        guard pending[key]?.readers.remove(reader) != nil, pending[key]?.readers.isEmpty == true else { return }
+        pending.removeValue(forKey: key)?.task.cancel()
     }
 
     private nonisolated static func decode(_ data: Data, maxPixels: Int) async -> CGImage? {
