@@ -1,8 +1,9 @@
-"""Synchronize the two offline asset bundles. Run after changing provider or format art."""
+"""Check shared layout metrics and synchronize the two offline asset bundles."""
 
 import argparse
 import copy
 import json
+import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -39,12 +40,44 @@ def standalone(data):
     return ET.tostring(root, encoding="utf-8") + b"\n"
 
 
+def check_metrics():
+    root = WEB / "formats"
+    metrics = json.loads((root / "format-metrics.json").read_text(encoding="utf-8"))
+
+    def check_fields(name, frame, allowed, required):
+        if not required <= frame.keys() <= allowed:
+            raise SystemExit(f"Missing or unknown fields in format-metrics.json: {name}")
+        for key, value in frame.items():
+            if type(value) not in (float, int) or not math.isfinite(value):
+                raise SystemExit(f"Expected a number for {name}.{key}")
+            if key not in ("offsetY", "top", "swiftUIBaselineOffsetPoints") and value <= 0:
+                raise SystemExit(f"Expected a positive value for {name}.{key}")
+
+    for group, folder in (("formats", root), ("tracks", root / "tracks")):
+        difference = set(metrics[group]) ^ {svg.stem for svg in folder.glob("*.svg")}
+        if difference:
+            raise SystemExit(f"Unmatched {group} assets and metrics: {sorted(difference)}")
+        for name, frame in metrics[group].items():
+            if group == "tracks":
+                check_fields(name, frame, {"width", "offsetY"}, {"width", "offsetY"})
+            else:
+                check_fields(name, frame, {"width", "height", "zoom", "canvasHeight", "offsetY"}, {"width"})
+    compact = metrics["list"].copy()
+    for name, frame in compact.pop("overrides").items():
+        if name not in metrics["formats"]:
+            raise SystemExit(f"Unknown list mark: {name}")
+        check_fields(name, frame, {"width", "top", "zoom", "canvasHeight", "margin"}, set())
+    keys = {"capHeight", "swiftUIBaselineOffsetPoints"}
+    check_fields("list", compact, keys, keys)
+
+
 def outputs():
     for svg in sorted(APP.glob("rating-*.imageset/*.svg")):
         yield WEB / "providers" / svg.name.removeprefix("rating-"), svg.read_bytes()
     yield WEB / "providers/jellyfin.png", (APP / "jellyfin-logo.imageset/jellyfin-logo.png").read_bytes()
     images = {"mark-emby": WEB / "providers/emby.svg"}
     images.update({"format-" + f.stem: f for f in sorted((WEB / "formats").glob("*.svg"))})
+    images.update({"track-" + f.stem: f for f in sorted((WEB / "formats/tracks").glob("*.svg"))})
     for name, svg in images.items():
         folder = APP / (name + ".imageset")
         yield folder / (name + ".svg"), standalone(svg.read_bytes())
@@ -60,6 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    check_metrics()
     for target, content in outputs():
         if target.exists() and target.read_bytes() == content:
             continue

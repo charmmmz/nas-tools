@@ -1,0 +1,33 @@
+{
+  "formats": {
+    "uhd":      { "width": 3.69 },
+    "vision":   { "width": 6.74 },
+    "hdr":      { "width": 3.2 },
+    "plus":     { "width": 3.8 },
+    "imax":     { "width": 4.4, "height": 2.5, "offsetY": 0.08 },
+    "atmos":    { "width": 7.08 },
+    "thd":      { "width": 7.53 },
+    "dd":       { "width": 6.9 },
+    "ddp":      { "width": 8.94 },
+    "dtsx":     { "width": 4.15, "height": 1.56, "offsetY": -0.14, "zoom": 1.19, "canvasHeight": 4.94 },
+    "ma":       { "width": 5.06, "height": 1.75, "offsetY": 0.05 },
+    "thdatmos": { "width": 11.54 },
+    "ddpatmos": { "width": 12.93 }
+  },
+  "tracks": {
+    "aac":  { "width": 4.12, "offsetY": -0.065 },
+    "flac": { "width": 3.1,  "offsetY": -0.08 },
+    "pcm":  { "width": 4.02, "offsetY": -0.065 },
+    "opus": { "width": 2.96, "offsetY": -0.025 },
+    "mp3":  { "width": 2.49, "offsetY": -0.09 }
+  },
+  "list": {
+    "capHeight": 0.768,
+    "swiftUIBaselineOffsetPoints": -0.22,
+    "overrides": {
+      "dtsx": { "width": 2.89, "zoom": 1.2, "canvasHeight": 3.47, "top": -1.31 },
+      "ma":   { "canvasHeight": 2.5, "top": -0.866, "margin": 0.5 },
+      "imax": { "canvasHeight": 2.5, "top": -0.866, "margin": 0.87 }
+    }
+  }
+}

@@ -27,6 +27,12 @@
 
 ### 同步 Web 和 iOS 标识
 
-评分来源和 Jellyfin 的原图保存在 iOS 的 `Row9App/Assets.xcassets`，Emby 和影片规格的原图保存在 Web 的 `assets/providers/emby.svg` 和本目录顶层。两端用主题色绘制标识，原图需保留透明背景和内部镂空。
+评分来源和 Jellyfin 的原图保存在 iOS 的 `Row9App/Assets.xcassets`。Emby 的原图保存在 Web 的 `assets/providers/emby.svg`，影片规格标识和音轨专用标识分别保存在本目录顶层和 `tracks/`。两端用主题色绘制标识，原图需保留透明背景和内部镂空。
 
-修改原图后，在仓库根目录运行 `python3 ios/Row9/sync_marks.py`。脚本会复制素材并展开 Xcode 无法显示的 SVG 嵌套引用。运行 `python3 ios/Row9/sync_marks.py --check` 可检查两端是否一致。
+Web 直接导入 [format-metrics.json](format-metrics.json)，Xcode 在构建 App 时把同一文件打包进应用。修改标识排版只需编辑这一份配置，再分别构建两端。
+
+- `formats` 和 `tracks` 分别控制版本标识和音轨专用标识。宽高和纵向偏移以当前标识字号为单位，负值上移。默认高度为 1，默认偏移为 0。
+- `zoom` 是图形相对外框的宽度倍数，`canvasHeight` 是图形画布高度。DTS:X 的原图留白较多，先放大画布，再由外框裁切。
+- 紧凑列表沿用标识宽度，单独按 `list.capHeight` 对齐字母。列表的 `top` 相对字母顶边定位，`margin` 为双行图形预留空间。单行图形在 SwiftUI 中另有以点为单位的系统字体补偿。
+
+修改原图后，在仓库根目录运行 `python3 ios/Row9/sync_marks.py`。脚本会复制素材并展开 Xcode 无法显示的 SVG 嵌套引用。运行 `python3 ios/Row9/sync_marks.py --check` 可核对素材和排版参数。

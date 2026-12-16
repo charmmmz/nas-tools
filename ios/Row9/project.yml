@@ -19,6 +19,9 @@ targets:
     platform: iOS
     sources:
       - path: Row9App
+      - path: ../../frontend/src/assets/formats/format-metrics.json
+        createIntermediateGroups: false
+        buildPhase: resources
       - path: Row9Shared
     dependencies:
       - target: Row9Widgets

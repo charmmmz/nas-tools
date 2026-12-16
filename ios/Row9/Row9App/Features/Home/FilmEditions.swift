@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum FilmFormat: String, Identifiable {
+enum FilmFormat: String, Identifiable, CaseIterable {
     case uhd, vision, hdr, plus, imax
     case atmos, thd, dd, ddp, dtsx, ma, thdatmos, ddpatmos
 
@@ -22,24 +22,51 @@ enum FilmFormat: String, Identifiable {
         case .ddpatmos: "Dolby Digital Plus + Atmos"
         }
     }
+}
 
-    // Use the lettering width to align logos with different canvas padding.
-    var ratio: CGFloat {
-        switch self {
-        case .uhd: 3.69
-        case .vision: 6.74
-        case .hdr: 3.2
-        case .plus: 3.8
-        case .imax: 4.4
-        case .atmos: 7.08
-        case .thd: 7.53
-        case .dd: 6.9
-        case .ddp: 8.94
-        case .dtsx: 4.15
-        case .ma: 5.06
-        case .thdatmos: 11.54
-        case .ddpatmos: 12.93
+// Xcode bundles the same file as Vue. Dimensions are in em unless explicitly named Points.
+struct FilmMarkMetrics: Decodable {
+    struct Frame: Decodable {
+        let width: CGFloat
+        let height, zoom, canvasHeight, offsetY: CGFloat?
+    }
+
+    struct Compact: Decodable {
+        struct Override: Decodable {
+            let width, zoom, canvasHeight, top, margin: CGFloat?
         }
+        let capHeight: CGFloat
+        let swiftUIBaselineOffsetPoints: CGFloat
+        let overrides: [String: Override]
+    }
+
+    let formats, tracks: [String: Frame]
+    let list: Compact
+
+    static let shared: FilmMarkMetrics? = {
+        guard let url = Bundle.main.url(forResource: "format-metrics", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(FilmMarkMetrics.self, from: data)
+    }()
+}
+
+struct FilmMarkArtwork: View {
+    let asset: String
+    let label: String
+    let metrics: FilmMarkMetrics.Frame
+    let scale: CGFloat
+
+    var body: some View {
+        let height = metrics.height ?? 1
+        let width = scale * metrics.width
+        Image(asset)
+            .renderingMode(.template).resizable().scaledToFit()
+            .frame(width: width * (metrics.zoom ?? 1), height: scale * (metrics.canvasHeight ?? height))
+            .frame(width: width, height: scale * height)
+            .clipped()
+            .offset(y: scale * (metrics.offsetY ?? 0))
+            .foregroundStyle(Cinema.mark)
+            .accessibilityLabel(label)
     }
 }
 
@@ -171,12 +198,25 @@ extension FilmHoldings.Version {
 }
 
 /// Keep each file's picture and sound together. A wrapped row needs no divider.
+private struct FormatDivider: View {
+    let scale: CGFloat
+
+    var body: some View {
+        Rectangle().fill(Cinema.quiet.opacity(0.45))
+            .frame(width: 0.6, height: scale * 0.93)
+            .accessibilityHidden(true)
+    }
+}
+
 struct FilmListFormats: View {
     let formats: FilmFormats
     @ScaledMetric(relativeTo: .caption) private var markSize: CGFloat = 10.8
     private var scale: CGFloat { min(markSize, 14) }
-    private var cap: CGFloat { scale * 12.02 / 15.66 }
-    private var height: CGFloat { scale * (formats.enhanced ? 2.5 : 1.76) }
+    private var cap: CGFloat { scale * (FilmMarkMetrics.shared?.list.capHeight ?? 1) }
+    private var height: CGFloat {
+        let margin = formats.marks.compactMap { FilmMarkMetrics.shared?.list.overrides[$0.rawValue]?.margin }.max() ?? 0
+        return cap + scale * max(1, margin * 2)
+    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -184,10 +224,8 @@ struct FilmListFormats: View {
                 picture
                 if let audio = formats.audio {
                     if formats.hasPicture {
-                        Rectangle().fill(Cinema.quiet.opacity(0.45))
-                            .frame(width: 0.6, height: scale * 0.93)
+                        FormatDivider(scale: scale)
                             .alignmentGuide(.firstTextBaseline) { [cap] d in (d.height + cap) / 2 }
-                            .accessibilityHidden(true)
                     }
                     mark(audio)
                 }
@@ -218,20 +256,24 @@ struct FilmListFormats: View {
         }
     }
 
-    private func mark(_ name: FilmFormat) -> some View {
-        // Dolby and UHD reserve space for descenders. DTS:X uses a square 24-unit canvas.
-        let dts = name == .dtsx
-        let canvas = dts ? cap * 24 / (14.393 - 9.08) : scale
-        let width = dts ? canvas : scale * name.ratio
-        let center = dts ? 9.08 / 24 * canvas + cap / 2 : cap / 2
-        let stacked = name == .imax || name == .ma
-        return Image("format-" + name.rawValue)
-            .renderingMode(.template).resizable().scaledToFit()
-            .frame(width: width, height: stacked ? height : canvas)
-            .offset(y: stacked ? 0 : canvas / 2 - center - 0.22)
-            .frame(width: dts ? width * 20 / 24 : width, height: height)
-            .alignmentGuide(.firstTextBaseline) { [cap] d in (d.height + cap) / 2 }
-            .accessibilityLabel(name.label)
+    @ViewBuilder private func mark(_ name: FilmFormat) -> some View {
+        if let metrics = FilmMarkMetrics.shared, let base = metrics.formats[name.rawValue] {
+            // The list canvas starts at the cap line; detail offsets do not apply here.
+            let rule = metrics.list.overrides[name.rawValue]
+            let width = scale * (rule?.width ?? base.width)
+            let canvas = scale * (rule?.canvasHeight ?? 1)
+            // Single-line marks sit on the native text baseline. Stacked marks stay centered.
+            let baseline = rule?.margin == nil ? metrics.list.swiftUIBaselineOffsetPoints : 0
+            Image("format-" + name.rawValue)
+                .renderingMode(.template).resizable().scaledToFit()
+                .frame(width: width * (rule?.zoom ?? 1), height: canvas)
+                .offset(y: (canvas - cap) / 2 + scale * (rule?.top ?? 0) + baseline)
+                .frame(width: width, height: height)
+                .alignmentGuide(.firstTextBaseline) { [cap] d in (d.height + cap) / 2 }
+                .accessibilityLabel(name.label)
+        } else {
+            Text(name.label).font(.caption)
+        }
     }
 }
 
@@ -239,20 +281,36 @@ struct FilmFormatLine: View {
     let marks: [FilmFormat]
     let scale: CGFloat
     let spacing: CGFloat
+    var audio: FilmFormat?
 
     var body: some View {
-        let rowHeight = scale * (marks.contains(.imax) ? 2.5 : 1.8)
-        HomeRatingFlowLayout(spacing: spacing) {
-            ForEach(marks) { mark in
-                Image("format-" + mark.rawValue)
-                    .renderingMode(.template).resizable().scaledToFit()
-                    .frame(width: scale * mark.ratio, height: scale * 5)
-                    .scaleEffect(mark == .dtsx ? 1.19 : 1)
-                    .frame(height: rowHeight).clipped()
-                    .foregroundStyle(Cinema.mark)
-                    .accessibilityLabel(mark.label)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) {
+                ForEach(marks) { mark in
+                    if mark == audio && marks.count > 1 { FormatDivider(scale: scale) }
+                    logo(mark)
+                }
+            }
+            .fixedSize()
+            // Do not leave a divider at the end or beginning of a wrapped line.
+            HomeRatingFlowLayout(spacing: spacing) {
+                ForEach(marks) { mark in logo(mark) }
             }
         }
+    }
+
+    @ViewBuilder private func logo(_ mark: FilmFormat) -> some View {
+        if let frame = FilmMarkMetrics.shared?.formats[mark.rawValue] {
+            FilmMarkArtwork(asset: "format-" + mark.rawValue, label: mark.label, metrics: frame, scale: scale)
+                .frame(height: rowHeight)
+        } else {
+            Text(mark.label).font(.footnote)
+        }
+    }
+
+    private var rowHeight: CGFloat {
+        let tallest = marks.compactMap { FilmMarkMetrics.shared?.formats[$0.rawValue]?.height }.max() ?? 1
+        return scale * max(1.8, tallest)
     }
 }
 
@@ -305,7 +363,7 @@ struct FilmEditions: View {
                 }
             }.font(.footnote).foregroundStyle(Cinema.quiet)
             if !formats.marks.isEmpty {
-                FilmFormatLine(marks: formats.marks, scale: min(height, 17), spacing: 12)
+                FilmFormatLine(marks: formats.marks, scale: min(height, 17), spacing: 12, audio: formats.audio)
             }
             if let note = version.inference_note?.nilIfEmpty {
                 Text("推断项 · \(note)").font(.caption).foregroundStyle(Cinema.quiet)

@@ -8,10 +8,10 @@ defineProps<{ formats: ListFormats }>()
 <template>
   <span class="list-formats" :title="formats.label" role="img" :aria-label="formats.label">
     <template v-for="badge in formats.picture" :key="badge.mark || badge.text">
-      <FormatMark v-if="badge.mark" :name="badge.mark" />
+      <FormatMark compact v-if="badge.mark" :name="badge.mark" />
       <span v-else>{{ badge.text }}</span>
     </template>
-    <FormatMark v-if="formats.audio" :name="formats.audio" :class="{ divided: formats.picture.length }" />
+    <FormatMark compact v-if="formats.audio" :name="formats.audio" :class="{ divided: formats.picture.length }" />
   </span>
 </template>
 
@@ -28,41 +28,18 @@ defineProps<{ formats: ListFormats }>()
   font: 600 12px/1.12 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
   letter-spacing: -0.15px;
 }
-/* The 12.02-unit cap line is the baseline. Let descenders extend below it. */
+/* Align the visible letters on the baseline while allowing descenders below it. */
 .list-formats :deep(.format-mark) {
   position: relative;
   display: block;
   font-size: 0.91em;
-  height: 0.768em;
   max-width: 100%;
-  transform: none;
   overflow: visible;
 }
 .list-formats :deep(.format-mark > span) {
   position: absolute;
-  top: 0;
-  height: 1em;
-}
-/* The DTS:X lettering occupies 20 × 5.31 units in its 24-unit square. */
-.list-formats :deep(.fmt-dtsx) {
-  width: 2.89em;
-}
-.list-formats :deep(.fmt-dtsx > span) {
-  width: 120%;
-  height: 3.47em;
-  left: -10%;
-  top: -1.31em;
-}
-.list-formats :deep(.fmt-imax) {
-  margin-block: 0.87em;
-}
-.list-formats :deep(.fmt-ma) {
-  margin-block: 0.5em;
-}
-.list-formats :deep(.fmt-imax > span),
-.list-formats :deep(.fmt-ma > span) {
-  height: 2.5em;
-  top: -0.866em;
+  top: var(--format-top);
+  left: calc((100% - var(--format-zoom)) / 2);
 }
 /* At the beginning of a wrapped line the divider falls outside the row. */
 .list-formats > :has(+ .divided) {

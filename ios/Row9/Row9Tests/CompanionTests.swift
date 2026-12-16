@@ -4,6 +4,16 @@ import Testing
 @testable import Row9
 
 struct CompanionTests {
+    @Test func sharedMarkMetricsShipWithEveryFormat() throws {
+        let metrics = try #require(FilmMarkMetrics.shared)
+        #expect(Set(metrics.formats.keys) == Set(FilmFormat.allCases.map(\.rawValue)))
+        #expect(Set(metrics.tracks.keys) == ["aac", "flac", "mp3", "opus", "pcm"])
+        #expect(metrics.formats["dtsx"]?.offsetY == -0.14)
+        #expect(metrics.formats["dtsx"]?.zoom == 1.19)
+        #expect(metrics.list.overrides["dtsx"]?.top == -1.31)
+        #expect(metrics.list.capHeight == 0.768)
+    }
+
     @Test func taskCoverUsesCatalogIdentityAndArtwork() throws {
         let row = try JSONDecoder().decode(
             InboxItem.self, from: Data(

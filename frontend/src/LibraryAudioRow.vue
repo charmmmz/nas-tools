@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { trackStyle } from './formatMetrics'
 import { markURL } from './providerMarks'
 import { computed } from 'vue'
 import type { AudioRow } from './library'
@@ -13,7 +14,11 @@ const codecIcons = import.meta.glob<string>('./assets/formats/tracks/*.svg', {
 })
 const spec = computed(() => props.tracks[0])
 const codecId = computed(() => spec.value.codec.toLowerCase())
-const codecIcon = computed(() => codecIcons[`./assets/formats/tracks/${codecId.value}.svg`])
+const codecIcon = computed(() => {
+  const style = trackStyle(codecId.value)
+  const asset = codecIcons[`./assets/formats/tracks/${codecId.value}.svg`]
+  return style && asset ? { ...style, '--mask': markURL(asset) } : undefined
+})
 const tipId = defineModel<number>('tipId')
 const tip = computed(() => props.tracks.find((track) => track.id === tipId.value))
 function focus(event: FocusEvent, id: number) {
@@ -63,7 +68,7 @@ function note(track: AudioRow) {
           :class="'fmt-' + codecId"
           role="img"
           :aria-label="spec.codec"
-          :style="{ '--mask': markURL(codecIcon) }"
+          :style="codecIcon"
         />
         <span v-else class="lib-plain-codec">{{ spec.codec }}</span>
       </span>
@@ -130,29 +135,9 @@ function note(track: AudioRow) {
 }
 .lib-codec-icon {
   display: block;
-  height: 1em;
   background-color: var(--mark-ink);
   -webkit-mask: var(--mask) center / contain no-repeat;
   mask: var(--mask) center / contain no-repeat;
-  transform: translateY(-0.065em);
-}
-.fmt-aac {
-  width: 4.12em;
-}
-.fmt-flac {
-  width: 3.1em;
-  transform: translateY(-0.08em);
-}
-.fmt-pcm {
-  width: 4.02em;
-}
-.fmt-opus {
-  width: 2.96em;
-  transform: translateY(-0.025em);
-}
-.fmt-mp3 {
-  width: 2.49em;
-  transform: translateY(-0.09em);
 }
 .lib-channels {
   grid-column: 3;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
+import { formatStyle, trackStyle } from '../src/formatMetrics.ts'
 import {
   badges, guideMarks, formats, formatGroups, groupAudio, audioMark, emptyFilters, pick, subset, order, seasonList,
   listFormats, searchFormats, activityFormats,
@@ -91,6 +92,26 @@ test('format groups cover all available badges and use self-contained SVGs', () 
     assert.match(svg, /<svg[\s>]/)
     assert.doesNotMatch(svg, /<(image|script|foreignObject|animate)\b|\bon(load|error)\s*=|\bhref=["'](?!#)/i)
   }
+})
+
+test('detail and list logos use distinct frames from the shared measurements', () => {
+  for (const mark of Object.keys(formats)) {
+    const detail = formatStyle(mark, false)
+    const list = formatStyle(mark, true)
+    assert.ok(parseFloat(detail['--format-width']) > 0)
+    assert.equal(list['--format-translate'], 'none')
+    assert.equal(list['--format-height'], '0.768em')
+  }
+  const dts = formatStyle('dtsx', false)
+  assert.equal(dts['--format-zoom'], '119%')
+  assert.equal(dts['--format-translate'], 'translateY(-0.14em)')
+  assert.equal(formatStyle('dtsx', true)['--format-top'], '-1.31em')
+  assert.equal(formatStyle('ma', false)['--format-translate'], 'translateY(0.05em)')
+  assert.equal(formatStyle('imax', false)['--format-translate'], 'translateY(0.08em)')
+  for (const codec of ['aac', 'flac', 'pcm', 'opus', 'mp3']) {
+    assert.match(trackStyle(codec).transform, /^translateY\(-/)
+  }
+  assert.equal(trackStyle('alac'), undefined)
 })
 
 test('the collapsed track follows the default and never borrows Atmos from another stream', () => {
