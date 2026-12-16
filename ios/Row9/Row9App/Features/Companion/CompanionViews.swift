@@ -3,6 +3,7 @@ import SwiftUI
 struct CompanionColumns<Item: Identifiable, Master: View, Detail: View>: View {
     let items: [Item]
     @Binding var selected: Item.ID?
+    var compactSheet = false
     @ViewBuilder let master: (Item.ID?) -> Master
     @ViewBuilder let detail: (Item, Bool) -> Detail
     @Environment(\.horizontalSizeClass) private var size
@@ -12,19 +13,27 @@ struct CompanionColumns<Item: Identifiable, Master: View, Detail: View>: View {
         GeometryReader { geometry in
             let wide = size == .regular && geometry.size.width >= 680 && !typeSize.isAccessibilitySize
             let active = items.first { $0.id == selected } ?? (wide ? items.first : nil)
+            let useSheet = compactSheet && !wide
+            let inline = useSheet ? nil : active
             HStack(alignment: .top, spacing: 0) {
-                master(active?.id)
+                master(inline?.id)
                     .frame(width: wide ? geometry.size.width * 0.44 : geometry.size.width)
-                    .frame(width: !wide && active != nil ? 0 : nil)
-                    .clipped().accessibilityHidden(!wide && active != nil)
+                    .frame(width: !wide && inline != nil ? 0 : nil)
+                    .clipped().accessibilityHidden(!wide && inline != nil)
                 if wide { Divider() }
-                if let active {
+                if let active = inline {
                     detail(active, wide)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .id(active.id)
                 } else if wide {
                     ContentUnavailableView("选择一项查看详情", systemImage: "sidebar.right")
                 }
+            }
+            .sheet(item: Binding(
+                get: { useSheet ? active : nil },
+                set: { if useSheet { selected = $0?.id } }
+            )) { item in
+                detail(item, false)
             }
         }
         .foregroundStyle(Cinema.ink)

@@ -39,7 +39,7 @@ struct FilmBrowser: View {
     }
 
     var body: some View {
-        CompanionColumns(items: groups.owned + groups.results, selected: $selected) { current in
+        CompanionColumns(items: groups.owned + groups.results, selected: $selected, compactSheet: true) { current in
             VStack(spacing: 0) {
                 header
                 if !library || find {
@@ -53,8 +53,12 @@ struct FilmBrowser: View {
                 catalog(current)
             }
         } detail: { film, wide in
-            FilmSummary(session: session, film: film, origin: library ? "片库" : "搜索", wide: wide) {
-                selected = nil
+            if wide {
+                FilmSummary(session: session, film: film, origin: library ? "片库" : "搜索", wide: true) {
+                    selected = nil
+                }
+            } else {
+                MovieSheet(session: session, film: film)
             }
         }
         .task(id: options.merging(["q": query]) { _, value in value }) {
