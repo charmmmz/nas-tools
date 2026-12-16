@@ -144,7 +144,9 @@ private struct CinemaWorkspace: View {
                         ToolbarItem(placement: .topBarLeading) { CinemaWordmark() }
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        AppearanceButton()
+                        if tab == .home {
+                            TonightButton(store: recommendations, api: api)
+                        }
                         Button { settings = true } label: {
                             Label("设置", systemImage: "slider.horizontal.3")
                         }

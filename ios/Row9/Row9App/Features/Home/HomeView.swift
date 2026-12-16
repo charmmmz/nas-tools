@@ -12,7 +12,6 @@ struct HomeView: View {
     let forYouStore: ForYouStore
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
-    @State private var isShowingForYouDeck = false
     @State private var selectedItem: MediaDetailItem?
     @State private var selectedDetailDetent: PresentationDetent = .medium
     @State private var detailCache = HomeMediaDetailCache()
@@ -99,25 +98,6 @@ struct HomeView: View {
                     .padding(.horizontal)
                 }
 
-                Button {
-                    if forYouStore.cards.isEmpty {
-                        Task { await forYouStore.reload() }
-                    } else {
-                        isShowingForYouDeck = true
-                    }
-                } label: {
-                    HStack {
-                        Image(systemName: "rectangle.stack").foregroundStyle(Cinema.accent)
-                        Text(forYouStore.errorMessage != nil && forYouStore.cards.isEmpty ? "重新加载馆内推荐" : "今晚看什么")
-                            .font(Cinema.heading(21))
-                        Spacer()
-                        Text(forYouStore.cards.isEmpty ? "刷新" : "按偏好抽片").font(.subheadline)
-                        Image(systemName: "arrow.up.right").font(.caption)
-                    }
-                    .padding(16).background(Cinema.wash, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain).padding(.horizontal, 18)
-                .disabled(forYouStore.isLoading)
                 SectionHeading(title: "探索", eyebrow: "DISCOVER")
                     .padding(.horizontal, 18).padding(.top, 12)
                 HomeHeader(
@@ -215,13 +195,6 @@ struct HomeView: View {
             .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
-        }
-        .fullScreenCover(isPresented: $isShowingForYouDeck) {
-            ForYouDeckView(
-                store: forYouStore,
-                imageAPI: authenticatedImageAPI,
-                imageBaseURL: imageBaseURL
-            )
         }
     }
 
@@ -736,6 +709,27 @@ private enum ForYouDrawStage {
     case revealed
 }
 
+struct TonightButton: View {
+    let store: ForYouStore
+    let api: NastoolAPIClient
+    @State private var showingDeck = false
+
+    var body: some View {
+        Button("今晚看什么", systemImage: "die.face.5") { showingDeck = true }
+            .labelStyle(.iconOnly)
+            .accessibilityIdentifier("home.tonight")
+            .accessibilityHint("按偏好抽片")
+            .help("今晚看什么")
+            .disabled(store.isLoading)
+            .fullScreenCover(isPresented: $showingDeck) {
+                ForYouDeckView(store: store, imageAPI: api, imageBaseURL: api.baseURL)
+                    .task {
+                        if store.cards.isEmpty { await store.reload() }
+                    }
+            }
+    }
+}
+
 private struct ForYouDeckView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -784,11 +778,15 @@ private struct ForYouDeckView: View {
     @ViewBuilder
     private func stageContent(availableSize: CGSize) -> some View {
         if store.cards.isEmpty {
-            ContentUnavailableView(
-                "卡组空了",
-                systemImage: "rectangle.stack.badge.minus",
-                description: Text("刷新后再试，或在 Web 端调整推荐反馈。")
-            )
+            ContentUnavailableView {
+                Label(store.errorMessage == nil ? "卡组空了" : "馆内推荐加载失败", systemImage: "rectangle.stack.badge.minus")
+            } description: {
+                if store.errorMessage == nil {
+                    Text("刷新后再试，或在 Web 端调整推荐反馈。")
+                }
+            } actions: {
+                Button("重新加载馆内推荐") { Task { await store.reload() } }
+            }
         } else {
             switch stage {
             case .setup:

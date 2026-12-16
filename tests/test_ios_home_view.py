@@ -53,20 +53,19 @@ class IOSHomeViewSourceTest(TestCase):
         self.assertIn("height: proxy.size.height", loader)
         self.assertIn(".clipped()", loader)
 
-    def test_for_you_teaser_remains_visible_and_can_retry(self):
-        home_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Home/HomeView.swift"
-        ).read_text(encoding="utf-8")
+    def test_tonight_toolbar_opens_empty_deck_and_supports_retry(self):
+        workspace = (HOME_DIR.parents[1] / "AppRootView.swift").read_text(encoding="utf-8")
+        home = (HOME_DIR / "HomeView.swift").read_text(encoding="utf-8")
+        button, deck = home.split("struct TonightButton: View", 1)[1].split("private struct ForYouDeckView", 1)
 
-        self.assertIn('forYouStore.errorMessage != nil && forYouStore.cards.isEmpty ? "重新加载馆内推荐"', home_view)
-        self.assertIn("await forYouStore.reload()", home_view)
-        self.assertIn('.disabled(forYouStore.isLoading)', home_view)
-        self.assertIn('isShowingForYouDeck = true', home_view)
-        self.assertNotIn(
-            "if !forYouStore.cards.isEmpty || forYouStore.isLoading",
-            home_view,
-        )
+        self.assertRegex(workspace, r"if tab == \.home \{\s*TonightButton\(store: recommendations, api: api\)")
+        self.assertIn('Button("今晚看什么", systemImage: "die.face.5") { showingDeck = true }', button)
+        self.assertIn(".disabled(store.isLoading)", button)
+        self.assertNotIn(".disabled(store.cards.isEmpty", button)
+        self.assertIn(".fullScreenCover(isPresented: $showingDeck)", button)
+        self.assertIn("if store.cards.isEmpty { await store.reload() }", button)
+        self.assertIn("馆内推荐加载失败", deck)
+        self.assertIn('Button("重新加载馆内推荐") { Task { await store.reload() } }', deck)
 
     def test_for_you_draw_uses_preferences_and_three_hidden_cards(self):
         home_view = (

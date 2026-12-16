@@ -5,11 +5,23 @@
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
-.r9-account {
-  background: var(--warm);
+.r9-actions {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.r9-actions:has([aria-haspopup='dialog']) {
+  margin-inline-start: 6px;
+  background: var(--wash);
   color: var(--signal);
-  font-weight: 650;
-  font-size: 14px;
+  border-radius: 28px;
+}
+.r9-actions .small:not([aria-current='page']):hover {
+  color: var(--ink);
+}
+.r9-actions a[aria-current='page'] {
+  color: var(--paper);
+  background: var(--ink);
 }
 .r9-state {
   margin: 7rem auto;

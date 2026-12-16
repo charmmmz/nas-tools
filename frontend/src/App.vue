@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onErrorCaptured } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search, Sun, Moon, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
+import { Search, Dice5, SlidersHorizontal, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
 import { allowed, session, validFilmId, type Film } from './api'
 import { pages } from './pages'
 import { useActivityCount } from './data'
@@ -12,6 +12,7 @@ import Palette from './Palette.vue'
 import { appearance, applyAppearance, setTheme } from './appearance'
 import { provideQueue } from './queue'
 import DownloadFloat from './DownloadFloat.vue'
+import TonightDraw from './TonightDraw.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,7 @@ const nav = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
 const nested=ref<HTMLDialogElement>()
 const nestedOpen=ref(false)
+const tonight = ref(false)
 const detailContext=ref<Film>()
 function closeNested(){
   nested.value?.close()
@@ -92,6 +94,7 @@ watch(
   () => nextTick(positionPill),
 )
 watch(active, () => {
+  tonight.value = false
   broken.value = false
   serviceError.value = ''
   context.value = undefined
@@ -110,7 +113,12 @@ function show(type: 'search' | 'detail') {
       ?.focus({ preventScroll: true })
   })
 }
+function openTonight() {
+  queueOpen.value = false
+  tonight.value = true
+}
 function openFilm(film: Film, section = '') {
+  tonight.value = false
   closeNested()
   detailContext.value=film
   selected.value = film
@@ -232,19 +240,23 @@ onUnmounted(() => {
           <button class="find" @click="show('search')"><Search />搜索 <kbd>⌘ K</kbd></button>
           <span id="library-tools"></span>
           <DownloadFloat v-if="allowed('下载管理')" />
-          <button class="small" aria-label="切换明暗主题" @click="toggleTheme">
-            <Sun v-if="mode === 'dark'" /><Moon v-else />
-          </button>
-          <RouterLink
-            class="small r9-account"
-            to="/profile"
-            :aria-label="'个人中心 · ' + session.username"
-            title="个人中心"
-            >{{ session.username?.slice(0, 1).toUpperCase() || '我' }}</RouterLink
-          >
+          <div class="r9-actions" role="group" aria-label="快捷操作">
+            <button
+              v-if="active === '/discover' && allowed('探索')"
+              class="small"
+              aria-label="今晚看什么"
+              title="今晚看什么"
+              aria-haspopup="dialog"
+              @click="openTonight"
+            ><Dice5 /></button>
+            <RouterLink class="small" to="/profile" aria-label="设置" title="设置">
+              <SlidersHorizontal />
+            </RouterLink>
+          </div>
         </div>
       </div>
     </header>
+    <TonightDraw v-if="tonight" @close="tonight = false" @details="openFilm" />
     <main class="frame">
       <div class="r9-offline" role="status" v-if="!online">
         <CloudOff />网络已断开，修改暂时无法提交。
