@@ -763,9 +763,8 @@
   justify-content: flex-start;
   color: var(--signal);
 }
-.lib-find {
-  width: 100%;
-  margin: 10px 0;
+.lib-inside .film-actions {
+  margin-block: 10px;
 }
 @container edition (max-width:420px) {
   .lib-track :is(.fmt-thdatmos, .fmt-ddpatmos) {

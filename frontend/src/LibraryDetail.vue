@@ -4,15 +4,12 @@ import ProviderMark from './ProviderMark.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ArrowUpRight,
-  BookmarkPlus,
-  BookmarkCheck,
   ChevronDown,
   ChevronRight,
   Ellipsis,
   FolderOpen,
   FileVideo,
   ChevronsUpDown,
-  Search,
   X,
   RefreshCw,
 } from '@lucide/vue'
@@ -35,6 +32,7 @@ import LibraryStreams from './LibraryStreams.vue'
 import FormatMark from './FormatMark.vue'
 import Poster from './Poster.vue'
 import DiscoveryActions from './DiscoveryActions.vue'
+import FilmActions from './FilmActions.vue'
 
 const LibrarySubtitles = defineAsyncComponent(() => import('./LibrarySubtitles.vue'))
 
@@ -335,24 +333,17 @@ watch(
           @subtitles="emit('subtitles')"
         />
         <DiscoveryActions v-if="allowed('探索') && film.media_server === 'jellyfin'" :film="film" library-only />
-        <button
-          v-if="canFollow && (currentSub || canSearch)"
-          class="lib-action"
-          @click="emit('subscribe', tv ? season : 0)"
-        >
-          <BookmarkCheck v-if="currentSub" /><BookmarkPlus v-else />{{
-            currentSub ? '订阅条件' : tv ? '订阅本季' : '订阅'
-          }}<small>{{ currentSub ? '已订阅' : subs.error.value ? '待核对' : '' }}</small
-          ><ChevronRight />
-        </button>
-        <button
-          v-if="canSearch"
-          :disabled="busy"
-          class="lib-primary lib-find"
-          @click="emit('find', tv ? season : 0, tv ? episode : 0)"
-        >
-          <Search />{{ busy ? '提交中…' : tv && episode ? '查找本集' : '找资源' }}
-        </button>
+        <FilmActions
+          :film="film"
+          :can-search="canSearch"
+          :can-follow="canFollow && (!!currentSub || canSearch)"
+          :subscribed="!!currentSub"
+          :subscription-error="!!subs.error.value"
+          :episode="tv && !!episode"
+          :busy="busy"
+          @find="emit('find', tv ? season : 0, tv ? episode : 0)"
+          @subscribe="emit('subscribe', tv ? season : 0)"
+        />
       </template>
     </div>
   </section>

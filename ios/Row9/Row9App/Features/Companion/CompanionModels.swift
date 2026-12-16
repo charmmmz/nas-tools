@@ -3,6 +3,8 @@ import Observation
 
 private struct FilmString: Decodable {
     let value: String
+    init(_ value: String) { self.value = value }
+
     init(from decoder: Decoder) throws {
         let field = try decoder.singleValueContainer()
         if let number = try? field.decode(Int.self) {
@@ -34,10 +36,21 @@ struct CompanionFilm: Decodable, Identifiable {
     let local: Bool?
     let subscriptions: [FilmSubscription]?
     let task: FilmJob?
+    let pending: Bool?
+    var favoriteKey: String? {
+        if let mid = catalogID { return type + ":" + mid }
+        if let id = item_id?.filmText { return "local:" + id }
+        if key.wholeMatch(of: /(?:MOV|TV):BG:[1-9][0-9]{0,15}/) != nil { return key }
+        return nil
+    }
     var id: String { key }
     var isTV: Bool { type == "TV" }
     var kind: String { isTV ? "剧集" : "电影" }
     var released: String? { year?.value }
+    var catalogID: String? {
+        guard let id = tmdbid?.value, id.wholeMatch(of: /(?:DB:)?[1-9][0-9]{0,15}/) != nil else { return nil }
+        return id
+    }
     var mediaID: String? {
         guard let mid = tmdbid?.value, Int(mid).map({ $0 > 0 }) == true else { return nil }
         return mid
@@ -61,6 +74,36 @@ struct CompanionFilm: Decodable, Identifiable {
         MediaCandidate(
             id: id, title: title, year: released, mediaType: type, vote: nil,
             posterPath: image, tmdbID: mediaID, overview: nil, link: nil)
+    }
+}
+
+extension CompanionFilm {
+    init?(home: MediaDetailItem) {
+        guard home.tmdbID.wholeMatch(of: /(?:DB:)?[1-9][0-9]{0,15}/) != nil else { return nil }
+        type = ["TV", "SHOW"].contains(home.mediaType.uppercased()) ? "TV" : "MOV"
+        key = type + ":" + home.tmdbID
+        title = home.title
+        year = home.year.map(FilmString.init)
+        tmdbid = FilmString(home.tmdbID)
+        image = home.posterPath
+        backdrop = home.backdropPath
+        original_title = nil
+        media_server_url = nil
+        item_id = nil
+        media_server = nil
+        resolution = nil
+        effect = nil
+        sound = nil
+        carrier = nil
+        default_audio = nil
+        best_audio = nil
+        enhanced = nil
+        spec_episode = nil
+        season = nil
+        local = nil
+        subscriptions = nil
+        task = nil
+        pending = nil
     }
 }
 
@@ -102,6 +145,15 @@ struct CompanionPage: Decodable {
 }
 
 struct FilmCatalog: Decodable {
+    struct Credit: Decodable, Identifiable {
+        let id, name, role: String
+        let image, character: String?
+        var identity: String { role + ":" + id }
+    }
+    let people: [Credit]?
+    let related: [CompanionFilm]?
+    let premiere, original_title: String?
+    let countries, languages: [String]?
     let imdb_id: String?
     let vote: Double?
     let runtime_minutes: Int?
@@ -116,11 +168,18 @@ struct FilmCatalog: Decodable {
     let overview: String?
 
     private enum CodingKeys: String, CodingKey {
+        case people, related, premiere, original_title, countries, languages
         case imdb_id, vote, runtime_minutes, directors, cast, seasons, backdrop, genres, overview
     }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
+        people = try fields.decodeIfPresent([Credit].self, forKey: .people)
+        related = try fields.decodeIfPresent([CompanionFilm].self, forKey: .related)
+        premiere = try fields.decodeIfPresent(String.self, forKey: .premiere)
+        original_title = try fields.decodeIfPresent(String.self, forKey: .original_title)
+        countries = try fields.decodeIfPresent([String].self, forKey: .countries)
+        languages = try fields.decodeIfPresent([String].self, forKey: .languages)
         imdb_id = try fields.decodeIfPresent(String.self, forKey: .imdb_id)
         vote = try fields.decodeFlexibleDoubleIfPresent(forKey: .vote)
         runtime_minutes = try fields.decodeFlexibleIntIfPresent(forKey: .runtime_minutes)
@@ -285,6 +344,9 @@ struct CompanionReply: Decodable {
 @MainActor @Observable
 final class CompanionSession {
     let api: NastoolAPIClient
+    let favorites = FilmFavorites()
+    private(set) var supportsFavorites = false
+    var canFavorite: Bool { supportsFavorites && can("探索") }
     let resourceSearches = ResourceSearches()
     private(set) var permissions: Set<String>?
     private(set) var legacy = false
@@ -302,6 +364,7 @@ final class CompanionSession {
 
     func connect() async {
         struct Access: Decodable {
+            let favorites: Bool?
             let permissions: Set<String>
             let resourceReview: Bool?
             let searchTasks: Bool?
@@ -312,6 +375,7 @@ final class CompanionSession {
             let access: Access = try await api.companion("capabilities")
             try Task.checkCancellation()
             permissions = access.permissions
+            supportsFavorites = access.favorites == true
             resourceReview = access.resourceReview == true
             searchTasks = access.searchTasks == true
             unifiedSearch = access.unifiedSearch == true
@@ -321,6 +385,7 @@ final class CompanionSession {
             if !hasInbox { unread = 0 }
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
+            supportsFavorites = false
             resourceReview = false
             searchTasks = false
             unifiedSearch = false
@@ -373,7 +438,7 @@ extension NastoolAPIClient {
     }
 
     func catalog(_ film: CompanionFilm) async throws -> FilmCatalog? {
-        guard let id = film.mediaID else { return nil }
-        return try await companion("films/\(film.type)/\(id)/info")
+        guard let id = film.catalogID else { return nil }
+        return try await companion("films/\(film.type)/\(id)/info", query: ["portraits": "1"])
     }
 }

@@ -142,6 +142,47 @@ struct StageMark: View {
     }
 }
 
+enum FilmActionMetrics {
+    static let height: CGFloat = 36
+    static let target: CGFloat = 46
+    static let spacing: CGFloat = 16
+}
+
+struct FilmActionBar<Controls: View>: View {
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: FilmActionMetrics.spacing) { controls }
+            VStack(alignment: .leading, spacing: 4) { controls }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+    }
+}
+
+struct FilmActionLabel: View {
+    let title: String
+    let systemImage: String
+    var search = false
+    var selected = false
+    @ScaledMetric(relativeTo: .subheadline) private var fontSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 17
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: systemImage).font(.system(size: iconSize)).accessibilityHidden(true)
+            Text(title).font(.system(size: fontSize, weight: .medium))
+        }
+        .foregroundStyle(search || selected ? Cinema.ink : Cinema.quiet)
+        .padding(.horizontal, search ? 15 : 0)
+        .frame(minHeight: FilmActionMetrics.height)
+        .background(search ? Cinema.wash : Color.clear, in: Capsule())
+        .frame(minWidth: 44, minHeight: FilmActionMetrics.target)
+        .contentShape(Rectangle())
+    }
+}
+
 struct FilmBanner: View {
     let api: NastoolAPIClient
     let image: String?
@@ -150,6 +191,7 @@ struct FilmBanner: View {
     let title: String
     let subtitle: String
     var kind: String? = nil
+    var immersive = false
     var onBackdropFailure: (() -> Void)? = nil
 
     var body: some View {
@@ -159,7 +201,11 @@ struct FilmBanner: View {
                 if let original = original?.filmText, original != title {
                     Text(original).font(.system(.callout, design: .serif).italic()).lineLimit(2)
                 }
-                Text(title).font(Cinema.heading(kind == nil ? 31 : 36)).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(Cinema.heading(kind == nil ? 31 : 36))
+                        .lineLimit(immersive ? 2 : nil).minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if let kind {
                     FilmByline(kind: kind, metadata: subtitle)
                 } else if !subtitle.isEmpty {
@@ -180,7 +226,7 @@ struct FilmBanner: View {
             )
             .blur(radius: backdrop?.filmText == nil ? 18 : 0)
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))
-        }.background(.black).clipShape(RoundedRectangle(cornerRadius: 14))
+        }.background(.black).clipShape(RoundedRectangle(cornerRadius: immersive ? 0 : 14))
     }
 }
 

@@ -1637,6 +1637,7 @@ struct HomeAuthenticatedRemoteImage: View {
     let api: any AuthenticatedImageAPI
     var fallbackPath: String? = nil
     var onPrimaryFailure: (() -> Void)? = nil
+    var imageAlignment: Alignment = .center
 
     @State private var image: UIImage?
     @State private var isLoading = false
@@ -1665,7 +1666,8 @@ struct HomeAuthenticatedRemoteImage: View {
             }
             .frame(
                 width: proxy.size.width,
-                height: proxy.size.height
+                height: proxy.size.height,
+                alignment: image == nil ? .center : imageAlignment
             )
             .clipped()
         }

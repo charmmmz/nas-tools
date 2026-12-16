@@ -5,8 +5,18 @@ struct FilmSummary: View {
     let film: CompanionFilm
     let origin: String
     let wide: Bool
+    var detent: Binding<PresentationDetent>?
+    var home: MediaDetailItem?
+    var detail: HomeMediaDetail?
     let close: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private enum Section: String {
+        case overview = "概览", library = "版本与文件", activity = "任务记录"
+    }
+    private enum Anchor { case tabs }
+    @State private var section: Section = .overview
+    @State private var tabsPinned = false
+    @State private var related: CompanionFilm?
     @State private var info: FilmCatalog?
     @State private var extraRatings: [HomeMediaRating] = []
     @State private var scoreWidth: CGFloat = 0
@@ -31,7 +41,7 @@ struct FilmSummary: View {
     private var backdrop: String? {
         let initial = firstBackdrop ?? film.art
         if !backdropFailed, let initial { return initial }
-        return info?.backdrop?.filmText ?? initial
+        return info?.backdrop?.filmText ?? home?.backdropPath?.filmText ?? initial
     }
 
     private var number: Int { season ?? film.seasonNumber }
@@ -71,21 +81,21 @@ struct FilmSummary: View {
     }
 
     private var runtime: String? {
-        guard let minutes = info?.runtime_minutes, minutes > 0 else { return nil }
+        guard let minutes = info?.runtime_minutes, minutes > 0 else { return detail?.runtime }
         if minutes < 60 { return "\(minutes) 分钟" }
         let remainder = minutes % 60
         return "\(minutes / 60) 小时" + (remainder == 0 ? "" : " \(remainder) 分")
     }
 
     private var scores: [HomeDetailRatingBadge] {
-        guard let id = film.mediaID else { return [] }
-        var ratings = extraRatings
+        guard let id = film.mediaID else { return home.map { HomeDetailRating.badges(for: $0) } ?? [] }
+        var ratings = (home?.ratings ?? []) + extraRatings
         if let vote = info?.vote, vote > 0 && vote <= 10 {
             ratings.insert(HomeMediaRating(source: "tmdb", label: "TMDB", displayText: String(format: "%.1f", vote)), at: 0)
         }
         return HomeDetailRating.badges(for: MediaDetailItem(
             tmdbID: id, mediaType: film.type, title: film.title, year: film.released,
-            posterPath: nil, backdropPath: nil, overview: nil, voteText: nil,
+            posterPath: nil, backdropPath: nil, overview: nil, voteText: home?.voteText,
             ratings: ratings, isFavorite: false, rssID: nil))
     }
 
@@ -96,87 +106,20 @@ struct FilmSummary: View {
                     self.selected = nil
                 }
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if !wide { FilmBack(title: origin, action: close) }
-                        FilmBanner(
-                            api: session.api, image: film.image, backdrop: backdrop,
-                            original: film.original_title, title: film.title,
-                            subtitle: filmLine(film.released, runtime, HomeDetailSubtitle.genres(info?.genres)), kind: film.kind,
-                            onBackdropFailure: { backdropFailed = true })
-                        if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
-                            Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
-                                ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
-                            }.padding(.top, 5)
+                ScrollViewReader { scroll in
+                    ScrollView { content(scroll) }
+                        .onChange(of: detent?.wrappedValue) { _, size in
+                            if size == .medium { section = .overview }
                         }
-                        if session.can("资源搜索"), let mediaID = film.mediaID {
-                            actions(for: ResourceSearchSubject(type: film.type, mediaID: mediaID,
-                                                              season: film.isTV ? number : nil))
-                                .padding(.top, 16)
-                        } else if session.can("订阅管理"), film.mediaID != nil {
-                            subscriptionLine
-                        }
-                        let badges = scores
-                        if !badges.isEmpty, scoreWidth > 0 {
-                            DetailRatings(badges: badges, width: scoreWidth).padding(.top, 16)
-                        }
-                        if session.can("我的媒体库") {
-                            collection
-                            Divider()
-                        }
-                        if session.hasInbox, film.mediaID != nil {
-                            if let jobs {
-                                ForEach(jobs) { task in
-                                    Button {
-                                        self.selected = task
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            VStack(alignment: .leading, spacing: 7) {
-                                                HStack {
-                                                    StageMark(state: task.state, progress: task.progress)
-                                                    Text(InboxItem.label(task.state))
-                                                }.font(.subheadline).foregroundStyle(Cinema.quiet)
-                                                Text(
-                                                    filmLine(task.episode, task.resolution, task.effect).filmText
-                                                        ?? task.title
-                                                )
-                                                .font(.headline)
-                                                Text(task.summary).font(.caption).foregroundStyle(Cinema.quiet)
-                                            }
-                                            Spacer(minLength: 0)
-                                            Label("查看任务", systemImage: "chevron.right").labelStyle(.titleOnly)
-                                                .font(.footnote).foregroundStyle(Cinema.accent)
-                                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(
-                                                Cinema.accent)
-                                        }.padding(.vertical, 17).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).accessibilityIdentifier("film.task.\(task.id)")
-                                    Divider()
-                                }
-                            } else if !fetching {
-                                Text("任务状态暂不可用").font(.footnote).padding(.vertical)
-                            }
-                        }
-                        if let message { Text(message).foregroundStyle(Cinema.accent).font(.footnote) }
-                        if let overview = info?.overview?.filmText {
-                            DetailSection("简介") {
-                                Text(overview).font(.callout).lineSpacing(5).foregroundStyle(Cinema.ink.opacity(0.82))
-                            }.padding(.vertical)
-                        }
-                        if let info, info.directors?.isEmpty == false || info.cast?.isEmpty == false {
-                            DetailSection("主创与演员") {
-                                if let directors = info.directors, !directors.isEmpty {
-                                    Text((film.isTV ? "主创　" : "导演　") + directors.joined(separator: "、"))
-                                }
-                                if let cast = info.cast, !cast.isEmpty {
-                                    Text("演员　" + cast.joined(separator: "、"))
-                                }
-                            }.font(.callout)
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
-                    .padding(.horizontal, 20).padding(.top, wide ? 24 : 6).padding(.bottom, 20)
                 }
-                .refreshable { await load() }
+                .background(Cinema.paper).foregroundStyle(Cinema.ink)
+                .onChange(of: home?.backdropPath, initial: true) { _, path in
+                    if firstBackdrop == nil { firstBackdrop = film.art ?? path?.filmText }
+                }
+                .refreshable {
+                    if session.canFavorite { await session.favorites.reload(session.api) }
+                    await load()
+                }
                 .task(id: number) { await load() }
                 .task(id: info?.imdb_id) {
                     struct Response: Decodable { let ratings: [HomeMediaRating] }
@@ -186,6 +129,7 @@ struct FilmSummary: View {
                 }
             }
         }
+        .sheet(item: $related) { MovieSheet(session: session, film: $0) }
         .fullScreenCover(isPresented: $resources) {
             ResourceWorkspace(session: session, film: film)
         }
@@ -214,6 +158,159 @@ struct FilmSummary: View {
         }
     }
 
+    private func content(_ scroll: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !wide && detent == nil {
+                FilmBack(title: origin, action: close).padding(.horizontal, 20)
+            }
+            cover
+            VStack(alignment: .leading, spacing: 0) {
+                if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
+                    Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
+                        ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
+                    }
+                }
+                actions
+                if let message { Text(message).foregroundStyle(Cinema.accent).font(.footnote) }
+                if let detent, detent.wrappedValue == .medium {
+                    ratings
+                    Button { detent.wrappedValue = .large } label: {
+                        Label("完整详情", systemImage: "chevron.up")
+                            .font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 46)
+                    }
+                    .foregroundStyle(Cinema.accent)
+                    .overlay(alignment: .top) { Divider() }
+                    .padding(.top, 12)
+                } else {
+                    sections(scroll)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
+            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 24)
+        }
+    }
+
+    private var cover: some View {
+        FilmBanner(
+            api: session.api, image: film.image ?? home?.posterPath, backdrop: backdrop,
+            original: nil, title: film.title,
+            subtitle: filmLine(film.released ?? home?.year, runtime, HomeDetailSubtitle.genres(info?.genres ?? detail?.genres)),
+            kind: film.kind, immersive: true, onBackdropFailure: { backdropFailed = true })
+            .overlay(alignment: .topTrailing) {
+                if detent != nil {
+                    Button(action: close) {
+                        Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white).frame(width: 36, height: 36)
+                            .background(.black.opacity(0.44), in: Circle())
+                            .frame(width: 46, height: 46).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("关闭").padding(9)
+                }
+            }
+    }
+
+    @ViewBuilder private var ratings: some View {
+        let badges = detent?.wrappedValue == .medium ? Array(scores.prefix(4)) : scores
+        if !badges.isEmpty, scoreWidth > 0 {
+            DetailRatings(badges: badges, width: scoreWidth).padding(.top, 16)
+        }
+    }
+
+    private var available: [Section] {
+        var result: [Section] = [.overview]
+        if session.can("我的媒体库") { result.append(.library) }
+        if session.hasInbox && film.mediaID != nil { result.append(.activity) }
+        return result
+    }
+
+    @ViewBuilder private func sections(_ scroll: ScrollViewProxy) -> some View {
+        let active = available.contains(section) ? section : .overview
+        if available.count > 1 {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                SwiftUI.Section {
+                    VStack(alignment: .leading, spacing: 0) { sectionContent(active) }
+                } header: {
+                    tabs(active) { target in
+                        section = target
+                        if tabsPinned { scroll.scrollTo(Anchor.tabs, anchor: .top) }
+                    }
+                }
+            }
+            .id(Anchor.tabs)
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.frame(in: .scrollView(axis: .vertical)).minY <= 0
+            } action: { tabsPinned = $0 }
+        } else {
+            sectionContent(active)
+        }
+    }
+
+    private func tabs(_ active: Section, select: @escaping (Section) -> Void) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 24) {
+                ForEach(available, id: \.self) { target in
+                    Button { select(target) } label: {
+                        Text(target.rawValue)
+                            .font(.subheadline.weight(target == active ? .semibold : .regular))
+                            .foregroundStyle(target == active ? Cinema.ink : Cinema.quiet)
+                            .frame(minWidth: 44, minHeight: 50)
+                            .overlay(alignment: .bottom) {
+                                if target == active { Capsule().fill(Cinema.accent).frame(height: 2) }
+                            }
+                    }.buttonStyle(.plain).accessibilityAddTraits(target == active ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .background(alignment: .bottom) { Divider() }
+        .background(Cinema.paper)
+    }
+
+    @ViewBuilder private func sectionContent(_ active: Section) -> some View {
+        switch active {
+        case .overview:
+            ratings
+            FilmOverview(session: session, film: film, catalog: info, home: home, detail: detail) { related = $0 }
+            if !fetching && info == nil && film.catalogID != nil {
+                Button("重新获取影片资料") { Task { await load() } }.padding(.vertical)
+            }
+        case .library: collection
+        case .activity: activity
+        }
+    }
+
+    @ViewBuilder private var activity: some View {
+        if let jobs {
+            if jobs.isEmpty {
+                Text("暂无任务记录").font(.callout).foregroundStyle(Cinema.quiet).padding(.vertical)
+            }
+            ForEach(jobs) { task in
+                Button {
+                    self.selected = task
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
+                                StageMark(state: task.state, progress: task.progress)
+                                Text(InboxItem.label(task.state))
+                            }.font(.subheadline).foregroundStyle(Cinema.quiet)
+                            if let episode = task.episode?.filmText { Text(episode).font(.headline) }
+                            if let formats = task.listFormats { FilmListFormats(formats: formats) }
+                            Text(task.summary).font(.caption).foregroundStyle(Cinema.quiet)
+                        }
+                        Spacer(minLength: 0)
+                        Text("查看任务")
+                            .font(.footnote).foregroundStyle(Cinema.accent)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(
+                            Cinema.accent)
+                    }.padding(.vertical, 17).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("film.task.\(task.id)")
+                Divider()
+            }
+        } else if !fetching {
+            Text("任务状态暂不可用").font(.footnote).padding(.vertical)
+        }
+    }
+
     private var collection: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
@@ -237,14 +334,18 @@ struct FilmSummary: View {
                 Text(description).font(.caption).foregroundStyle(Cinema.quiet)
             }
             if let holdings, !holdings.versions.isEmpty || !holdings.episodes.isEmpty {
-                DisclosureGroup(film.isTV ? "查看已收录剧集" : "查看文件与音轨", isExpanded: $compare) {
-                    if compare {
+                VStack(spacing: 0) {
+                    CinemaDisclosureButton(
+                        expanded: $compare, title: film.isTV ? "已收录剧集" : "文件与音轨", alignment: .leading
+                    )
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(versions(holdings), id: \.self) { version in
                             Text(version).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 5).textSelection(.enabled)
                         }
                     }
-                }.font(.footnote)
+                    .cinemaReveal(compare)
+                }
             }
         }.padding(.vertical, 15)
     }
@@ -267,59 +368,74 @@ struct FilmSummary: View {
         return holdings.versions.enumerated().map { "版本 \($0.offset + 1) · " + label($0.element) }
     }
 
-    @ViewBuilder private func actions(for subject: ResourceSearchSubject) -> some View {
-        let searches = session.resourceSearches
-        let submitted = searches.entry(for: subject)
-        let submitting = searches.submitting.contains(subject)
-        let layout = typeSize.isAccessibilitySize || scoreWidth < 280
-            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            Button {
-                if !session.resourceReview {
-                    resources = true
-                } else if let submitted {
-                    review = submitted
-                } else {
-                    Task { [backdrop] in
-                        do { try await searches.submit(subject, film: film, backdrop: backdrop, api: session.api) }
-                        catch { searchError = error.localizedDescription }
+    @ViewBuilder private var actions: some View {
+        HStack(alignment: .top, spacing: FilmActionMetrics.spacing) {
+            FilmActionBar {
+                if session.can("资源搜索"), let mediaID = film.mediaID {
+                    searchButton(ResourceSearchSubject(type: film.type, mediaID: mediaID,
+                                                       season: film.isTV ? number : nil))
+                    if session.can("订阅管理") {
+                        Button { confirm = true } label: {
+                            FilmActionLabel(title: subscriptionTitle,
+                                            systemImage: subscription == nil ? "bell" : "bell.fill",
+                                            selected: subscription != nil)
+                        }
+                        .disabled(subscriptions == nil || fetching || saving)
+                        .accessibilityAddTraits(subscription != nil ? .isSelected : [])
+                        .accessibilityIdentifier("detail.subscribe")
+                        .accessibilityHint(subscription == nil ? "确认订阅" : "管理订阅")
                     }
+                } else if session.can("订阅管理"), film.mediaID != nil {
+                    subscriptionLine
                 }
-            } label: {
-                Label(submitting ? "提交中…" : submitted == nil ? "搜索资源" : "查看结果",
-                      systemImage: submitted == nil ? "magnifyingglass" : "list.bullet")
-                    .frame(maxWidth: .infinity, minHeight: 47)
-                    .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Capsule())
             }
-            .disabled(submitting)
-            if session.can("订阅管理") {
-                Button { confirm = true } label: {
-                    Label(subscriptionTitle, systemImage: subscription == nil ? "bookmark" : "bookmark.fill")
-                        .frame(maxWidth: .infinity, minHeight: 47)
-                        .foregroundStyle(subscription == nil ? Cinema.ink : Cinema.accent)
-                        .background(Cinema.surface, in: Capsule())
-                        .overlay { Capsule().strokeBorder(Cinema.line) }
-                }
-                .disabled(subscriptions == nil || fetching || saving)
-                .accessibilityHint(subscription == nil ? "确认订阅" : "管理订阅")
+            if session.canFavorite, film.favoriteKey != nil {
+                FavoriteHeart(session: session, film: film)
             }
-        }.buttonStyle(.plain).font(.subheadline.weight(.semibold))
-        if submitted != nil {
-            Text("已提交后台搜索，可随时到「资源搜索历史」查看。")
-                .font(.footnote).foregroundStyle(Cinema.quiet).padding(.top, 8)
+        }
+        if session.canFavorite, film.favoriteKey != nil {
+            if let error = session.favorites.error {
+                Text(error).font(.footnote).foregroundStyle(Cinema.accent)
+            } else if session.favorites.entry(film)?.pending == true {
+                Text("已收藏，入库后同步到 Jellyfin").font(.footnote).foregroundStyle(Cinema.quiet)
+            }
         }
     }
 
+    private func searchButton(_ subject: ResourceSearchSubject) -> some View {
+        let searches = session.resourceSearches
+        let submitted = searches.entry(for: subject)
+        let submitting = searches.submitting.contains(subject)
+        return Button {
+            if !session.resourceReview {
+                resources = true
+            } else if let submitted {
+                review = submitted
+            } else {
+                Task { [backdrop] in
+                    do { try await searches.submit(subject, film: film, backdrop: backdrop, api: session.api) }
+                    catch { searchError = error.localizedDescription }
+                }
+            }
+        } label: {
+            FilmActionLabel(title: submitting ? "提交中…" : submitted == nil ? "查找资源" : "查看结果",
+                            systemImage: submitted == nil ? "magnifyingglass" : "list.bullet", search: true)
+        }
+        .disabled(submitting)
+        .accessibilityIdentifier("detail.search")
+        .accessibilityHint(submitted == nil ? "查找可用资源" : "已提交后台搜索，可在资源搜索历史查看")
+    }
+
     private var subscriptionTitle: String {
-        if subscriptions == nil { return fetching ? "查询订阅中" : "订阅状态未知" }
+        if subscriptions == nil { return fetching ? "查询中" : "待核对" }
         return subscription == nil ? "订阅" : "已订阅"
     }
 
     private var subscriptionLine: some View {
         let label = subscriptions != nil && subscription == nil ? "未订阅" : subscriptionTitle
         return Label(filmLine(label, film.isTV ? "第 \(number) 季" : nil),
-                     systemImage: subscription == nil ? "bookmark" : "bookmark.fill")
-            .font(.subheadline).foregroundStyle(subscription == nil ? Cinema.quiet : Cinema.accent)
+                     systemImage: subscription == nil ? "bell" : "bell.fill")
+            .font(.subheadline).foregroundStyle(subscription == nil ? Cinema.quiet : Cinema.ink)
             .frame(minHeight: 44)
     }
 

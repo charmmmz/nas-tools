@@ -682,7 +682,7 @@ def film_info(kind, mid):
     if kind not in ("MOV", "TV") or not re.fullmatch(r"(DB:)?[1-9][0-9]{0,15}", mid):
         return {"msg": "无效的影片编号"}, 400
     try:
-        data = catalog(kind, mid)
+        data = catalog(kind, mid, portraits=request.endpoint == "ui.film_info" or request.args.get("portraits") == "1")
         if data:
             return data
     except Exception as err:

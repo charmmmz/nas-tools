@@ -26,7 +26,22 @@ struct HomeMediaDetailView: View {
         detail.map(item.merged) ?? item
     }
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
+        if let companion, companion.supportsFavorites, let seed = CompanionFilm(home: item) {
+            FilmSummary(session: companion, film: seed, origin: "发现", wide: false,
+                        detent: $selectedDetent, home: displayItem, detail: detail) {
+                dismiss()
+            }
+            .task(id: item.id) { await loadDetail() }
+            .modifier(DetailPageSizing())
+        } else {
+            legacyDetail
+        }
+    }
+
+    private var legacyDetail: some View {
         GeometryReader { proxy in
             let width = HomeDetailLayout.contentWidth(for: proxy.size.width)
             let film = displayItem
@@ -40,7 +55,7 @@ struct HomeMediaDetailView: View {
                         colors: colors, artColors: $artColors
                     )
                     VStack(alignment: .leading, spacing: 0) {
-                        actions(for: film, width: width)
+                        actions(for: film)
                             .padding(.top, 18)
                         ratings(for: film, width: width)
                             .padding(.vertical, 20)
@@ -106,46 +121,29 @@ struct HomeMediaDetailView: View {
         }
     }
 
-    private func actions(for film: MediaDetailItem, width: CGFloat) -> some View {
-        let stacked = typeSize.isAccessibilitySize || width < 255
-        let buttonWidth = stacked ? width : HomeDetailLayout.compactActionButtonWidth(for: width)
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10))
-            : AnyLayout(HStackLayout(spacing: HomeDetailLayout.compactActionSpacing))
+    private func actions(for film: MediaDetailItem) -> some View {
         let hasSubscription = subscribed || film.rssID != nil
-        return layout {
+        return FilmActionBar {
             Button {
                 if let submittedSearch { review = submittedSearch }
                 else { Task { await search(film) } }
             } label: {
-                Label(submittedSearch == nil ? HomeDetailSearchActionPresentation.title(for: searchState) : "查看结果",
-                      systemImage: HomeDetailSearchActionPresentation.systemImageName(for: searchState))
-                    .frame(width: buttonWidth).padding(.vertical, 3).frame(minHeight: 47)
-                    .foregroundStyle(Cinema.paper)
-                    .background(HomeDetailSearchActionPresentation.tintColor(for: searchState), in: Capsule())
-                    .contentShape(Capsule())
+                FilmActionLabel(
+                    title: submittedSearch == nil ? HomeDetailSearchActionPresentation.title(for: searchState) : "查看结果",
+                    systemImage: submittedSearch == nil ? HomeDetailSearchActionPresentation.systemImageName(for: searchState) : "list.bullet",
+                    search: true)
             }
             .disabled(HomeDetailSearchActionPresentation.isDisabled(state: searchState))
             .accessibilityIdentifier("detail.search")
             Button {
                 Task { await subscribe(film) }
             } label: {
-                Group {
-                    if subscribing {
-                        ProgressView("正在订阅").tint(Cinema.ink)
-                    } else {
-                        Label(hasSubscription ? "已订阅" : "订阅", systemImage: hasSubscription ? "bookmark.fill" : "bookmark")
-                    }
-                }
-                .frame(width: buttonWidth).padding(.vertical, 3).frame(minHeight: 47)
-                .foregroundStyle(hasSubscription ? Cinema.accent : Cinema.ink)
-                .background(Cinema.surface, in: Capsule())
-                .overlay { Capsule().strokeBorder(Cinema.line) }
-                .contentShape(Capsule())
+                FilmActionLabel(title: subscribing ? "订阅中…" : hasSubscription ? "已订阅" : "订阅",
+                                systemImage: hasSubscription ? "bell.fill" : "bell", selected: hasSubscription)
             }
             .disabled(subscribing || hasSubscription)
             .accessibilityIdentifier("detail.subscribe")
         }
-        .buttonStyle(.plain).font(.subheadline.weight(.semibold))
     }
 
     private func loadDetail() async {

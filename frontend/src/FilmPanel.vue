@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import ProviderMark from './ProviderMark.vue'
+import FilmActions from './FilmActions.vue'
 import FilmRatings from './FilmRatings.vue'
 import FormatMark from './FormatMark.vue'
 import { badges, type Edition } from './library'
@@ -10,8 +12,8 @@ import ResourceSubmitted from './ResourceSubmitted.vue'
 import {
   ArrowLeft,
   ArrowUpRight,
-  Bookmark,
-  BookmarkCheck,
+  Bell,
+  BellRing,
   ChevronDown,
   ChevronRight,
   CircleCheck,
@@ -24,8 +26,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Search,
-  SlidersHorizontal,
   ThumbsDown,
   X,
 } from '@lucide/vue'
@@ -77,6 +77,7 @@ const emit = defineEmits<{
   resolution: [value: string]
   target:[film:Film]
 }>()
+const split = computed(() => props.expanded && !props.mobile)
 const tv = props.seed.type === 'TV'
 const tag = props.seed.episode?.match(/^S(\d{1,3})(?:\s*E(\d{1,4}))?$/i)
 const season = ref(seasonNumber(tag?.[1] || props.seed.season) || 1)
@@ -215,13 +216,15 @@ const primary = computed(() => {
   if (active.value && (tab.value !== '任务记录' || props.half || manage.value)) return 'task'
   if (canPlay.value) return 'play'
   if (stock.value?.local && canReadFiles && tab.value !== '版本与文件') return 'files'
-  if (currentSub.value) return 'subscription'
-  if (canSearch) return 'find'
   return ''
 })
 const busy = ref(false)
 const searchError = ref('')
 const submittedSearch = ref('')
+const inset = ref<HTMLElement>()
+watch([tab, manage, editingRules, split, submittedSearch, searchError], () => {
+  if (inset.value) inset.value.scrollTop = 0
+}, { flush: 'post' })
 async function find(ep?: number) {
   if (!canSearch || busy.value) return
   busy.value = true
@@ -261,7 +264,7 @@ async function update() {
 }
 function back() {
   if (editingRules.value) { editingRules.value = false; return true }
-  if (fullInfo.value && !manage.value) { fullInfo.value = false; return true }
+  if (tab.value === '概览' && fullInfo.value && !manage.value) { fullInfo.value = false; return true }
   if (!manage.value) return false
   manage.value = false
   return true
@@ -299,7 +302,21 @@ function finishSwipe(e: TouchEvent) {
 </script>
 
 <template>
-  <div class="fd-layout">
+  <div class="fd-layout" :class="{ 'fd-split': split }">
+    <div class="fd-corners">
+      <button v-if="hasBack" class="fd-icon fd-left" aria-label="返回上一部" @click="emit('previous')">
+        <ArrowLeft />
+      </button>
+      <button
+        class="fd-icon"
+        :class="{ 'fd-left': mobile && !hasBack }"
+        :aria-label="expanded ? (mobile ? '收起至半屏' : '回到分栏') : '展开为整页'"
+        @click="emit('expand', !expanded)"
+      >
+        <ChevronDown v-if="mobile && expanded" /><Minimize2 v-else-if="expanded" /><Maximize2 v-else />
+      </button>
+      <button class="fd-icon fd-exit close" aria-label="关闭影片详情" @click="emit('close')"><X /></button>
+    </div>
     <section
       class="fd-hero"
       aria-label="影片"
@@ -308,20 +325,6 @@ function finishSwipe(e: TouchEvent) {
       @touchcancel.passive="touch = undefined"
     >
       <Art :item="seed" :fallback="catalog" />
-      <div class="fd-corners">
-        <button v-if="hasBack" class="fd-icon fd-left" aria-label="返回上一部" @click="emit('previous')">
-          <ArrowLeft />
-        </button>
-        <button
-          class="fd-icon"
-          :class="{ 'fd-left': mobile && !hasBack }"
-          :aria-label="expanded ? (mobile ? '收起至半屏' : '回到分栏') : '展开为整页'"
-          @click="emit('expand', !expanded)"
-        >
-          <ChevronDown v-if="mobile && expanded" /><Minimize2 v-else-if="expanded" /><Maximize2 v-else />
-        </button>
-        <button class="fd-icon fd-exit close" aria-label="关闭影片详情" @click="emit('close')"><X /></button>
-      </div>
       <div class="fd-title">
         <em v-if="subtitle(film)">{{ subtitle(film) }}</em>
         <h2>{{ title(film) }}</h2>
@@ -350,9 +353,6 @@ function finishSwipe(e: TouchEvent) {
                 .join(' · ') || '查看任务'
             }}
           </button>
-          <button v-else-if="primary === 'subscription'" class="fd-pill focused" @click="follow">
-            <SlidersHorizontal />订阅条件
-          </button>
           <a
             v-if="canPlay"
             :href="canPlay"
@@ -365,32 +365,37 @@ function finishSwipe(e: TouchEvent) {
             ><ProviderMark v-if="film.media_server === 'jellyfin' || film.media_server === 'emby'" :name="server" />
             <Play v-else />{{ tv ? server : version || server }}</a
           >
-          <button
-            v-if="canSearch"
-            :class="primary === 'find' ? 'fd-pill focused' : primary === 'play' ? 'fd-pill' : 'fd-icon'"
-            :title="tv ? '查找本季' : '查找版本'"
-            :aria-label="tv ? '查找本季' : '查找资源'"
-            :disabled="busy"
-            @click="find()"
-          >
-            <Search />{{
-              primary === 'find' ? (busy ? '提交中…' : '查找资源') : primary === 'play' ? '找版本' : ''
-            }}
-          </button>
-          <button
-            v-if="canFollow"
-            class="fd-icon"
-            :class="{ 'fd-saved': currentSub }"
-            :title="currentSub ? '管理订阅' : '添加订阅'"
-            :aria-label="currentSub ? '管理订阅' : '添加订阅'"
-            @click="follow"
-          >
-            <BookmarkCheck v-if="currentSub" /><Bookmark v-else />
-          </button>
+          <FilmActions
+            :film="film"
+            :can-search="canSearch"
+            :can-follow="canFollow"
+            :subscribed="!!currentSub"
+            :subscription-error="!!followError"
+            :busy="busy"
+            @find="find()"
+            @subscribe="follow"
+          />
         </div>
       </div>
+      <section v-if="split && ratings.length" class="fd-ratings">
+        <h3>影片评分</h3>
+        <FilmRatings :ratings="ratings" show-all />
+      </section>
     </section>
-    <div class="fd-inset">
+    <div ref="inset" class="fd-inset">
+      <div v-if="!half && !manage" class="fd-tabs" role="group" aria-label="详情栏目">
+        <button v-for="t of tabs" :key="t" :aria-pressed="tab === t" @click="open(t)">
+          {{ t }}<i v-if="t === '任务记录' && tasks.length"></i>
+        </button>
+      </div>
+      <div v-else-if="!half" class="fd-spread fd-management-head">
+        <button class="fd-link" @click="back"><ArrowLeft />{{ editingRules ? '返回订阅' : '返回详情' }}</button>
+        <label v-if="tv&&!editingRules" class="fd-select"
+          >第 {{ season }} 季<ChevronDown /><select aria-label="选择订阅季" v-model.number="season">
+            <option v-for="n in seasons" :key="n" :value="n">第 {{ n }} 季</option>
+          </select></label
+        >
+      </div>
       <ResourceSubmitted :id="submittedSearch" inline />
       <p v-if="searchError || controlError" role="alert" class="fd-warning">
         {{ searchError || controlError }}
@@ -421,7 +426,7 @@ function finishSwipe(e: TouchEvent) {
           <button class="fd-icon" aria-label="任务记录" @click="open('任务记录')"><ChevronRight /></button>
         </div>
         <button v-if="currentSub" class="fd-row" @click="follow">
-          <BookmarkCheck class="fd-saved" /><span>{{ tv ? '已订阅第 ' + season + ' 季' : '已订阅' }}</span
+          <BellRing class="fd-saved" /><span>{{ tv ? '已订阅第 ' + season + ' 季' : '已订阅' }}</span
           ><ChevronRight />
         </button>
         <button v-else-if="tv" class="fd-row" @click="open('季集')">
@@ -438,14 +443,6 @@ function finishSwipe(e: TouchEvent) {
         </div>
       </template>
       <template v-else-if="manage">
-        <div class="fd-spread">
-          <button class="fd-link" @click="back"><ArrowLeft />{{ editingRules ? '返回订阅' : '返回详情' }}</button>
-          <label v-if="tv&&!editingRules" class="fd-select"
-            >第 {{ season }} 季<ChevronDown /><select aria-label="选择订阅季" v-model.number="season">
-              <option v-for="n in seasons" :key="n" :value="n">第 {{ n }} 季</option>
-            </select></label
-          >
-        </div>
         <p v-if="followError" role="alert">
           无法读取订阅 <button class="fd-link" @click="subs.refetch()">重试</button>
         </p>
@@ -476,13 +473,8 @@ function finishSwipe(e: TouchEvent) {
         <p v-if="saveError" role="alert">{{ saveError }}</p>
       </template>
       <template v-else>
-        <div class="fd-tabs" role="group" aria-label="详情栏目">
-          <button v-for="t of tabs" :key="t" :aria-pressed="tab === t" @click="open(t)">
-            {{ t }}<i v-if="t === '任务记录' && tasks.length"></i>
-          </button>
-        </div>
         <template v-if="tab === '概览'">
-          <FilmRatings :ratings="ratings" />
+          <FilmRatings v-if="!split" :ratings="ratings" />
           <section v-if="editions.length" class="fd-editions">
             <h3 class="fd-heading">馆藏版本</h3>
             <button v-for="(edition, index) in editions.slice(0, 2)" :key="index"
@@ -498,31 +490,38 @@ function finishSwipe(e: TouchEvent) {
               全部 {{ editions.length }} 个版本<ChevronRight />
             </button>
           </section>
-          <dl v-if="fullInfo" class="fd-data" aria-label="作品资料">
-            <dt>来源</dt><dd>{{ numeric ? 'TMDB' : '豆瓣' }} · {{ numeric ? id : id.slice(3) }}</dd>
-            <template v-for="[label, value] of [
-              ['原名',film.original_title], ['首映',catalog?.premiere || film.year],
-              ['地区',catalog?.countries?.join('、')], ['语言',catalog?.languages?.join('、')],
-              ['类型',film.genres?.join('、')], [tv?'主创':'导演',catalog?.directors?.join('、')],
-              ['演员',catalog?.cast?.join('、')], ['片长',film.runtime_minutes ? film.runtime_minutes+' 分钟' : '']
-            ]" :key="String(label)">
-              <template v-if="value"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
-            </template>
-          </dl>
           <p v-if="film.reason && dismissible" class="fd-reason">{{ film.reason }}</p>
           <DiscoveryActions v-if="allowed('探索')" :film="film" />
-          <h3 v-if="film.overview" class="fd-heading">简介</h3>
+          <div v-if="film.overview || valid" class="fd-section-head">
+            <h3 class="fd-heading">简介</h3>
+            <button v-if="valid" class="inline-toggle" :aria-expanded="fullInfo" @click="fullInfo = !fullInfo">
+              {{ fullInfo ? '收起资料' : '完整资料' }} <ChevronDown />
+            </button>
+          </div>
           <p v-if="film.overview" class="fd-story">{{ film.overview }}</p>
           <p v-else class="fd-muted">{{ reading ? '正在读取简介…' : '暂无简介' }}</p>
-          <h3 v-if="catalog?.directors?.length || catalog?.cast?.length" class="fd-heading">主创与演员</h3>
+          <InlineReveal :open="fullInfo">
+            <dl class="fd-data" aria-label="作品资料">
+              <dt>来源</dt><dd>{{ numeric ? 'TMDB' : '豆瓣' }} · {{ numeric ? id : id.slice(3) }}</dd>
+              <template v-for="[label, value] of [
+                ['原名',film.original_title], ['首映',catalog?.premiere || film.year],
+                ['地区',catalog?.countries?.join('、')], ['语言',catalog?.languages?.join('、')],
+                ['类型',film.genres?.join('、')], [tv?'主创':'导演',catalog?.directors?.join('、')],
+                ['演员',catalog?.cast?.join('、')], ['片长',film.runtime_minutes ? film.runtime_minutes+' 分钟' : '']
+              ]" :key="String(label)">
+                <template v-if="value"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
+              </template>
+            </dl>
+          </InlineReveal>
           <DiscoveryCredits
             v-if="catalog?.directors?.length || catalog?.cast?.length"
             :catalog="catalog"
             :tv="tv"
+            :portraits="split"
             @related="emit('related', $event)"
           />
           <div v-if="catalog?.related?.length" class="fd-recs">
-            <h3>相似作品</h3>
+            <h3 :class="{ 'fd-heading': split }">相似作品</h3>
             <div>
               <button v-for="other in catalog.related" :key="other.key" @click="emit('related', other)">
                 <Poster :src="other.image" /><span
@@ -535,11 +534,8 @@ function finishSwipe(e: TouchEvent) {
             {{ metadataError.message }}
             <button class="fd-link" @click="info.refetch()"><RefreshCw />重试</button>
           </p>
-          <div class="fd-bottom">
-            <button v-if="valid" class="fd-link" :aria-expanded="fullInfo" @click="fullInfo = !fullInfo">
-              {{ fullInfo ? '收起资料' : '完整资料' }} <ChevronDown />
-            </button>
-            <button v-if="dismissible" :disabled="pending" @click="emit('dismiss')">
+          <div v-if="dismissible" class="fd-bottom">
+            <button :disabled="pending" @click="emit('dismiss')">
               <ThumbsDown />不感兴趣
             </button>
           </div>
@@ -666,7 +662,7 @@ function finishSwipe(e: TouchEvent) {
             <p v-else class="fd-muted">暂无可核对的集数</p>
             <div class="fd-bottom">
               <button v-if="canFollow" @click="follow">
-                <BookmarkCheck v-if="currentSub" class="fd-saved" /><Bookmark v-else />{{
+                <BellRing v-if="currentSub" class="fd-saved" /><Bell v-else />{{
                   currentSub ? '已订阅' : '订阅本季'
                 }}
               </button>

@@ -435,14 +435,14 @@ final class HomeStoreTests: XCTestCase {
     }
 
     func testHomeDetailSearchActionShowsSubmittedSuccessStateInline() {
-        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .idle), "搜索资源")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .idle), "查找资源")
+        XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .submitting), "提交中…")
         XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .idle), "magnifyingglass")
-        XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .idle), .normal)
+        XCTAssertTrue(HomeDetailSearchActionPresentation.isDisabled(state: .submitting))
         XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .idle))
 
         XCTAssertEqual(HomeDetailSearchActionPresentation.title(for: .submitted), "已提交")
         XCTAssertEqual(HomeDetailSearchActionPresentation.systemImageName(for: .submitted), "checkmark.circle.fill")
-        XCTAssertEqual(HomeDetailSearchActionPresentation.tintRole(for: .submitted), .success)
         XCTAssertFalse(HomeDetailSearchActionPresentation.isDisabled(state: .submitted))
         XCTAssertFalse(HomeDetailSearchActionPresentation.showsSuccessAlert)
     }
@@ -452,9 +452,10 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(HomeDetailLayout.contentWidth(for: 31), 0)
     }
 
-    func testDetailCompactActionButtonWidthFitsTwoButtons() {
-        XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 358), 174)
-        XCTAssertEqual(HomeDetailLayout.compactActionButtonWidth(for: 8), 0)
+    func testDetailActionsKeepLargerTouchTargetsThanTheirVisibleShapes() {
+        XCTAssertEqual(FilmActionMetrics.height, 36)
+        XCTAssertGreaterThanOrEqual(FilmActionMetrics.target, 44)
+        XCTAssertGreaterThan(FilmActionMetrics.target, FilmActionMetrics.height)
     }
 
     func testDetailHeroFitsImagesToAvoidBackdropCropping() {

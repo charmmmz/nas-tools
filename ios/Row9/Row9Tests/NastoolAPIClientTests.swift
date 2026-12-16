@@ -27,6 +27,40 @@ final class NastoolAPIClientTests: XCTestCase {
     }
 
     @MainActor
+    func testFavoriteHeartReadsBothDirectionsAndKeepsMovieAndSeriesSeparate() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://media.example")),
+                                   session: URLSession(configuration: config), token: "personal", fallbackToken: "shared")
+        let row = #"{"key":"MOV:51","tmdbid":"51","type":"MOV","title":"Film","item_id":"jf51"}"#
+        let movie = try JSONDecoder().decode(CompanionFilm.self, from: Data(row.utf8))
+        let tv = try JSONDecoder().decode(CompanionFilm.self, from: Data(row.replacingOccurrences(of: "MOV", with: "TV").utf8))
+        let store = FilmFavorites()
+        defer { MockURLProtocol.requestHandler = nil }
+        for (included, action) in [(true, "read"), (false, "unsave"), (true, "save"), (false, "read")] {
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/api/v1/mobile/companion/favorites")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+                XCTAssertEqual(request.httpMethod, action == "read" ? "GET" : "POST")
+                if action != "read" {
+                    let body = try JSONSerialization.jsonObject(with: requestBodyData(from: request)) as? [String: Any]
+                    XCTAssertEqual(body?["action"] as? String, action)
+                    XCTAssertEqual(body?["key"] as? String, "MOV:51")
+                    XCTAssertEqual(body?["revision"] as? String, "scope")
+                }
+                let payload = #"{"revision":"scope","saved":[\#(included ? row : "")]}"#
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, Data(payload.utf8))
+            }
+            if action == "read" { await store.reload(api) } else { await store.toggle(movie, api: api) }
+            XCTAssertTrue(store.ready)
+            XCTAssertEqual(store.entry(movie) != nil, included)
+            XCTAssertNil(store.entry(tv))
+        }
+    }
+
+    @MainActor
     func testFilmSummaryKeepsLibraryBackdropAfterCatalogArrives() async throws {
         try await checkSummaryBackdrop(source: "/mediaserver/image")
     }

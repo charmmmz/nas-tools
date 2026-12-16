@@ -139,6 +139,14 @@ private struct CinemaWorkspace: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if tab == .home {
                             TonightButton(store: recommendations, api: api)
+                            if companion.canFavorite {
+                                NavigationLink {
+                                    FavoritesPage(session: companion)
+                                } label: {
+                                    Label("我的收藏", systemImage: "heart")
+                                }
+                                .accessibilityIdentifier("home.favorites")
+                            }
                         }
                         Button { settings = true } label: {
                             Label("设置", systemImage: "slider.horizontal.3")

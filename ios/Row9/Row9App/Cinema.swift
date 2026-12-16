@@ -9,6 +9,7 @@ enum Cinema {
     static let quiet = color(0x65645d, 0xb3b2aa)
     static let line = color(0xdeddd4, 0x3c3c37)
     static let accent = color(0xb83b19, 0xff906a)
+    static let favorite = color(0x955f51, 0xd09b88)
     static let vermilion = color(0xe84b20, 0xff764b)
 
     private static func color(_ light: Int, _ dark: Int) -> Color {

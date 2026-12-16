@@ -261,6 +261,25 @@ class DiscoveryPagesTest(TestCase):
         action.get_up_next.assert_called_once_with({"region": "JP", "days": 30, "limit": 60})
 
     @patch("web.backend.film_detail.Media")
+    def test_web_credits_use_existing_profiles_without_changing_companion_data(self, media):
+        metadata = media.return_value.get_tmdb_info
+        metadata.return_value = AsObj(id=80, credits={
+            "crew": [{"name": "Director", "id": 45, "job": "Director", "profile_path": "/portrait.jpg"}],
+            "cast": [{"name": "Actor", "id": 46, "character": "  Lead  ", "profile_path": "/face.png"},
+                     {"name": "Extra", "id": 47, "character": None, "profile_path": "https://private.invalid/img"}]})
+        film = self.web.client.get("/api/web/films/MOV/80/info").get_json()
+        metadata.assert_called_once()
+        director, actor, extra = film["people"]
+        self.assertEqual(director["image"], "https://image.tmdb.org/t/p/w185/portrait.jpg")
+        self.assertEqual(actor["image"], "https://image.tmdb.org/t/p/w185/face.png")
+        self.assertEqual(actor["character"], "Lead")
+        self.assertEqual(extra, {"role": "actor", "id": "47", "name": "Extra"})
+        with patch("web.security.token_user", return_value=self.web.user):
+            companion = self.web.client.get("/api/v1/mobile/companion/films/MOV/80/info",
+                                            headers={"Authorization": "personal-test"}).get_json()
+        self.assertEqual(companion["people"][1], {"role": "actor", "id": "46", "name": "Actor"})
+
+    @patch("web.backend.film_detail.Media")
     @patch.object(discover_pages, "Media")
     def test_cast_and_creator_links_filter_typed_works(self, media, metadata):
         metadata.return_value.get_tmdb_info.return_value = AsObj(id=80, credits={

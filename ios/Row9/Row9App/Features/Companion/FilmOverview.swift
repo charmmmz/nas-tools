@@ -1,0 +1,145 @@
+import SwiftUI
+
+struct FilmOverview: View {
+    let session: CompanionSession
+    let film: CompanionFilm
+    let catalog: FilmCatalog?
+    let home: MediaDetailItem?
+    let detail: HomeMediaDetail?
+    let onMovie: (CompanionFilm) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showFacts = false
+    @State private var showCast = false
+
+    private var people: [FilmCatalog.Credit] {
+        var seen = Set<String>()
+        let portraits = (catalog?.people ?? []).filter { seen.insert($0.identity).inserted }
+        if !portraits.isEmpty { return portraits }
+        let creators = (catalog?.directors ?? []).map {
+            FilmCatalog.Credit(id: $0, name: $0, role: "creator", image: nil, character: nil)
+        }
+        var actors = (detail?.actors ?? []).map {
+            FilmCatalog.Credit(id: $0.id, name: $0.name, role: "actor", image: $0.imagePath, character: $0.role)
+        }
+        if actors.isEmpty {
+            actors = (catalog?.cast ?? []).map {
+                FilmCatalog.Credit(id: $0, name: $0, role: "actor", image: nil, character: nil)
+            }
+        }
+        return (creators + actors).filter { seen.insert($0.identity).inserted }
+    }
+
+    private var facts: [HomeMediaFact] {
+        var rows = detail?.facts ?? []
+        func add(_ title: String, _ value: String?) {
+            guard let value = value?.filmText, !rows.contains(where: { $0.title == title || $0.value == value }) else { return }
+            rows.append(HomeMediaFact(title: title, value: value))
+        }
+        if let original = catalog?.original_title ?? film.original_title, original != film.title { add("原名", original) }
+        add("首映", catalog?.premiere)
+        add("地区", catalog?.countries?.joined(separator: "、"))
+        add("语言", catalog?.languages?.joined(separator: "、"))
+        for credit in HomeDetailCredit.credits(for: detail?.crews ?? []) {
+            rows.append(HomeMediaFact(title: credit.jobs.joined(separator: " / "), value: credit.person))
+        }
+        return rows
+    }
+
+    var body: some View {
+        let summary = home?.overview?.filmText ?? catalog?.overview?.filmText
+        let rows = facts
+        let hasFacts = !rows.isEmpty || detail?.link != nil || detail?.doubanLink != nil
+        let cast = people
+        VStack(alignment: .leading, spacing: 18) {
+            if summary != nil || hasFacts {
+                VStack(alignment: .leading, spacing: 0) {
+                    heading(summary == nil ? "影片资料" : "简介", toggle: hasFacts && summary != nil ? $showFacts : nil,
+                            label: showFacts ? "收起资料" : "完整资料")
+                    if let summary {
+                        Text(summary).font(.callout).lineSpacing(5).foregroundStyle(Cinema.ink.opacity(0.86))
+                    }
+                    if hasFacts {
+                        VStack(alignment: .leading, spacing: 9) {
+                            ForEach(rows, id: \.self) { row in
+                                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                                    Text(row.title).foregroundStyle(Cinema.quiet)
+                                    Text(row.value)
+                                }
+                            }
+                            HStack(spacing: 20) {
+                                if let url = detail?.link { Link("TMDB ↗", destination: url) }
+                                if let url = detail?.doubanLink { Link("豆瓣 ↗", destination: url) }
+                            }.tint(Cinema.accent)
+                        }
+                        .padding(.top, 12).font(.subheadline)
+                        .cinemaReveal(showFacts || summary == nil)
+                    }
+                }
+            }
+            if !cast.isEmpty {
+                VStack(spacing: 0) {
+                    heading("主创与演员", toggle: cast.count > 4 ? $showCast : nil,
+                            label: showCast ? "收起" : "全部 \(cast.count) 人")
+                    portraits(cast.prefix(4))
+                    if cast.count > 4 {
+                        portraits(cast.dropFirst(4)).padding(.top, 15).cinemaReveal(showCast)
+                    }
+                }
+            }
+            if let movies = catalog?.related, !movies.isEmpty {
+                DetailSection("相似作品") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
+                                             count: typeSize.isAccessibilitySize ? 2 : 3), alignment: .leading) {
+                        ForEach(movies) { movie in
+                            Button { onMovie(movie) } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HomeAuthenticatedRemoteImage(path: movie.image, baseURL: session.api.baseURL, api: session.api)
+                                        .aspectRatio(2 / 3, contentMode: .fit)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                                        .accessibilityHidden(true)
+                                    Text(movie.title).font(.subheadline.weight(.medium)).lineLimit(2)
+                                    if let year = movie.released { Text(year).font(.caption).foregroundStyle(Cinema.quiet) }
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    private func heading(_ title: String, toggle: Binding<Bool>?, label: String) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(Cinema.heading(22)).accessibilityAddTraits(.isHeader)
+            Color.clear.frame(height: 1).overlay {
+                Rectangle().stroke(Cinema.quiet.opacity(0.3), style: StrokeStyle(lineWidth: 0.5, dash: [3, 4]))
+            }
+            if let toggle {
+                CinemaDisclosureButton(expanded: toggle, title: label)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }.frame(minHeight: 44).padding(.bottom, 4)
+    }
+
+    private func portraits(_ items: ArraySlice<FilmCatalog.Credit>) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+                                 count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
+            ForEach(items, id: \.identity) { person in
+                VStack(spacing: 5) {
+                    Group {
+                        if let image = person.image {
+                            HomeAuthenticatedRemoteImage(
+                                path: image, baseURL: session.api.baseURL, api: session.api, imageAlignment: .top)
+                        } else {
+                            Cinema.surface.overlay { Text(String(person.name.prefix(1))).font(.title2) }
+                        }
+                    }.frame(width: 58, height: 58).clipShape(Circle()).accessibilityHidden(true)
+                    Text(person.name).font(.caption.weight(.medium)).lineLimit(2)
+                    Text(person.role == "creator" ? (film.isTV ? "主创" : "导演") : person.character ?? "主演")
+                        .font(.caption2).foregroundStyle(Cinema.quiet).lineLimit(2)
+                }.multilineTextAlignment(.center).accessibilityElement(children: .combine)
+            }
+        }
+    }
+}

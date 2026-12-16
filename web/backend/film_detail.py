@@ -45,7 +45,19 @@ def _related(info, kind, mid):
     return related
 
 
-def catalog(kind, mid):
+def _credit(person, role, portraits):
+    entry = {"id": str(person.get("id")), "name": person.get("name"), "role": role}
+    if portraits:
+        image = _art(person.get("profile_path"), "w185")
+        if image:
+            entry["image"] = image
+        character = person.get("character")
+        if role == "actor" and isinstance(character, str) and character.strip():
+            entry["character"] = character.strip()
+    return entry
+
+
+def catalog(kind, mid, *, portraits=False):
     media_type = MediaType.MOVIE if kind == "MOV" else MediaType.TV
     if mid.startswith("DB:"):
         info = DouBan().get_douban_detail(doubanid=mid[3:], mtype=media_type)
@@ -65,7 +77,7 @@ def catalog(kind, mid):
     imdb_id = (info.get("external_ids") or {}).get("imdb_id") or info.get("imdb_id")
     credits = info.get("credits") or {}
     creators = info.get("created_by") or [r for r in credits.get("crew") or [] if r.get("job") == "Director"]
-    people = [{"id": str(person.get("id")), "name": person.get("name"), "role": role}
+    people = [_credit(person, role, portraits)
               for role, values in (("creator", list(creators)[:3]), ("actor", list(credits.get("cast") or [])[:5]))
               for person in values
               if not isinstance(person, str) and person.get("name") and str(person.get("id")).isdigit()]

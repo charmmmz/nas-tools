@@ -7,11 +7,6 @@ enum HomeDetailSearchSubmissionState: Equatable {
     case submitted
 }
 
-enum HomeDetailSearchActionTintRole: Equatable {
-    case normal
-    case success
-}
-
 enum HomeDetailSearchActionPresentation {
     static let showsSuccessAlert = false
 
@@ -32,30 +27,20 @@ enum HomeDetailSearchActionPresentation {
     }
 
     static func title(for state: HomeDetailSearchSubmissionState) -> String {
-        state == .submitted ? "已提交" : "搜索资源"
+        switch state {
+        case .idle: "查找资源"
+        case .submitting: "提交中…"
+        case .submitted: "已提交"
+        }
     }
 
     static func systemImageName(for state: HomeDetailSearchSubmissionState) -> String {
         state == .submitted ? "checkmark.circle.fill" : "magnifyingglass"
     }
-
-    static func tintRole(for state: HomeDetailSearchSubmissionState) -> HomeDetailSearchActionTintRole {
-        state == .submitted ? .success : .normal
-    }
-
-    static func tintColor(for state: HomeDetailSearchSubmissionState) -> Color {
-        switch tintRole(for: state) {
-        case .normal:
-            return Cinema.ink
-        case .success:
-            return .green
-        }
-    }
 }
 
 enum HomeDetailLayout {
     static let horizontalInset: CGFloat = 20
-    static let compactActionSpacing: CGFloat = 10
     static let backdropAspectRatio: CGFloat = 16.0 / 9.0
     static let posterHeroHeight: CGFloat = 260
     static let minBackdropHeroHeight: CGFloat = 180
@@ -65,10 +50,6 @@ enum HomeDetailLayout {
 
     static func contentWidth(for containerWidth: CGFloat) -> CGFloat {
         max(0, containerWidth - inset(for: containerWidth) * 2)
-    }
-
-    static func compactActionButtonWidth(for contentWidth: CGFloat) -> CGFloat {
-        max(0, (contentWidth - compactActionSpacing) / 2)
     }
 
     static func ratingColumns(count: Int, width: CGFloat, minimum: CGFloat) -> Int {

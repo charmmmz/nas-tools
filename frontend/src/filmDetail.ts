@@ -4,6 +4,7 @@ import { allowed, request, validFilmId, type Download, type Film } from './api'
 import { useDownloadFeed } from './downloadFeed'
 import type { FilmSubscription, Specs } from './filmStatus'
 import type { Caption } from './subtitles'
+import type { Credit } from './discoverModel'
 
 // The search list and the phone sheet can be mounted at the same time.
 const filmFeed: InjectionKey<{ feed: ReturnType<typeof useDownloadFeed>; viewers: Ref<number> }> =
@@ -39,6 +40,7 @@ export type Catalog = Film & {
   last_aired?: { season: number; episode: number }
   cast?: string[]
   directors?: string[]
+  people?: Credit[]
   seasons?: { number: number; total?: number; date?: string }[]
   related?: Film[]
   imdb_id?: string

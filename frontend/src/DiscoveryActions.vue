@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Heart, ListPlus, ListMinus } from '@lucide/vue'
+import { ListPlus, ListMinus } from '@lucide/vue'
 import { allowed, request, title, type Film } from './api'
 import { useDiscoverySettings } from './discoverySettings'
-import { bookmarkKey } from './discoverModel'
 import ResourceModal from './ResourceModal.vue'
 const props = defineProps<{ film: Film; libraryOnly?: boolean }>()
-const { settings, busy, message, saved, toggle, change } = useDiscoverySettings()
+const { settings, busy, message, change } = useDiscoverySettings()
 const cache = useQueryClient()
-const saveable = computed(
-  () =>
-    !props.libraryOnly &&
-    /^(?:local:[\w-]{1,100}|(?:MOV|TV):(?:BG:|DB:)?\d{1,16})$/.test(bookmarkKey(props.film)),
-)
 const emby = computed(
   () =>
     props.film.media_server === 'emby' &&
@@ -65,16 +59,7 @@ async function add() {
 }
 </script>
 <template>
-  <div v-if="saveable || remote || personal" class="personal-actions">
-    <button
-      v-if="saveable"
-      class="fd-link"
-      :aria-pressed="saved(film)"
-      :disabled="busy || !settings"
-      @click="toggle(film)"
-    >
-      <Heart />{{ saved(film) ? '已收藏' : '收藏' }}
-    </button>
+  <div v-if="remote || personal" class="personal-actions">
     <button v-if="!result && remote" class="fd-link" :disabled="!settings || adding" @click="confirm = true">
       <ListPlus />加入 Emby 继续观看
     </button>
@@ -122,10 +107,6 @@ async function add() {
   color: var(--quiet);
   font-size: 12px;
   margin: -9px 0 8px;
-}
-.personal-actions [aria-pressed='true'] svg {
-  stroke: var(--signal);
-  fill: var(--signal);
 }
 .personal-actions span {
   color: var(--quiet);

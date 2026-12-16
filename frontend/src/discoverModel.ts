@@ -37,7 +37,13 @@ export type BrowseFilm = Film & {
   role?: string
 }
 export type BrowseResult = { items: BrowseFilm[]; more: boolean; label: string; offset?: number }
-export type Credit = { id: string; name: string; role: 'creator' | 'actor' }
+export type Credit = {
+  id: string
+  name: string
+  role: 'creator' | 'actor'
+  image?: string
+  character?: string
+}
 
 export function lineupView(items: Film[], selection: string | undefined, full: boolean) {
   const visible = full ? items : items.slice(0, 5)
