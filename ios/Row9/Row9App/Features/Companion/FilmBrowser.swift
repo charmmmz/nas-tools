@@ -159,7 +159,7 @@ struct FilmBrowser: View {
             }.padding()
         }
         let columns = tiles
-            ? [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 200 : 118), spacing: 14)]
+            ? [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 200 : 118), spacing: 14, alignment: .topLeading)]
             : [GridItem(.flexible())]
         LazyVGrid(columns: columns, alignment: .leading, spacing: tiles ? 18 : 0) {
             ForEach(films) { film in

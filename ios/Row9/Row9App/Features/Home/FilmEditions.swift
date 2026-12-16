@@ -55,6 +55,7 @@ struct FilmMarkArtwork: View {
     let label: String
     let metrics: FilmMarkMetrics.Frame
     let scale: CGFloat
+    var ink: Color = Cinema.mark
 
     var body: some View {
         let height = metrics.height ?? 1
@@ -65,7 +66,7 @@ struct FilmMarkArtwork: View {
             .frame(width: width, height: scale * height)
             .clipped()
             .offset(y: scale * (metrics.offsetY ?? 0))
-            .foregroundStyle(Cinema.mark)
+            .foregroundStyle(ink)
             .accessibilityLabel(label)
     }
 }
@@ -97,6 +98,27 @@ struct FilmFormats: Equatable {
     let episode: String?
     var hasPicture: Bool { resolution != nil || range != nil || enhanced }
     var isEmpty: Bool { !hasPicture && audio == nil }
+
+    // Match LibraryTile on the web. Keep resolution in the caption and use
+    // at most one picture mark and one sound mark on the poster.
+    var posterResolution: String? {
+        switch resolution {
+        case .logo(.uhd): "4K"
+        case .text(let value): value
+        default: nil
+        }
+    }
+
+    var posterMarks: [FilmFormat] {
+        var result: [FilmFormat] = []
+        if case .logo(let mark) = range {
+            result.append(mark)
+        } else if enhanced {
+            result.append(.imax)
+        }
+        if let audio { result.append(audio) }
+        return result
+    }
 
     // The detail card keeps the precise resolution in its technical notes.
     var marks: [FilmFormat] {
@@ -208,6 +230,62 @@ private struct FormatDivider: View {
         Rectangle().fill(Cinema.quiet.opacity(0.45))
             .frame(width: 0.6, height: scale * 0.93)
             .accessibilityHidden(true)
+    }
+}
+
+struct FilmPosterLayout {
+    let compact, stacked: Bool
+    let scale, inset, spacing: CGFloat
+
+    init(width: CGFloat, marks: [FilmFormat], metrics: FilmMarkMetrics) {
+        compact = width <= 160
+        inset = compact ? 8 : 12
+        let gap: CGFloat = compact ? 8 : 10
+        let available = max(0, width - inset * 2)
+        let widths = marks.compactMap { metrics.formats[$0.rawValue]?.width }
+        let combined = marks.contains(.thdatmos) || marks.contains(.ddpatmos)
+        let preferred: CGFloat = combined ? min(13, width * 0.073) : (compact ? 11.5 : 13)
+        scale = min(preferred, available / (widths.max() ?? 1))
+
+        // Match the web cover's long Dolby pairs and compact DTS layout.
+        let dolbyPair = marks.first == .vision && marks.contains { [.atmos, .thd, .dd, .ddp].contains($0) }
+        let narrowDTS = width <= 137 && (marks.contains(.ma) || marks.contains(.dtsx))
+        let lineWidth = widths.reduce(0, +) * scale + gap
+        stacked = marks.count > 1 && (combined || dolbyPair || narrowDTS || lineWidth > available)
+        spacing = stacked ? 5 : gap
+    }
+}
+
+struct FilmPosterFormats: View {
+    let marks: [FilmFormat]
+
+    var body: some View {
+        if !marks.isEmpty, let metrics = FilmMarkMetrics.shared {
+            GeometryReader { proxy in
+                let style = FilmPosterLayout(width: proxy.size.width, marks: marks, metrics: metrics)
+                let layout = style.stacked
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: style.spacing))
+                    : AnyLayout(HStackLayout(spacing: style.spacing))
+                layout {
+                    ForEach(marks) { mark in
+                        if let frame = metrics.formats[mark.rawValue] {
+                            FilmMarkArtwork(asset: "format-" + mark.rawValue, label: mark.label,
+                                            metrics: frame, scale: style.scale, ink: Cinema.ink)
+                        }
+                    }
+                }
+                .environment(\.colorScheme, .dark)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                .padding(.horizontal, style.inset)
+                .padding(.bottom, style.compact ? 9 : 12)
+                .padding(.top, style.compact ? 29 : 40)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [.black.opacity(0.86), .black.opacity(0.64), .clear],
+                                           startPoint: .bottom, endPoint: .top))
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 

@@ -261,7 +261,7 @@ struct FilmListRow: View {
     let grid: Bool
     let selected: Bool
     let reload: Int
-    @State private var verified = ""
+    @State private var verifiedSeason = ""
     @State private var verifiedFormats: FilmFormats?
     @Environment(\.dynamicTypeSize) private var size
 
@@ -271,17 +271,23 @@ struct FilmListRow: View {
             if grid {
                 VStack(alignment: .leading, spacing: 6) {
                     poster.aspectRatio(2 / 3, contentMode: .fit)
+                        .overlay { FilmPosterFormats(marks: formats?.posterMarks ?? []) }
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
                         .overlay {
                             RoundedRectangle(cornerRadius: 7).stroke(
                                 selected ? Cinema.accent : .clear, lineWidth: 2)
                         }
                     Text(film.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text(filmLine(film.released, verified.filmText ?? film.ownedSpec))
-                        .font(.caption).foregroundStyle(Cinema.quiet)
+                    let caption = filmLine(film.released, film.isTV ? seasonLabel : formats?.posterResolution,
+                                           formats?.episode)
+                    if !caption.isEmpty {
+                        Text(caption).font(.caption).foregroundStyle(Cinema.quiet)
+                    }
                 }
             } else {
                 HStack(spacing: 13) {
                     poster.frame(width: library ? 50 : 40, height: library ? 75 : 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     VStack(alignment: .leading, spacing: 5) {
                         Text(film.title).font(.body.weight(.semibold)).lineLimit(
                             size.isAccessibilitySize ? nil : 2)
@@ -321,17 +327,17 @@ struct FilmListRow: View {
 
     private var poster: some View {
         HomeAuthenticatedRemoteImage(path: film.image, baseURL: api.baseURL, api: api)
-            .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+            .accessibilityHidden(true)
     }
 
     private var seasonLabel: String? {
         guard film.isTV else { return nil }
-        if !verified.isEmpty { return verified }
+        if !verifiedSeason.isEmpty { return verifiedSeason }
         return film.spec_episode == nil ? nil : String(format: "S%02d", film.seasonNumber)
     }
 
     private func verify() async {
-        verified = ""
+        verifiedSeason = ""
         verifiedFormats = nil
         // Older online results only supplied a resolution. A shelf result can
         // instead represent a particular filter match, so never replace it.
@@ -349,7 +355,9 @@ struct FilmListRow: View {
                 total = try? await api.catalog(film)?.seasons?.first(where: { $0.number == season })?.total
             }
             try Task.checkCancellation()
-            verified = holdings.label(tv: film.isTV, season: season, total: total)
+            if film.isTV {
+                verifiedSeason = holdings.label(tv: true, season: season, total: total)
+            }
             if needsFormats {
                 verifiedFormats = holdings.listFormats(tv: film.isTV)
             }

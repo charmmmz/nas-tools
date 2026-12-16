@@ -99,6 +99,34 @@ struct CompanionTests {
         #expect(row.listFormats?.text == "")
     }
 
+    @Test func posterKeepsResolutionInCaptionAndShowsOnePictureAndOneSoundMark() {
+        let dolby = FilmFormats(resolution: "2160p", effect: "vision", enhanced: true, sound: "atmos", carrier: "thd")
+        #expect(dolby.posterResolution == "4K")
+        #expect(dolby.posterMarks == [.vision, .thdatmos])
+        let imax = FilmFormats(resolution: "1080p", effect: "sdr", enhanced: true, sound: "dtsx", carrier: "ma")
+        #expect(imax.posterResolution == "1080p")
+        #expect(imax.posterMarks == [.imax, .dtsx])
+        let plain = FilmFormats(resolution: "4K", effect: "sdr", enhanced: false, sound: nil, carrier: nil)
+        #expect(plain.posterResolution == "4K")
+        #expect(plain.posterMarks.isEmpty)
+    }
+
+    @Test(arguments: [118, 137, 160, 170, 200, 270])
+    func posterMarksFitInsideCover(width: CGFloat) throws {
+        let metrics = try #require(FilmMarkMetrics.shared)
+        for audio in [FilmFormat.thdatmos, .ddpatmos, .ddp, .dtsx, .ma] {
+            let marks: [FilmFormat] = [.vision, audio]
+            let layout = FilmPosterLayout(width: width, marks: marks, metrics: metrics)
+            let widths = try marks.map { mark in
+                try #require(metrics.formats[mark.rawValue]).width * layout.scale
+            }
+            let required = layout.stacked ? max(widths[0], widths[1]) : widths[0] + widths[1] + layout.spacing
+            #expect(required + 2 * layout.inset <= width + 0.001)
+            if audio == .ddpatmos || audio == .thdatmos || audio == .ddp { #expect(layout.stacked) }
+            if audio == .dtsx && width >= 200 { #expect(!layout.stacked) }
+        }
+    }
+
     @Test func oldShelfUsesOneAudioLabelAndKeepsPlainResolution() throws {
         let data = Data("""
             [
