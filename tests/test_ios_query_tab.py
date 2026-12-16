@@ -4,26 +4,32 @@ from pathlib import Path
 from unittest import TestCase
 
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
+APP = Path(__file__).resolve().parents[1] / "ios/Row9/Row9App"
 
 
 class IOSQueryTabSourceTest(TestCase):
-    def test_search_tab_supports_commands_and_history(self):
-        app_root = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/AppRootView.swift"
-        ).read_text(encoding="utf-8")
-        search_view = (
-            ROOT_DIR
-            / "ios/Row9/Row9App/Features/Search/SearchView.swift"
-        ).read_text(encoding="utf-8")
-
+    def test_keyboard_shortcut_still_opens_film_search(self):
+        app_root = (APP / "AppRootView.swift").read_text(encoding="utf-8")
         self.assertIn('case .search: "搜索"', app_root)
         self.assertIn('case .search: "magnifyingglass"', app_root)
         self.assertIn('KeyboardShortcut("k", modifiers: .command)', app_root)
-        self.assertIn('SectionHeading(title: "搜索"', search_view)
-        self.assertIn('store.query = ">"', search_view)
-        self.assertIn("navigate(destination)", search_view)
+        self.assertIn('Button("搜索影片") { selected = .search }', app_root)
+
+    def test_film_search_does_not_interpret_page_commands(self):
+        for path in ("Features/Companion/FilmBrowser.swift", "Features/Search/SearchView.swift"):
+            with self.subTest(path=path):
+                source = (APP / path).read_text(encoding="utf-8")
+                self.assertIn("搜索电影或剧集", source)
+                for obsolete in ('hasPrefix(">")', 'query = ">"', "AppTab.allCases", "查找页面",
+                                 "影片与命令", "页面命令", "没有匹配页面"):
+                    self.assertNotIn(obsolete, source)
+
+    def test_resource_history_keeps_its_own_title_and_navigation(self):
+        browser = (APP / "Features/Companion/FilmBrowser.swift").read_text(encoding="utf-8")
+        search_view = (APP / "Features/Search/SearchView.swift").read_text(encoding="utf-8")
+        self.assertIn('.navigationTitle(film?.title ?? "资源搜索历史")', browser)
+        self.assertNotIn('.navigationTitle("Query")', search_view)
+        self.assertIn("store.submitSearch()", search_view)
         self.assertIn("store.showHistory()", search_view)
         self.assertIn('Image(systemName: "clock.arrow.circlepath")', search_view)
         self.assertIn('return "暂无搜索记录"', search_view)

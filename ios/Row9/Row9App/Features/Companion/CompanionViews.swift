@@ -72,6 +72,8 @@ struct FilmFilters: View {
 struct CompanionField: View {
     @Binding var text: String
     let placeholder: String
+    var autofocus = false
+    var onClear: () -> Void = {}
     var submit: () -> Void = {}
     @FocusState private var focused: Bool
     var body: some View {
@@ -82,6 +84,7 @@ struct CompanionField: View {
             if !text.isEmpty {
                 Button {
                     text = ""
+                    onClear()
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Cinema.quiet).frame(
                         width: 44, height: 44)
@@ -91,6 +94,7 @@ struct CompanionField: View {
             .background(Cinema.surface, in: RoundedRectangle(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).stroke(focused ? Cinema.accent : Cinema.line) }
             .padding(.horizontal, 20).padding(.vertical, 5)
+            .onChange(of: autofocus, initial: true) { _, active in focused = active }
     }
 }
 

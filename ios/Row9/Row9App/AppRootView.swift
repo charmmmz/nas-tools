@@ -175,9 +175,12 @@ private struct CinemaWorkspace: View {
             SubscriptionsView(api: api, imageBaseURL: api.baseURL)
         case .search:
             if companion.permissions == nil {
-                SearchView(api: api, imageBaseURL: api.baseURL, isActive: selected == .search) { selected = $0 }
+                VStack(spacing: 0) {
+                    CompanionHeader(title: "搜索") { EmptyView() }
+                    SearchView(api: api, imageBaseURL: api.baseURL, isActive: selected == .search)
+                }
             } else if companion.can("资源搜索") || (companion.unifiedSearch && companion.can("我的媒体库")) {
-                FilmBrowser(session: companion, library: false) { selected = $0 }
+                FilmBrowser(session: companion, library: false)
             } else {
                 ContentUnavailableView("没有搜索权限", systemImage: "lock")
             }
@@ -185,7 +188,7 @@ private struct CinemaWorkspace: View {
             if companion.permissions == nil {
                 LibraryShelf(api: api, store: recommendations)
             } else if companion.can("我的媒体库") {
-                FilmBrowser(session: companion, library: true) { selected = $0 }
+                FilmBrowser(session: companion, library: true)
             } else {
                 ContentUnavailableView("没有片库权限", systemImage: "lock")
             }

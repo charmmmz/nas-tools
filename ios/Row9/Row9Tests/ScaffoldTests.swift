@@ -40,7 +40,7 @@ final class ScaffoldTests: XCTestCase {
 
     func testSearchSubmittedBannerAutoDismisses() throws {
         let source = try appSource("Features/Search/SearchView.swift")
-        let bodyShell = try XCTUnwrap(source.slice(from: "var body: some View", to: ".navigationTitle(\"Query\")"))
+        let bodyShell = try XCTUnwrap(source.slice(from: "var body: some View", to: ".task(id: statusToast)"))
 
         XCTAssertTrue(bodyShell.contains("SearchStatusBanner(content: statusToast)"))
         XCTAssertFalse(bodyShell.contains("ZStack(alignment: .top)"))

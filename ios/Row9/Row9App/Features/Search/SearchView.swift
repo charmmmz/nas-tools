@@ -12,19 +12,15 @@ struct SearchView: View {
     let initialFilm: MediaCandidate?
     private let client: NastoolAPIClient?
     @State private var started = false
-    let navigate: (AppTab) -> Void
-    @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     init(api: SearchAPI, imageBaseURL: URL? = nil, isActive: Bool = true,
          initialFilm: MediaCandidate? = nil,
-         reviewSession: CompanionSession? = nil,
-         navigate: @escaping (AppTab) -> Void = { _ in }) {
+         reviewSession: CompanionSession? = nil) {
         self.initialFilm = initialFilm
         self.reviewSession = reviewSession
         self.client = api as? NastoolAPIClient
         self.isActive = isActive
-        self.navigate = navigate
         _store = State(initialValue: SearchStore(api: api, resourceSearches: reviewSession?.resourceSearches))
         self.imageBaseURL = imageBaseURL
     }
@@ -32,63 +28,18 @@ struct SearchView: View {
     var body: some View {
         @Bindable var store = store
 
-        let commandMode = store.query.hasPrefix(">")
-        let needle = store.query.dropFirst().trimmingCharacters(in: .whitespaces)
-        let commands = AppTab.allCases.filter { $0 != .search && (needle.isEmpty || $0.title.contains(needle)) }
         VStack(spacing: 0) {
-            VStack(spacing: 14) {
-                if !commandMode {
-                    SectionHeading(title: "搜索", eyebrow: "影片与命令", detail: "TMDB")
-                }
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Cinema.quiet)
-                    TextField("输入片名，或用 > 查找页面", text: $store.query)
-                        .submitLabel(.search).focused($typing)
-                        .onSubmit {
-                            if commandMode {
-                                if let page = commands.first { open(page) }
-                            } else if !store.isSearching {
-                                Task { await store.submitSearch() }
-                            }
-                        }
-                    if !store.query.isEmpty {
-                        Button {
-                            store.query = ""
-                            store.showHistory()
-                        } label: { Image(systemName: "xmark.circle.fill") }
-                            .accessibilityLabel("清空搜索")
-                    } else {
-                        Button { typing = false; store.query = ">" } label: { Image(systemName: "command") }
-                            .accessibilityLabel("页面命令")
-                    }
-                }.padding(13).background(Cinema.wash, in: RoundedRectangle(cornerRadius: 12))
-            }.padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
-            if commandMode {
-                List(commands) { tab in
-                    Button { open(tab) } label: {
-                        HStack {
-                            Label(tab.title, systemImage: tab.systemImage)
-                            Spacer()
-                            Image(systemName: "arrow.up.right").font(.caption)
-                        }.padding(.vertical, 8)
-                    }
-                    .listRowBackground(Color.clear)
-                }.listStyle(.plain).scrollContentBackground(.hidden)
-                .overlay { if commands.isEmpty { ContentUnavailableView("没有匹配页面", systemImage: "command") } }
-            } else {
-                results
+            CompanionField(
+                text: $store.query, placeholder: "搜索电影或剧集",
+                autofocus: isActive && store.results.isEmpty && store.candidates.isEmpty,
+                onClear: { store.showHistory() }
+            ) {
+                guard !store.isSearching else { return }
+                Task { await store.submitSearch() }
             }
+            results
         }
         .background(Cinema.paper)
-        .onChange(of: isActive, initial: true) { _, active in
-            typing = active && store.results.isEmpty && store.candidates.isEmpty
-        }
-    }
-
-    private func open(_ destination: AppTab) {
-        typing = false
-        store.query = ""
-        navigate(destination)
     }
 
     private var results: some View {
@@ -234,7 +185,6 @@ struct SearchView: View {
         .scrollContentBackground(.hidden)
         .background(.clear)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: statusToast)
-        .navigationTitle("Query")
         .listStyle(.plain)
         .scrollDismissesKeyboard(.interactively)
         .refreshable {

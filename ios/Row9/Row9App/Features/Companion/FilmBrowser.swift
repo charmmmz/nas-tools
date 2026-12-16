@@ -18,7 +18,6 @@ private struct ShelfFilters: Equatable {
 struct FilmBrowser: View {
     let session: CompanionSession
     let library: Bool
-    let navigate: (AppTab) -> Void
     @State private var results = FilmResults()
     @State private var owned = FilmResults()
     @State private var selected: String?
@@ -33,7 +32,6 @@ struct FilmBrowser: View {
 
     private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var options: [String: String] { library && session.streamSpecs ? shelf.parameters : [:] }
-    private var command: Bool { !library && query.hasPrefix(">") }
     private var includeOwned: Bool { !library && session.unifiedSearch && session.can("我的媒体库") }
     private var includePrimary: Bool { library || session.can("资源搜索") }
     private var groups: FilmGroups {
@@ -45,18 +43,14 @@ struct FilmBrowser: View {
             VStack(spacing: 0) {
                 header
                 if !library || find {
-                    CompanionField(text: $text, placeholder: library ? "筛选片库" : "输入片名，或用 > 查找页面")
+                    CompanionField(text: $text, placeholder: library ? "筛选片库" : "搜索电影或剧集")
                 }
-                if command {
-                    commands
+                if library {
+                    Divider().padding(.horizontal, 20).padding(.top, 7)
                 } else {
-                    if !library {
-                        FilmFilters(entries: [("all", "全部"), ("MOV", "电影"), ("TV", "剧集")], selection: $filter)
-                    } else {
-                        Divider().padding(.horizontal, 20).padding(.top, 7)
-                    }
-                    catalog(current)
+                    FilmFilters(entries: [("all", "全部"), ("MOV", "电影"), ("TV", "剧集")], selection: $filter)
                 }
+                catalog(current)
             }
         } detail: { film, wide in
             FilmSummary(session: session, film: film, origin: library ? "片库" : "搜索", wide: wide) {
@@ -67,7 +61,7 @@ struct FilmBrowser: View {
             selected = nil
             results = FilmResults()
             owned = FilmResults()
-            if command || (!library && query.isEmpty) { return }
+            guard library || !query.isEmpty else { return }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
             guard !Task.isCancelled else { return }
             await refresh()
@@ -123,28 +117,13 @@ struct FilmBrowser: View {
         }
     }
 
-    private var commands: some View {
-        let word = query.dropFirst().trimmingCharacters(in: .whitespaces)
-        return List(AppTab.allCases.filter { $0 != .search && (word.isEmpty || $0.title.contains(word)) }) {
-            tab in
-            Button {
-                text = ""
-                navigate(tab)
-            } label: {
-                Label(tab.title, systemImage: tab.systemImage)
-            }.listRowBackground(Color.clear)
-        }.listStyle(.plain).scrollContentBackground(.hidden)
-    }
-
     private func catalog(_ current: String?) -> some View {
         let films = groups
         return ScrollView {
             if films.owned.isEmpty && films.results.isEmpty && !owned.loading && !results.loading
                 && results.message == nil && owned.message == nil {
                 if !library && query.isEmpty {
-                    ContentUnavailableView(
-                        "搜索电影、剧集", systemImage: "magnifyingglass",
-                        description: Text("输入片名搜索，或用 > 查找页面。"))
+                    ContentUnavailableView("输入片名开始搜索", systemImage: "magnifyingglass")
                 } else {
                     ContentUnavailableView(library && text.isEmpty ? "暂无已同步的影片" : "没有匹配影片", systemImage: "film")
                 }
@@ -199,7 +178,7 @@ struct FilmBrowser: View {
     }
 
     private func refresh(preservingPages: Bool = false) async {
-        guard !command, library || !query.isEmpty else { return }
+        guard library || !query.isEmpty else { return }
         async let local: Void = fetchOwned(preservingPages: preservingPages)
         if includePrimary { await fetch(results, local: library, preservingPages: preservingPages) }
         await local
