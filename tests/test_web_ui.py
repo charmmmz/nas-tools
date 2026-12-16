@@ -676,6 +676,25 @@ class WebUiTest(TestCase):
         downloader.return_value.start_torrents.assert_not_called()
 
     @patch("web.ui.fetch_external_ratings")
+    @patch("web.ui.fetch_douban_ratings")
+    def test_douban_ratings_are_independent_and_optional(self, douban, external):
+        route = "/api/web/films/MOV/ratings/tt0111161"
+        self.assertEqual(self.client.get(route + "?source=douban").status_code, 401)
+        self.login()
+        self.assertEqual(self.client.get(route + "?source=unknown").status_code, 400)
+        douban.assert_not_called()
+        douban.return_value = [{"source": "douban", "display": "9.7"}]
+        self.assertEqual(self.client.get(route + "?source=douban").json, {"ratings": douban.return_value})
+        douban.assert_called_once_with("tt0111161", "MOV")
+        with patch("web.security.token_user", return_value=self.user):
+            mobile = self.client.get("/api/v1/mobile/companion/films/MOV/ratings/tt0111161?source=douban",
+                                     headers={"Authorization": "personal-test"})
+        self.assertEqual(mobile.json, {"ratings": douban.return_value})
+        douban.side_effect = TimeoutError
+        self.assertEqual(self.client.get(route + "?source=douban").json, {"ratings": []})
+        external.assert_not_called()
+
+    @patch("web.ui.fetch_external_ratings")
     def test_film_scores_require_permission_and_valid_provider_identity(self, fetch):
         route = "/api/web/films/TV/ratings/tt1234567"
         self.assertEqual(self.client.get(route).status_code, 401)

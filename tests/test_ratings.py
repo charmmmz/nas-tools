@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 
 from unittest import TestCase
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
-from app.media.ratings import fetch_external_ratings, fetch_mdblist_ratings, fetch_omdb_ratings
+from app.media.ratings import fetch_douban_ratings, fetch_external_ratings, fetch_mdblist_ratings, fetch_omdb_ratings
 from app.utils.types import MediaType
 
 
@@ -62,6 +63,41 @@ class FakeRequest:
 
 
 class RatingProviderTest(TestCase):
+    @patch("app.media.doubanapi.apiv2.RequestUtils")
+    @patch("app.media.doubanapi.apiv2.time", side_effect=[90001, 90899, 90900])
+    def test_douban_uses_a_bounded_time_window_and_a_short_timeout(self, clock, http):
+        from app.media.doubanapi import DoubanApi
+        api = DoubanApi()
+        http.return_value.get_res.return_value.json.return_value = {"total": 0, "items": []}
+        for _ in range(3):
+            api.rating_search("tt0199912")
+        self.assertEqual(http.return_value.get_res.call_count, 2)
+        self.assertEqual(http.call_args.kwargs["timeout"], 4)
+        self.assertEqual(http.return_value.get_res.call_args.kwargs["params"]["q"], "tt0199912")
+
+    @patch("app.media.doubanapi.DoubanApi")
+    def test_douban_rating_only_uses_unique_matching_subjects(self, api):
+        search = api.return_value.rating_search
+        target = {"id": "1292052", "rating": {"value": 9.7, "count": 101, "max": 10}}
+        row = {"target_type": "movie", "target_id": "1292052", "target": target}
+        search.return_value = {"total": 1, "items": [row]}
+        self.assertEqual(fetch_douban_ratings("tt0111161", "MOV"), [{
+            "source": "douban", "label": "豆瓣", "max": 10, "value": 9.7,
+            "display": "9.7", "url": "https://movie.douban.com/subject/1292052/",
+        }])
+        search.assert_called_once_with("tt0111161")
+        self.assertEqual(fetch_douban_ratings("tt0111161", "TV"), [])
+        for payload in (None, {"total": 2, "items": [row, row]},
+                        {"total": 1, "items": [{**row, "target_id": "123"}]},
+                        {"total": 1, "items": [{**row, "target": {**target, "imdb_id": "tt1234567"}}]},
+                        {"total": 1, "items": [row], "banned": True}):
+            search.return_value = payload
+            self.assertEqual(fetch_douban_ratings("tt0111161", "MOV"), [])
+        search.return_value = {"total": 1, "items": [row]}
+        for field, value in (("value", 0), ("value", 11), ("max", 100), ("count", 0)):
+            with patch.dict(target["rating"], {field: value}):
+                self.assertEqual(fetch_douban_ratings("tt0111161", "MOV"), [])
+
     def test_fetch_omdb_ratings_normalizes_supported_sources(self):
         request = FakeRequest(FakeOMDbResponse())
 

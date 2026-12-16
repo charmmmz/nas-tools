@@ -5,6 +5,7 @@ import hmac
 from datetime import datetime
 from functools import lru_cache
 from random import choice
+from time import time
 from urllib import parse
 
 import requests
@@ -156,7 +157,7 @@ class DoubanApi(object):
 
     @classmethod
     @lru_cache(maxsize=256)
-    def __invoke(cls, url, **kwargs):
+    def __invoke(cls, url, *, _timeout=None, **kwargs):
         req_url = cls._base_url + url
 
         params = {'apiKey': cls._api_key}
@@ -167,7 +168,7 @@ class DoubanApi(object):
         params.update({'os_rom': 'android', 'apiKey': cls._api_key, '_ts': ts, '_sig': cls.__sign(url=req_url, ts=ts)})
 
         headers = {'User-Agent': choice(cls._user_agents)}
-        resp = RequestUtils(headers=headers, session=cls._session).get_res(url=req_url, params=params)
+        resp = RequestUtils(headers=headers, session=cls._session, timeout=_timeout).get_res(url=req_url, params=params)
 
         return resp.json() if resp else None
 
@@ -176,6 +177,13 @@ class DoubanApi(object):
 
     def movie_search(self, keyword, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
         return self.__invoke(self._urls["movie_search"], q=keyword, start=start, count=count, _ts=ts)
+
+    def rating_search(self, imdb_id):
+        # Include a 15-minute window in __invoke's bounded cache key. Fetch a
+        # second candidate so callers can reject ambiguous IMDb matches.
+        window = int(time()) // 900 * 900
+        return self.__invoke(self._urls["movie_search"], q=imdb_id, start=0, count=2,
+                             _ts=window, _timeout=4)
 
     def tv_search(self, keyword, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
         return self.__invoke(self._urls["tv_search"], q=keyword, start=start, count=count, _ts=ts)

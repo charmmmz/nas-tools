@@ -129,10 +129,16 @@ extension LibraryFeaturedMovie {
 }
 
 extension ForYouItem {
+    var visibleRating: HomeMediaRating? {
+        guard let rating, rating.visibleSource != nil else { return nil }
+        return rating
+    }
+
     var mediaDetailItem: MediaDetailItem? {
         guard let tmdbID = tmdbID.nilIfEmpty else {
             return nil
         }
+        let rating = visibleRating
         return MediaDetailItem(
             tmdbID: tmdbID,
             mediaType: "MOV",

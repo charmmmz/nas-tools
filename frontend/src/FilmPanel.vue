@@ -6,7 +6,7 @@ import FilmRatings from './FilmRatings.vue'
 import FormatMark from './FormatMark.vue'
 import { badges, type Edition } from './library'
 import { useQuery } from '@tanstack/vue-query'
-import { filmScores, type Score } from './providerMarks'
+import { detailScores, type Score } from './providerMarks'
 import { computed, ref, watch } from 'vue'
 import ResourceSubmitted from './ResourceSubmitted.vue'
 import {
@@ -100,23 +100,28 @@ const feed = useFilmFeed(() => canSearch && numeric)
 const { submitted, failure, controlError, waiting, control } = feed
 const tasks = computed(() => [...feed.tasks.values()].filter((t) => t.film_key === key))
 const active = computed(() => tasks.value.find((t) => !tv || t.season === season.value))
-const externalScores = useQuery({
-  queryKey: computed(() => ['film-ratings', film.value.type, catalog.value?.imdb_id] as const),
-  enabled: computed(() => !!catalog.value?.imdb_id),
-  queryFn: ({ queryKey: [, kind, imdb], signal }) =>
-    request<{ ratings: Score[] }>('films/' + kind + '/ratings/' + imdb, signal),
-  staleTime: 600000,
-  retry: false,
-})
-const ratings = computed(() => filmScores({
+function useScores(source: 'mdblist' | 'douban') {
+  return useQuery({
+    queryKey: computed(() => ['film-ratings', film.value.type, catalog.value?.imdb_id, source] as const),
+    enabled: computed(() => !!catalog.value?.imdb_id),
+    queryFn: ({ queryKey: [, kind, imdb], signal }) =>
+      request<{ ratings: Score[] }>('films/' + kind + '/ratings/' + imdb + (source === 'douban' ? '?source=douban' : ''), signal),
+    staleTime: 600000,
+    retry: false,
+  })
+}
+const externalScores = useScores('mdblist')
+const douban = useScores('douban')
+const scores = computed(() => detailScores({
   seed: film.value.rating,
   vote: catalog.value?.vote,
-  extra: externalScores.data.value?.ratings,
+  extra: [...(douban.data.value?.ratings ?? []), ...(externalScores.data.value?.ratings ?? [])],
   id: valid ? id : '',
   tv,
   media: playLink(film.value),
   server: film.value.media_server,
 }))
+const ratings = computed(() => scores.value.primary)
 const editions = computed(() => {
   if (tv || !canReadFiles || !stock.value?.local) return []
   return stock.value.versions.map((v: Edition) => ({
@@ -503,6 +508,11 @@ function finishSwipe(e: TouchEvent) {
           <InlineReveal :open="fullInfo">
             <dl class="fd-data" aria-label="作品资料">
               <dt>来源</dt><dd>{{ numeric ? 'TMDB' : '豆瓣' }} · {{ numeric ? id : id.slice(3) }}</dd>
+              <template v-for="score in scores.facts" :key="score.name">
+                <dt>{{ score.label }}</dt>
+                <dd><a v-if="score.href" :href="score.href" target="_blank" rel="noopener noreferrer">{{ score.display }}</a>
+                  <template v-else>{{ score.display }}</template></dd>
+              </template>
               <template v-for="[label, value] of [
                 ['原名',film.original_title], ['首映',catalog?.premiere || film.year],
                 ['地区',catalog?.countries?.join('、')], ['语言',catalog?.languages?.join('、')],

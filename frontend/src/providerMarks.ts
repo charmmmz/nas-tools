@@ -45,6 +45,10 @@ export function ratingLabel(score: Score, key = scoreKey(score)) {
   return names.get(key) || score.label || key
 }
 
+export function isVisibleRating(score?: Score): score is Score {
+  return !!score?.display && scoreKey(score) !== 'mdblist'
+}
+
 export function filmScores({
   seed,
   vote,
@@ -66,9 +70,12 @@ export function filmScores({
   const seen = new Set<string>()
   const numeric = /^[1-9]\d{0,15}$/.test(id)
   const available = seed ? [seed] : []
-  if (id && Number(vote) > 0 && Number(vote) <= 10)
-    available.push({ label: numeric ? 'TMDB' : 'Douban', display: Number(vote).toFixed(1) })
+  if (id && Number(vote) > 0 && Number(vote) <= 10) {
+    if (numeric) available.push({ label: 'TMDB', display: Number(vote).toFixed(1) })
+    else if (/^DB:[1-9]\d{0,15}$/.test(id)) available.unshift({ label: 'Douban', display: Number(vote).toFixed(1) })
+  }
   for (const score of [...available, ...(extra ?? [])]) {
+    if (!isVisibleRating(score)) continue
     const display = String(score.display ?? '').trim()
     const key = scoreKey(score)
     if (!key || !display || /^0(?:\.0+)?%?$/.test(display) || seen.has(key)) continue
@@ -82,6 +89,20 @@ export function filmScores({
     results.push({ name: key === 'library' && server ? server : key, label, display, href })
   }
   return results
+}
+
+const order = ['douban', 'imdb', 'rotten_tomatoes', 'tmdb', 'rotten_popcorn', 'metacritic', 'letterboxd', 'rogerebert']
+function rank(name: string) {
+  const position = order.indexOf(name)
+  return position < 0 ? order.length : position
+}
+
+export function detailScores(input: Parameters<typeof filmScores>[0]) {
+  const scores = filmScores(input).sort((a, b) => rank(a.name) - rank(b.name))
+  return {
+    primary: scores.slice(0, 10),
+    facts: scores.slice(10),
+  }
 }
 
 // Vite may inline a small SVG. An unquoted CSS url() breaks on SVG whitespace and parentheses.

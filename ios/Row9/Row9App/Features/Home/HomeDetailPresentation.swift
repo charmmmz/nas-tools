@@ -39,6 +39,60 @@ enum HomeDetailSearchActionPresentation {
     }
 }
 
+struct FilmDetailScores {
+    let primary: [HomeDetailRatingBadge]
+    let facts: [HomeDetailRatingBadge]
+
+    init(film: CompanionFilm, home: MediaDetailItem?, vote: Double?, douban: HomeMediaRating?, external: [HomeMediaRating]) {
+        guard let id = film.catalogID else {
+            self.init(badges: home.map { HomeDetailRating.badges(for: $0) } ?? [])
+            return
+        }
+        var ratings = [douban, film.rating].compactMap { $0 } + (home?.ratings ?? []) + external
+        if let vote, vote > 0 && vote <= 10 {
+            let source = id.hasPrefix("DB:") ? "douban" : "tmdb"
+            ratings.insert(HomeMediaRating(source: source, label: HomeRatingLogo.displayName(for: source),
+                                           displayText: String(format: "%.1f", vote)), at: 0)
+        }
+        let item = MediaDetailItem(
+            tmdbID: id, mediaType: film.type, title: film.title, year: film.released,
+            posterPath: nil, backdropPath: nil, overview: nil, voteText: home?.voteText,
+            ratings: ratings, isFavorite: false, rssID: nil)
+        self.init(badges: HomeDetailRating.badges(for: item))
+    }
+
+    init(badges: [HomeDetailRatingBadge]) {
+        // Apply this order only to detail cards. Posters keep the feed's score.
+        let order = ["douban", "imdb", "rotten_tomatoes", "tmdb", "rotten_popcorn",
+                     "metacritic", "letterboxd", "rogerebert"]
+        func rank(_ badge: HomeDetailRatingBadge) -> Int {
+            let key = HomeRatingLogo.normalizedSource(for: badge.source.nilIfEmpty ?? badge.label)
+            return order.firstIndex(of: key) ?? order.count
+        }
+        let sorted = badges.sorted { rank($0) < rank($1) }
+        primary = Array(sorted.prefix(8))
+        facts = Array(sorted.dropFirst(primary.count))
+    }
+}
+
+struct FilmScoreFacts: View {
+    let badges: [HomeDetailRatingBadge]
+
+    var body: some View {
+        ForEach(badges) { badge in
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(badge.label)
+                    .foregroundStyle(Cinema.quiet)
+                if let url = badge.url {
+                    Link(badge.displayText, destination: url).tint(Cinema.accent)
+                } else {
+                    Text(badge.displayText)
+                }
+            }
+        }
+    }
+}
+
 enum HomeDetailLayout {
     static let horizontalInset: CGFloat = 20
     static let backdropAspectRatio: CGFloat = 16.0 / 9.0

@@ -18,6 +18,7 @@ struct FilmSummary: View {
     @State private var related: CompanionFilm?
     @State private var info: FilmCatalog?
     @State private var extraRatings: [HomeMediaRating] = []
+    @State private var doubanRating: HomeMediaRating?
     @State private var scoreWidth: CGFloat = 0
     @State private var firstBackdrop: String?
     @State private var backdropFailed = false
@@ -96,16 +97,16 @@ struct FilmSummary: View {
         return "\(minutes / 60) 小时" + (remainder == 0 ? "" : " \(remainder) 分")
     }
 
-    private var scores: [HomeDetailRatingBadge] {
-        guard let id = film.mediaID else { return home.map { HomeDetailRating.badges(for: $0) } ?? [] }
-        var ratings = (home?.ratings ?? []) + extraRatings
-        if let vote = info?.vote, vote > 0 && vote <= 10 {
-            ratings.insert(HomeMediaRating(source: "tmdb", label: "TMDB", displayText: String(format: "%.1f", vote)), at: 0)
-        }
-        return HomeDetailRating.badges(for: MediaDetailItem(
-            tmdbID: id, mediaType: film.type, title: film.title, year: film.released,
-            posterPath: nil, backdropPath: nil, overview: nil, voteText: home?.voteText,
-            ratings: ratings, isFavorite: false, rssID: nil))
+    private var scores: FilmDetailScores {
+        FilmDetailScores(film: film, home: home, vote: info?.vote, douban: doubanRating, external: extraRatings)
+    }
+
+    private func fetchScores(douban: Bool) async -> [HomeMediaRating] {
+        struct Response: Decodable { let ratings: [HomeMediaRating] }
+        guard let id = info?.imdb_id, id.wholeMatch(of: /tt[0-9]{7,12}/) != nil else { return [] }
+        let data: Response? = try? await session.api.companion(
+            "films/\(film.type)/ratings/\(id)", query: douban ? ["source": "douban"] : [:])
+        return data?.ratings ?? []
     }
 
     var body: some View {
@@ -122,10 +123,12 @@ struct FilmSummary: View {
                     }
                     .task(id: number) { await load() }
                     .task(id: info?.imdb_id) {
-                        struct Response: Decodable { let ratings: [HomeMediaRating] }
-                        guard let id = info?.imdb_id, id.wholeMatch(of: /tt[0-9]{7,12}/) != nil else { return }
-                        let data: Response? = try? await session.api.companion("films/\(film.type)/ratings/\(id)")
-                        if !Task.isCancelled { extraRatings = data?.ratings ?? [] }
+                        let values = await fetchScores(douban: false)
+                        if !Task.isCancelled { extraRatings = values }
+                    }
+                    .task(id: info?.imdb_id) {
+                        let values = await fetchScores(douban: true)
+                        if !Task.isCancelled { doubanRating = values.first { $0.source == "douban" } }
                     }
             }
         }
@@ -225,9 +228,9 @@ struct FilmSummary: View {
     }
 
     @ViewBuilder private var ratings: some View {
-        let badges = detent?.wrappedValue == .medium ? Array(scores.prefix(4)) : scores
+        let badges = detent?.wrappedValue == .medium ? Array(scores.primary.prefix(4)) : scores.primary
         if !badges.isEmpty, scoreWidth > 0 {
-            DetailRatings(badges: badges, width: scoreWidth).padding(.top, 16)
+            DetailRatings(badges: badges, width: scoreWidth, showAll: true).padding(.top, 16)
         }
     }
 
@@ -285,7 +288,8 @@ struct FilmSummary: View {
         switch active {
         case .overview:
             ratings
-            FilmOverview(session: session, film: film, catalog: info, home: home, detail: detail) { related = $0 }
+            FilmOverview(session: session, film: film, catalog: info, home: home, detail: detail,
+                         additionalScores: scores.facts) { related = $0 }
             if !fetching && info == nil && film.catalogID != nil {
                 Button("重新获取影片资料") { Task { await load() } }.padding(.vertical)
             }

@@ -6,6 +6,7 @@ struct FilmOverview: View {
     let catalog: FilmCatalog?
     let home: MediaDetailItem?
     let detail: HomeMediaDetail?
+    let additionalScores: [HomeDetailRatingBadge]
     let onMovie: (CompanionFilm) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showFacts = false
@@ -48,7 +49,7 @@ struct FilmOverview: View {
     var body: some View {
         let summary = home?.overview?.filmText ?? catalog?.overview?.filmText
         let rows = facts
-        let hasFacts = !rows.isEmpty || detail?.link != nil || detail?.doubanLink != nil
+        let hasFacts = !rows.isEmpty || !additionalScores.isEmpty || detail?.link != nil || detail?.doubanLink != nil
         let cast = people
         VStack(alignment: .leading, spacing: 18) {
             if summary != nil || hasFacts {
@@ -60,6 +61,7 @@ struct FilmOverview: View {
                     }
                     if hasFacts {
                         VStack(alignment: .leading, spacing: 9) {
+                            FilmScoreFacts(badges: additionalScores)
                             ForEach(rows, id: \.self) { row in
                                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                                     Text(row.title).foregroundStyle(Cinema.quiet)

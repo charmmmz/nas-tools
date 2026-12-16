@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronRight, Heart, Play } from '@lucide/vue'
 import { previewBackdrop } from './artwork'
 import { playLink, serverName, subtitle, title, type Film, type Section } from './api'
 import type { lineupView } from './discoverModel'
-import { ratingLabel } from './providerMarks'
+import { isVisibleRating, ratingLabel } from './providerMarks'
 import Poster from './Poster.vue'
 
 const props = defineProps<{
@@ -84,7 +84,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
             <em v-if="subtitle(film)">{{ subtitle(film) }}</em>
             <small v-if="layout === 'expanded'">
               {{ facts(film) }}
-              <span v-if="film.rating?.display"> · {{ ratingLabel(film.rating) }} {{ film.rating.display }}</span>
+              <span v-if="isVisibleRating(film.rating)"> · {{ ratingLabel(film.rating) }} {{ film.rating.display }}</span>
             </small>
           </span>
           <ArrowUpRight v-if="layout === 'expanded'" />

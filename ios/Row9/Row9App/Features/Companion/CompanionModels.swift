@@ -37,6 +37,7 @@ struct CompanionFilm: Decodable, Identifiable {
     let subscriptions: [FilmSubscription]?
     let task: FilmJob?
     let pending: Bool?
+    var rating: HomeMediaRating?
     var favoriteKey: String? {
         if let mid = catalogID { return type + ":" + mid }
         if let id = item_id?.filmText { return "local:" + id }
@@ -85,6 +86,7 @@ extension CompanionFilm {
         title = home.title
         year = home.year.map(FilmString.init)
         tmdbid = FilmString(home.tmdbID)
+        rating = home.ratings.first { HomeRatingLogo.normalizedSource(for: $0.source) == "douban" }
         image = home.posterPath
         backdrop = home.backdropPath
         original_title = nil

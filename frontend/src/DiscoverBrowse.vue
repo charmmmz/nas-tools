@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, ChevronLeft, Heart, CalendarPlus, ArrowUpRight } from '@lucide/vue'
 import { allowed, request, session, title, subtitle, type Film } from './api'
 import { calendarEvent, type BrowseResult, type BrowseFilm } from './discoverModel'
+import { isVisibleRating } from './providerMarks'
 import { useDiscoverySettings } from './discoverySettings'
 import Notice from './Notice.vue'
 import Poster from './Poster.vue'
@@ -205,7 +206,7 @@ function remind(item: BrowseFilm) {
               .join(' · ')
           }}</small>
         </span>
-        <b v-if="item.rating?.display && !upcoming">{{ item.rating.display }}</b>
+        <b v-if="isVisibleRating(item.rating) && !upcoming">{{ item.rating.display }}</b>
         <ChevronRight v-if="!upcoming" />
       </button>
       <a

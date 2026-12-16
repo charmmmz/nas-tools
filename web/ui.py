@@ -37,7 +37,7 @@ from web.action import WebAction, download_feed
 from web.backend import following as follow, subscriptions, resource_actions, web_home, studio
 from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management
 from web.backend.library import search_shelf, shelf
-from app.media.ratings import fetch_external_ratings
+from app.media.ratings import fetch_douban_ratings, fetch_external_ratings
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
 from app.viewing_profiles import ViewingProfiles
@@ -696,8 +696,12 @@ def film_ratings(kind, imdb_id):
     # Isolate the optional provider's timeout from the catalog, artwork and actions.
     if kind not in ("MOV", "TV") or not re.fullmatch(r"tt[0-9]{7,12}", imdb_id):
         return {"msg": "无效的影片编号"}, 400
+    source = request.args.get("source", "mdblist")
+    if source not in ("mdblist", "douban"):
+        return {"msg": "无效的评分来源"}, 400
     try:
-        return {"ratings": fetch_external_ratings(imdb_id, kind)}
+        fetch = fetch_douban_ratings if source == "douban" else fetch_external_ratings
+        return {"ratings": fetch(imdb_id, kind)}
     except Exception as err:
         log.warn(f"【影片详情】读取外部评分失败：{type(err).__name__}")
         return {"ratings": []}

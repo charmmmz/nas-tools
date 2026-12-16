@@ -1,6 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filmScores, providerKey, markURL } from '../src/providerMarks.ts'
+import { detailScores, filmScores, isVisibleRating, providerKey, markURL } from '../src/providerMarks.ts'
+
+test('detail puts Douban first, hides the aggregate and keeps direct links', () => {
+  const url = 'https://movie.douban.com/subject/1292052/'
+  const scores = detailScores({
+    tv: false, id: '278', vote: 8.7,
+    extra: [
+      ...['MDB', 'Letterboxd', 'Popcorn', 'RT', 'IMDb', 'MC', 'Ebert'].map(label => ({ label, display: '8' })),
+      { source: 'douban', label: '豆瓣', display: '9.7', url },
+      { label: 'Douban', display: '9.6' },
+    ],
+  })
+  assert.deepEqual(scores.primary.map(s => s.name), [
+    'douban', 'imdb', 'rotten_tomatoes', 'tmdb', 'rotten_popcorn', 'metacritic', 'letterboxd', 'rogerebert',
+  ])
+  assert.equal(scores.primary[0].href, url)
+  assert.deepEqual(scores.facts, [])
+  const direct = detailScores({ id: 'DB:1292052', tv: false, seed: {label: '豆瓣', display: '9.6'}, vote: 9.7 })
+  assert.deepEqual(direct.primary, [{name: 'douban', label: 'Douban', display: '9.7', href: url}])
+})
+
+test('MDBList never takes a slot in previews, details or overflow facts', () => {
+  const seed = { source: 'mdblist', label: 'MDB', display: '76%' }
+  assert.equal(isVisibleRating(seed), false)
+  assert.equal(isVisibleRating({ label: 'MDBList', display: '76%' }), false)
+  assert.equal(isVisibleRating({ label: 'IMDb', display: '7' }), true)
+  assert.deepEqual(detailScores({ id: '1', tv: false, seed }), { primary: [], facts: [] })
+  const extra = Array.from({ length: 11 }, (_, i) => ({ label: 'site' + i, display: '8' }))
+  const scores = detailScores({ id: '1', tv: false, seed, extra })
+  assert.equal(scores.primary.length, 10)
+  assert.deepEqual(scores.facts.map(s => s.name), ['site10'])
+})
 
 test('film card keeps provider order, links and unique valid scores', () => {
   const scores = filmScores({

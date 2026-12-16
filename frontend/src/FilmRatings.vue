@@ -8,7 +8,7 @@ const props = defineProps<{ ratings: ReturnType<typeof filmScores>; compact?: bo
 const expanded = ref(false)
 const groups = computed(() => {
   if (props.compact) return [props.ratings.slice(0, 2)]
-  return props.showAll || props.ratings.length <= 4 ? [props.ratings] : [props.ratings.slice(0, 4), props.ratings.slice(4)]
+  return props.showAll || props.ratings.length <= 5 ? [props.ratings] : [props.ratings.slice(0, 5), props.ratings.slice(5)]
 })
 </script>
 
@@ -16,7 +16,7 @@ const groups = computed(() => {
   <div v-if="ratings.length" class="score-strip" :class="{ compact, expanded, 'show-all': showAll }" aria-label="影片评分">
     <div v-for="(group, index) in groups" :key="index" :class="{ 'inline-reveal extra': index > 0 }">
       <div>
-        <div class="scores" :class="{ few: ratings.length < 4 }">
+        <div class="scores" :class="{ few: ratings.length < 5 }">
           <component
             v-for="r in group"
             :key="r.name"
@@ -37,7 +37,7 @@ const groups = computed(() => {
       </div>
     </div>
     <button
-      v-if="!compact && !showAll && ratings.length > 4"
+      v-if="!compact && !showAll && ratings.length > 5"
       class="more inline-toggle"
       type="button"
       :aria-expanded="expanded"
@@ -68,7 +68,7 @@ const groups = computed(() => {
 }
 .scores {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   row-gap: 20px;
 }
 .extra .scores {
@@ -92,7 +92,7 @@ const groups = computed(() => {
   text-decoration: none;
   text-align: center;
 }
-.rating:not(:nth-child(4n + 1))::before {
+.rating:not(:nth-child(5n + 1))::before {
   content: '';
   position: absolute;
   left: 0;
@@ -103,7 +103,7 @@ const groups = computed(() => {
 .few .rating {
   flex: 1;
   max-width: 150px;
-  min-width: min(80px, 100%);
+  min-width: min(60px, 100%);
 }
 .rating strong {
   font: 600 26px/1.1 var(--latin);
@@ -118,6 +118,9 @@ const groups = computed(() => {
   font-weight: 550;
 }
 /* Compensate for the different amounts of whitespace in each square SVG. */
+[data-source='douban'] .provider-mark {
+  --provider-size: 17px;
+}
 [data-source='tmdb'] .provider-mark {
   --provider-size: 24px;
 }
@@ -175,8 +178,8 @@ const groups = computed(() => {
   .rating > span {
     font-size: 11px;
   }
-  .score-strip:not(.show-all) .rating strong {
-    font-size: 23px;
+  .score-strip .rating strong {
+    font-size: clamp(17px, 6.2cqw, 23px);
   }
   .extra {
     overflow: clip;
@@ -201,11 +204,8 @@ const groups = computed(() => {
     width: 14px;
   }
 }
-@container scores (max-width:349px) {
-  .score-strip:not(.show-all) .scores {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .show-all .rating strong { font-size: 20px }
-  .show-all .rating { min-width: 0 }
+@container scores (max-width:259px) {
+  .scores { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .rating::before { display: none }
 }
 </style>

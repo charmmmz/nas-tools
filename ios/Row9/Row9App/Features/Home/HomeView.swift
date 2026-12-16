@@ -979,6 +979,10 @@ enum HomeRatingLogo {
         case "tmdb": "TMDB"
         case "trakt": "Trakt"
         case "douban": "Douban"
+        case "imdb": "IMDb"
+        case "metacritic": "MC"
+        case "letterboxd": "Letterboxd"
+        case "rogerebert": "Ebert"
         case "bangumi": "Bangumi"
         case "rotten_tomatoes": "RT"
         case "rotten_popcorn": "Popcorn"
@@ -989,9 +993,17 @@ enum HomeRatingLogo {
     }
 }
 
+extension HomeMediaRating {
+    var visibleSource: String? {
+        let key = HomeRatingLogo.normalizedSource(for: source.nilIfEmpty ?? label)
+        return key == "mdblist" ? nil : key
+    }
+}
+
 enum HomePosterRating {
     static func badge(for item: HomePosterItem, source: String?) -> HomeDetailRatingBadge? {
         let requestedSource = HomeRatingLogo.normalizedSource(for: source ?? "")
+        guard requestedSource != "mdblist" else { return nil }
         if !requestedSource.isEmpty {
             if let explicitBadge = item.ratings.compactMap({ badge(for: $0, matching: requestedSource) }).first {
                 return explicitBadge
@@ -1003,8 +1015,7 @@ enum HomePosterRating {
     }
 
     private static func badge(for rating: HomeMediaRating, matching requestedSource: String) -> HomeDetailRatingBadge? {
-        let ratingSource = HomeRatingLogo.normalizedSource(for: rating.source)
-        guard ratingSource == requestedSource else {
+        guard rating.visibleSource == requestedSource else {
             return nil
         }
         let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1024,9 +1035,7 @@ enum HomePosterRating {
     }
 
     private static func fallbackBadge(for item: HomePosterItem, source: String) -> HomeDetailRatingBadge? {
-        guard let voteText = item.voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !voteText.isEmpty,
-              voteText.wholeMatch(of: /0(?:\.0+)?%?/) == nil else {
+        guard let voteText = HomeDetailRating.fallbackVote(item.voteText, ratings: item.ratings) else {
             return nil
         }
         let label = HomeRatingLogo.displayName(for: source)
@@ -1042,6 +1051,16 @@ enum HomePosterRating {
 }
 
 enum HomeDetailRating {
+    static func fallbackVote(_ vote: String?, ratings: [HomeMediaRating]) -> String? {
+        guard let vote = vote?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !vote.isEmpty, vote.wholeMatch(of: /0(?:\.0+)?%?/) == nil else { return nil }
+        // Some feeds also copy a rating into the unlabelled legacy vote field.
+        let hidden = ratings.contains {
+            $0.visibleSource == nil && $0.displayText.trimmingCharacters(in: .whitespacesAndNewlines) == vote
+        }
+        return hidden ? nil : vote
+    }
+
     static func badges(for item: HomePosterItem, limit: Int? = nil) -> [HomeDetailRatingBadge] {
         badges(
             ratings: item.ratings,
@@ -1073,8 +1092,8 @@ enum HomeDetailRating {
         var seen = Set<String>()
         let explicitBadges = ratings.compactMap { rating -> HomeDetailRatingBadge? in
             let displayText = rating.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = HomeRatingLogo.normalizedSource(for: rating.source.nilIfEmpty ?? rating.label)
-            guard !displayText.isEmpty, displayText.wholeMatch(of: /0(?:\.0+)?%?/) == nil,
+            guard let key = rating.visibleSource,
+                !displayText.isEmpty, displayText.wholeMatch(of: /0(?:\.0+)?%?/) == nil,
                 seen.insert(key).inserted else { return nil }
             let label = HomeRatingLogo.displayName(for: key, label: rating.label)
             let title = label.isEmpty ? displayText : "\(label) \(displayText)"
@@ -1094,9 +1113,7 @@ enum HomeDetailRating {
             return explicitBadges
         }
 
-        guard let voteText = voteText?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !voteText.isEmpty,
-              voteText.wholeMatch(of: /0(?:\.0+)?%?/) == nil else {
+        guard let voteText = fallbackVote(voteText, ratings: ratings) else {
             return []
         }
         return [
@@ -1112,8 +1129,12 @@ enum HomeDetailRating {
     }
 
     private static func fallbackURL(for rating: HomeMediaRating, item: MediaDetailItem) -> URL? {
-        switch HomeRatingLogo.normalizedSource(for: rating.source) {
+        switch HomeRatingLogo.normalizedSource(for: rating.source.nilIfEmpty ?? rating.label) {
+        case "douban":
+            guard item.tmdbID.wholeMatch(of: /DB:[1-9][0-9]{0,15}/) != nil else { return nil }
+            return URL(string: "https://movie.douban.com/subject/\(item.tmdbID.dropFirst(3))/")
         case "tmdb":
+            guard !item.tmdbID.hasPrefix("DB:") else { return nil }
             let mediaPath = item.mediaType == "TV" ? "tv" : "movie"
             return URL(string: "https://www.themoviedb.org/\(mediaPath)/\(item.tmdbID)")
         case "trakt":

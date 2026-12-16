@@ -7,6 +7,7 @@ import { appearance } from './appearance'
 import { drawThree, genres, lengths, moods, tonightDeck, type DrawPreferences } from './tonight'
 import Poster from './Poster.vue'
 import ProviderMark from './ProviderMark.vue'
+import { isVisibleRating } from './providerMarks'
 
 const emit = defineEmits<{ close: []; details: [film: Film] }>()
 const { data, isFetching, error, refetch } = useQuery({
@@ -38,7 +39,7 @@ const facts = computed(() => {
     film.year,
     film.runtime_minutes && film.runtime_minutes + ' 分钟',
     film.genres?.slice(0, 2).join(' / '),
-    film.rating?.display,
+    isVisibleRating(film.rating) && film.rating.display,
   ].filter(Boolean).join(' · ')
 })
 

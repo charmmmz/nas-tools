@@ -158,7 +158,7 @@ class IOSHomeViewSourceTest(TestCase):
         self.assertIn("detail = result", detail)
         self.assertIn("loadFailed = true", detail)
         ratings = detail.split("private func ratings(", 1)[1].split("private func actions(", 1)[0]
-        self.assertLess(ratings.index("DetailRatings(badges: badges"), ratings.index("if loadFailed"))
+        self.assertLess(ratings.index("DetailRatings(badges:"), ratings.index("if loadFailed"))
         self.assertIn("Task { await loadDetail() }", ratings)
         self.assertIn("影片资料加载失败，轻点重试", ratings)
         self.assertIn("暂无评分", ratings)

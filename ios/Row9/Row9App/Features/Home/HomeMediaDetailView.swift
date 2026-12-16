@@ -101,8 +101,9 @@ struct HomeMediaDetailView: View {
 
     @ViewBuilder private func ratings(for film: MediaDetailItem, width: CGFloat) -> some View {
         let badges = HomeDetailRating.badges(for: film)
-        if !badges.isEmpty {
-            DetailRatings(badges: badges, width: width)
+        let primary = FilmDetailScores(badges: badges).primary
+        if !primary.isEmpty {
+            DetailRatings(badges: primary, width: width)
         }
         if loadFailed {
             Button {
@@ -371,11 +372,12 @@ private struct DetailCover: View {
 struct DetailRatings: View {
     let badges: [HomeDetailRatingBadge]
     let width: CGFloat
+    var showAll = false
     @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 86
     @State private var expanded = false
 
     var body: some View {
-        let hasMore = width < 500 && badges.count > 4
+        let hasMore = !showAll && width < 500 && badges.count > 4
         let gridWidth = max(0, width - (hasMore ? 44 : 0))
         let slots = HomeDetailLayout.ratingColumns(count: badges.count, width: gridWidth, minimum: columnWidth * 0.8)
         let cellWidth = min(205, gridWidth / CGFloat(slots))
@@ -422,6 +424,7 @@ private struct DetailScore: View {
     // Match the visible height of marks with different canvas padding.
     private var markSize: CGFloat {
         switch badge.logoAssetName {
+        case "rating-douban": 17
         case "rating-tmdb": 24
         case "rating-rotten_popcorn": 21
         case "rating-letterboxd", "rating-myanimelist": 28
@@ -535,8 +538,11 @@ private struct DetailNotes: View {
     }
 
     @ViewBuilder private var facts: some View {
-        if let facts = detail?.facts, !facts.isEmpty {
+        let facts = detail?.facts ?? []
+        let more = FilmDetailScores(badges: HomeDetailRating.badges(for: film)).facts
+        if !facts.isEmpty || !more.isEmpty {
             DetailSection("影片资料") {
+                FilmScoreFacts(badges: more)
                 ForEach(facts, id: \.self) { fact in line(fact.title, fact.value) }
             }
         }

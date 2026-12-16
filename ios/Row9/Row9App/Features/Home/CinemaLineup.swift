@@ -24,14 +24,14 @@ extension ForYouItem {
 
     var lineupNote: String {
         let duration = runtimeMinutes > 0 ? "\(runtimeMinutes) 分钟" : nil
-        return [duration, rating?.displayText.nilIfEmpty].compactMap { $0 }.joined(separator: " · ")
+        return [duration, visibleRating?.displayText.nilIfEmpty].compactMap { $0 }.joined(separator: " · ")
     }
 
     var programFacts: String {
         let minutes = runtimeMinutes > 0 ? "\(runtimeMinutes) 分钟" : nil
         return [
             year?.nilIfEmpty, minutes, genres.prefix(2).joined(separator: " / ").nilIfEmpty,
-            rating?.displayText.nilIfEmpty,
+            visibleRating?.displayText.nilIfEmpty,
         ].compactMap { $0 }.joined(separator: "  ·  ")
     }
 }

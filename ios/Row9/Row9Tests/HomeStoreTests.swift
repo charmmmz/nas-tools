@@ -620,24 +620,58 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(badges.map(\.title), ["RT 73%", "Popcorn 87%", "Douban 9.4", "Library 8.1"])
     }
 
-    func testHomeDetailRatingShowsAllExplicitBadgesByDefault() {
+    func testHomeDetailRatingShowsOnlyIndependentScores() {
         let ratings = [
+            HomeMediaRating(source: "mdblist", label: "MDBList", value: 78, maxValue: 100, displayText: "78%"),
             HomeMediaRating(source: "tmdb", label: "TMDB", value: 7.5, maxValue: 10, displayText: "7.5"),
             HomeMediaRating(source: "trakt", label: "Trakt", value: 75, maxValue: 100, displayText: "75%"),
             HomeMediaRating(source: "rotten_tomatoes", label: "RT", value: 86, maxValue: 100, displayText: "86%"),
             HomeMediaRating(source: "rotten_popcorn", label: "Popcorn", value: 84, maxValue: 100, displayText: "84%"),
             HomeMediaRating(source: "imdb", label: "IMDb", value: 7.5, maxValue: 10, displayText: "7.5"),
             HomeMediaRating(source: "metacritic", label: "MC", value: 71, maxValue: 100, displayText: "71%"),
-            HomeMediaRating(source: "letterboxd", label: "Letterboxd", value: 3.7, maxValue: 5, displayText: "3.7"),
-            HomeMediaRating(source: "mdblist", label: "MDBList", value: 78, maxValue: 100, displayText: "78%")
+            HomeMediaRating(source: "letterboxd", label: "Letterboxd", value: 3.7, maxValue: 5, displayText: "3.7")
         ]
         let item = makeItem(id: "1", title: "Rated", ratings: ratings)
 
         let badges = HomeDetailRating.badges(for: item)
         let limitedBadges = HomeDetailRating.badges(for: item, limit: 1)
 
-        XCTAssertEqual(badges.map(\.source), ratings.map(\.source))
+        XCTAssertEqual(badges.map(\.source), ["tmdb", "trakt", "rotten_tomatoes", "rotten_popcorn",
+                                             "imdb", "metacritic", "letterboxd"])
         XCTAssertEqual(limitedBadges.map(\.source), ["tmdb"])
+        XCTAssertEqual(HomePosterRating.badge(for: item, source: nil)?.source, "tmdb")
+        XCTAssertNil(HomePosterRating.badge(for: item, source: "MDB"))
+    }
+
+    func testMDBListAggregateDoesNotReappearAsLegacyVote() {
+        for source in ["mdblist", " MDB ", ""] {
+            let item = makeItem(id: "1", title: "Rated", voteText: "78%", ratings: [
+                .init(source: source, label: "MDBList", displayText: "78%")
+            ])
+            XCTAssertTrue(HomeDetailRating.badges(for: item.mediaDetailItem).isEmpty)
+            XCTAssertNil(HomePosterRating.badge(for: item, source: nil))
+            XCTAssertNil(HomePosterRating.badge(for: item, source: "tmdb"))
+        }
+        let independent = makeItem(id: "2", title: "Rated", voteText: "8.1", ratings: [
+            .init(source: "mdblist", label: "MDB", displayText: "78%")
+        ])
+        XCTAssertEqual(HomePosterRating.badge(for: independent, source: "tmdb")?.displayText, "8.1")
+    }
+
+    func testLineupOmitsMDBListAggregateAndKeepsIndependentRating() throws {
+        let hidden = makeForYouItem(id: "278", title: "Rated", runtimeMinutes: 120,
+                                    rating: .init(source: "mdblist", label: "MDB", displayText: "78%"))
+        XCTAssertEqual(hidden.lineupNote, "120 分钟")
+        XCTAssertEqual(hidden.programFacts, "1993  ·  120 分钟")
+        let detail = try XCTUnwrap(hidden.mediaDetailItem)
+        XCTAssertNil(detail.voteText)
+        XCTAssertTrue(HomeDetailRating.badges(for: detail).isEmpty)
+
+        let visible = makeForYouItem(id: "279", title: "Rated", runtimeMinutes: 120,
+                                     rating: .init(source: "imdb", label: "IMDb", displayText: "7.8"))
+        XCTAssertEqual(visible.lineupNote, "120 分钟 · 7.8")
+        XCTAssertTrue(visible.programFacts.hasSuffix("7.8"))
+        XCTAssertEqual(visible.mediaDetailItem?.ratings.first?.source, "imdb")
     }
 
     func testHomeDetailRatingDoesNotBuildSearchFallbackURLsForExternalRatings() {
@@ -656,6 +690,33 @@ final class HomeStoreTests: XCTestCase {
         let urls = HomeDetailRating.badges(for: item).map { $0.url?.absoluteString }
 
         XCTAssertEqual(urls, [nil, nil, nil, nil])
+    }
+
+    func testDetailPrioritizesDoubanWithoutAddingAThirdRow() throws {
+        let home = makeItem(id: "278", title: "Rated", ratings: [
+            .init(source: "trakt", label: "Trakt", displayText: "8"),
+        ]).mediaDetailItem
+        let film = try XCTUnwrap(CompanionFilm(home: home))
+        let sources = ["mdblist", "popcorn", "tomatoes", "imdb", "metacritic", "letterboxd", "rogerebert", "douban"]
+        let scores = FilmDetailScores(film: film, home: home, vote: 8.1,
+            douban: .init(source: "douban", label: "豆瓣", displayText: "9.7",
+                          url: URL(string: "https://movie.douban.com/subject/1292052/")),
+            external: sources.map { .init(source: $0, label: $0, displayText: "7") })
+        XCTAssertEqual(scores.primary.map(\.label), ["Douban", "IMDb", "RT", "TMDB", "Popcorn", "MC", "Letterboxd", "Ebert"])
+        XCTAssertEqual(scores.primary.first?.displayText, "9.7")
+        XCTAssertEqual(scores.primary.first?.logoAssetName, "rating-douban")
+        XCTAssertNotNil(UIImage(named: "rating-douban"))
+        XCTAssertEqual(scores.facts.map(\.source), ["trakt"])
+    }
+
+    func testDoubanOnlyDetailKeepsItsScoreAndSubjectLink() throws {
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: Data(
+            #"{"key":"MOV:DB:1292052","tmdbid":"DB:1292052","title":"Test","type":"MOV","rating":{"label":"豆瓣","display":"9.6"}}"#.utf8))
+        let seed = FilmDetailScores(film: film, home: nil, vote: nil, douban: nil, external: [])
+        XCTAssertEqual(seed.primary.first?.title, "Douban 9.6")
+        let loaded = FilmDetailScores(film: film, home: nil, vote: 9.7, douban: nil, external: [])
+        XCTAssertEqual(loaded.primary.map(\.title), ["Douban 9.7"])
+        XCTAssertEqual(loaded.primary.first?.url?.absoluteString, "https://movie.douban.com/subject/1292052/")
     }
 
     func testHomeDetailRatingMapsKnownLogoAssets() {
@@ -1340,7 +1401,8 @@ private func makeForYouItem(
     id: String,
     title: String,
     genres: [String] = [],
-    runtimeMinutes: Int = 0
+    runtimeMinutes: Int = 0,
+    rating: HomeMediaRating? = nil
 ) -> ForYouItem {
     ForYouItem(
         key: "local:\(id)",
@@ -1353,6 +1415,7 @@ private func makeForYouItem(
         genres: genres,
         runtimeMinutes: runtimeMinutes,
         imagePath: "/mediaserver/image?item_id=\(id)&image_type=Primary",
+        rating: rating,
         reason: "馆内精选"
     )
 }
