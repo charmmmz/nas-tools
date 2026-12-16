@@ -64,7 +64,7 @@ final class MobilePushRegistrar {
     func requestAuthorizationAndRegisterForRemoteNotifications() async {
         guard
             let settings = try? await api.fetchMobileSettings().settings.mobilePush,
-            settings.pushAvailable,
+            settings.showsPushOptions,
             settings.completionNotificationsEnabled
         else {
             return

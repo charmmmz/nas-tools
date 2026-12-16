@@ -144,6 +144,7 @@ final class NastoolAPIClient: @unchecked Sendable {
             let personal = path.hasPrefix("/api/v1/mobile/for-you")
                 || path.hasPrefix("/api/v1/mobile/home/featured")
                 || path.hasPrefix("/api/v1/mobile/playback/")
+                || path.hasPrefix("/api/v1/mobile/device/") || path == "/api/v1/mobile/settings"
                 || path.hasPrefix("/api/v1/search/")
                 || path == "/api/v1/download/search" || path == "/api/v1/mobile/viewing"
             guard includeAuth, !personal, case .authorizationFailure = error, let fallbackAuthorization else {
@@ -505,7 +506,7 @@ final class NastoolAPIClient: @unchecked Sendable {
     func fetchMobileSettings() async throws -> MobileSettingsResponse {
         try await postForm(
             path: "/api/v1/mobile/settings",
-            fields: [:]
+            fields: ["device_id": await MobilePushRegistrar.stableDeviceID()]
         )
     }
 
@@ -604,7 +605,13 @@ final class NastoolAPIClient: @unchecked Sendable {
     }
 
     func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async throws -> NastoolCommandResponse {
-        try await postForm(
+        if preference == .device {
+            return try await postForm(
+                path: "/api/v1/mobile/device/push",
+                fields: ["device_id": await MobilePushRegistrar.stableDeviceID(), "allowed": enabled ? "1" : "0"]
+            )
+        }
+        return try await postForm(
             path: "/api/v1/mobile/settings/push",
             fields: [
                 preference.formField: enabled ? "1" : "0"

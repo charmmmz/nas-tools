@@ -758,7 +758,9 @@ final class NastoolAPIClientTests: XCTestCase {
 
         MockURLProtocol.requestHandler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/mobile/settings")
-            XCTAssertEqual(String(data: try requestBodyData(from: request), encoding: .utf8), "")
+            let body = String(decoding: try requestBodyData(from: request), as: UTF8.self)
+            XCTAssertTrue(body.hasPrefix("device_id="))
+            XCTAssertNotNil(UUID(uuidString: String(body.dropFirst("device_id=".count))))
 
             let data = Data("""
             {
@@ -856,12 +858,15 @@ final class NastoolAPIClientTests: XCTestCase {
         _ = try await client.setDefaultDownloadSetting(id: "2")
         _ = try await client.setMessageClientEnabled(id: "7", type: "telegram", enabled: true)
         _ = try await client.setMobilePushPreference(.completionNotifications, enabled: false)
+        _ = try await client.setMobilePushPreference(.device, enabled: false)
+        let deviceID = await MobilePushRegistrar.stableDeviceID()
 
         XCTAssertEqual(requests, [
             "/api/v1/config/test|command=app.indexer.client.jackett%7CJackett",
             "/api/v1/mobile/settings/default-download|id=2",
             "/api/v1/message/client/status|checked=1&cid=7&flag=enable&type=telegram",
-            "/api/v1/mobile/settings/push|completion_notifications_enabled=0"
+            "/api/v1/mobile/settings/push|completion_notifications_enabled=0",
+            "/api/v1/mobile/device/push|allowed=0&device_id=\(deviceID)"
         ])
     }
 

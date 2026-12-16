@@ -29,7 +29,12 @@ final class SettingsStore {
         isLoading = true
         errorMessage = nil
         do {
-            settings = try await api.fetchMobileSettings().settings
+            let response = try await api.fetchMobileSettings()
+            if response.success != false && response.code == 0 {
+                settings = response.settings
+            } else {
+                errorMessage = response.message ?? "无法读取设置，请重试。"
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -51,8 +56,9 @@ final class SettingsStore {
 
     func setDefaultDownloadSetting(_ id: String) async {
         do {
-            _ = try await api.setDefaultDownloadSetting(id: id)
-            await load()
+            let result = try await api.setDefaultDownloadSetting(id: id)
+            if result.isSuccess { await load() }
+            else { errorMessage = result.message ?? "未能更改默认下载设置。" }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -60,86 +66,66 @@ final class SettingsStore {
 
     func setNotification(_ client: MobileNotificationClient, enabled: Bool) async {
         do {
-            _ = try await api.setMessageClientEnabled(id: client.id, type: client.type, enabled: enabled)
-            await load()
+            let result = try await api.setMessageClientEnabled(id: client.id, type: client.type, enabled: enabled)
+            if result.isSuccess { await load() }
+            else { errorMessage = result.message ?? "未能更改通知渠道。" }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private(set) var pendingPush: MobilePushPreference?
+    private(set) var pendingValue = false
+    var showPushOptions: Bool {
+        guard let push = settings?.mobilePush else { return false }
+        if pendingPush == .device { return pendingValue && push.pushAvailable && push.enabled }
+        return push.showsPushOptions
     }
 
     func setMobilePushPreference(_ preference: MobilePushPreference, enabled: Bool) async {
+        guard pendingPush == nil, !isLoading else { return }
+        pendingPush = preference
+        pendingValue = enabled
+        defer { pendingPush = nil }
         do {
-            _ = try await api.setMobilePushPreference(preference, enabled: enabled)
-            await load()
+            let result = try await api.setMobilePushPreference(preference, enabled: enabled)
+            guard result.isSuccess else {
+                errorMessage = result.message ?? "推送设置未保存，请重试。"
+                return
+            }
+            if preference == .device {
+                settings?.mobilePush.deviceAllowed = enabled
+                errorMessage = nil
+            } else {
+                await load()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 }
 
-enum SettingsTab: String, CaseIterable, Identifiable, Equatable {
-    case account
-    case notifications
-    case status
-    case downloads
+enum SettingsPage: String, Hashable, CaseIterable, Identifiable {
+    case appearance = "外观与观看"
+    case notifications = "通知"
+    case downloads = "下载偏好"
+    case status = "连接状态"
+    case account = "账号与服务器"
 
-    static let defaultTab: SettingsTab = .account
-
-    var id: String { rawValue }
-
-    var accessibilityLabel: String {
+    var id: Self { self }
+    var symbol: String {
         switch self {
-        case .account:
-            return "Account"
-        case .notifications:
-            return "Notifications"
-        case .status:
-            return "Status"
-        case .downloads:
-            return "Downloads"
+        case .appearance: "sun.max"
+        case .notifications: "bell"
+        case .downloads: "arrow.down"
+        case .status: "antenna.radiowaves.left.and.right"
+        case .account: "person"
         }
     }
-
-    var title: String {
-        accessibilityLabel
+    var needsServer: Bool { self != .appearance && self != .account }
+    static func split(width: CGFloat, accessibility: Bool) -> Bool {
+        width >= 620 && !accessibility
     }
-
-    var systemImageName: String {
-        switch self {
-        case .notifications:
-            return "bell.badge"
-        case .account:
-            return "person.crop.circle"
-        case .status:
-            return "link.circle"
-        case .downloads:
-            return "arrow.down.circle"
-        }
-    }
-
-    var requiresLoadedSettings: Bool {
-        self != .account
-    }
-}
-
-struct SettingsTabBarPresentation: Equatable {
-    enum Placement: Equatable {
-        case standalone
-    }
-
-    enum Shape: Equatable {
-        case capsule
-    }
-
-    let placement: Placement
-    let shape: Shape
-    let usesLiquidGlassWhenAvailable: Bool
-
-    static let current = SettingsTabBarPresentation(
-        placement: .standalone,
-        shape: .capsule,
-        usesLiquidGlassWhenAvailable: true
-    )
 }
 
 enum SettingsStatusSection: Equatable, Identifiable {
@@ -169,7 +155,7 @@ enum SettingsStatusSection: Equatable, Identifiable {
         case .serviceGroup(let group):
             return group.title
         case .externalAPIs:
-            return "External APIs"
+            return "外部服务"
         }
     }
 }
@@ -215,11 +201,11 @@ struct SettingsServiceStatusGroup: Equatable {
     private static func title(for group: String) -> String {
         switch group {
         case "downloaders":
-            return "Downloaders"
+            return "下载器"
         case "indexers":
-            return "Indexers"
+            return "索引器"
         case "mediaservers":
-            return "Media Servers"
+            return "媒体服务器"
         default:
             return group
                 .split(separator: ".")
@@ -233,152 +219,323 @@ struct SettingsServiceStatusGroup: Equatable {
 
 struct SettingsView: View {
     @Environment(SessionStore.self) private var sessionStore
-    private let injectedAPI: (any SettingsAPI)?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("row9.appearance") private var appearance = "system"
-    @State private var selectedTab = SettingsTab.defaultTab
+    @State private var selected = SettingsPage.appearance
     @State private var store: SettingsStore?
+    @State private var confirmLogout = false
+    @State private var accountError: String?
+    private let injectedAPI: (any SettingsAPI)?
 
     init(api: (any SettingsAPI)? = nil) {
         self.injectedAPI = api
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsTabBar(selection: $selectedTab)
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-
-            Form {
-                if let store {
-                    if let errorMessage = store.errorMessage {
-                        Section {
-                            Text(errorMessage)
-                                .foregroundStyle(.red)
-                        }
-                    }
-
-                    if store.isLoading && store.settings == nil {
-                        Section {
-                            ProgressView()
-                        }
-                    }
-
-                    if selectedTab.requiresLoadedSettings, let settings = store.settings {
-                        selectedTabSections(settings: settings, store: store)
-                    }
-                }
-
-                if !selectedTab.requiresLoadedSettings {
-                    accountSection
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(.clear)
-            .refreshable {
-                await store?.load()
+        Group {
+            if #available(iOS 18, *), sizeClass == .regular {
+                layout.frame(idealWidth: 900, idealHeight: 690).presentationSizing(.fitted)
+            } else {
+                layout
             }
         }
-        .background(.clear)
-        .navigationTitle("设置")
+        .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
         .task {
-            await configureStoreIfNeeded()
+            guard store == nil, let api = injectedAPI ?? sessionStore.apiClient else { return }
+            let model = SettingsStore(api: api)
+            store = model
+            await model.load()
         }
     }
 
-    @MainActor
-    private func configureStoreIfNeeded() async {
-        guard store == nil else { return }
-        guard let api = injectedAPI ?? sessionStore.apiClient else { return }
-        let store = SettingsStore(api: api)
-        self.store = store
-        await store.load()
-    }
-
-    @ViewBuilder
-    private func selectedTabSections(settings: MobileSettings, store: SettingsStore) -> some View {
-        switch selectedTab {
-        case .status:
-            statusSections(settings, store: store)
-        case .downloads:
-            downloadSettingsSection(settings.downloadSettings, store: store)
-        case .notifications:
-            if settings.mobilePush.enabled {
-                mobilePushSection(settings.mobilePush, store: store)
+    private var layout: some View {
+        GeometryReader { proxy in
+            if SettingsPage.split(width: proxy.size.width, accessibility: typeSize.isAccessibilitySize) {
+                let inset: CGFloat = proxy.size.width > 780 ? 30 : 20
+                VStack(alignment: .leading, spacing: 16) {
+                    header("设置")
+                    HStack(alignment: .top, spacing: inset * 1.4) {
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                ticket(compact: true).padding(.bottom, 12)
+                                ForEach(SettingsPage.allCases) { page in
+                                    if page == .account { Divider().padding(.vertical, 15) }
+                                    navigationRow(page, split: true)
+                                }
+                            }.padding(.horizontal, 5)
+                        }.frame(width: max(218, proxy.size.width * 0.27))
+                        pageContent(selected, split: true).id(selected)
+                    }
+                }.padding(.horizontal, inset)
+            } else {
+                NavigationStack(path: Binding(
+                    get: { selected == .appearance ? [] : [selected] },
+                    set: { selected = $0.last ?? .appearance }
+                )) {
+                    VStack(spacing: 8) {
+                        header("设置").padding(.horizontal, 20)
+                        pageContent(.appearance, split: false)
+                    }
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: SettingsPage.self) { page in
+                        pageContent(page, split: false)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .principal) { Text(page.rawValue).font(Cinema.heading(23)) }
+                                ToolbarItem(placement: .topBarTrailing) { close }
+                            }
+                    }
+                }
             }
-            notificationsSection(settings.notificationClients, store: store)
-        case .account:
-            accountSection
+        }.foregroundStyle(Cinema.ink).tint(Cinema.accent).background(Cinema.paper)
+    }
+
+    private var close: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "xmark").foregroundStyle(Cinema.ink)
+        }
+        .accessibilityLabel("关闭设置")
+        .accessibilityIdentifier("settings.close")
+    }
+
+    private func header(_ title: String) -> some View {
+        HStack {
+            Text(title).font(Cinema.heading(32)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if #available(iOS 26, *) {
+                close.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+            } else {
+                close.frame(width: 44, height: 44).background(Cinema.wash, in: Circle())
+            }
+        }.padding(.top, 22).padding(.bottom, 5)
+    }
+
+    private var serverName: String {
+        guard let url = sessionStore.credentials?.serverURL else { return "未连接" }
+        return sessionStore.servers.first { $0.url == url }?.name ?? url.host ?? url.absoluteString
+    }
+
+    private func ticket(compact: Bool) -> some View {
+        Button { selected = .account } label: {
+            AccountTicket(username: sessionStore.credentials?.username ?? "账号", server: serverName, compact: compact)
+        }
+        .buttonStyle(.plain).accessibilityHint("查看账号与服务器")
+        .accessibilityIdentifier("settings.ticket")
+    }
+
+    private func pageContent(_ page: SettingsPage, split: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 25) {
+                if split {
+                    Text(page.rawValue).font(Cinema.heading(24)).accessibilityAddTraits(.isHeader)
+                }
+                switch page {
+                case .appearance:
+                    if !split { ticket(compact: false) }
+                    if split {
+                        AppearanceOptions(choice: $appearance)
+                    } else {
+                        DetailSection("外观") { AppearanceOptions(choice: $appearance) }
+                    }
+                    if let api = sessionStore.apiClient { ViewingPreferences(api: api) }
+                    if split {
+                        DetailSection("当前连接") {
+                            VStack(spacing: 0) {
+                                LabeledContent { Text(serverName).foregroundStyle(Cinema.quiet) } label: {
+                                    Label("服务器", systemImage: "server.rack")
+                                }.settingsRow()
+                                Button { selected = .account } label: {
+                                    HStack {
+                                        Label("账号", systemImage: "person")
+                                        Spacer()
+                                        Text(sessionStore.credentials?.username ?? "").foregroundStyle(Cinema.quiet)
+                                        chevron
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain).settingsRow()
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(SettingsPage.allCases.filter(\.needsServer)) { tab in
+                                navigationRow(tab, split: false).settingsRow()
+                            }
+                        }
+                    }
+                case .account: accountSection
+                default:
+                    if let store {
+                        if let error = store.errorMessage {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(error).foregroundStyle(Cinema.accent)
+                                Button("重新读取") { Task { await store.load() } }.disabled(store.isLoading)
+                            }
+                        }
+                        if let settings = store.settings {
+                            serverPage(page, settings, store)
+                        } else if store.isLoading { ProgressView() }
+                    } else {
+                        Text("未连接服务器").foregroundStyle(Cinema.quiet)
+                    }
+                }
+            }
+            .padding(.horizontal, split ? 6 : 20).padding(.top, 7).padding(.bottom, 32)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .refreshable { await store?.load() }
+        .background(Cinema.paper.ignoresSafeArea())
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Cinema.quiet).accessibilityHidden(true)
+    }
+
+    private func navigationRow(_ page: SettingsPage, split: Bool) -> some View {
+        let active = split && selected == page
+        return Button { selected = page } label: {
+            HStack(spacing: 10) {
+                Image(systemName: page.symbol).frame(width: 18).foregroundStyle(active ? Cinema.accent : Cinema.quiet)
+                Text(page.rawValue).fontWeight(active ? .semibold : .regular)
+                Spacer(minLength: 0)
+                if active { Circle().fill(Cinema.accent).frame(width: 6, height: 6) }
+                if !split {
+                    if let settings = store?.settings, page == .notifications, let allowed = settings.mobilePush.deviceAllowed, settings.mobilePush.pushAvailable {
+                        Text(allowed ? "已允许" : "已关闭").font(.subheadline).foregroundStyle(Cinema.quiet)
+                    }
+                    if page == .status {
+                        Text(store?.errorMessage != nil ? "读取失败" : store?.settings != nil ? "已连接" : "")
+                            .font(.subheadline).foregroundStyle(Cinema.quiet)
+                    }
+                    chevron
+                }
+            }
+            .foregroundStyle(active || !split ? Cinema.ink : Cinema.quiet)
+            .padding(.horizontal, split ? 12 : 0).frame(minHeight: split ? 46 : 34)
+            .background(active ? Cinema.wash : .clear, in: RoundedRectangle(cornerRadius: 11))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("settings." + page.rawValue)
+    }
+
+    @ViewBuilder
+    private func serverPage(_ page: SettingsPage, _ settings: MobileSettings, _ store: SettingsStore) -> some View {
+        switch page {
+        case .status:
+            let sections = SettingsStatusSection.sections(for: settings)
+            if sections.isEmpty { Text("暂无已配置的服务。").foregroundStyle(Cinema.quiet) }
+            ForEach(sections) { section in
+                DetailSection(section.title) {
+                    VStack(spacing: 0) {
+                        switch section {
+                        case .serviceGroup(let group):
+                            ForEach(group.services) { ServiceStatusRow(service: $0, store: store).settingsRow() }
+                        case .externalAPIs(let services):
+                            ForEach(services) { ExternalServiceStatusRow(service: $0).settingsRow() }
+                        }
+                    }
+                }
+            }
+        case .downloads:
+            DetailSection("默认下载设置") {
+                VStack(spacing: 0) {
+                    if settings.downloadSettings.isEmpty { Text("暂无下载设置。").foregroundStyle(Cinema.quiet) }
+                    ForEach(settings.downloadSettings) { DownloadSettingRow(setting: $0, store: store).settingsRow() }
+                }
+            }
+        case .notifications:
+            notifications(settings, store)
+        case .account, .appearance: EmptyView()
         }
     }
 
     @ViewBuilder
-    private func statusSections(_ settings: MobileSettings, store: SettingsStore) -> some View {
-        let sections = SettingsStatusSection.sections(for: settings)
-        if sections.isEmpty {
-            Section("连接状态") {
-                Text("暂无已配置的服务。")
-                    .foregroundStyle(.secondary)
+    private func notifications(_ settings: MobileSettings, _ store: SettingsStore) -> some View {
+        let push = settings.mobilePush
+        if !push.enabled {
+            DetailSection("此设备") {
+                Text("服务器未启用推送。").foregroundStyle(Cinema.quiet)
             }
         } else {
-            ForEach(sections) { section in
-                switch section {
-                case .serviceGroup(let group):
-                    Section(section.title) {
-                        ForEach(group.services) { service in
-                            ServiceStatusRow(service: service, store: store)
+            DetailSection(push.deviceAllowed == nil ? "服务器推送" : "此设备") {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !push.pushAvailable {
+                        Text("服务器尚未配置完整的 APNs 凭据。").foregroundStyle(Cinema.quiet)
+                    } else {
+                        if let allowed = push.deviceAllowed {
+                            pushToggle("允许推送", .device, allowed, store)
                         }
-                    }
-                case .externalAPIs(let services):
-                    Section(section.title) {
-                        ForEach(services) { service in
-                            ExternalServiceStatusRow(service: service)
+                        if store.showPushOptions {
+                            VStack(alignment: .leading, spacing: 0) {
+                                pushToggle("下载完成", .completionNotifications, push.completionNotificationsEnabled, store)
+                                pushToggle("实时活动", .liveActivityUpdates, push.liveActivityUpdatesEnabled, store)
+                                Text("这两类通知的设置会同步到所有设备。")
+                                    .font(.footnote).foregroundStyle(Cinema.quiet).padding(.top, 10)
+                            }.transition(.opacity)
                         }
                     }
                 }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.showPushOptions)
+            }
+        }
+        DetailSection("通知渠道") {
+            VStack(spacing: 0) {
+                if settings.notificationClients.isEmpty { Text("暂无通知渠道。").foregroundStyle(Cinema.quiet) }
+                ForEach(settings.notificationClients) { NotificationClientRow(client: $0, store: store).settingsRow() }
             }
         }
     }
 
-    @ViewBuilder
-    private var accountSection: some View {
-        Section("外观") {
-            Picker("主题", selection: $appearance) {
-                Text("跟随系统").tag("system")
-                Text("浅色").tag("light")
-                Text("深色").tag("dark")
+    private func pushToggle(_ title: String, _ preference: MobilePushPreference, _ enabled: Bool, _ store: SettingsStore) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { store.pendingPush == preference ? store.pendingValue : enabled },
+            set: { value in
+                Task {
+                    await store.setMobilePushPreference(preference, enabled: value)
+                    if value, preference != .liveActivityUpdates, store.errorMessage == nil, injectedAPI == nil,
+                       let api = sessionStore.apiClient {
+                        await MobilePushRegistrar(api: api).requestAuthorizationAndRegisterForRemoteNotifications()
+                    }
+                }
             }
-            .pickerStyle(.segmented)
-        }
-        if let credentials = sessionStore.credentials {
-            Section("账号") {
-                LabeledContent("服务器", value: credentials.serverURL.absoluteString)
-                LabeledContent("用户名", value: credentials.username)
-            }
-            if let api = sessionStore.apiClient {
-                ViewingPreferences(api: api)
-            }
-        }
+        ))
+        .accessibilityIdentifier("settings.push." + preference.formField)
+        .disabled(store.pendingPush != nil || store.isLoading)
+        .settingsRow()
+    }
 
-        Section {
+    @ViewBuilder private var accountSection: some View {
+        DetailSection("当前连接") {
+            VStack(spacing: 0) {
+                if let credentials = sessionStore.credentials {
+                    LabeledContent("服务器", value: serverName).settingsRow()
+                    LabeledContent("地址", value: credentials.serverURL.absoluteString).textSelection(.enabled).settingsRow()
+                    LabeledContent("用户名", value: credentials.username).settingsRow()
+                }
+            }
+        }
+        VStack(alignment: .leading, spacing: 0) {
             Button("断开连接") {
-                do {
-                    try sessionStore.disconnect()
-                } catch {
-                    sessionStore.errorMessage = error.localizedDescription
-                }
-            }
-            Button("退出登录", role: .destructive) {
-                let api = sessionStore.apiClient
-                do {
-                    try sessionStore.logout()
-                    Task { try? await api?.revokeSession() }
-                } catch {
-                    sessionStore.errorMessage = error.localizedDescription
-                }
-            }
-        } footer: {
-            Text("断开后可选择其他服务器。退出登录会清除当前服务器的登录凭证，保留地址。")
+                do { try sessionStore.disconnect() } catch { accountError = error.localizedDescription }
+            }.settingsRow()
+            Button("退出登录", role: .destructive) { confirmLogout = true }
+                .confirmationDialog("退出当前账号？", isPresented: $confirmLogout, titleVisibility: .visible) {
+                    Button("退出登录", role: .destructive) {
+                        let api = sessionStore.apiClient
+                        do {
+                            try sessionStore.logout()
+                            Task { try? await api?.revokeSession() }
+                        } catch { accountError = error.localizedDescription }
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: { Text("清除当前服务器的登录凭证，保留服务器地址。") }
+                .settingsRow()
+            Text("断开后可选择其他服务器。退出登录会清除当前服务器的登录凭证。")
+                .font(.footnote).foregroundStyle(Cinema.quiet).padding(.top, 12)
+            if let accountError { Text(accountError).foregroundStyle(Cinema.accent) }
         }
     }
 
@@ -400,18 +557,24 @@ struct SettingsView: View {
         @State private var failure: String?
 
         var body: some View {
-            Section("观看与推荐") {
+            DetailSection("观看与推荐") {
                 if let profile {
-                    LabeledContent(profile.server.capitalized, value: profile.name.isEmpty
-                                   ? (profile.bound ? "账号不可用" : "未绑定") : profile.name)
-                    if profile.bound {
-                        Toggle("使用我的观看历史", isOn: Binding(
-                            get: { profile.enabled },
-                            set: { value in Task { await update(value) } }
-                        ))
-                        .disabled(busy || (!profile.enabled && profile.name.isEmpty))
-                    } else {
-                        Text("由管理员在用户管理中分配观看账号。").foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        LabeledContent {
+                            Text(profile.name.isEmpty ? (profile.bound ? "账号不可用" : "未绑定") : profile.name)
+                                .foregroundStyle(Cinema.quiet)
+                        } label: {
+                            Label(profile.server.isEmpty ? "媒体服务器" : profile.server.capitalized,
+                                  systemImage: "play.tv")
+                        }.settingsRow()
+                        if profile.bound {
+                            Toggle("使用我的观看历史", isOn: Binding(
+                                get: { profile.enabled },
+                                set: { value in Task { await update(value) } }
+                            )).disabled(busy || (!profile.enabled && profile.name.isEmpty)).settingsRow()
+                        } else {
+                            Text("由管理员在用户管理中分配观看账号。").foregroundStyle(Cinema.quiet).padding(.top, 8)
+                        }
                     }
                 }
                 if let failure {
@@ -442,164 +605,121 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private func downloadSettingsSection(_ settings: [MobileDownloadSetting], store: SettingsStore) -> some View {
-        Section("下载设置") {
-            if settings.isEmpty {
-                Text("暂无下载设置。")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(settings) { setting in
-                    DownloadSettingRow(setting: setting, store: store)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func notificationsSection(_ clients: [MobileNotificationClient], store: SettingsStore) -> some View {
-        Section("通知") {
-            if clients.isEmpty {
-                Text("暂无通知客户端。")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(clients) { client in
-                    NotificationClientRow(client: client, store: store)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func mobilePushSection(_ settings: MobilePushSettings, store: SettingsStore) -> some View {
-        Section("移动推送") {
-            LabeledContent {
-                Text(settings.pushAvailable ? "可用" : (settings.enabled ? "缺少凭据" : "未启用"))
-                    .foregroundStyle(settings.pushAvailable ? Color.green : Color.secondary)
-            } label: {
-                Text("APNs")
-            }
-            MobilePushPreferenceRow(
-                title: "Download Complete",
-                subtitle: "Notify this iPhone when a download finishes.",
-                isOn: settings.completionNotificationsEnabled,
-                isEnabled: settings.pushAvailable,
-                preference: .completionNotifications,
-                store: store
-            )
-            MobilePushPreferenceRow(
-                title: "Live Activity Updates",
-                subtitle: "Allow NAS-side progress updates for active downloads.",
-                isOn: settings.liveActivityUpdatesEnabled,
-                isEnabled: settings.pushAvailable,
-                preference: .liveActivityUpdates,
-                store: store
-            )
-        }
-    }
-
 }
 
-private struct SettingsTabBar: View {
-    @Binding var selection: SettingsTab
-
-    private let presentation = SettingsTabBarPresentation.current
-
+private struct AccountTicket: View {
+    let username: String
+    let server: String
+    let compact: Bool
     var body: some View {
-        if #available(iOS 26.0, *), presentation.usesLiquidGlassWhenAvailable {
-            GlassEffectContainer(spacing: 8) {
-                tabButtons
+        HStack(spacing: compact ? 8 : 12) {
+            Image("Row9Portrait").resizable().scaledToFit()
+                .frame(width: compact ? 50 : 74)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(username).font(Cinema.heading(compact ? 20 : 24)).minimumScaleFactor(0.8)
+                Text(server).font(.caption).foregroundStyle(Cinema.quiet)
             }
-        } else {
-            tabButtons
-        }
-    }
-
-    private var tabButtons: some View {
-        HStack(spacing: 8) {
-            ForEach(SettingsTab.allCases) { tab in
-                SettingsTabCapsuleButton(
-                    tab: tab,
-                    isSelected: selection == tab,
-                    presentation: presentation
-                ) {
-                    withAnimation(.snappy(duration: 0.18)) {
-                        selection = tab
+            .lineLimit(2).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                Text("ROW").font(.system(size: 9, weight: .bold, design: .monospaced)).tracking(1.4)
+                Text("9").font(.custom("Baskerville-BoldItalic", fixedSize: 34))
+                Canvas { context, _ in
+                    for x in [0, 3, 5, 10, 14, 17, 21, 26, 28] {
+                        context.fill(Path(CGRect(x: x, y: 0, width: x.isMultiple(of: 5) ? 2 : 1, height: 8)), with: .color(Cinema.accent))
                     }
-                }
+                }.frame(width: 30, height: 8)
+            }
+            .accessibilityHidden(true)
+            .foregroundStyle(Cinema.accent)
+            .frame(width: compact ? 46 : 62).frame(maxHeight: .infinity)
+            .overlay(alignment: .leading) {
+                Canvas { context, size in
+                    var line = Path()
+                    line.move(to: CGPoint(x: 8, y: 12))
+                    line.addLine(to: CGPoint(x: 8, y: size.height - 12))
+                    context.stroke(line, with: .color(Cinema.quiet.opacity(0.55)), style: .init(lineWidth: 1, dash: [3, 2]))
+                    for y in [0, size.height] {
+                        context.fill(Path(ellipseIn: CGRect(x: 0, y: y - 8, width: 16, height: 16)), with: .color(Cinema.paper))
+                    }
+                }.frame(width: 16).offset(x: -8)
             }
         }
+        .padding(.leading, compact ? 10 : 15).frame(minHeight: compact ? 84 : 94)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Cinema.wash.opacity(0.8), in: RoundedRectangle(cornerRadius: 13))
+        .clipShape(RoundedRectangle(cornerRadius: 13))
     }
 }
 
-private struct SettingsTabCapsuleButton: View {
-    let tab: SettingsTab
-    let isSelected: Bool
-    let presentation: SettingsTabBarPresentation
-    let action: () -> Void
+private struct AppearanceOptions: View {
+    @Binding var choice: String
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: tab.systemImageName)
-                .font(.system(size: 17, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 22)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
-                .contentShape(Capsule())
-                .modifier(SettingsTabCapsuleSurface(isSelected: isSelected, presentation: presentation))
+        HStack(alignment: .top, spacing: 14) {
+            option("system", "跟随系统")
+            option("light", "浅色")
+            option("dark", "深色")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(tab.accessibilityLabel)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .padding(.vertical, 5)
+    }
+
+    private func option(_ value: String, _ title: String) -> some View {
+        let selected = choice == value
+        return Button {
+            choice = value
+        } label: {
+            VStack(spacing: 10) {
+                Color.clear.aspectRatio(1.64, contentMode: .fit)
+                    .overlay {
+                        Image("Row9Horizon").resizable().scaledToFill()
+                            .environment(\.colorScheme, value == "light" ? .light : .dark)
+                    }
+                    .overlay {
+                        if value == "system" {
+                            Image("Row9Horizon").resizable().scaledToFill().environment(\.colorScheme, .light)
+                                .mask {
+                                    GeometryReader { proxy in
+                                        Path { path in
+                                            path.move(to: .zero)
+                                            path.addLine(to: CGPoint(x: proxy.size.width * 0.57, y: 0))
+                                            path.addLine(to: CGPoint(x: proxy.size.width * 0.43, y: proxy.size.height))
+                                            path.addLine(to: CGPoint(x: 0, y: proxy.size.height))
+                                            path.closeSubpath()
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 13).stroke(Cinema.accent, lineWidth: 2).padding(-4)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white).frame(width: 20, height: 20)
+                                .background(Color(red: 0.74, green: 0.25, blue: 0.11), in: Circle())
+                                .overlay(Circle().stroke(.white.opacity(0.6))).padding(6)
+                        }
+                    }.accessibilityHidden(true)
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(selected ? Cinema.accent : Cinema.ink)
+            }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .accessibilityIdentifier("settings.theme." + value)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-private struct SettingsTabCapsuleSurface: ViewModifier {
-    let isSelected: Bool
-    let presentation: SettingsTabBarPresentation
-
-    func body(content: Content) -> some View {
-        switch presentation.shape {
-        case .capsule:
-            capsule(content)
-        }
-    }
-
-    @ViewBuilder
-    private func capsule(_ content: Content) -> some View {
-        if #available(iOS 26.0, *), presentation.usesLiquidGlassWhenAvailable {
-            content
-                .glassEffect(glass, in: .capsule)
-        } else {
-            content
-                .background(fallbackFill, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(fallbackStroke, lineWidth: 1)
-                }
-        }
-    }
-
-    @available(iOS 26.0, *)
-    private var glass: Glass {
-        if isSelected {
-            return .regular.tint(Color.accentColor.opacity(0.22)).interactive()
-        }
-        return .regular.interactive()
-    }
-
-    private var fallbackFill: AnyShapeStyle {
-        if isSelected {
-            return AnyShapeStyle(Color.accentColor.opacity(0.18))
-        }
-        return AnyShapeStyle(.ultraThinMaterial)
-    }
-
-    private var fallbackStroke: Color {
-        isSelected ? Color.accentColor.opacity(0.28) : Color.secondary.opacity(0.16)
+private extension View {
+    func settingsRow() -> some View {
+        self.padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .overlay(alignment: .bottom) { Rectangle().fill(Cinema.line).frame(height: 0.7) }
     }
 }
 
@@ -608,7 +728,7 @@ private struct ExternalServiceStatusRow: View {
 
     var body: some View {
         LabeledContent {
-            Text(service.authorized ? "Authorized" : (service.configured ? "Configured" : "Not configured"))
+            Text(service.authorized ? "已授权" : (service.configured ? "已配置" : "未配置"))
                 .foregroundStyle(service.authorized || service.configured ? Color.secondary : Color.red)
         } label: {
             Text(service.name)
@@ -637,7 +757,7 @@ private struct ServiceStatusRow: View {
                     .foregroundStyle(statusColor)
             }
             if !service.testCommand.isEmpty {
-                Button(store.testingServiceIDs.contains(service.id) ? "Testing..." : "Test Connection") {
+                Button(store.testingServiceIDs.contains(service.id) ? "测试中…" : "测试连接") {
                     Task {
                         await store.test(service)
                     }
@@ -649,9 +769,9 @@ private struct ServiceStatusRow: View {
 
     private var statusText: String {
         if let result = store.testResults[service.id] {
-            return result ? "Online" : "Failed"
+            return result ? "在线" : "连接失败"
         }
-        return service.configured ? "Configured" : "Missing"
+        return service.configured ? "已配置" : "未配置"
     }
 
     private var statusColor: Color {
@@ -709,41 +829,16 @@ private struct NotificationClientRow: View {
                 }
             }
         )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(client.name)
-                Text("\(client.typeName) / \(client.switchCount) events")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-private struct MobilePushPreferenceRow: View {
-    let title: String
-    let subtitle: String
-    let isOn: Bool
-    let isEnabled: Bool
-    let preference: MobilePushPreference
-    let store: SettingsStore
-
-    var body: some View {
-        Toggle(isOn: Binding(
-            get: { isOn },
-            set: { enabled in
-                Task {
-                    await store.setMobilePushPreference(preference, enabled: enabled)
+            HStack(spacing: 11) {
+                Image(systemName: client.type.lowercased() == "telegram" ? "paperplane" : "bell")
+                    .foregroundStyle(Cinema.quiet).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(client.name.isEmpty ? client.typeName : client.name)
+                    let detail = client.name == client.typeName || client.name.isEmpty ? "" : client.typeName + " · "
+                    Text(detail + "\(client.switchCount) 个事件").font(.caption).foregroundStyle(Cinema.quiet)
                 }
             }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .disabled(!isEnabled)
     }
 }
 
@@ -760,10 +855,7 @@ private struct MobilePushPreferenceRow: View {
     )
     try? sessionStore.restore()
 
-    return NavigationStack {
-        SettingsView(api: PreviewSettingsAPI())
-            .environment(sessionStore)
-    }
+    return SettingsView(api: PreviewSettingsAPI()).environment(sessionStore)
 }
 
 private struct PreviewSettingsAPI: SettingsAPI {
@@ -791,7 +883,7 @@ private struct PreviewSettingsAPI: SettingsAPI {
                     environment: "development",
                     completionNotificationsEnabled: true,
                     liveActivityUpdatesEnabled: true,
-                    pollIntervalSeconds: 15
+                    pollIntervalSeconds: 15, deviceAllowed: true
                 ),
                 externalServices: [
                     MobileExternalService(id: "trakt", name: "Trakt", configured: true, authorized: true),

@@ -4,6 +4,10 @@ import json
 
 from app.mobile_push import normalize_apns_token, now_text
 
+# A token disabled by APNs (0) can be refreshed automatically. An explicit
+# device opt-out must survive both token rotation and background registration.
+PUSH_PAUSED = -1
+
 
 class MemoryMobilePushStore:
     """
@@ -85,6 +89,33 @@ class MobilePushStore:
             db = MainDb()
         self._db = db
 
+    def device_push_allowed(self, device_id, user_name):
+        from app.db.models import MOBILEDEVICE
+
+        device = self._db.query(MOBILEDEVICE).filter(MOBILEDEVICE.DEVICE_ID == device_id).first()
+        if device and device.USER_NAME != user_name:
+            return None
+        return device is None or device.ENABLED != PUSH_PAUSED
+
+    def set_device_push_allowed(self, device_id, user_name, allowed):
+        from app.db.models import MOBILEDEVICE
+
+        device = self._db.query(MOBILEDEVICE).filter(MOBILEDEVICE.DEVICE_ID == device_id).first()
+        if device and device.USER_NAME != user_name:
+            return False
+        if not device:
+            # Live activities may exist even before a normal alert token does.
+            device = MOBILEDEVICE(DEVICE_ID=device_id, USER_NAME=user_name)
+            self._db.insert(device)
+        if not allowed:
+            device.ENABLED = PUSH_PAUSED
+        elif device.ENABLED != 1:
+            # Wait for a fresh registration rather than reviving an invalid token.
+            device.ENABLED = 0
+        device.UPDATE_TIME = now_text()
+        self._db.commit()
+        return True
+
     def register_device(self, device_id, user_name, device_token, bundle_id, environment, app_version):
         from app.db.models import MOBILEDEVICE
 
@@ -92,6 +123,10 @@ class MobilePushStore:
         update_time = now_text()
         record = self._db.query(MOBILEDEVICE).filter(MOBILEDEVICE.DEVICE_ID == device_id).first()
         if record:
+            if record.USER_NAME != user_name and (not token or token != record.DEVICE_TOKEN):
+                return False
+            if record.ENABLED == PUSH_PAUSED:
+                return False
             record.USER_NAME = user_name
             record.DEVICE_TOKEN = token
             record.BUNDLE_ID = bundle_id
@@ -162,6 +197,8 @@ class MobilePushStore:
         ).filter(MOBILELIVEACTIVITY.ENDED != 1).all()
         activities = []
         for activity, device in rows:
+            if device and device.ENABLED == PUSH_PAUSED:
+                continue
             activities.append({
                 "device_id": activity.DEVICE_ID,
                 "activity_id": activity.ACTIVITY_ID,
@@ -259,7 +296,7 @@ class MobilePushStore:
         from app.db.models import MOBILEDEVICE
 
         ret = self._db.query(MOBILEDEVICE).filter(
-            MOBILEDEVICE.DEVICE_ID == device_id
+            MOBILEDEVICE.DEVICE_ID == device_id, MOBILEDEVICE.ENABLED == 1
         ).update({
             "ENABLED": 0,
             "UPDATE_TIME": now_text()

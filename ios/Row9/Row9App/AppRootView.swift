@@ -83,16 +83,9 @@ private struct CinemaWorkspace: View {
             .focusedSceneValue(\.workspaceTab, $selected)
             .background(Cinema.paper.ignoresSafeArea())
             .sheet(isPresented: $settings) {
-                NavigationStack {
-                    SettingsView()
-                        .background(Cinema.paper)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("完成") { settings = false }
-                            }
-                        }
-                }
+                SettingsView()
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Cinema.paper)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -150,6 +143,7 @@ private struct CinemaWorkspace: View {
                         Button { settings = true } label: {
                             Label("设置", systemImage: "slider.horizontal.3")
                         }
+                        .accessibilityIdentifier("workspace.settings")
                     }
                 }
         }

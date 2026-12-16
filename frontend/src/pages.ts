@@ -73,7 +73,7 @@ export const filmSearch = {
 export const canManage =
   session.admin || ['站点管理', '系统设置', '服务', '下载管理', '媒体整理'].some(allowed)
 export const additional: Page[] = [
-  { path: '/profile', name: '个人中心', icon: User, visible: true, component: () => import('./Profile.vue') },
+  { path: '/profile', name: '设置', icon: User, visible: true, component: () => import('./Profile.vue') },
   {
     path: '/manage',
     name: '管理与设置',

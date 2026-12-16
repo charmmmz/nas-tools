@@ -3,36 +3,44 @@ import XCTest
 
 @MainActor
 final class SettingsStoreTests: XCTestCase {
-    func testSettingsTabsExposeAccountFirstIconOrder() {
-        XCTAssertEqual(SettingsTab.defaultTab, .account)
-        XCTAssertEqual(SettingsTab.allCases, [.account, .notifications, .status, .downloads])
-        XCTAssertEqual(SettingsTab.allCases.map(\.systemImageName), [
-            "person.crop.circle",
-            "bell.badge",
-            "link.circle",
-            "arrow.down.circle",
-        ])
-        XCTAssertEqual(SettingsTab.allCases.map(\.accessibilityLabel), [
-            "Account",
-            "Notifications",
-            "Status",
-            "Downloads",
-        ])
+    func testSettingsNavigationKeepsLocalChoicesAvailableOffline() {
+        XCTAssertEqual(SettingsPage.allCases.filter { !$0.needsServer }, [.appearance, .account])
+        XCTAssertEqual(SettingsPage.allCases.filter(\.needsServer), [.notifications, .downloads, .status])
     }
 
-    func testAccountTabDoesNotRequireLoadedSettings() {
-        XCTAssertFalse(SettingsTab.account.requiresLoadedSettings)
-        XCTAssertTrue(SettingsTab.status.requiresLoadedSettings)
-        XCTAssertTrue(SettingsTab.downloads.requiresLoadedSettings)
-        XCTAssertTrue(SettingsTab.notifications.requiresLoadedSettings)
+    func testNarrowWindowsAndAccessibilitySizesUseDrillDown() {
+        XCTAssertTrue(SettingsPage.split(width: 720, accessibility: false))
+        XCTAssertFalse(SettingsPage.split(width: 402, accessibility: false))
+        XCTAssertFalse(SettingsPage.split(width: 720, accessibility: true))
     }
 
-    func testSettingsTabsUseStandaloneLiquidGlassCapsules() {
-        let presentation = SettingsTabBarPresentation.current
-
-        XCTAssertEqual(presentation.placement, .standalone)
-        XCTAssertEqual(presentation.shape, .capsule)
-        XCTAssertTrue(presentation.usesLiquidGlassWhenAvailable)
+    func testPausingPushHidesSharedChoicesAndKeepsTheirValuesAndChannels() async throws {
+        let api = SettingsAPISpy()
+        let store = SettingsStore(api: api)
+        func response(_ allowed: Bool) throws -> MobileSettings {
+            try JSONDecoder().decode(MobileSettings.self, from: Data("""
+            {"mobile_push":{"enabled":true,"push_available":true,"device_allowed":\(allowed),
+            "completion_notifications_enabled":true,"live_activity_updates_enabled":false}}
+            """.utf8))
+        }
+        api.settings = try response(true)
+        await store.load()
+        XCTAssertTrue(store.showPushOptions)
+        api.settings = try response(false)
+        await store.setMobilePushPreference(.device, enabled: false)
+        XCTAssertFalse(store.showPushOptions)
+        XCTAssertEqual(store.settings?.mobilePush.completionNotificationsEnabled, true)
+        XCTAssertEqual(store.settings?.mobilePush.liveActivityUpdatesEnabled, false)
+        api.settings = try response(true)
+        await store.setMobilePushPreference(.device, enabled: true)
+        XCTAssertTrue(store.showPushOptions)
+        XCTAssertEqual(api.mobilePushPreferenceRequests.map(\.preference), [.device, .device])
+        XCTAssertTrue(api.notificationStatusRequests.isEmpty)
+        api.error = URLError(.notConnectedToInternet)
+        await store.setMobilePushPreference(.device, enabled: false)
+        XCTAssertTrue(store.showPushOptions)
+        XCTAssertNotNil(store.errorMessage)
+        XCTAssertFalse(MobilePushSettings.unavailable.showsPushOptions)
     }
 
     func testStatusSectionsGroupConfiguredServicesByTypeBeforeExternalAPIs() {
@@ -51,10 +59,10 @@ final class SettingsStoreTests: XCTestCase {
 
         let sections = SettingsStatusSection.sections(for: settings)
 
-        XCTAssertEqual(sections.map(\.title), ["Downloaders", "Indexers", "Media Servers", "External APIs"])
-        XCTAssertEqual(sections[0], .serviceGroup(SettingsServiceStatusGroup(group: "downloaders", title: "Downloaders", services: [downloader])))
-        XCTAssertEqual(sections[1], .serviceGroup(SettingsServiceStatusGroup(group: "indexers", title: "Indexers", services: [indexer])))
-        XCTAssertEqual(sections[2], .serviceGroup(SettingsServiceStatusGroup(group: "mediaservers", title: "Media Servers", services: [mediaServer])))
+        XCTAssertEqual(sections.map(\.title), ["下载器", "索引器", "媒体服务器", "外部服务"])
+        XCTAssertEqual(sections[0], .serviceGroup(SettingsServiceStatusGroup(group: "downloaders", title: "下载器", services: [downloader])))
+        XCTAssertEqual(sections[1], .serviceGroup(SettingsServiceStatusGroup(group: "indexers", title: "索引器", services: [indexer])))
+        XCTAssertEqual(sections[2], .serviceGroup(SettingsServiceStatusGroup(group: "mediaservers", title: "媒体服务器", services: [mediaServer])))
         XCTAssertEqual(sections[3], .externalAPIs(settings.externalServices))
     }
 

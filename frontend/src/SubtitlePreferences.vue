@@ -58,7 +58,7 @@ async function commit() {
   try {
     await save(draft.value)
     notice.value = '已保存，下次搜索生效'
-    open.value = false
+    if (!props.profile) open.value = false
   } catch (e) {
     failure.value = (e as Error).message
   } finally {
@@ -88,23 +88,30 @@ watch([video, subtitle], () => {
   sample.value = undefined
   failure.value = ''
 })
+watch(
+  preferences,
+  (value) => {
+    if (props.profile && value && !open.value) edit()
+  },
+  { immediate: true },
+)
 onUnmounted(() => probe?.abort())
 </script>
 <template>
   <button v-if="error && !preferences" class="link cc-pref-trigger" @click="retry()">重新读取字幕偏好</button>
-  <button
-    v-else
-    class="cc-pref-trigger"
-    :class="profile ? 'r9-entry' : 'link'"
-    :disabled="!preferences"
-    @click="edit"
-  >
-    <SlidersHorizontal v-if="!profile" />字幕偏好<small>{{ summary }}</small
+  <p v-else-if="profile && !preferences" role="status">正在读取字幕偏好…</p>
+  <button v-else-if="!profile" class="link cc-pref-trigger" :disabled="!preferences" @click="edit">
+    <SlidersHorizontal />字幕偏好<small>{{ summary }}</small
     ><ChevronRight />
   </button>
   <small v-if="notice" role="status">{{ notice }}</small>
-  <ResourceModal v-if="open" title="字幕偏好" @close="close">
-    <div class="cc-pref">
+  <component
+    :is="profile ? 'section' : ResourceModal"
+    v-if="open"
+    :title="profile ? undefined : '字幕偏好'"
+    @close="close"
+  >
+    <div class="cc-pref" :class="{ inline: profile }">
       <p>仅用于当前账号的手动字幕搜索。共享服务与凭据不变。</p>
       <label
         >首选语言<select v-model="draft.language" :disabled="saving">
@@ -144,13 +151,15 @@ onUnmounted(() => probe?.abort())
       </div>
       <p v-if="failure" role="alert">{{ failure }}</p>
       <div class="cc-pref-actions">
-        <button class="link" :disabled="saving" @click="close">取消</button>
+        <button class="link" :disabled="saving" @click="profile ? edit() : close()">
+          {{ profile ? '重置' : '取消' }}
+        </button>
         <button class="primary" :disabled="saving" @click="commit">
           {{ saving ? '正在保存…' : '保存偏好' }}
         </button>
       </div>
     </div>
-  </ResourceModal>
+  </component>
 </template>
 <style scoped>
 .cc-pref-trigger {
@@ -171,6 +180,20 @@ onUnmounted(() => probe?.abort())
 .cc-pref {
   width: min(420px, 100%);
   overflow-wrap: anywhere;
+}
+.cc-pref.inline {
+  width: 100%;
+}
+.cc-pref.inline label {
+  border-bottom: 1px solid var(--line);
+  min-height: 56px;
+  margin: 0;
+  padding-block: 8px;
+  font-size: 16px;
+}
+.cc-pref.inline h3 {
+  font: bold 21px var(--serif);
+  margin-top: 28px;
 }
 .cc-pref label {
   display: flex;

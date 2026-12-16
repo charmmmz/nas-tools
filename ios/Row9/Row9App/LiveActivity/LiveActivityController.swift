@@ -294,7 +294,7 @@ final class LiveActivityController {
         guard let settings = try? await mobilePushAPI.fetchMobileSettings().settings.mobilePush else {
             return false
         }
-        return settings.pushAvailable && settings.liveActivityUpdatesEnabled
+        return settings.showsPushOptions && settings.liveActivityUpdatesEnabled
     }
 
     private func existingActivity(for downloadID: String) -> Activity<DownloadActivityAttributes>? {

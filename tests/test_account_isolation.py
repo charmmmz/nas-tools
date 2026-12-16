@@ -15,6 +15,7 @@ from app.db.models import ApiSession, Base, SEARCHRESULTINFO
 from app.helper import DbHelper
 from app.helper.progress_helper import ProgressHelper, search_progress_for
 from app.media.for_you import ForYouService, ForYouStore
+from app.mobile_push_store import MobilePushStore
 from app.search_result_scope import ensure_search_result_scope_schema, start_search_task
 from app.utils.types import MediaServerType
 from app.viewing_profiles import ViewingProfiles
@@ -98,6 +99,39 @@ class AccountIsolation(TestCase):
     def capabilities(self, token):
         return App.test_client().get("/api/v1/mobile/companion/capabilities",
                                      headers={"Authorization": token})
+
+    def test_device_push_pause_survives_registration_and_only_affects_its_owner(self):
+        token = self.token("viewer")
+        other = self.token("guest")
+        store = MobilePushStore()
+        for device in ("phone", "pad"):
+            store.register_device(device, "viewer", "aabb", "com.charm.row9", "development", "1")
+            store.register_live_activity(device, "a", "job", "bbcc", "development", "Film", "downloading", 5, "")
+
+        def toggle(user, value):
+            return self.mobile("mobile/device/push", user, device_id="phone", allowed=value)["success"]
+
+        self.assertFalse(toggle(other, "0"))
+        self.assertFalse(toggle(token, "invalid"))
+        self.assertTrue(toggle(token, "0"))
+        self.sessions.remove()
+        self.assertFalse(store.register_device("phone", "viewer", "ccdd", "com.charm.row9", "development", "2"))
+        self.assertFalse(store.register_device("phone", "guest", "1122", "com.charm.row9", "development", "2"))
+        store.disable_device("phone")
+        self.assertEqual([d["device_id"] for d in store.list_enabled_devices()], ["pad"])
+        self.assertEqual([a["device_id"] for a in store.list_active_activities()], ["pad"])
+        with patch("web.apiv1.WebAction") as action:
+            action.return_value.api_action.return_value = {
+                "code": 0, "success": True, "data": {"mobile_push": {"completion_notifications_enabled": True}}
+            }
+            push = self.mobile("mobile/settings", token, device_id="phone")["data"]["mobile_push"]
+            self.assertIs(push["device_allowed"], False)
+            self.assertIs(push["completion_notifications_enabled"], True)
+        self.assertFalse(toggle(other, "1"))
+        self.assertTrue(toggle(token, "1"))
+        self.assertEqual(len(store.list_active_activities()), 2)
+        self.assertTrue(store.register_device("phone", "viewer", "ccdd", "com.charm.row9", "development", "2"))
+        self.assertEqual(len(store.list_enabled_devices()), 2)
 
     def test_personal_session_survives_reopening_database_and_logout_is_per_device(self):
         first = self.token("viewer")

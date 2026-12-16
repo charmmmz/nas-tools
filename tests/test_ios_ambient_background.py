@@ -13,7 +13,7 @@ class IOSAppearanceSourceTest(TestCase):
         for source in (root, settings):
             self.assertIn('@AppStorage("row9.appearance")', source)
         for mode in ("system", "light", "dark"):
-            self.assertIn(f'.tag("{mode}")', settings)
+            self.assertIn(f'option("{mode}",', settings)
         self.assertIn('appearance == "system" ? nil : appearance == "dark" ? .dark : .light', root)
         self.assertIn("traits.userInterfaceStyle == .dark ? dark : light", palette)
         self.assertIn(".background(Cinema.paper.ignoresSafeArea())", root)
@@ -47,6 +47,9 @@ class IOSAppearanceSourceTest(TestCase):
         for tab in ("Downloads", "Search", "Subscriptions", "Settings"):
             with self.subTest(tab=tab):
                 source = (APP / f"Features/{tab}/{tab}View.swift").read_text()
-                self.assertIn(".scrollContentBackground(.hidden)", source)
-                background = ".clear" if tab == "Settings" else "Cinema.paper"
-                self.assertIn(f".background({background})", source)
+                if tab == "Settings":
+                    self.assertIn(".background(Cinema.paper.ignoresSafeArea())", source)
+                    self.assertIn("AppearanceOptions(choice: $appearance)", source)
+                else:
+                    self.assertIn(".scrollContentBackground(.hidden)", source)
+                    self.assertIn(".background(Cinema.paper)", source)

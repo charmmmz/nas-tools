@@ -1439,7 +1439,28 @@ class MobileSettings(ClientResource):
         """
         移动端设置页摘要
         """
-        return WebAction().api_action(cmd='get_mobile_settings')
+        response = WebAction().api_action(cmd='get_mobile_settings')
+        device_id = request.form.get("device_id", "").strip()
+        username = _mobile_username()
+        if device_id and username and response.get("success"):
+            push = response["data"]["mobile_push"]
+            push["device_allowed"] = MobilePushStore().device_push_allowed(device_id, username)
+        return response
+
+
+@mobile.route('/device/push')
+class MobileDevicePush(ClientResource):
+    @staticmethod
+    def post():
+        """Pause this device's alerts and remote activity updates without changing shared settings."""
+        device_id = request.form.get("device_id", "").strip()
+        value = request.form.get("allowed")
+        username = _mobile_username()
+        if not username or not device_id or len(device_id) > 128 or value not in ("0", "1"):
+            return Failed()
+        if not MobilePushStore().set_device_push_allowed(device_id, username, value == "1"):
+            return Failed()
+        return {"code": 0, "success": True, "data": {"device_allowed": value == "1"}}
 
 
 @mobile.route('/settings/default-download')
@@ -1537,12 +1558,14 @@ class MobileLiveActivityRegister(ClientResource):
         args = self.parser.parse_args()
         config = _mobile_push_config()
         availability = build_push_availability(config)
+        store = MobilePushStore()
         if not (
             availability.get("push_available")
             and availability.get("live_activity_updates_enabled")
+            and store.device_push_allowed(args.get("device_id"), _mobile_username())
         ):
             return build_live_activity_registration_response(registered=False, config=config)
-        registered = MobilePushStore().register_live_activity(
+        registered = store.register_live_activity(
             device_id=args.get("device_id"),
             activity_id=args.get("activity_id"),
             download_id=args.get("download_id"),
