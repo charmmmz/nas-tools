@@ -952,6 +952,61 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(api.requests.last?.region, "US")
     }
 
+    func testExploreTabsChooseTheRightSourceWithoutAnIntermediateRequest() async {
+        let api = HomeAPISpy()
+        let store = HomeStore(api: api, localeRegionProvider: { "JP" }, regionStorage: InMemoryHomeRegionStorage())
+        for tab in HomeFeedFilter.exploreTabs {
+            store.select(explore: tab)
+            await store.loadInitial()
+        }
+        XCTAssertEqual(api.requests.map(\.filter), [.today, .week, .streaming, .theaters, .trakt])
+        XCTAssertEqual(api.requests.map(\.group), [.trending, .trending, .popular, .popular, .recommend])
+        XCTAssertEqual(api.requests.map(\.region), [nil, nil, "JP", "JP", nil])
+    }
+
+    func testExploreDistinguishesMoviesAndShowsAcrossChangingPages() async {
+        let api = HomeAPISpy()
+        let movie = makeItem(id: "1", title: "Movie")
+        let show = HomePosterItem(id: "1", title: "Series", type: "TV")
+        api.pages = [[movie, show], [movie, makeItem(id: "2", title: "Next")]]
+        let store = HomeStore(api: api, regionStorage: InMemoryHomeRegionStorage())
+        await store.loadInitial()
+        await store.loadMore()
+        XCTAssertEqual(store.items.map(\.exploreKey), ["MOV:1", "TV:1", "MOV:2"])
+    }
+
+    func testExplorePreviewUsesSharedRenditionAndCoalescesDecoding() async throws {
+        actor Source: AuthenticatedImageAPI {
+            let bytes: Data
+            private(set) var requests: [URL] = []
+            init(_ bytes: Data) { self.bytes = bytes }
+            func fetchAuthenticatedImage(from url: URL) async throws -> Data {
+                requests.append(url)
+                try await Task.sleep(for: .milliseconds(20))
+                return bytes
+            }
+        }
+        let api = Source(UIGraphicsImageRenderer(size: CGSize(width: 32, height: 18)).pngData { _ in })
+        let base = try XCTUnwrap(URL(string: "https://server.invalid"))
+        let original = "https://image.tmdb.org/t/p/original/example.jpg"
+        let url = try XCTUnwrap(HomeImageURLResolver.resolvedURL(path: original, baseURL: base))
+        let privateURL = base.appendingPathComponent("mediaserver/image")
+        XCTAssertEqual(LineupArtwork.previewURL(privateURL), privateURL)
+        XCTAssertFalse(url.absoluteString.contains("size="))
+        let artwork = LineupArtwork()
+        async let first = artwork.backdrop(url, poster: nil, scale: 2, api: api)
+        async let second = artwork.backdrop(url, poster: nil, scale: 2, api: api)
+        let (a, b) = await (first, second)
+        XCTAssertNotNil(a)
+        XCTAssertTrue(a === b)
+        let requests = await api.requests
+        XCTAssertEqual(requests.count, 1)
+        let parts = try XCTUnwrap(URLComponents(url: try XCTUnwrap(requests.first), resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.path, "/tmdb/image")
+        XCTAssertEqual(parts.queryItems?.first(where: { $0.name == "url" })?.value, original)
+        XCTAssertEqual(parts.queryItems?.first(where: { $0.name == "size" })?.value, "w780")
+    }
+
     func testLoadMoreAppendsNextPage() async {
         let api = HomeAPISpy()
         api.pages = [

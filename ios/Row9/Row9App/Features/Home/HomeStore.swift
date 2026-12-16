@@ -972,6 +972,32 @@ struct UserDefaultsHomeRegionStorage: HomeRegionStorage {
     }
 }
 
+extension HomeFeedFilter {
+    static let exploreTabs: [Self] = [.today, .week, .streaming, .theaters, .trakt]
+
+    var exploreTitle: String {
+        switch self {
+        case .today: "今日趋势"
+        case .week: "本周趋势"
+        case .streaming: "流媒体"
+        case .theaters: "院线"
+        case .trakt: "推荐"
+        }
+    }
+
+    var group: HomeFeedGroup {
+        switch self {
+        case .today, .week: .trending
+        case .streaming, .theaters: .popular
+        case .trakt: .recommend
+        }
+    }
+}
+
+extension HomePosterItem {
+    var exploreKey: String { "\(type):\(id)" }
+}
+
 @MainActor
 @Observable
 final class HomeStore {
@@ -980,7 +1006,7 @@ final class HomeStore {
     private let localeLanguageProvider: () -> String?
     private let regionStorage: HomeRegionStorage
     private var loadGeneration = 0
-    private var loadedFeedKey: HomeFeedRequestKey?
+    private(set) var loadedFeedKey: HomeFeedRequestKey?
 
     var selectedGroup: HomeFeedGroup = .trending
     var selectedFilter: HomeFeedFilter = .today
@@ -1052,6 +1078,11 @@ final class HomeStore {
         }
     }
 
+    func select(explore filter: HomeFeedFilter) {
+        selectedGroup = filter.group
+        selectedFilter = filter
+    }
+
     func select(group: HomeFeedGroup) {
         selectedGroup = group
         selectedFilter = defaultFilter(for: group)
@@ -1078,13 +1109,14 @@ final class HomeStore {
     }
 
     func loadMore() async {
-        guard hasMore, !isLoading else {
+        guard hasMore, !isLoading, loadedFeedKey == currentFeedKey else {
             return
         }
         await load(page: page + 1, replacingExistingItems: false, generation: loadGeneration)
     }
 
     private func load(page: Int, replacingExistingItems: Bool, generation: Int) async {
+        let requested = currentFeedKey
         isLoading = true
         if replacingExistingItems {
             isRefreshingItems = true
@@ -1110,7 +1142,7 @@ final class HomeStore {
             )
             print("[HomeStore] feed load response group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) code=\(response.code) items=\(response.data.items.count) cost=\(String(format: "%.2f", Date().timeIntervalSince(requestStartedAt)))s")
 
-            guard generation == loadGeneration else {
+            guard generation == loadGeneration, requested == currentFeedKey else {
                 return
             }
 
@@ -1121,12 +1153,13 @@ final class HomeStore {
 
             self.page = response.data.page
             hasMore = response.data.hasMore
+            // Charts can move between page requests. Movies and shows may also share a TMDB number.
             if replacingExistingItems {
-                items = response.data.items
-                loadedFeedKey = currentFeedKey
-            } else {
-                items.append(contentsOf: response.data.items)
+                items = []
+                loadedFeedKey = requested
             }
+            var seen = Set(items.map(\.exploreKey))
+            items.append(contentsOf: response.data.items.filter { seen.insert($0.exploreKey).inserted })
             errorMessage = nil
         } catch {
             if Self.isCancellation(error) {
@@ -1214,7 +1247,7 @@ final class HomeStore {
     }
 }
 
-private struct HomeFeedRequestKey: Equatable {
+struct HomeFeedRequestKey: Hashable {
     let group: HomeFeedGroup
     let filter: HomeFeedFilter
     let region: String?
