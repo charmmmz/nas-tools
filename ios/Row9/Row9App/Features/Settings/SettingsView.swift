@@ -217,6 +217,14 @@ struct SettingsServiceStatusGroup: Equatable {
     }
 }
 
+@available(iOS 18, *)
+private struct SettingsPresentation: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        // Keep the sheet independent of the selected column after rotation.
+        ProposedViewSize(width: 900, height: 690)
+    }
+}
+
 struct SettingsView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.dismiss) private var dismiss
@@ -237,7 +245,7 @@ struct SettingsView: View {
     var body: some View {
         Group {
             if #available(iOS 18, *), sizeClass == .regular {
-                layout.frame(idealWidth: 900, idealHeight: 690).presentationSizing(.fitted)
+                layout.presentationSizing(SettingsPresentation())
             } else {
                 layout
             }
@@ -256,7 +264,15 @@ struct SettingsView: View {
             if SettingsPage.split(width: proxy.size.width, accessibility: typeSize.isAccessibilitySize) {
                 let inset: CGFloat = proxy.size.width > 780 ? 30 : 20
                 VStack(alignment: .leading, spacing: 16) {
-                    header("设置")
+                    HStack {
+                        settingsTitle
+                        Spacer()
+                        if #available(iOS 26, *) {
+                            close.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+                        } else {
+                            close.frame(width: 44, height: 44).background(Cinema.wash, in: Circle())
+                        }
+                    }.padding(.top, 22).padding(.bottom, 5)
                     HStack(alignment: .top, spacing: inset * 1.4) {
                         ScrollView {
                             VStack(spacing: 0) {
@@ -275,19 +291,10 @@ struct SettingsView: View {
                     get: { selected == .appearance ? [] : [selected] },
                     set: { selected = $0.last ?? .appearance }
                 )) {
-                    VStack(spacing: 8) {
-                        header("设置").padding(.horizontal, 20)
-                        pageContent(.appearance, split: false)
-                    }
-                    .toolbar(.hidden, for: .navigationBar)
-                    .navigationDestination(for: SettingsPage.self) { page in
-                        pageContent(page, split: false)
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .principal) { Text(page.rawValue).font(Cinema.heading(23)) }
-                                ToolbarItem(placement: .topBarTrailing) { close }
-                            }
-                    }
+                    compactPage(.appearance)
+                        .navigationDestination(for: SettingsPage.self) { page in
+                            compactPage(page)
+                        }
                 }
             }
         }.foregroundStyle(Cinema.ink).tint(Cinema.accent).background(Cinema.paper)
@@ -301,16 +308,28 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.close")
     }
 
-    private func header(_ title: String) -> some View {
-        HStack {
-            Text(title).font(Cinema.heading(32)).accessibilityAddTraits(.isHeader)
-            Spacer()
-            if #available(iOS 26, *) {
-                close.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
-            } else {
-                close.frame(width: 44, height: 44).background(Cinema.wash, in: Circle())
+    private var settingsTitle: some View {
+        Text("设置").font(Cinema.heading(32)).fixedSize().accessibilityAddTraits(.isHeader)
+    }
+
+    private func compactPage(_ page: SettingsPage) -> some View {
+        pageContent(page, split: false)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if page == .appearance {
+                    if #available(iOS 26, *) {
+                        ToolbarItem(placement: .topBarLeading) { settingsTitle }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { settingsTitle }
+                    }
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        Text(page.rawValue).font(Cinema.heading(23)).accessibilityAddTraits(.isHeader)
+                    }
+                }
+                ToolbarItem(id: "settings.close", placement: .topBarTrailing) { close }
             }
-        }.padding(.top, 22).padding(.bottom, 5)
     }
 
     private var serverName: String {
