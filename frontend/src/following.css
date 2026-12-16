@@ -641,9 +641,6 @@
 .follow-page .rule-keyword:focus-within svg {
   color: var(--amber);
 }
-.follow-page .follow-body .rule-line[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
 .follow-page .rule-season {
   position: relative;
 }
@@ -804,8 +801,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .follow-page .quality-rail::before,
-  .follow-page .rule-line svg {
+  .follow-page .quality-rail::before {
     transition: transform 0.2s var(--ease);
   }
 }

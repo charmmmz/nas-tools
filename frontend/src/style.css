@@ -1389,6 +1389,37 @@ code {
     min-width: 44px;
   }
 }
+/* Keep inline disclosures in the document flow. Only the height and arrow move. */
+:root {
+  --inline-motion: 220ms ease-in-out;
+}
+.inline-reveal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--inline-motion);
+}
+.inline-reveal > :only-child {
+  min-height: 0;
+}
+.inline-enter-active > :only-child,
+.inline-leave-active > :only-child {
+  overflow: hidden;
+}
+.inline-enter-from,
+.inline-leave-to {
+  grid-template-rows: 0fr;
+}
+button.inline-toggle:active {
+  transform: none;
+}
+button.inline-toggle > .lucide-chevron-down {
+  transition: transform var(--inline-motion);
+}
+button.inline-toggle[aria-expanded='true'] > .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,

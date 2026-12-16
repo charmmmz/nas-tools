@@ -88,9 +88,7 @@ struct HomeMediaDetailView: View {
     @ViewBuilder private func ratings(for film: MediaDetailItem, width: CGFloat) -> some View {
         let badges = HomeDetailRating.badges(for: film)
         if !badges.isEmpty {
-            DetailRatings(badges: badges, width: width) {
-                if selectedDetent == .medium { selectedDetent = .large }
-            }
+            DetailRatings(badges: badges, width: width)
         }
         if loadFailed {
             Button {
@@ -376,40 +374,48 @@ private struct DetailCover: View {
 struct DetailRatings: View {
     let badges: [HomeDetailRatingBadge]
     let width: CGFloat
-    var onExpand: (() -> Void)? = nil
     @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 86
     @State private var expanded = false
 
     var body: some View {
-        let slots = HomeDetailLayout.ratingColumns(count: badges.count, width: width, minimum: columnWidth)
         let hasMore = width < 500 && badges.count > 4
-        let visible = expanded || !hasMore ? badges : Array(badges.prefix(4))
-        let cellWidth = min(205, max(0, width) / CGFloat(slots))
-        VStack(spacing: 4) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cellWidth), spacing: 0), count: slots), spacing: 17) {
-                ForEach(visible) { badge in
-                    DetailScore(badge: badge)
+        let gridWidth = max(0, width - (hasMore ? 44 : 0))
+        let slots = HomeDetailLayout.ratingColumns(count: badges.count, width: gridWidth, minimum: columnWidth * 0.8)
+        let cellWidth = min(205, gridWidth / CGFloat(slots))
+        let columns = Array(repeating: GridItem(.fixed(cellWidth), spacing: 0), count: slots)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                grid(hasMore ? badges.prefix(4) : badges[...], columns: columns)
+                if hasMore {
+                    CinemaDisclosureButton(
+                        expanded: $expanded,
+                        title: expanded ? "收起 \(badges.count) 项评分" : "全部 \(badges.count) 项评分",
+                        iconOnly: true
+                    )
+                    .frame(width: 44).accessibilityIdentifier("detail.moreRatings")
                 }
             }
-            .frame(width: cellWidth * CGFloat(slots))
             if hasMore {
-                Button {
-                    expanded.toggle()
-                    if expanded { onExpand?() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(expanded ? "收起评分" : "全部 \(badges.count) 项评分")
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.bold())
-                    }
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Cinema.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("detail.moreRatings")
+                grid(badges.dropFirst(4), columns: columns)
+                    .frame(width: gridWidth)
+                    .padding(.top, 17)
+                    .cinemaReveal(expanded)
             }
         }
         .frame(width: max(0, width))
-        .transaction { $0.animation = nil }
+    }
+
+    private func grid(_ items: ArraySlice<HomeDetailRatingBadge>, columns: [GridItem]) -> some View {
+        LazyVGrid(columns: columns, spacing: 17) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, badge in
+                DetailScore(badge: badge)
+                    .overlay(alignment: .leading) {
+                        if !index.isMultiple(of: columns.count) {
+                            Cinema.line.frame(width: 1).padding(.vertical, 7).allowsHitTesting(false)
+                        }
+                    }
+            }
+        }
     }
 }
 

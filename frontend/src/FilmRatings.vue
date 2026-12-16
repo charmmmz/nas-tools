@@ -1,41 +1,49 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import ProviderMark from './ProviderMark.vue'
 import type { filmScores } from './providerMarks'
 
-defineProps<{ ratings: ReturnType<typeof filmScores>; compact?: boolean }>()
+const props = defineProps<{ ratings: ReturnType<typeof filmScores>; compact?: boolean; showAll?: boolean }>()
 const expanded = ref(false)
+const groups = computed(() => {
+  if (props.compact) return [props.ratings.slice(0, 2)]
+  return props.showAll || props.ratings.length <= 4 ? [props.ratings] : [props.ratings.slice(0, 4), props.ratings.slice(4)]
+})
 </script>
 
 <template>
-  <div v-if="ratings.length" class="score-strip" :class="{ compact, expanded }" aria-label="影片评分">
-    <div class="scores" :class="{ few: ratings.length < 4 }">
-      <component
-        v-for="r in compact ? ratings.slice(0, 2) : ratings"
-        :key="r.name"
-        :is="r.href ? 'a' : 'span'"
-        :href="r.href"
-        :target="r.href && '_blank'"
-        rel="noopener noreferrer"
-        class="rating"
-        :title="r.label"
-        :aria-label="r.label + ' ' + r.display"
-      >
-        <strong>{{ r.display }}</strong>
-        <span :data-source="r.name">
-          <ProviderMark :name="r.name" /><span>{{ r.label }}</span>
-        </span>
-      </component>
+  <div v-if="ratings.length" class="score-strip" :class="{ compact, expanded, 'show-all': showAll }" aria-label="影片评分">
+    <div v-for="(group, index) in groups" :key="index" :class="{ 'inline-reveal extra': index > 0 }">
+      <div>
+        <div class="scores" :class="{ few: ratings.length < 4 }">
+          <component
+            v-for="r in group"
+            :key="r.name"
+            :is="r.href ? 'a' : 'span'"
+            :href="r.href"
+            :target="r.href && '_blank'"
+            rel="noopener noreferrer"
+            class="rating"
+            :title="r.label"
+            :aria-label="r.label + ' ' + r.display"
+          >
+            <strong>{{ r.display }}</strong>
+            <span :data-source="r.name">
+              <ProviderMark :name="r.name" /><span>{{ r.label }}</span>
+            </span>
+          </component>
+        </div>
+      </div>
     </div>
     <button
-      v-if="!compact && ratings.length > 4"
-      class="more"
+      v-if="!compact && !showAll && ratings.length > 4"
+      class="more inline-toggle"
       type="button"
       :aria-expanded="expanded"
       @click="expanded = !expanded"
     >
-      {{ expanded ? '收起评分' : '全部 ' + ratings.length + ' 项评分' }}<ChevronDown />
+      {{ expanded ? '收起' : '全部' }} {{ ratings.length }} 项评分<ChevronDown />
     </button>
   </div>
 </template>
@@ -45,10 +53,26 @@ const expanded = ref(false)
   container: scores / inline-size;
   margin-block: 23px;
 }
+.show-all {
+  flex: 1 0 auto;
+  max-height: 220px;
+  margin-block: 16px 24px;
+  display: grid;
+}
+.show-all > div,
+.show-all > div > div {
+  display: contents;
+}
+.show-all .scores {
+  align-content: space-evenly;
+}
 .scores {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   row-gap: 20px;
+}
+.extra .scores {
+  margin-top: 20px;
 }
 .scores.few,
 .compact .scores {
@@ -145,17 +169,22 @@ const expanded = ref(false)
   display: none;
 }
 @container scores (max-width:480px) {
-  .rating::before {
+  .score-strip:not(.show-all) .rating::before {
     display: none;
   }
   .rating > span {
     font-size: 11px;
   }
-  .rating strong {
+  .score-strip:not(.show-all) .rating strong {
     font-size: 23px;
   }
-  .score-strip:not(.expanded) .rating:nth-child(n + 5) {
-    display: none;
+  .extra {
+    overflow: clip;
+    transition: grid-template-rows var(--inline-motion), visibility var(--inline-motion);
+  }
+  .score-strip:not(.expanded) .extra {
+    grid-template-rows: 0fr;
+    visibility: hidden;
   }
   .score-strip button.more {
     display: flex;
@@ -171,13 +200,12 @@ const expanded = ref(false)
   .more svg {
     width: 14px;
   }
-  .more[aria-expanded='true'] svg {
-    transform: rotate(180deg);
-  }
 }
 @container scores (max-width:349px) {
-  .scores {
+  .score-strip:not(.show-all) .scores {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .show-all .rating strong { font-size: 20px }
+  .show-all .rating { min-width: 0 }
 }
 </style>

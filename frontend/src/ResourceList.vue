@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import { computed, ref, watch, onMounted, onUnmounted, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -515,7 +516,7 @@ function weight(n: Preferences['weight']) {
               <i class="rc-radio"><Check v-if="ids.includes(c.id)" /></i>
             </button>
             <button
-              class="identity"
+              class="identity inline-toggle"
               :aria-expanded="expanded === c.id"
               @click="expanded = expanded === c.id ? undefined : c.id"
             >
@@ -539,15 +540,17 @@ function weight(n: Preferences['weight']) {
                   [c.group, c.specs.codec, c.specs.subs].filter((v) => v && v !== unknown).join(' · ')
                 }}</span>
               </span>
-              <span v-if="expanded === c.id" class="reveal">
-                <span data-title="release">{{
-                  c.row.spec_title === c.row.torrent_name ? '暂无解析规格' : c.row.spec_title
-                }}</span>
-                <span data-title="specs">{{ c.row.torrent_name }}</span>
-              </span>
               <span class="sub"
                 >{{ c.specs.site }} · {{ c.specs.size }} <ArrowUpFromLine />{{ c.specs.seeds }} 做种</span
               >
+              <InlineReveal inline :open="expanded === c.id">
+                <span class="reveal">
+                  <span data-title="release">{{
+                    c.row.spec_title === c.row.torrent_name ? '暂无解析规格' : c.row.spec_title
+                  }}</span>
+                  <span data-title="specs">{{ c.row.torrent_name }}</span>
+                </span>
+              </InlineReveal>
             </button>
             <span class="wide">{{ c.specs.site }}</span
             ><span class="num wide">{{ c.specs.size }}</span
@@ -563,9 +566,11 @@ function weight(n: Preferences['weight']) {
             >
               <Download /><span>确认下载</span>
             </button>
-            <button v-if="expanded === c.id" class="source-action link" @click="sourceItem = c">
-              种子详情 <ChevronRight />
-            </button>
+            <InlineReveal :open="expanded === c.id" class="source-actions">
+              <button class="source-action link" @click="sourceItem = c">
+                种子详情 <ChevronRight />
+              </button>
+            </InlineReveal>
           </article>
           <SourceDetails v-if="sourceItem" :key="sourceItem.id" :search="id" :item="sourceItem" @close="sourceItem = undefined" />
           <button v-if="matches.length > limit" class="more link" @click="limit += 30">
@@ -835,7 +840,14 @@ resource-titles {
   order: 2;
   margin-left: auto;
 }
-.source-action {grid-column: 2 / -1; justify-self: start; padding: 4px 0 12px; color:var(--signal);font-size:13px}
+.source-actions {
+  grid-column: 2 / -1;
+}
+.source-action {
+  padding: 4px 0 12px;
+  color: var(--signal);
+  font-size: 13px;
+}
 .results {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) 12% 88px 65px 76px 40px;

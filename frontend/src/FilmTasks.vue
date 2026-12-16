@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import { computed, ref } from 'vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { ChevronDown, ArrowUpRight, Play, Pause } from '@lucide/vue'
@@ -64,7 +65,7 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
     <div v-if="records.length && tasks.length" class="fd-section-name">我的动态</div>
     <article v-for="record of records" :key="record.id">
       <button
-        class="fd-row"
+        class="fd-row inline-toggle"
         :aria-expanded="selected === record.id"
         @click="selected = selected === record.id ? undefined : record.id"
       >
@@ -80,7 +81,7 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
           }}</small></span
         ><ChevronDown />
       </button>
-      <template v-if="selected === record.id">
+      <InlineReveal :open="selected === record.id">
         <DeliveryInfo v-if="record.plan" :plan="record.plan" />
         <ActivityTimeline :events="record.events" :live="record.live ? task(record) : undefined" />
         <dl v-if="record.files?.length" class="fd-data">
@@ -93,7 +94,7 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
           @click="$emit('close')"
           >在动态中查看 <ArrowUpRight
         /></RouterLink>
-      </template>
+      </InlineReveal>
     </article>
     <button v-if="hasNextPage" :disabled="isFetching" class="fd-link" @click="fetchNextPage()">
       更早的记录

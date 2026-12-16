@@ -64,7 +64,7 @@ struct SubscriptionCalendar: View {
                     Text(monthTitle).font(Cinema.heading(21)).accessibilityAddTraits(.isHeader)
                 } else {
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { expanded.toggle() }
+                        withAnimation(CinemaDisclosure.motion(reduceMotion: reduceMotion)) { expanded.toggle() }
                     } label: {
                         HStack(spacing: 6) {
                             Text(monthTitle).font(Cinema.heading(20))
@@ -73,6 +73,7 @@ struct SubscriptionCalendar: View {
                         }
                         .frame(minHeight: 44)
                     }
+                    .buttonStyle(CinemaDisclosure.PressStyle(color: Cinema.ink))
                     .accessibilityLabel(month ? "收起月历" : "展开月历")
                     .accessibilityValue(monthTitle)
                     .accessibilityIdentifier("following.month")

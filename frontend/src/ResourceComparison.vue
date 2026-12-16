@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import {
   ArrowLeft,
@@ -6,7 +7,6 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
-  ChevronUp,
   CircleCheck,
   Columns3,
   Equal,
@@ -159,10 +159,14 @@ const maxSize = computed(() =>
           </div>
         </td>
       </tr>
-      <tr v-if="names" class="original">
-        <th scope="row"><FileText />{{ phone ? '原名' : '文件与发布名' }}</th>
-        <td>{{ shelf.file || '—' }}</td>
-        <td v-for="c in columns" :key="c.id">{{ c.row.torrent_name }}</td>
+      <tr class="original" :aria-hidden="!names">
+        <th scope="row">
+          <InlineReveal :open="names"><div class="release-text"><FileText />{{ phone ? '原名' : '文件与发布名' }}</div></InlineReveal>
+        </th>
+        <td><InlineReveal :open="names"><div class="release-text">{{ shelf.file || '—' }}</div></InlineReveal></td>
+        <td v-for="c in columns" :key="c.id">
+          <InlineReveal :open="names"><div class="release-text">{{ c.row.torrent_name }}</div></InlineReveal>
+        </td>
       </tr>
     </tbody>
   </table>
@@ -171,9 +175,9 @@ const maxSize = computed(() =>
   </div>
   <slot />
   <div class="rc-actions">
-    <button :aria-expanded="names" @click="names = !names">
+    <button class="inline-toggle" :aria-expanded="names" @click="names = !names">
       <FileText />{{ names ? '收起发布名' : phone ? '发布名' : '完整发布名'
-      }}<ChevronUp v-if="names" /><ChevronDown v-else />
+      }}<ChevronDown />
     </button>
     <div v-if="!phone" class="selected">{{ active.title }}　{{ active.specs.size }}</div>
     <button
@@ -233,7 +237,8 @@ tr > th:first-child,
 tr > th:first-child {
   padding-inline: 2px;
 }
-th > svg {
+th > svg,
+.original th svg {
   width: 16px;
   height: 16px;
   margin-right: 8px;
@@ -289,8 +294,15 @@ td .grade {
   height: 100%;
   background: var(--quiet);
 }
+.original > :is(th, td) {
+  height: 0;
+  padding-block: 0;
+  border: 0;
+}
 .original td {
   font: 12.5px/1.7 var(--mono);
+}
+.original .release-text {
   padding-block: 12px;
 }
 .summary {
@@ -383,7 +395,8 @@ td .grade {
   .legend {
     width: 61px;
   }
-  th > svg {
+  th > svg,
+  .original th svg {
     display: none;
   }
   tr > th:first-child,

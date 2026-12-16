@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import ProviderMark from './ProviderMark.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
@@ -7,7 +8,6 @@ import {
   BookmarkCheck,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Ellipsis,
   FolderOpen,
   FileVideo,
@@ -304,26 +304,28 @@ watch(
       <template v-if="!managing">
         <button
           v-if="active"
-          class="lib-action lib-file-toggle"
+          class="lib-action lib-file-toggle inline-toggle"
           :aria-expanded="files"
           @click="files = !files"
         >
           <FolderOpen />{{ versions.length === 1 ? '版本与文件' : '查看文件'
           }}<small>{{ fileSummary.label }}</small
-          ><ChevronUp v-if="files" /><ChevronDown v-else />
+          ><ChevronDown />
         </button>
-        <div v-if="files && active" class="lib-path">
-          <strong>{{ active.file || '未提供本地文件名' }}</strong>
-          <small v-if="active.video_detail">{{ active.video_detail }}</small>
-          <small v-if="allowed('媒体整理') && active.folder">{{ active.folder }}</small>
-          <a
-            v-if="playLink({ ...film, media_server_url: active.url })"
-            :href="active.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            ><ProviderMark :name="serverName(film)" />在 {{ serverName(film) }} 中打开条目<ArrowUpRight
-          /></a>
-        </div>
+        <InlineReveal v-if="active" :open="files">
+          <div class="lib-path">
+            <strong>{{ active.file || '未提供本地文件名' }}</strong>
+            <small v-if="active.video_detail">{{ active.video_detail }}</small>
+            <small v-if="allowed('媒体整理') && active.folder">{{ active.folder }}</small>
+            <a
+              v-if="playLink({ ...film, media_server_url: active.url })"
+              :href="active.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              ><ProviderMark :name="serverName(film)" />在 {{ serverName(film) }} 中打开条目<ArrowUpRight
+            /></a>
+          </div>
+        </InlineReveal>
         <LibraryStreams
           v-if="active"
           :key="targetKey + ':' + index"

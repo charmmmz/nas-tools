@@ -126,3 +126,56 @@ struct CinemaFilter<Value: Hashable>: View {
         .scrollIndicators(.hidden)
     }
 }
+
+/// Inline disclosures move the layout once. The label never fades independently.
+enum CinemaDisclosure {
+    static func motion(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.22)
+    }
+
+    struct PressStyle: ButtonStyle {
+        var color = Cinema.accent
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.foregroundStyle(configuration.isPressed ? Cinema.vermilion : color)
+        }
+    }
+}
+
+struct CinemaDisclosureButton: View {
+    @Binding var expanded: Bool
+    let title: String
+    var alignment: Alignment = .center
+    var iconOnly = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(CinemaDisclosure.motion(reduceMotion: reduceMotion)) {
+                expanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if !iconOnly { Text(title).contentTransition(.identity) }
+                Image(systemName: "chevron.down").font(.caption2.bold())
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .font(.footnote.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: alignment)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CinemaDisclosure.PressStyle())
+        .accessibilityLabel(title)
+        .accessibilityValue(expanded ? "已展开" : "已收起")
+    }
+}
+
+extension View {
+    func cinemaReveal(_ expanded: Bool) -> some View {
+        fixedSize(horizontal: false, vertical: true)
+            .frame(height: expanded ? nil : 0, alignment: .top)
+            .clipped()
+            .allowsHitTesting(expanded)
+            .accessibilityHidden(!expanded)
+    }
+}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, ChevronDown } from '@lucide/vue'
 import { calendarDays, dayName, moveDay, shortDay } from './following'
 const props = defineProps<{ day: string; today: string; counts: Map<string, number> }>()
 const emit = defineEmits<{ select: [day: string] }>()
@@ -25,14 +25,12 @@ function keys(event: KeyboardEvent) {
 <template>
   <div class="f-line calhead">
     <button
-      class="year"
+      class="year inline-toggle"
       :aria-label="month ? '收起月历' : '展开播出月历'"
       :aria-expanded="month"
       @click="month = !month"
     >
-      {{ day.slice(0, 4) }} 年 {{ Number(day.slice(5, 7)) }} 月<ChevronUp v-if="month" /><ChevronDown
-        v-else
-      />
+      {{ day.slice(0, 4) }} 年 {{ Number(day.slice(5, 7)) }} 月<ChevronDown />
     </button>
     <span class="grow"></span>
     <button

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import { computed, nextTick, ref, useId } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { BookmarkPlus, Check, ChevronDown, Pencil, UsersRound } from '@lucide/vue'
@@ -106,7 +107,7 @@ function escape(event: KeyboardEvent) {
       <div v-for="(label, k) of fields" :key="k" class="rule-field">
         <button
           type="button"
-          class="rule-line"
+          class="rule-line inline-toggle"
           :id="id + '-' + k + '-toggle'"
           :disabled="busy"
           :aria-controls="id + '-' + k"
@@ -118,30 +119,31 @@ function escape(event: KeyboardEvent) {
           <span class="rule-value" :class="{ chosen: rules[k].length }">{{ summary(k) }}</span>
           <ChevronDown />
         </button>
-        <div
-          :hidden="open !== k"
-          :id="id + '-' + k"
-          role="group"
-          :aria-label="label"
-          class="rule-options"
-          :class="{ 'source-options': k === 'source' }"
-        >
-          <button
-            type="button"
-            class="rule-option"
-            :aria-pressed="!rules[k].length"
-            :disabled="busy"
-            @click="rules[k] = []"
+        <InlineReveal :open="open === k">
+          <div
+            :id="id + '-' + k"
+            role="group"
+            :aria-label="label"
+            class="rule-options"
+            :class="{ 'source-options': k === 'source' }"
           >
-            <Check v-if="!rules[k].length" />不限
-          </button>
-          <label v-for="v of new Set([...data[k], ...rules[k]])" :key="v" class="rule-option">
-            <input type="checkbox" v-model="rules[k]" :value="v" :disabled="busy" />
-            <Check v-if="rules[k].includes(v)" />
-            <span>{{ optionLabel(k, v) }}{{ !data[k].includes(v) ? '（不可用）' : '' }}</span>
-          </label>
-          <small v-if="!data[k].length">暂无可选{{ label }}</small>
-        </div>
+            <button
+              type="button"
+              class="rule-option"
+              :aria-pressed="!rules[k].length"
+              :disabled="busy"
+              @click="rules[k] = []"
+            >
+              <Check v-if="!rules[k].length" />不限
+            </button>
+            <label v-for="v of new Set([...data[k], ...rules[k]])" :key="v" class="rule-option">
+              <input type="checkbox" v-model="rules[k]" :value="v" :disabled="busy" />
+              <Check v-if="rules[k].includes(v)" />
+              <span>{{ optionLabel(k, v) }}{{ !data[k].includes(v) ? '（不可用）' : '' }}</span>
+            </label>
+            <small v-if="!data[k].length">暂无可选{{ label }}</small>
+          </div>
+        </InlineReveal>
       </div>
       <label class="rule-line rule-keyword">
         <span>包含关键词</span>

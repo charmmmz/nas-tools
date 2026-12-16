@@ -262,43 +262,56 @@ struct FilmEditions: View {
     @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 14
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            let versions = holdings.versions
-            ForEach(versions.indices.prefix(expanded ? versions.count : 2), id: \.self) { index in
-                let version = versions[index]
-                if index > 0 { Divider() }
-                let formats = version.formats()
-                let note = filmLine(formats.text, version.codec, version.size)
-                VStack(alignment: .leading, spacing: 10) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack {
-                            provider(index)
-                            Spacer(minLength: 12)
-                            Text(note).fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: 5) {
-                            provider(index)
-                            Text(note)
-                        }
-                    }.font(.footnote).foregroundStyle(Cinema.quiet)
-                    if !formats.marks.isEmpty {
-                        FilmFormatLine(marks: formats.marks, scale: min(height, 17), spacing: 12)
-                    }
-                    if let note = version.inference_note?.nilIfEmpty {
-                        Text("推断项 · \(note)").font(.caption).foregroundStyle(Cinema.quiet)
+        let versions = holdings.versions
+        VStack(alignment: .leading, spacing: 0) {
+            if !versions.isEmpty { edition(0) }
+            if versions.count >= 2 { edition(1) }
+            if versions.count > 2 {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(2..<versions.count, id: \.self) { number in
+                        edition(number)
                     }
                 }
-                .accessibilityElement(children: .combine)
+                .cinemaReveal(expanded)
             }
             if !holdings.complete {
-                Text("未能获取完整版本信息").font(.caption).foregroundStyle(Cinema.quiet)
+                Text("未能获取完整版本信息").font(.caption).foregroundStyle(Cinema.quiet).padding(.top, 13)
             }
             if versions.count > 2 {
-                Button(expanded ? "收起版本" : "全部 \(versions.count) 个版本") {
-                    expanded.toggle()
-                }.font(.footnote).foregroundStyle(Cinema.accent).frame(minHeight: 44)
+                CinemaDisclosureButton(
+                    expanded: $expanded,
+                    title: expanded ? "收起 \(versions.count) 个版本" : "全部 \(versions.count) 个版本"
+                )
+                .accessibilityIdentifier("detail.moreEditions")
             }
         }
+    }
+
+    @ViewBuilder private func edition(_ index: Int) -> some View {
+        if index > 0 { Divider().padding(.vertical, 13) }
+        let version = holdings.versions[index]
+        let formats = version.formats()
+        let note = filmLine(formats.text, version.codec, version.size)
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    provider(index)
+                    Spacer(minLength: 12)
+                    Text(note).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    provider(index)
+                    Text(note)
+                }
+            }.font(.footnote).foregroundStyle(Cinema.quiet)
+            if !formats.marks.isEmpty {
+                FilmFormatLine(marks: formats.marks, scale: min(height, 17), spacing: 12)
+            }
+            if let note = version.inference_note?.nilIfEmpty {
+                Text("推断项 · \(note)").font(.caption).foregroundStyle(Cinema.quiet)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func provider(_ index: Int) -> some View {

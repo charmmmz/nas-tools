@@ -1,5 +1,12 @@
 # NASTOOL repository instructions
 
+## Inline disclosures
+
+- Follow [the shared iOS and Web disclosure pattern](docs/inline-disclosure.md)
+  when revealing extra content in place. Keep the existing items anchored,
+  animate the height and chevron together over 220 ms, and respect reduced
+  motion. Keep the trigger visible without a separate fade.
+
 ## Changelog
 
 - Read `CHANGELOG.md` and `docs/changelog-workflow.md` before making user-visible,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import { computed, ref, watch } from 'vue'
 import { AudioLines, Captions, ChevronDown, ChevronRight, Languages, Mic, ScanLine } from '@lucide/vue'
 import { audioMark, groupAudio, type Edition } from './library'
@@ -79,7 +80,7 @@ watch(tipId, (id, _, cleanup) => {
     <small class="lib-detail-note" v-if="inferenceNote">推断项 · {{ inferenceNote }}</small>
 
     <button
-      class="lib-row"
+      class="lib-row inline-toggle"
       :disabled="!canExpand"
       :aria-expanded="canExpand && audioOpen"
       @click="toggleAudio"
@@ -95,28 +96,30 @@ watch(tipId, (id, _, cleanup) => {
       </span>
       <ChevronDown v-if="canExpand" />
     </button>
-    <div v-if="audioOpen && canExpand" class="lib-track-list">
-      <LibraryAudioRow
-        v-for="group in audio.groups"
-        v-model:tip-id="tipId"
-        :tracks="group"
-        :key="group[0].id"
-      />
-      <details v-if="audio.comments.length">
-        <summary @click="dismissTip">
-          <Mic />评论音轨<small>{{ audio.comments.length }} 条</small><ChevronDown />
-        </summary>
+    <InlineReveal :open="audioOpen && canExpand">
+      <div class="lib-track-list">
         <LibraryAudioRow
-          v-for="track in audio.comments"
+          v-for="group in audio.groups"
           v-model:tip-id="tipId"
-          :tracks="[track]"
-          :key="track.id"
+          :tracks="group"
+          :key="group[0].id"
         />
-      </details>
-    </div>
+        <details v-if="audio.comments.length">
+          <summary @click="dismissTip">
+            <Mic />评论音轨<small>{{ audio.comments.length }} 条</small><ChevronDown />
+          </summary>
+          <LibraryAudioRow
+            v-for="track in audio.comments"
+            v-model:tip-id="tipId"
+            :tracks="[track]"
+            :key="track.id"
+          />
+        </details>
+      </div>
+    </InlineReveal>
 
     <button
-      class="lib-row"
+      class="lib-row inline-toggle"
       :disabled="!hasCaptions && !canManage"
       :aria-expanded="hasCaptions ? subtitleOpen : undefined"
       :data-subtitles="canManage ? '' : undefined"
@@ -126,24 +129,26 @@ watch(tipId, (id, _, cleanup) => {
       <span v-if="!hasCaptions || !subtitleOpen">{{ captions.summary }}</span>
       <ChevronDown v-if="hasCaptions" /><ChevronRight v-else-if="canManage" />
     </button>
-    <div v-if="subtitleOpen && hasCaptions" class="lib-track-list">
-      <div v-for="row in captions.main" :key="row.name" class="lib-caption-row">
-        {{ row.name }}
-        <span
-          ><span v-for="detail in row.details" :key="detail">{{ detail }}</span></span
-        >
+    <InlineReveal :open="subtitleOpen && hasCaptions">
+      <div class="lib-track-list">
+        <div v-for="row in captions.main" :key="row.name" class="lib-caption-row">
+          {{ row.name }}
+          <span
+            ><span v-for="detail in row.details" :key="detail">{{ detail }}</span></span
+          >
+        </div>
+        <template v-for="group in sections" :key="group.name">
+          <details v-if="group.rows.length" :open="!captions.main.length && group === sections[0]">
+            <summary><component :is="group.icon" />{{ group.name }}<ChevronDown /></summary>
+            <div v-for="row in group.rows" :key="row.name" class="lib-caption-row">
+              {{ row.name }}<span>{{ row.details.join(' · ') }}</span>
+            </div>
+          </details>
+        </template>
+        <button v-if="canManage" class="lib-manage-tracks" @click="$emit('subtitles')">
+          <Captions />字幕管理<ChevronRight />
+        </button>
       </div>
-      <template v-for="group in sections" :key="group.name">
-        <details v-if="group.rows.length" :open="!captions.main.length && group === sections[0]">
-          <summary><component :is="group.icon" />{{ group.name }}<ChevronDown /></summary>
-          <div v-for="row in group.rows" :key="row.name" class="lib-caption-row">
-            {{ row.name }}<span>{{ row.details.join(' · ') }}</span>
-          </div>
-        </details>
-      </template>
-      <button v-if="canManage" class="lib-manage-tracks" @click="$emit('subtitles')">
-        <Captions />字幕管理<ChevronRight />
-      </button>
-    </div>
+    </InlineReveal>
   </div>
 </template>

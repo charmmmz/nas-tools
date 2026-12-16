@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineReveal from './InlineReveal.vue'
 import { computed, ref, watch } from 'vue'
 import { Captions, CircleCheck, Circle, ChevronDown, Search, Play } from '@lucide/vue'
 import { allowed, playLink, serverName, type Film } from './api'
@@ -93,16 +94,18 @@ watch(
         <dd>
           <button
             v-if="current.subtitles?.length"
-            class="fd-link"
+            class="fd-link inline-toggle"
             :aria-expanded="showSubs"
             @click="showSubs = !showSubs"
           >
             <Captions />{{ current.subtitles.length }} 条字幕 <ChevronDown />
           </button>
           <template v-else>{{ current.subtitles === null ? '暂无信息' : '未发现字幕' }}</template>
-          <div v-if="showSubs" v-for="(track, index) of current.subtitles" :key="index">
-            {{ track.label }} · {{ track.external ? '外挂' : '内嵌' }}
-          </div>
+          <InlineReveal :open="showSubs">
+            <div v-for="(track, index) of current.subtitles" :key="index">
+              {{ track.label }} · {{ track.external ? '外挂' : '内嵌' }}
+            </div>
+          </InlineReveal>
         </dd>
         <dt>文件</dt>
         <dd class="fd-path">{{ current.file || '未提供文件名' }}</dd>

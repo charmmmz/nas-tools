@@ -130,8 +130,19 @@ class IOSHomeViewSourceTest(TestCase):
         self.assertIn("HomeRatingFlowLayout", home)
         self.assertIn("LazyVGrid", ratings)
         self.assertIn("badges.prefix(4)", ratings)
-        self.assertIn("expanded.toggle()", ratings)
+        self.assertIn("CinemaDisclosureButton(", ratings)
         self.assertNotIn("ScrollView(.horizontal", ratings)
+
+    def test_extra_ratings_expand_in_place_and_stay_inactive_when_collapsed(self):
+        detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
+        ratings = detail.split("struct DetailRatings: View", 1)[1].split("struct DetailScore", 1)[0]
+        self.assertNotIn("selectedDetent = .large", detail)
+        shared = (HOME_DIR.parents[1] / "Cinema.swift").read_text(encoding="utf-8")
+        self.assertIn("accessibilityReduceMotion", shared)
+        self.assertIn("badges.dropFirst(4)", ratings)
+        self.assertIn(".cinemaReveal(expanded)", ratings)
+        self.assertIn(".allowsHitTesting(expanded)", shared)
+        self.assertIn(".accessibilityHidden(!expanded)", shared)
 
     def test_detail_rating_badges_wait_for_lazy_detail_when_missing(self):
         detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")

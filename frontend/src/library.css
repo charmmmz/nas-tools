@@ -656,7 +656,6 @@
   width: 14px;
   color: var(--quiet);
 }
-.lib-row[aria-expanded='true'] > svg:last-child,
 .lib-track-list details[open] > summary > svg:last-child {
   transform: scaleY(-1);
 }
@@ -1029,9 +1028,7 @@
 }
 .lib-wall,
 .lib-list,
-.lib-info,
-.lib-path,
-.lib-track-list {
+.lib-info {
   animation: lib-rise var(--lib-motion) var(--ease);
 }
 .lib-list .lib-item {
