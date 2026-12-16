@@ -30,7 +30,12 @@ def shelf_spec(row):
         return {}
     spec = synced_movie_spec(row)
     effect = {"vision": "DV", "plus": "HDR10+", "hdr": "HDR10", "sdr": "SDR"}.get(spec.get("effect"), "")
-    return {"resolution": spec.get("resolution", ""), "effect": effect}
+    result = {"resolution": spec.get("resolution", ""), "effect": effect}
+    if spec.get("enhanced"):
+        result["enhanced"] = True
+    if "audio" not in (spec.get("inferred") or []):
+        result.update({k: spec[k] for k in ("sound", "carrier") if spec.get(k)})
+    return result
 
 
 def enrich_results(items, owner, admin):

@@ -1,4 +1,5 @@
 """Native views use account tokens, independent of a browser login on the same host."""
+import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -77,6 +78,28 @@ class CompanionTest(TestCase):
         self.assertEqual(shelf_spec(item), {"resolution": "1080p", "effect": ""})
         item.PATH = "/Movies/A.2160p.HDR10.mkv"
         self.assertEqual(shelf_spec(item), {"resolution": "4K", "effect": "HDR10"})
+        item.PATH = "/Movies/A.2160p.HDR10.TrueHD.Atmos.mkv"
+        self.assertEqual(shelf_spec(item), {"resolution": "4K", "effect": "HDR10"})
+
+    def test_online_match_and_legacy_shelf_use_the_same_movie_version(self):
+        movie = SimpleNamespace(ID=7, ITEM_TYPE="Movie", TMDBID="5", ITEM_ID="local", PATH="/private",
+                                SHELF_SPECS=json.dumps([
+                                    dict(resolution="4K", effect="vision", enhanced=True, sound="atmos", carrier="ddp"),
+                                    dict(resolution="1080p", effect="hdr", sound="thd", carrier="thd"),
+                                ]))
+        expected = dict(resolution="4K", effect="DV", enhanced=True, sound="atmos", carrier="ddp")
+        self.assertEqual(shelf_spec(movie), expected)
+        rows = [dict(key="MOV:5", type="MOV", tmdbid="5", title="A", original_title="", year="2024")]
+        with patch("web.ui.search_films", return_value=(rows, False)), patch("web.backend.film_search.MediaServer") as media, \
+                patch("web.backend.film_search.MediaDb") as db:
+            media.return_value.get_type.return_value.value = "Jellyfin"
+            media.return_value.get_web_item_url.return_value = ""
+            db.return_value.search_candidates.return_value = [movie]
+            result = self.client.get("/api/v1/search/films?scope=online&source=tmdb&q=A", headers=self.headers)
+        self.assertEqual(result.status_code, 200)
+        item = result.json["items"][0]
+        self.assertEqual({k: item[k] for k in expected}, expected)
+        self.assertNotIn("private", result.text)
 
     def test_shelf_returns_only_catalog_and_held_specs(self):
         movie = SimpleNamespace(ID=2, ITEM_ID="held", TITLE="A", ORGIN_TITLE="A", YEAR=2020,

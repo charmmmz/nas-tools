@@ -13,6 +13,7 @@ export type Film = {
   media_server?: string
   media_server_url?: string
   resolution?: string
+  spec_episode?: number
   runtime_minutes?: number
   progress_percent?: number
   image?: string

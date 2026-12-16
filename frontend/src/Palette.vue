@@ -7,6 +7,8 @@ import {filmTarget} from './filmCommands'
 import { destinations, filmSearch, resourceHistory, shortcuts, recentPages } from './pages'
 import { useQueue, destination, description, jobTitle } from './queue'
 import { lookup, searchNotice, type LibraryHits } from './filmLookup'
+import { searchFormats, type ListFormats } from './library'
+import FilmListFormats from './FilmListFormats.vue'
 import Poster from './Poster.vue'
 import ResourceSubmitted from './ResourceSubmitted.vue'
 
@@ -91,7 +93,15 @@ async function find(item:Film){
   }catch(e){findError.value=(e as Error).message}
   finally{looking.value=false}
 }
-type Choice = { group?: string; name: string; sub: string; item?: Film; search?: boolean; run: () => void }
+type Choice = {
+  group?: string
+  name: string
+  sub: string
+  item?: Film
+  formats?: ListFormats
+  search?: boolean
+  run: () => void
+}
 const choices = computed<Choice[]>(() => {
   const needle = word.value.replace(/^>/, '').trim().toLowerCase()
   const context = props.context
@@ -174,7 +184,12 @@ const choices = computed<Choice[]>(() => {
   if (!word.value || word.value.startsWith('>')) return filtered
   const film = (item: Film): Choice => ({
     name: title(item),
-    sub: [item.type === 'TV' ? '剧集' : '电影', item.year, item.resolution].filter(Boolean).join(' · '),
+    sub: [
+      item.type === 'TV' ? '剧集' : '电影',
+      item.year,
+      item.spec_episode && 'E' + String(item.spec_episode).padStart(2, '0'),
+    ].filter(Boolean).join(' · '),
+    formats: searchFormats(item),
     item,
     run: () => emit('details', item),
   })
@@ -272,9 +287,16 @@ function key(e: KeyboardEvent) {
           <Poster v-if="choice.item" :src="choice.item.image" /><Search v-else-if="choice.search" /><Command
             v-else
           />
-          <strong>{{ choice.name }}</strong
-          ><small>{{ choice.sub }}</small
-          ><ArrowUpRight />
+          <span v-if="choice.formats" class="hint-film">
+            <strong>{{ choice.name }}</strong>
+            <small>{{ choice.sub }}</small>
+            <FilmListFormats :formats="choice.formats" />
+          </span>
+          <template v-else>
+            <strong>{{ choice.name }}</strong>
+            <small>{{ choice.sub }}</small>
+          </template>
+          <ArrowUpRight />
         </button>
       </template>
       <p v-if="onlineError" class="result-note" role="status">{{ onlineError }}</p>
@@ -284,6 +306,20 @@ function key(e: KeyboardEvent) {
 </template>
 
 <style scoped>
+.hint-film {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  min-width: 0;
+}
+.hint-film .list-formats {
+  width: 100%;
+}
+.hint .hint-film small {
+  max-width: none;
+}
 .result-group,
 .result-note {
   padding: 10px 14px 5px;

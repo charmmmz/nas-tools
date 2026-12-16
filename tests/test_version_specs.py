@@ -102,6 +102,9 @@ class StreamSpecsTest(TestCase):
         result = search_shelf([row], "Emby", ["Movie"], dict(resolution="4K", lossless_surround="true"))
         self.assertEqual(result["total"], 1)
         self.assertIn("TrueHD", result["items"][0]["best_audio"])
+        item = result["items"][0]
+        self.assertEqual((item["season"], item["spec_episode"], item["sound"], item["carrier"]),
+                         (1, 2, "thd", "thd"))
 
     def test_release_claims_share_one_comparison_vocabulary(self):
         example = "Title.2160p.BluRay.DV.HDR10.HEVC.10bit.DTS-X.7.1.CHS"

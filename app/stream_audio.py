@@ -37,7 +37,7 @@ _CODECS = {
 }
 _LOSSLESS = {"DTS-HD MA", "TrueHD", "FLAC", "ALAC", "PCM", "MLP"}
 _LOSSY = {"AAC", "DD+", "Dolby Digital", "MP3", "Opus", "Vorbis", "DTS-HD HRA"}
-_MARKS = {"DTS-HD MA": "ma", "TrueHD": "thd", "DD+": "ddp"}
+_MARKS = {"DTS-HD MA": "ma", "TrueHD": "thd", "DD+": "ddp", "Dolby Digital": "dd"}
 _SPATIAL = {"Dolby Atmos": "atmos", "DTS:X": "dtsx"}
 _LANG = {"eng": "英语", "en": "英语", "chi": "中文", "zho": "中文", "zh": "中文",
          "cmn": "普通话", "yue": "粤语", "jpn": "日语", "ja": "日语", "kor": "韩语",

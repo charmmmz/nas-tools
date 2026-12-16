@@ -65,6 +65,7 @@ class MediaStreamQualityTest(TestCase):
         video = {"Type": "Video", "VideoRangeType": "SDR", "Title": "HDR10+ Dolby Vision"}
         for spatial, codec, tag, carrier in [
             ("DolbyAtmos", "eac3", "atmos", "ddp"), ("DolbyAtmos", "truehd", "atmos", "thd"),
+            ("None", "ac3", "dd", "dd"),
             ("DTSX", "dts", "dtsx", ""), ("None", "aac", "", ""),
         ]:
             with self.subTest(spatial=spatial, codec=codec):

@@ -27,6 +27,9 @@ struct CompanionFilm: Decodable, Identifiable {
     let type: String
     let original_title, image, backdrop, media_server_url, item_id, media_server: String?
     let resolution, effect: String?
+    let sound, carrier, default_audio, best_audio: String?
+    let enhanced: Bool?
+    let spec_episode: Int?
     private let year, tmdbid, season: FilmString?
     let local: Bool?
     let subscriptions: [FilmSubscription]?
@@ -76,6 +79,10 @@ struct FilmJob: Decodable {
         if let episode = episode?.filmText { return episode }
         let text = [resolution?.filmText, effect?.filmText].compactMap { $0 }.joined(separator: " ")
         return text.isEmpty ? InboxItem.label(state) : text
+    }
+    var summary: String {
+        let status = InboxItem.label(state)
+        return target == status ? status : filmLine(status, target)
     }
 }
 
@@ -145,6 +152,7 @@ struct FilmHoldings: Decodable {
         }
         let sound, carrier, effect: String?
         let enhanced: Bool?
+        let inferred: [String]?
         let audio: [String]?
         let audio_tracks: [AudioTrack]?
         let default_audio, best_audio, video_detail, inference_note, source: String?

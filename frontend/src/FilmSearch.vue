@@ -15,6 +15,8 @@ import {
 } from '@lucide/vue'
 import { allowed, facts, request, session, subtitle, type Download, type Film } from './api'
 import { collection, target, taskLabel, type FilmPage, type SearchFilm, type Specs } from './filmStatus'
+import { searchFormats } from './library'
+import FilmListFormats from './FilmListFormats.vue'
 import Art from './Art.vue'
 import Poster from './Poster.vue'
 import SearchDetails from './SearchDetails.vue'
@@ -192,14 +194,16 @@ const results = computed(() =>
   rows.value.map((film) => {
     const tasks = jobs.value.get(film.key) || []
     const job = tasks.find(matches) || tasks[0]
-    const stock = collection(film, film.library_id ? resolutions.value[film.library_id] : undefined)
+    const resolution = film.library_id ? resolutions.value[film.library_id] : undefined
+    const formats = searchFormats(film, resolution)
+    const stock = film.type === 'MOV' && formats ? '' : collection(film, resolution)
     const type = film.type === 'TV' ? '剧集' : '电影'
     const subscribed = !!film.subscriptions?.length
-    const owned = film.local ? '已入库 ' + stock : ''
+    const owned = film.local ? ['已入库', stock, formats?.label].filter(Boolean).join(' ') : ''
     const label = [film.title, type, film.year, subscribed ? '已订阅' : '', owned, job && taskLabel(job)]
       .filter(Boolean)
       .join('，')
-    return { film, type, job, owned, stock, subscribed, label, active: selected.value?.key === film.key }
+    return { film, type, job, owned, stock, formats, subscribed, label, active: selected.value?.key === film.key }
   }),
 )
 function closeDetail() {
@@ -346,13 +350,14 @@ function keys(e: KeyboardEvent) {
       </div>
       <div class="film-list">
         <article
-          v-for="{ film, type, job, owned, stock, subscribed, label, active } of results"
+          v-for="{ film, type, job, owned, stock, formats, subscribed, label, active } of results"
           :key="film.key"
           :class="{ current: active }"
         >
           <button
             type="button"
             class="film-row"
+            :class="{ 'has-formats': formats }"
             :aria-pressed="narrow ? undefined : active"
             :aria-expanded="narrow ? active : undefined"
             :aria-label="label"
@@ -363,6 +368,7 @@ function keys(e: KeyboardEvent) {
             <span class="meta">
               <span :title="type"><TvMinimal v-if="film.type === 'TV'" /><Clapperboard v-else /></span>
               {{ film.year }}
+              <span v-if="formats && film.spec_episode">E{{ String(film.spec_episode).padStart(2, '0') }}</span>
               <span v-if="subscribed" class="accent" title="已订阅"><BookmarkCheck /></span>
             </span>
             <span v-if="owned" class="stock" :class="{ alone: !job }" :title="owned"
@@ -371,6 +377,7 @@ function keys(e: KeyboardEvent) {
             <span v-if="job" class="job" :title="taskLabel(job)"
               ><DownloadRing :task="job" />{{ target(job) }}</span
             >
+            <FilmListFormats v-if="formats" :formats="formats" />
             <ChevronRight v-if="narrow" class="expand" />
           </button>
           <SearchDetails
@@ -616,6 +623,7 @@ function keys(e: KeyboardEvent) {
 }
 .stock.alone {
   grid-row: 1/3;
+  min-width: auto;
   align-self: center;
   margin: 0;
 }
@@ -629,6 +637,16 @@ function keys(e: KeyboardEvent) {
   height: 13px;
   transition: transform 0.2s;
   opacity: 0.75;
+}
+.film-list .film-row.has-formats {
+  grid-template-rows: auto auto auto;
+}
+.has-formats .poster,
+.film-row.has-formats .expand {
+  grid-row: 1 / 4;
+}
+.film-row .list-formats {
+  grid-area: 3 / 2 / 4 / 4;
 }
 .film-row[aria-expanded='true'] .expand {
   transform: rotate(90deg);

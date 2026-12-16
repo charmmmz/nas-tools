@@ -24,7 +24,10 @@ struct CompanionTests {
                  "task":{"state":"running","resolution":"4K","effect":"HDR10","progress":62}}
                 """.utf8))
         #expect(row.ownedSpec == "4K SDR")
+        #expect(row.listFormats?.marks == [.uhd])
+        #expect(row.listFormats?.text == "SDR")
         #expect(row.task?.target == "4K HDR10")
+        #expect(row.task?.summary == "下载中 · 4K HDR10")
         #expect(row.released == "2015")
         #expect(row.mediaID == "286217")
     }
@@ -38,7 +41,80 @@ struct CompanionTests {
                 """.utf8))
         #expect(row.local == nil)
         #expect(row.ownedSpec.isEmpty)
+        #expect(row.listFormats == nil)
         #expect(row.task?.target == "下载完成")
+        #expect(row.task?.summary == "下载完成")
+    }
+
+    @Test func listAndDetailShareBadgesForOneVersion() throws {
+        let data = Data(#"{"key":"MOV:1","title":"A","type":"MOV","local":true,"resolution":"4K","effect":"vision","enhanced":true,"sound":"atmos","carrier":"thd","best_audio":"DD+"}"#.utf8)
+        let row = try JSONDecoder().decode(CompanionFilm.self, from: data)
+        let version = try JSONDecoder().decode(FilmHoldings.Version.self, from: data)
+        #expect(row.listFormats?.marks == [.uhd, .vision, .imax, .thdatmos])
+        #expect(row.listFormats?.marks == version.marks)
+        #expect(row.listFormats?.text == "")
+    }
+
+    @Test func oldShelfUsesOneAudioLabelAndKeepsPlainResolution() throws {
+        let data = Data("""
+            [
+              {"key":"a","title":"A","type":"MOV","local":true,"resolution":"1080p","effect":"HDR10+",
+               "default_audio":"英语 · DD+ · Dolby Atmos · 5.1","best_audio":"TrueHD"},
+              {"key":"b","title":"B","type":"MOV","local":true,"effect":"DV","default_audio":"AAC","best_audio":"TrueHD"},
+              {"key":"c","title":"C","type":"MOV","local":true,"best_audio":"DTS-HD MA · DTS:X · 7.1"},
+              {"key":"d","title":"D.2160p.Atmos","type":"MOV","local":true,"resolution":"720p","effect":"sdr"}
+            ]
+            """.utf8)
+        let rows = try JSONDecoder().decode([CompanionFilm].self, from: data)
+        #expect(rows[0].listFormats?.marks == [.plus, .ddpatmos])
+        #expect(rows[0].listFormats?.text == "1080p")
+        #expect(rows[1].listFormats?.marks == [.vision])
+        #expect(rows[2].listFormats?.marks == [.dtsx])
+        #expect(rows[3].listFormats?.marks == [])
+        #expect(rows[3].listFormats?.text == "720p · SDR")
+    }
+
+    @Test func episodeBadgesIdentifyTheMatchedFile() throws {
+        let data = Data(#"{"key":"TV:1","title":"A","type":"TV","local":true,"season":2,"spec_episode":5,"effect":"hdr","sound":"dtsx","carrier":"ma"}"#.utf8)
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: data)
+        #expect(film.seasonNumber == 2)
+        #expect(film.listFormats?.text == "E05")
+        #expect(film.listFormats?.episode == "E05")
+        #expect(film.listFormats?.marks == [.hdr, .dtsx])
+        let legacy = Data(#"{"local":true,"complete":true,"versions":[],"episodes":{"2":[{"sound":"thd"}],"1":[{"resolution":"4K"},{"effect":"vision"}]}}"#.utf8)
+        let holdings = try JSONDecoder().decode(FilmHoldings.self, from: legacy)
+        #expect(holdings.listFormats(tv: true)?.marks == [.uhd])
+        #expect(holdings.listFormats(tv: true)?.text == "E01")
+    }
+
+    @Test(arguments: ["1080p", "1080P", "720p", "576p", "480p", "1080i", "1440p"])
+    func listQualityKeepsTheSourceResolutionInDetails(_ resolution: String) {
+        let formats = FilmFormats(resolution: resolution, effect: "sdr", enhanced: false,
+                                  sound: "ddp", carrier: nil)
+        let labels = ["1080p": "FHD", "1080P": "FHD", "720p": "HD", "576p": "SD", "480p": "SD"]
+        #expect(formats.resolution?.listLabel == (labels[resolution] ?? resolution))
+        #expect(formats.range == .text("SDR"))
+        #expect(formats.audio == .ddp)
+        #expect(formats.text == resolution + " · SDR")
+    }
+
+    @Test func listSeparatesResolutionAndDynamicRange() {
+        let video = FilmFormats(resolution: "1080p", effect: "DV", enhanced: true,
+                                sound: "atmos", carrier: "ddp")
+        #expect(video.resolution?.listLabel == "FHD")
+        #expect(video.range == .logo(.vision))
+        #expect(video.audio == .ddpatmos)
+        let audio = FilmFormats(resolution: "", effect: "", enhanced: nil, sound: "dtsx", carrier: "ma")
+        #expect(!audio.hasPicture)
+        #expect(audio.range == nil)
+        #expect(audio.audio == .dtsx)
+    }
+
+    @Test func fileNameOnlyAudioIsNotAdvertisedInList() throws {
+        let data = Data(#"{"local":true,"complete":true,"episodes":{},"versions":[{"resolution":"4K","sound":"atmos","carrier":"thd","inferred":["audio"]}]}"#.utf8)
+        let holdings = try JSONDecoder().decode(FilmHoldings.self, from: data)
+        #expect(holdings.listFormats(tv: false)?.marks == [.uhd])
+        #expect(holdings.versions.first?.marks == [.uhd, .thdatmos])
     }
 
     @Test(arguments: [8, 9])

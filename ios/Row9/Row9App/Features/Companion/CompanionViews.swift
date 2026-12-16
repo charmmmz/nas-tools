@@ -199,10 +199,11 @@ struct FilmListRow: View {
     let selected: Bool
     let reload: Int
     @State private var verified = ""
+    @State private var verifiedFormats: FilmFormats?
     @Environment(\.dynamicTypeSize) private var size
-    private var label: String { verified.filmText ?? film.ownedSpec }
 
     var body: some View {
+        let formats = verifiedFormats ?? film.listFormats
         Group {
             if grid {
                 VStack(alignment: .leading, spacing: 6) {
@@ -212,26 +213,37 @@ struct FilmListRow: View {
                                 selected ? Cinema.accent : .clear, lineWidth: 2)
                         }
                     Text(film.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text(filmLine(film.released, label)).font(.caption).foregroundStyle(Cinema.quiet)
+                    Text(filmLine(film.released, verified.filmText ?? film.ownedSpec))
+                        .font(.caption).foregroundStyle(Cinema.quiet)
                 }
             } else {
                 HStack(spacing: 13) {
                     poster.frame(width: library ? 50 : 40, height: library ? 75 : 60)
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(film.title).font(.body.weight(.semibold)).lineLimit(
                             size.isAccessibilitySize ? nil : 2)
                         HStack(spacing: 6) {
                             Image(systemName: film.isTV ? "tv" : "movieclapper").accessibilityLabel(film.kind)
-                            if let year = film.released { Text(year) }
+                            let subtitle = filmLine(film.released, seasonLabel, formats?.episode)
+                            if !subtitle.isEmpty { Text(subtitle).monospacedDigit() }
                             if !library, film.subscriptions?.isEmpty == false {
                                 Image(systemName: "bookmark.fill").foregroundStyle(Cinema.accent)
                                     .accessibilityLabel("已订阅")
                             }
+                            if !library, film.local == true { StageMark(state: "ready") }
                         }.font(.caption).foregroundStyle(Cinema.quiet)
-                        if size.isAccessibilitySize { signals }
+                        if let formats { FilmListFormats(formats: formats) }
+                        if !library, let task = film.task {
+                            HStack(spacing: 5) {
+                                StageMark(state: task.state == "match" ? "awaiting" : task.state,
+                                          progress: task.progress)
+                                    .accessibilityHidden(true)
+                                Text(task.summary)
+                            }.font(.caption).foregroundStyle(Cinema.quiet)
+                                .accessibilityValue(task.progress.map { "\(Int($0))%" } ?? "")
+                        }
                     }
-                    Spacer(minLength: 0)
-                    if !size.isAccessibilitySize { signals.layoutPriority(1) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.vertical, library ? 13 : 9).padding(.horizontal, 10)
                     .background(
                         selected ? Cinema.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12)
@@ -249,31 +261,20 @@ struct FilmListRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
     }
 
-    @ViewBuilder private var signals: some View {
-        if library {
-            Text(label).font(.subheadline).foregroundStyle(Cinema.quiet).monospacedDigit()
-        } else {
-            VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 6) {
-                if film.local == true {
-                    HStack(spacing: 5) {
-                        StageMark(state: "ready")
-                        Text(label)
-                    }
-                }
-                if let task = film.task {
-                    HStack(spacing: 5) {
-                        StageMark(state: task.state == "match" ? "awaiting" : task.state, progress: task.progress)
-                        Text(task.target)
-                    }
-                }
-            }.font(.caption).foregroundStyle(Cinema.quiet)
-        }
+    private var seasonLabel: String? {
+        guard film.isTV else { return nil }
+        if !verified.isEmpty { return verified }
+        return film.spec_episode == nil ? nil : String(format: "S%02d", film.seasonNumber)
     }
 
     private func verify() async {
         verified = ""
+        verifiedFormats = nil
+        // Older online results only supplied a resolution. A shelf result can
+        // instead represent a particular filter match, so never replace it.
+        let needsFormats = film.listFormats == nil || (!library && !film.isTV && film.effect == nil && film.sound == nil)
         guard film.local == true, film.item_id?.filmText != nil,
-            film.isTV || film.ownedSpec.isEmpty || film.task != nil
+            film.isTV || needsFormats
         else { return }
         // Only visible rows resolve missing metadata. Don't issue requests while flinging the list.
         do {
@@ -286,6 +287,9 @@ struct FilmListRow: View {
             }
             try Task.checkCancellation()
             verified = holdings.label(tv: film.isTV, season: season, total: total)
+            if needsFormats {
+                verifiedFormats = holdings.listFormats(tv: film.isTV)
+            }
         } catch { /* Keep only confirmed, locally available metadata. */  }
     }
 }

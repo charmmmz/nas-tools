@@ -140,6 +140,25 @@ class LibrarySearchTest(TestCase):
         self.assertEqual(self.shelf(resolution="4K", effect="vision")["total"], 0)
         self.assertEqual(self.shelf(resolution="4K", effect="hdr")["total"], 1)
 
+    def test_list_badges_follow_the_filtered_file(self):
+        self.rows = [row(1, specs=[
+            {"resolution": "4K", "effect": "vision", "sound": "atmos", "carrier": "thd", "enhanced": True},
+            {"resolution": "1080p", "effect": "hdr", "sound": "dtsx", "carrier": "ma",
+             "enhanced": False, "audio_tracks": [{"title": "private"}]},
+        ])]
+        self.post.return_value = reply(hit(1))
+        item = self.shelf(effect="hdr")["items"][0]
+        self.assertEqual([item[k] for k in ("resolution", "effect", "sound", "carrier", "enhanced")],
+                         ["1080p", "hdr", "dtsx", "ma", False])
+        self.assertNotIn("private", str(item))
+        self.assertNotIn("spec_episode", item)
+
+    def test_list_does_not_treat_a_filename_as_an_audio_track(self):
+        self.rows = [row(1, specs=[dict(resolution="4K", sound="atmos", carrier="thd", inferred=["audio"])])]
+        self.post.return_value = reply(hit(1))
+        item = self.shelf()["items"][0]
+        self.assertEqual((item["sound"], item["carrier"]), ("", ""))
+
     def test_successful_empty_does_not_fall_back(self):
         self.post.return_value = reply()
         empty = self.shelf(q="Harry")

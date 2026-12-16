@@ -285,17 +285,15 @@
   align-items: var(--stamp-align, flex-start);
   gap: 5px;
 }
-.lib-end .lib-stamps {
-  --stamp-align: flex-end;
-  justify-content: flex-end;
-  font-size: 12px;
-  margin-bottom: 8px;
+.lib-list .lib-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
 }
-.lib-end .lib-stamps:has(:is(.fmt-thdatmos, .fmt-ddpatmos)) {
-  font-size: min(3.15cqw, 12px);
-}
-.lib-end small {
+.lib-end {
   text-align: right;
+  white-space: nowrap;
 }
 .lib-list .lib-item {
   display: flex;
@@ -316,6 +314,7 @@
 .lib-list .lib-item .lib-choose {
   display: flex;
   flex: 1;
+  min-width: 0;
   gap: 14px;
   padding: 10px;
   justify-content: flex-start;
@@ -389,12 +388,6 @@
   }
 }
 @container shelftile (max-width:350px) {
-  .lib-end .lib-stamps {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 5px;
-    font-size: 11px;
-  }
   .lib-list .lib-choose {
     padding-inline: 4px;
   }

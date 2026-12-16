@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import {
   badges, guideMarks, formats, formatGroups, groupAudio, audioMark, emptyFilters, pick, subset, order, seasonList,
+  listFormats, searchFormats,
 } from '../src/library.ts'
 
 const movie = {
@@ -27,6 +28,30 @@ const tv = {
 }
 const all = [movie, tv]
 const filters = emptyFilters()
+test('list badges preserve video order and keep precise values available for filters', () => {
+  for (const [resolution, text] of [['1080p','FHD'], ['1080P','FHD'], ['720p','HD'], ['480p','SD'],
+    ['576p','SD'], ['1080i','1080i'], ['1440p','1440p']]) {
+    assert.deepEqual(listFormats({ resolution, effect: 'sdr' }).picture, [{ text }, { text: 'SDR' }])
+  }
+  const choice = pick(movie, { ...filters, resolution: '1080p' })
+  assert.equal(listFormats(choice).label, 'FHD · SDR · DTS-HD MA')
+  assert.equal(choice.resolution, '1080p')
+  assert.deepEqual(listFormats({resolution:'4K', effect:'SDR'}).picture, [{mark:'uhd'}, {text:'SDR'}])
+  assert.deepEqual(listFormats({resolution:'720p'}).picture, [{text:'HD'}])
+})
+test('search and shelf use one confirmed file, even if a preview reports another resolution', () => {
+  const version = { resolution: '1080p', effect: 'DV', sound: 'atmos', carrier: 'ddp', local: true }
+  assert.equal(searchFormats(version, '4K').label, 'FHD · Dolby Vision · Dolby Digital Plus + Atmos')
+  assert.deepEqual(searchFormats(version), listFormats({...version, effect:'vision'}))
+  assert.equal(searchFormats({ ...version, local: false }), undefined)
+  assert.equal(searchFormats({ ...version, type: 'TV' }), undefined)
+  assert.equal(searchFormats({ ...version, type: 'TV', spec_episode: 2 }).audio, 'ddpatmos')
+  assert.equal(searchFormats({local:true}, '720p').label, 'HD')
+  assert.equal(listFormats({sound:'dtsx', inferred:['audio']}), undefined)
+  assert.equal(listFormats({effect:'HDR10+', sound:'dd'}).label, 'HDR10+ · Dolby Digital')
+  assert.equal(listFormats({sound:'dtsx',carrier:'ma'}).label, 'DTS:X')
+  assert.equal(listFormats({}), undefined)
+})
 test('query and sort work across all records without mutating the last-added order', () => {
   assert.deepEqual(subset(all, '  INTERSTELLAR ', filters), [movie])
   assert.deepEqual(subset(all, '2015', filters), [tv])

@@ -56,8 +56,11 @@ def shelf(rows, server, movie_types):
                     "lossless_surround", "default_audio", "best_audio",
                 )}
                 entry.update(count=len(versions), season=season, episode=episode)
+                # List rows cannot explain a filename-only audio guess like the file inspector does.
+                if "audio" in (spec.get("inferred") or []):
+                    entry.update(sound="", carrier="")
                 group = (season, spec.get("resolution"), spec.get("effect"), spec.get("chinese"), len(versions),
-                         spec.get("lossless_surround"), spec.get("sound"), spec.get("carrier"))
+                         spec.get("lossless_surround"), entry["sound"], entry["carrier"], entry["enhanced"])
                 if not season:
                     entry["size"] = spec.get("size")
                     group = len(choices)
@@ -164,6 +167,8 @@ def search_shelf(rows, server, movie_types, args, allow_path=False):
         choices = item.pop("choices")
         if choices:
             choice = next((c for c in choices if _matches(c, args)), choices[0])
-            item.update({k: choice[k] for k in ("resolution", "effect", "lossless_surround",
-                                                "default_audio", "best_audio")})
+            item.update({k: choice[k] for k in ("resolution", "effect", "sound", "carrier", "enhanced",
+                                                "lossless_surround", "default_audio", "best_audio")})
+            if item["type"] == "TV" and choice["season"] and choice["episode"]:
+                item.update(season=choice["season"], spec_episode=choice["episode"])
     return dict(result, items=page_items)

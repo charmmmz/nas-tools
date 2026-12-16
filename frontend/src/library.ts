@@ -80,10 +80,51 @@ export function order(items: ShelfItem[], kind: Kind, sort: number) {
 }
 
 export const markName = (mark?: Mark | '') => (mark ? formats[mark][0] : '')
-export function audioMark({ sound, carrier }: Specs): Mark | undefined {
+export function audioMark({ sound, carrier }: Pick<Specs, 'sound' | 'carrier'>): Mark | undefined {
   if (sound === 'atmos' && carrier === 'thd') return 'thdatmos'
   if (sound === 'atmos' && carrier === 'ddp') return 'ddpatmos'
   return sound || carrier || undefined
+}
+
+type ListSpecs = Pick<Specs, 'resolution' | 'sound' | 'carrier' | 'enhanced'> & {
+  effect?: string
+  inferred?: string[]
+}
+type PictureBadge = { mark: Mark; text?: never } | { text: string; mark?: never }
+export type ListFormats = { picture: PictureBadge[]; audio?: Mark; label: string }
+
+const resolutions = new Map([
+  ['1080p', 'FHD'], ['720p', 'HD'], ['576p', 'SD'], ['480p', 'SD'],
+])
+// Search returns display names, while the shelf returns the short effect codes.
+const rangeMarks = new Map<string, Mark>([
+  ['vision', 'vision'], ['dv', 'vision'], ['dolby vision', 'vision'],
+  ['hdr', 'hdr'], ['hdr10', 'hdr'], ['plus', 'plus'], ['hdr10+', 'plus'],
+])
+
+export function listFormats(spec?: ListSpecs): ListFormats | undefined {
+  if (!spec) return
+  const picture: PictureBadge[] = []
+  const resolution = spec.resolution?.toLowerCase() ?? ''
+  if (resolution === '4k' || resolution === '2160p') picture.push({ mark: 'uhd' })
+  else if (spec.resolution) picture.push({ text: resolutions.get(resolution) ?? spec.resolution })
+  if (spec.effect) {
+    const effect = spec.effect.toLowerCase()
+    const mark = rangeMarks.get(effect)
+    picture.push(mark ? { mark } : { text: effect === 'sdr' ? 'SDR' : spec.effect })
+  }
+  if (spec.enhanced) picture.push({ mark: 'imax' })
+  const audio = spec.inferred?.includes('audio') ? undefined : audioMark(spec)
+  if (!picture.length && !audio) return
+  const names = picture.map(b => b.mark ? markName(b.mark) : b.text)
+  if (audio) names.push(markName(audio))
+  return { picture, audio, label: names.join(' · ') }
+}
+
+export function searchFormats(film: Film & ListSpecs, fallback?: string) {
+  if (!film.local || (film.type === 'TV' && !film.spec_episode)) return
+  // Never splice the resolution of a different version into indexed badges.
+  return listFormats(film) ?? listFormats({ resolution: fallback })
 }
 
 const audioCodecs: Record<string, Mark> = {

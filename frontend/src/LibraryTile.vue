@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount } from 'vue'
 import { Ellipsis, Layers } from '@lucide/vue'
 import { title } from './api'
-import { badges, markName, type Choice, type ShelfItem } from './library'
+import { badges, listFormats, markName, type Choice, type ShelfItem } from './library'
 import Poster from './Poster.vue'
 import FormatMark from './FormatMark.vue'
+import FilmListFormats from './FilmListFormats.vue'
 
 const props = defineProps<{
   film: ShelfItem
@@ -15,16 +16,19 @@ const props = defineProps<{
   copies: boolean
 }>()
 const emit = defineEmits<{ select: []; more: [el: HTMLElement, x: number, y: number] }>()
-const marks = computed(() => (props.showTags ? badges(props.choice) : []))
-const tags = computed(() => marks.value.map(markName).join(' · '))
+const marks = computed(() => (props.showTags && !props.list ? badges(props.choice) : []))
+const formats = computed(() => props.showTags && props.list ? listFormats(props.choice) : undefined)
+const tags = computed(() => formats.value?.label ?? marks.value.map(markName).join(' · '))
 const multi = computed(() => props.copies && (props.choice?.count || 0) > 1)
 const secondary = computed(() => {
   const season = props.choice?.season
+  const resolution = formats.value ? '' : props.choice?.resolution
   const parts = [
     props.film.year,
-    season ? '第 ' + season + ' 季' : props.choice?.resolution || (props.film.type === 'TV' ? '剧集' : ''),
+    season ? '第 ' + season + ' 季' : resolution || (props.film.type === 'TV' ? '剧集' : ''),
   ]
   if (props.list && season && props.film.seasons[season]) parts.push(props.film.seasons[season] + ' 集')
+  if (formats.value && props.choice?.episode) parts.push('E' + String(props.choice.episode).padStart(2, '0'))
   if (props.list && multi.value) parts.push(props.choice!.count + ' 个版本')
   return parts.filter(Boolean).join(' · ')
 })
@@ -89,15 +93,14 @@ onBeforeUnmount(cancel)
           ><FormatMark v-for="m in marks" :name="m" :key="m"
         /></span>
       </span>
-      <span class="lib-caption"
-        ><strong :title="title(film)">{{ title(film) }}</strong
-        ><small>{{ secondary }}</small></span
-      >
-      <span v-if="list" class="lib-end">
-        <span v-if="marks.length" class="lib-stamps" :title="tags"
-          ><FormatMark v-for="m in marks" :name="m" :key="m"
-        /></span>
-        <small v-if="choice?.size">{{ choice.size }}</small>
+      <span class="lib-caption">
+        <strong :title="title(film)">{{ title(film) }}</strong>
+        <span v-if="list && (secondary || choice?.size)" class="lib-meta">
+          <small>{{ secondary }}</small>
+          <small v-if="choice?.size" class="lib-end">{{ choice.size }}</small>
+        </span>
+        <small v-else>{{ secondary }}</small>
+        <FilmListFormats v-if="formats" :formats="formats" />
       </span>
     </button>
     <button
