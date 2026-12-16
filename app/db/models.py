@@ -775,6 +775,7 @@ class MEDIASYNCITEMS(BaseMedia):
     PATH = Column(Text)
     DATE_CREATED = Column(Text, index=True)
     SHELF_SPECS = Column(Text)
+    SPEC_ETAG = Column(Text)
     NOTE = Column(Text)
     JSON = Column(Text)
 

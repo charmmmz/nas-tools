@@ -11,6 +11,8 @@
 
 可选的媒体服务器回调路径分别为 `/jellyfin`、`/emby` 和 `/plex`。Jellyfin 开启 Webhook 插件后，可将 `ItemAdded` 和 `ItemDeleted` 事件以 JSON 发送到 Row 9 的 `/jellyfin`，让服务器增删媒体时更新馆藏索引。
 
+Jellyfin 的入库通知和定时同步都会核对馆藏清单。Row 9 只为新增、变更或缺少规格的电影按 ID 读取影音信息。Jellyfin 还在分析时，Row 9 会依次等待 30 秒、2 分钟、5 分钟重试，仍未就绪的电影留到下次同步。需要重建全部电影和分集的规格索引时，可在 Web 片库手动点「同步片库」。
+
 ## 下载目录与整理方式
 
 先在下载器设置里添加 qBittorrent、Transmission 等服务，测试连接。下载器上报的完成路径必须能映射到 Row 9 容器内的实际文件。建议用一份测试文件核对路径和权限。

@@ -16,6 +16,7 @@ server_lock = threading.Lock()
 
 @singleton
 class MediaServer:
+    MOVIE_RETRY_DELAYS = (30, 120, 300)
     _mediaserver_schemas = []
     _server_type = None
     _server = None
@@ -33,6 +34,7 @@ class MediaServer:
     def init_config(self):
         self.mediadb = MediaDb()
         self.progress = ProgressHelper()
+        self._waiting_movies = set()
         # 当前使用的媒体库服务器
         _type = Config().get_config('media').get('media_server') or 'emby'
         self._server_type = ModuleConf.MEDIASERVER_DICT.get(_type)
@@ -268,6 +270,8 @@ class MediaServer:
                     server_type=server.server_type,
                     items=snapshot.values()
                 )
+                if not with_specs and server.server_type == MediaServerType.JELLYFIN.value:
+                    self._sync_movie_specs(server)
                 library_search.invalidate()
                 from app.activity_monitor import library_synced
                 library_synced(server, snapshot.values())
@@ -293,6 +297,48 @@ class MediaServer:
                 return None
             finally:
                 self.progress.end("mediasync")
+
+    def _sync_movie_specs(self, server, retry=None, attempt=0):
+        """Run under the sync lock, never hold it while waiting for Jellyfin to analyze a file."""
+        from app.library_specs import movie_spec_batches
+
+        try:
+            pending = self.mediadb.pending_movie_specs(server.server_type)
+            targets = {key: row for key, row in pending.items()
+                       if row not in self._waiting_movies and (retry is None or row in retry)}
+        except Exception as exc:
+            log.warn(f"【MediaServer】无法读取待补全的电影：{type(exc).__name__}")
+            return
+        if not targets or self._server is not server:
+            return
+        try:
+            for ready in movie_spec_batches(targets, server.library_tracks):
+                if self._server is not server:
+                    return
+                self.mediadb.fill_movie_specs(server.server_type, targets, ready)
+                for key in ready:
+                    targets.pop(key)
+                log.info(f"【MediaServer】已获取 {len(ready)} 部电影的影音规格")
+        except Exception as exc:
+            log.warn(f"【MediaServer】电影规格读取或保存失败：{type(exc).__name__}")
+        if not targets:
+            return
+        if attempt >= len(self.MOVIE_RETRY_DELAYS):
+            log.warn(f"【MediaServer】{len(targets)} 部电影规格仍未就绪，下次同步再检查")
+            return
+        delay = self.MOVIE_RETRY_DELAYS[attempt]
+        batch = set(targets.values())
+        timer = threading.Timer(delay, self._retry_movie_specs, args=(server, batch, attempt + 1))
+        timer.daemon = True
+        timer.start()
+        self._waiting_movies.update(batch)
+        log.info(f"【MediaServer】{len(batch)} 部电影规格待补全，{delay} 秒后重试")
+
+    def _retry_movie_specs(self, server, batch, attempt):
+        with lock:
+            if self._server is server:
+                self._waiting_movies.difference_update(batch)
+                self._sync_movie_specs(server, batch, attempt)
 
     def check_item_exists(self, title, year=None, tmdbid=None):
         """

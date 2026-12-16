@@ -1,7 +1,7 @@
 import os
 import threading
 import time
-from sqlalchemy import or_, text
+from sqlalchemy import or_, select, text, update
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session
 from sqlalchemy.pool import QueuePool
@@ -55,6 +55,8 @@ class MediaDb:
                 }
                 if "SHELF_SPECS" not in columns:
                     connection.execute(text('ALTER TABLE "MEDIASYNC_ITEMS" ADD COLUMN "SHELF_SPECS" TEXT'))
+                if "SPEC_ETAG" not in columns:
+                    connection.execute(text('ALTER TABLE "MEDIASYNC_ITEMS" ADD COLUMN "SPEC_ETAG" TEXT'))
                 if "DATE_CREATED" not in columns:
                     MediaDb._date_created_backfill_required = connection.execute(
                         text('SELECT 1 FROM "MEDIASYNC_ITEMS" LIMIT 1')
@@ -123,6 +125,8 @@ class MediaDb:
             }
             if "shelf_specs" in item:
                 snapshot[item_id]["SHELF_SPECS"] = item["shelf_specs"]
+            if server_type == "Jellyfin" and item.get("type") == "Movie" and item.get("etag"):
+                snapshot[item_id]["SPEC_ETAG"] = item["etag"]
 
         with lock:
             session = self.session
@@ -147,8 +151,11 @@ class MediaDb:
                         added_count += 1
                         continue
 
-                    # Lightweight scheduled syncs retain the index for unchanged files.
-                    if any(getattr(current, k) != values[k] for k in ("ITEM_TYPE", "PATH", "TMDBID", "DATE_CREATED")):
+                    # First observation establishes a baseline without re-probing the library.
+                    new_tag = values.get("SPEC_ETAG")
+                    replaced = any(getattr(current, k) != values[k]
+                                   for k in ("ITEM_TYPE", "PATH", "TMDBID", "DATE_CREATED"))
+                    if replaced or (new_tag and current.SPEC_ETAG and current.SPEC_ETAG != new_tag):
                         values.setdefault("SHELF_SPECS", None)
                     changed = False
                     for field, value in values.items():
@@ -195,6 +202,33 @@ class MediaDb:
                 session.rollback()
                 ExceptionUtils.exception_traceback(e)
                 raise
+
+    @staticmethod
+    def _missing_movie_specs(server_type):
+        row = MEDIASYNCITEMS
+        return (row.SERVER == server_type, row.ITEM_TYPE == "Movie",
+                or_(row.SHELF_SPECS.is_(None), row.SHELF_SPECS.in_(("", "[]"))))
+
+    def pending_movie_specs(self, server_type):
+        """Release the DB connection before calling the media server."""
+        row = MEDIASYNCITEMS
+        query = select(row.ID, row.ITEM_ID, row.PATH, row.DATE_CREATED, row.TMDBID, row.SPEC_ETAG).where(
+            *self._missing_movie_specs(server_type))
+        with _Engine.connect() as connection:
+            return {r.ITEM_ID: r for r in connection.execute(query)}
+
+    def fill_movie_specs(self, server_type, targets, specs):
+        """An older probe must not replace a newer file, a manual sync or a deletion."""
+        row = MEDIASYNCITEMS
+        with lock, _Engine.begin() as connection:
+            for item_id, (summary, etag) in specs.items():
+                target = targets[item_id]
+                connection.execute(update(row).where(
+                    *self._missing_movie_specs(server_type),
+                    row.ID == target.ID, row.ITEM_ID == item_id, row.PATH == target.PATH,
+                    row.DATE_CREATED == target.DATE_CREATED, row.TMDBID == target.TMDBID,
+                    row.SPEC_ETAG == target.SPEC_ETAG,
+                ).values(SHELF_SPECS=summary, SPEC_ETAG=etag or target.SPEC_ETAG))
 
     def empty(self, server_type=None, library=None):
         try:

@@ -517,7 +517,7 @@ class Jellyfin(_IMediaClient):
         data = self.__get_sync_data(f"Users/{self._user}/Items", params={
             "ParentId": parent,
             "Recursive": False,
-            "Fields": "Path,ProviderIds,ParentId,OriginalTitle,DateCreated",
+            "Fields": "Path,ProviderIds,ParentId,OriginalTitle,DateCreated,Etag",
             "EnableImages": False,
             "EnableUserData": False,
             "EnableTotalRecordCount": True
@@ -542,6 +542,7 @@ class Jellyfin(_IMediaClient):
                        "imdbid": provider_ids.get("Imdb"),
                        "path": result.get("Path"),
                        "dateCreated": result.get("DateCreated"),
+                       **({"etag": result["Etag"]} if result.get("Etag") else {}),
                        "json": str(result)}
             elif "Folder" in item_type:
                 yield from self.get_items(item_id)

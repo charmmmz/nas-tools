@@ -1,4 +1,5 @@
 import datetime
+import json
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -253,6 +254,8 @@ class JellyfinBatchItemsTest(TestCase):
             self.assertEqual(call.kwargs["params"]["ParentId"], parent)
             self.assertFalse(call.kwargs["params"]["Recursive"])
             self.assertIn("ProviderIds", call.kwargs["params"]["Fields"])
+            self.assertIn("Etag", call.kwargs["params"]["Fields"])
+            self.assertNotIn("MediaStreams", call.kwargs["params"]["Fields"])
 
     def test_sync_preserves_previous_snapshot_if_a_nested_folder_is_incomplete(self):
         client = self.build_client()
@@ -481,6 +484,7 @@ class MediaDbSnapshotTest(TestCase):
 
         self.assertIn("DATE_CREATED", columns)
         self.assertIn("SHELF_SPECS", columns)
+        self.assertIn("SPEC_ETAG", columns)
         self.assertIn("ix_MEDIASYNC_ITEMS_DATE_CREATED", indexes)
         self.assertTrue(MediaDb.consume_date_created_backfill_required())
         self.assertFalse(MediaDb.consume_date_created_backfill_required())
@@ -495,6 +499,140 @@ class MediaDbSnapshotTest(TestCase):
         self.assertEqual([row.SHELF_SPECS for row in rows], ['[{"sound":"ma"}]'])
         self.db.sync_snapshot("Jellyfin", [{**item, "path": "/changed/movie.mkv"}])
         self.assertIsNone(self.db.shelf_rows("Jellyfin", ["Movie"])[0].SHELF_SPECS)
+
+    def movie_sync(self, *items):
+        server = Mock(server_type="Jellyfin")
+        server.get_medias_count.return_value = {"MovieCount": len(items)}
+        server.get_libraries.return_value = [{"id": "lib"}]
+        server.get_items.return_value = items
+        service = object.__new__(type(MediaServer()))
+        service._server, service.mediadb, service.progress = server, self.db, Mock()
+        service._waiting_movies = set()
+        return service, server
+
+    @staticmethod
+    def analyzed(key, **fields):
+        return {"Id": key, "Type": "Movie", "Path": "/media/" + key,
+                "MediaStreams": [{"Type": "Video", "Codec": "hevc", "Width": 3840, "Height": 1600,
+                                  "VideoRangeType": "Dolby Vision"},
+                                 {"Type": "Audio", "Codec": "dts", "Profile": "DTS-HD MA + DTS:X",
+                                  "Channels": 8, "IsDefault": True}], **fields}
+
+    @patch("app.activity_monitor.library_synced")
+    def test_automatic_sync_only_probes_new_and_replaced_movies(self, _):
+        old = self.item("old", "Movie", "A", 2001)
+        new = self.item("new", "Movie", "B", 2002)
+        self.db.sync_snapshot("Jellyfin", [dict(old, shelf_specs='[{"sound":"dd"}]')])
+        self.db.sync_snapshot("Emby", [new])
+        stable = dict(old, etag="first")
+        service, server = self.movie_sync(stable, new, self.item("series", "Series", "C", 2003))
+        server.library_tracks.return_value = {"Items": [self.analyzed("new"), self.analyzed("old")]}
+        service.sync_mediaserver(MediaServerType.JELLYFIN)
+        params = server.library_tracks.call_args.args[0]
+        self.assertEqual(params["Ids"], "new")
+        self.assertEqual(params["IncludeItemTypes"], "Movie")
+        self.assertIn("MediaStreams", params["Fields"])
+        rows = {r.ITEM_ID: r for r in self.db.shelf_rows("Jellyfin", ["Movie"])}
+        self.assertEqual(rows["old"].SHELF_SPECS, '[{"sound":"dd"}]')
+        spec, = json.loads(rows["new"].SHELF_SPECS)
+        self.assertEqual((spec["resolution"], spec["sound"], spec["carrier"]), ("4K", "dtsx", "ma"))
+        self.assertNotIn("/media/", str(spec))
+        self.assertIsNone(self.db.shelf_rows("Emby", ["Movie"])[0].SHELF_SPECS)
+        service.sync_mediaserver()
+        server.library_tracks.assert_called_once()
+        stable["etag"] = "replacement"
+        server.get_items.return_value = [stable]
+        service.sync_mediaserver()
+        self.assertEqual(server.library_tracks.call_args.args[0]["Ids"], "old")
+        self.assertEqual(server.library_tracks.call_count, 2)
+        self.assertEqual(self.db.pending_movie_specs("Jellyfin"), {})
+
+    @patch("app.activity_monitor.library_synced")
+    @patch("app.mediaserver.media_server.threading.Timer")
+    def test_retry_waits_for_every_source_and_skips_successful_movies(self, timer, _):
+        service, server = self.movie_sync(*(self.item(k, "Movie", k, 2002) for k in ("a", "b")))
+        ready = {"MediaStreams": self.analyzed("b")["MediaStreams"]}
+        pending = {"MediaStreams": ready["MediaStreams"][:1], "Path": "/media/title.DTS.X.mkv"}
+        server.library_tracks.return_value = {"Items": [self.analyzed("a"),
+            self.analyzed("b", MediaSources=[ready, pending])]}
+        service.sync_mediaserver()
+        timer.return_value.start.assert_called_once()
+        self.assertEqual(set(self.db.pending_movie_specs("Jellyfin")), {"b"})
+        service.sync_mediaserver()
+        server.library_tracks.assert_called_once()
+        server.library_tracks.return_value = {"Items": [self.analyzed("b", MediaSources=[ready, ready])]}
+        delay, retry = timer.call_args.args
+        self.assertGreater(delay, 0)
+        retry(*timer.call_args.kwargs["args"])
+        self.assertEqual(server.library_tracks.call_args.args[0]["Ids"], "b")
+        self.assertEqual(server.get_libraries.call_count, 2)
+        self.assertEqual(self.db.pending_movie_specs("Jellyfin"), {})
+        self.assertEqual(len(json.loads(self.db.film_rows("Jellyfin", ["Movie"], item_id="b")[0].SHELF_SPECS)), 2)
+        timer.assert_called_once()
+
+    @patch("app.activity_monitor.library_synced")
+    @patch("app.mediaserver.media_server.threading.Timer")
+    def test_retry_is_bounded_and_a_failed_probe_preserves_the_shelf(self, timer, _):
+        service, server = self.movie_sync(self.item("a", "Movie", "A", 2002))
+        server.library_tracks.side_effect = [TimeoutError(), {"Items": []},
+            {"Items": [self.analyzed("a", Path="/other")]}, {"Items": [self.analyzed("a", MediaStreams=[])]}]
+        self.assertEqual(service.sync_mediaserver()["added_count"], 1)
+        for i, delay in enumerate(service.MOVIE_RETRY_DELAYS):
+            call = timer.call_args_list[i]
+            self.assertEqual(call.args[0], delay)
+            call.args[1](*call.kwargs["args"])
+        self.assertEqual(timer.call_count, len(service.MOVIE_RETRY_DELAYS))
+        self.assertEqual(set(self.db.pending_movie_specs("Jellyfin")), {"a"})
+        self.assertFalse(service._waiting_movies)
+
+    @patch("app.activity_monitor.library_synced")
+    @patch("app.mediaserver.media_server.threading.Timer")
+    def test_later_batch_failure_does_not_reprobe_committed_movies(self, timer, _):
+        service, server = self.movie_sync(*(self.item(str(i), "Movie", "A", 2002) for i in range(43)))
+        batches = []
+
+        def fetch(params):
+            keys = params["Ids"].split(",")
+            batches.append(set(keys))
+            if len(batches) == 2:
+                raise TimeoutError
+            return {"Items": [self.analyzed(key) for key in keys]}
+
+        server.library_tracks.side_effect = fetch
+        service.sync_mediaserver()
+        self.assertEqual([len(group) for group in batches], [40, 3])
+        self.assertTrue(batches[0].isdisjoint(batches[1]))
+        timer.call_args.args[1](*timer.call_args.kwargs["args"])
+        self.assertEqual(batches[1], batches[2])
+        self.assertEqual(self.db.pending_movie_specs("Jellyfin"), {})
+
+    @patch("app.activity_monitor.library_synced")
+    @patch("app.mediaserver.media_server.threading.Timer")
+    def test_retry_stops_when_jellyfin_configuration_changes(self, timer, _):
+        service, server = self.movie_sync(self.item("a", "Movie", "A", 2002))
+        server.library_tracks.return_value = {"Items": [self.analyzed("a", MediaStreams=[
+            {"Type": "Video"}, {"Type": "Audio", "Codec": "unknown"}])]}
+        service.sync_mediaserver()
+        service._server = Mock(server_type="Jellyfin")
+        timer.call_args.args[1](*timer.call_args.kwargs["args"])
+        server.library_tracks.assert_called_once()
+        service._server.library_tracks.assert_not_called()
+
+    @patch("app.activity_monitor.library_synced")
+    @patch("app.mediaserver.media_server.threading.Timer")
+    def test_stale_retries_and_writes_ignore_replacement_removal_and_manual_sync(self, timer, _):
+        items = [self.item(k, "Movie", k, 2001) for k in ("a", "b", "c")]
+        service, server = self.movie_sync(*items)
+        server.library_tracks.return_value = {"Items": []}
+        service.sync_mediaserver()
+        targets = self.db.pending_movie_specs("Jellyfin")
+        manual = '[{"resolution":"1080p"}]'
+        self.db.sync_snapshot("Jellyfin", [dict(items[0], path="/new"), dict(items[1], shelf_specs=manual)])
+        self.db.fill_movie_specs("Jellyfin", targets, {k: ("stale", None) for k in targets})
+        timer.call_args.args[1](*timer.call_args.kwargs["args"])
+        server.library_tracks.assert_called_once()
+        self.assertEqual({r.ITEM_ID: r.SHELF_SPECS for r in self.db.shelf_rows("Jellyfin", ["Movie"])},
+                         {"a": None, "b": manual})
 
     def test_sync_snapshot_does_not_rewrite_unchanged_rows(self):
         item = self.item("movie-1", "Movie", "Movie", 2026, "1")

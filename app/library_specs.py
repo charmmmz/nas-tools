@@ -152,6 +152,53 @@ _SHELF_FIELDS = ("resolution", "codec", "size", "effect", "sound", "carrier", "c
                  "source", "lossless_surround", "default_audio", "best_audio", "basis", "inferred")
 
 
+def _source_summaries(item, require_tracks=False):
+    sources = item.get("MediaSources") or [item]
+    for source in sources:
+        streams = source.get("MediaStreams")
+        if streams is None and len(sources) == 1:
+            streams = item.get("MediaStreams")
+        if require_tracks:
+            # A new item can have a path and even a video stream before the audio
+            # is available. Do not persist guesses or a partial set of versions.
+            audio = [s for s in streams or [] if s.get("Type") == "Audio"]
+            video = _primary(streams)
+            if not _video_resolution(video)[0] or not audio or any(
+                    str(s.get("Codec") or "").strip().lower() in ("", "unknown", "none", "und")
+                    for s in audio):
+                return
+        path = source.get("Path") or (item.get("Path") if len(sources) == 1 else "")
+        details = source_specs(source, streams, path)
+        yield {k: details[k] for k in _SHELF_FIELDS}
+
+
+def movie_spec_batches(targets, fetch):
+    """Yield completed movies by batch. Missing or unprobed IDs remain pending."""
+    ids = [key for key in targets if re.fullmatch(r"[a-zA-Z0-9-]{1,128}", key)]
+    for offset in range(0, len(ids), 40):
+        result = {}
+        batch = ids[offset:offset + 40]
+        data = fetch({
+            "Ids": ",".join(batch), "IncludeItemTypes": "Movie", "Limit": len(batch),
+            "EnableImages": False, "EnableUserData": False, "IsMissing": False,
+            "Fields": "Path,DateCreated,Etag,MediaSources,MediaStreams",
+        })
+        for item in data["Items"]:
+            key = item.get("Id")
+            if (key not in batch or item.get("Type") != "Movie" or item.get("IsMissing")
+                    or item.get("LocationType") == "Virtual"):
+                continue
+            target = targets[key]
+            if ((target.PATH and item.get("Path") != target.PATH)
+                    or (target.DATE_CREATED and item.get("DateCreated") != target.DATE_CREATED)):
+                continue
+            specs = [dict(s, season=0, episode=0) for s in _source_summaries(item, require_tracks=True)]
+            if len(specs) == len(item.get("MediaSources") or [item]):
+                result[key] = (json.dumps(specs, ensure_ascii=False, separators=(",", ":")), item.get("Etag"))
+        if result:
+            yield result
+
+
 def index_tracks(snapshot, fetch, progress):
     """Page streams separately from discovery; only persist the whitelisted summary."""
     versions = defaultdict(list)
@@ -186,14 +233,7 @@ def index_tracks(snapshot, fetch, progress):
                            and type(episode) is int and type(end) is int and 1 <= episode <= end <= 9999
                            and end - episode <= 500):
                 continue
-            sources = item.get("MediaSources") or [item]
-            for source in sources:
-                streams = source.get("MediaStreams")
-                if streams is None and len(sources) == 1:
-                    streams = item.get("MediaStreams")
-                path = source.get("Path") or (item.get("Path") if len(sources) == 1 else "")
-                details = source_specs(source, streams, path)
-                spec = {k: details[k] for k in _SHELF_FIELDS}
+            for spec in _source_summaries(item):
                 for number in range(episode, end + 1):
                     versions[key].append({**spec, "season": season, "episode": number})
         offset += len(items)
