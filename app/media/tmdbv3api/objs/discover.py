@@ -24,7 +24,7 @@ class Discover(TMDb):
         if page:
             params.update({"page": page})
         return self._get_obj(
-            self._call(
+            self.public_feed(
                 self._urls["movies"],
                 urlencode(params)
             ),
@@ -44,7 +44,7 @@ class Discover(TMDb):
         if page:
             params.update({"page": page})
         return self._get_obj(
-            self._call(
+            self.public_feed(
                 self._urls["tvs"],
                 urlencode(params)
             ),

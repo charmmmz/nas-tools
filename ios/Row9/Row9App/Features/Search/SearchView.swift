@@ -1026,23 +1026,7 @@ private struct PosterThumbnail: View {
     }
 
     private var resolvedURL: URL? {
-        guard let path, !path.isEmpty else {
-            return nil
-        }
-        if let absoluteURL = URL(string: path), absoluteURL.scheme != nil {
-            return absoluteURL
-        }
-        guard let baseURL else {
-            return nil
-        }
-        if path.hasPrefix("/") {
-            guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-                return nil
-            }
-            components.path = path
-            return components.url
-        }
-        return URL(string: path, relativeTo: baseURL)?.absoluteURL
+        HomeImageURLResolver.resolvedURL(path: path, baseURL: baseURL)
     }
 }
 

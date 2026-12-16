@@ -21,6 +21,7 @@ import log
 from app.conf import ModuleConf
 from app.helper import SecurityHelper, ThreadHelper
 from app.media.meta import MetaInfo
+from app.media.tmdb_cache import image_url, tmdb_cache
 from app.mediaserver import WebhookEvent
 from app.mediaserver.client.jellyfin import Jellyfin
 from app.message import Message
@@ -116,19 +117,15 @@ def douban_image():
 
 @App.route('/tmdb/image', methods=['GET'])
 def tmdb_image():
-    target = request.args.get("url") or ""
-    if not __is_tmdb_image_url(target):
+    target = image_url(request.args.get("url"), preview=request.args.get("size") == "w780")
+    if not target:
         return make_response("", 400)
-
-    res = RequestUtils(headers={
-        "User-Agent": Config().get_ua(),
-        "Referer": "https://www.themoviedb.org/"
-    }, proxies=Config().get_proxies(), timeout=10).get_res(url=target)
-    if not res or res.status_code != 200 or not res.content:
+    image = tmdb_cache().image(target)
+    if image is None:
         return make_response("", 404)
-
-    response = make_response(res.content)
-    response.headers["Content-Type"] = res.headers.get("content-type") or "image/jpeg"
+    mime, data = image
+    response = make_response(data)
+    response.headers["Content-Type"] = mime
     response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
@@ -191,14 +188,6 @@ def __is_douban_image_url(url):
     return parsed.scheme in ("http", "https") \
         and hostname.endswith(".doubanio.com") \
         and parsed.path.startswith("/view/photo/")
-
-
-def __is_tmdb_image_url(url):
-    parsed = parse.urlparse(url or "")
-    hostname = parsed.hostname or ""
-    return parsed.scheme in ("http", "https") \
-        and hostname in ("image.tmdb.org", "media.themoviedb.org") \
-        and parsed.path.startswith("/t/p/")
 
 
 # 定义获取登录用户的方法

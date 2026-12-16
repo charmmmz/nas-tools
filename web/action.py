@@ -31,6 +31,7 @@ from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     MetaHelper, DisplayHelper, WordsHelper, CookieCloudHelper
 from app.indexer import Indexer
 from app.media import Category, Media, Bangumi, DouBan, Trakt
+from app.media.discovery_artwork import warm_first_screen
 from app.media.ratings import build_rating, ensure_card_ratings, fetch_external_ratings, merge_ratings
 from app.media.detail_cache import MobileMediaDetailCache
 from app.media.library_recommendation import LibraryRecommendationService
@@ -2634,6 +2635,9 @@ class WebAction:
         media = Media()
         if language and getattr(media, "tmdb", None):
             media.tmdb.language = language
+            for client in (getattr(media, "trending", None), getattr(media, "discover", None)):
+                if client is not None:
+                    client.feed_language = language
         if group == "recommend":
             region = ""
             step_started_at = time.time()
@@ -2710,6 +2714,8 @@ class WebAction:
                     "rssid": rssid
                 })
             log_step("library state", step_started_at, " items=%s" % len(items))
+        if page == 1:
+            warm_first_screen(items, trakt=group == "recommend")
         default_rating_source = "trakt" if group == "recommend" else "tmdb"
         step_started_at = time.time()
         for res in items:

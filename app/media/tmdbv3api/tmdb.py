@@ -23,6 +23,7 @@ class TMDb(object):
     TMDB_PROXIES = "TMDB_PROXIES"
     TMDB_DOMAIN = "TMDB_DOMAIN"
     REQUEST_CACHE_MAXSIZE = 256
+    feed_language = None
 
     def __init__(self, obj_cached=True, session=None):
         self._session = requests.Session() if session is None else session
@@ -144,8 +145,20 @@ class TMDb(object):
     def cache_clear(self):
         return self.cached_request.cache_clear()
 
+    def public_feed(self, action, query, language=None, *, refresh=False):
+        from app.media.tmdb_cache import tmdb_cache
+        language = language or self.feed_language or self.language
+
+        def fetch():
+            # Bypass the process-wide LRU, which has no time-based expiry.
+            return self._call(action, query, call_cached=False, language=language)
+
+        if not self.api_key or not self.obj_cached or not self.cache:
+            return fetch()
+        return tmdb_cache().feed(self.domain, action, query, language, fetch, refresh=refresh)
+
     def _call(
-            self, action, append_to_response, call_cached=True, method="GET", data=None
+            self, action, append_to_response, call_cached=True, method="GET", data=None, language=None
     ):
         if self.api_key is None or self.api_key == "":
             raise TMDbException("No API key found.")
@@ -155,7 +168,7 @@ class TMDb(object):
             action,
             self.api_key,
             append_to_response,
-            self.language,
+            language or self.language,
         )
 
         if self.cache and self.obj_cached and call_cached and method != "POST":

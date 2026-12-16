@@ -13,6 +13,7 @@ from app.doubansync import DoubanSync
 from app.downloader import Downloader
 from app.helper import MetaHelper
 from app.mediaserver import MediaServer
+from app.media.discovery_artwork import refresh_discovery_artwork
 from app.mobile_download_completion_monitor import run_mobile_download_completion_monitor
 from app.mobile_download_monitor import run_mobile_download_monitor
 from app.rss import Rss
@@ -210,6 +211,10 @@ class Scheduler:
 
         # 定时清除未识别的缓存
         self.SCHEDULER.add_job(MetaHelper().delete_unknown_meta, 'interval', hours=META_DELETE_UNKNOWN_INTERVAL)
+
+        self.SCHEDULER.add_job(refresh_discovery_artwork, "cron", hour=4, minute=10,
+                               id="discovery_artwork", max_instances=1, coalesce=True,
+                               misfire_grace_time=3600)
 
         # 定时刷新壁纸
         self.SCHEDULER.add_job(refresh_login_wallpaper,

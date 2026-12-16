@@ -4,7 +4,7 @@ import type { Film } from './api'
 export function imageUrl(url?: string) {
   if (!url) return ''
   if (/^\/(?:mediaserver|tmdb|douban)\/image\?/.test(url)) return url
-  if (/^https?:\/\/image\.tmdb\.org\//i.test(url)) return '/tmdb/image?url=' + encodeURIComponent(url)
+  if (/^https?:\/\/(?:image\.tmdb\.org|media\.themoviedb\.org)\//i.test(url)) return '/tmdb/image?url=' + encodeURIComponent(url)
   if (/^https?:\/\/[\w.-]+\.doubanio\.com\//i.test(url)) return '/douban/image?url=' + encodeURIComponent(url)
   return ''
 }
@@ -17,6 +17,13 @@ function serverBackdrop(item: Film) {
 
 export function backdrop(item: Film) {
   return item.backdrop ? imageUrl(item.backdrop) : serverBackdrop(item)
+}
+
+// Request a list-size rendition through Row 9, leaving the detail URL unchanged.
+export function previewBackdrop(item: Film) {
+  const url = backdrop(item)
+  if (!url || url === imageUrl(item.image)) return ''
+  return url.startsWith('/tmdb/image?') ? url + '&size=w780' : url
 }
 
 // LibraryDetail is keyed by work. Keep the current image until it fails, even

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ref } from 'vue'
-import { backdrop, imageUrl, useLibraryBackdrop } from '../src/artwork.ts'
+import { backdrop, imageUrl, previewBackdrop, useLibraryBackdrop } from '../src/artwork.ts'
 
 const item = { key: 'MOV:10', local: true, media_server: 'jellyfin', item_id: 'movie-1' }
 const server = '/mediaserver/image?item_id=movie-1&image_type=Backdrop'
@@ -56,4 +56,13 @@ test('without a supported local image endpoint only permitted catalog URLs are u
   }
   assert.equal(imageUrl('https://example.org/untrusted.jpg'), '')
   assert.equal(useLibraryBackdrop({}, ref({ backdrop: 'https://example.org/untrusted.jpg' })).art.value, '')
+})
+
+test('list previews use the shared TMDB rendition without changing media server or detail URLs', () => {
+  assert.equal(previewBackdrop({ backdrop: tmdb }), proxy + '&size=w780')
+  assert.equal(previewBackdrop({ backdrop: proxy }), proxy + '&size=w780')
+  assert.equal(previewBackdrop(item), server)
+  assert.equal(previewBackdrop({ image: tmdb, backdrop: tmdb }), '')
+  assert.equal(previewBackdrop({ backdrop: 'https://other.org/t/p/original/x.jpg' }), '')
+  assert.equal(backdrop({ backdrop: tmdb }), proxy)
 })

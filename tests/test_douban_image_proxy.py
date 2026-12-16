@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from urllib.parse import quote
 
+from app.media.tmdb_cache import TMDBCache
 from web.main import App
 
 
@@ -46,8 +48,10 @@ class DoubanImageProxyTest(TestCase):
                         content=b"tmdb-image-bytes",
                         headers={"content-type": "image/jpeg"})
 
-        with patch("web.main.RequestUtils") as request_utils, \
-                patch("web.main.Config") as config:
+        with TemporaryDirectory() as directory, \
+                patch("web.main.tmdb_cache", return_value=TMDBCache(directory + "/images.db")), \
+                patch("app.utils.RequestUtils") as request_utils, \
+                patch("app.media.tmdb_cache.Config") as config:
             config.return_value.get_ua.return_value = "NASTOOL-UA"
             config.return_value.get_proxies.return_value = {"https": "http://proxy.local:7890"}
             request_utils.return_value.get_res.return_value = upstream
@@ -60,12 +64,12 @@ class DoubanImageProxyTest(TestCase):
         self.assertEqual(request_utils.call_args.kwargs["headers"]["Referer"],
                          "https://www.themoviedb.org/")
         self.assertEqual(request_utils.call_args.kwargs["proxies"], {"https": "http://proxy.local:7890"})
-        request_utils.return_value.get_res.assert_called_once_with(url=image_url)
+        request_utils.return_value.get_res.assert_called_once_with(url=image_url, allow_redirects=False)
 
     def test_tmdb_image_proxy_rejects_non_tmdb_hosts(self):
         image_url = "https://example.com/t/p/w500/poster.jpg"
 
-        with patch("web.main.RequestUtils") as request_utils:
+        with patch("app.utils.RequestUtils") as request_utils:
             response = self.client.get("/tmdb/image?url=%s" % quote(image_url, safe=""))
 
         self.assertEqual(response.status_code, 400)

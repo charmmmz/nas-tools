@@ -55,7 +55,8 @@ class Media:
                     self.tmdb.domain = app.get("tmdb_domain")
                 self.tmdb.cache = True
                 self.tmdb.api_key = app.get('rmt_tmdbkey')
-                self.tmdb.language = self.__tmdb_language()
+                language = self.__tmdb_language()
+                self.tmdb.language = language
                 self.tmdb.proxies = Config().get_proxies()
                 self.tmdb.debug = True
                 self.search = Search()
@@ -66,6 +67,8 @@ class Media:
                 self.person = Person()
                 self.trending = Trending()
                 self.discover = Discover()
+                # The legacy TMDb language lives in os.environ; pin each public feed client independently.
+                self.trending.feed_language = self.discover.feed_language = language
                 self.genre = Genre()
                 self.meta = MetaHelper()
                 self.release_dates_cache = TMDBReleaseDatesCache()
