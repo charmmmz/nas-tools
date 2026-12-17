@@ -24,6 +24,7 @@
     "opus": { "width": 2.96, "offsetY": -0.025 },
     "mp3":  { "width": 2.49, "offsetY": -0.09 }
   },
+  "lossless": { "width": 1.5 },
   "list": {
     "capHeight": 0.768,
     "swiftUIBaselineOffsetPoints": -0.22,

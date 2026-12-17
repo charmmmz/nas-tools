@@ -66,75 +66,98 @@ struct FilmAudioGroups {
         title.contains(/(?i)commentary|评论音轨|解说音轨|講評/)
     }
 
-    private struct GroupKey: Hashable {
-        let codec, spatial, channels: String
-        let lossless: Bool?
-    }
-
     struct Row: Identifiable {
         let track: Track
         let title: String
-        var id: Int { track.id }
-        var isCommentary: Bool {
-            track.commentary ?? FilmAudioGroups.isCommentaryTitle(title)
-        }
-    }
+        let language: String?
+        let isCommentary: Bool
+        let isScore: Bool
 
-    struct Language: Identifiable {
-        let id: Int
-        let name: String
-        var rows: [Row]
-        var label: String { rows.count == 1 ? name : "\(name) ×\(rows.count)" }
-        var status: String? {
-            if rows.contains(where: { $0.track.is_default == true }) { return "默认" }
-            if rows.contains(where: { $0.track.is_best == true }) { return "最佳" }
+        var id: Int { track.id }
+        var name: String { language ?? "音轨 \(id + 1)" }
+        var best: Bool { !isScore && !isCommentary && track.is_best == true }
+        var preferred: Bool { track.is_default == true }
+        var rank: Int { best ? 0 : preferred ? 1 : 2 }
+
+        init(track: Track, raw: String?) {
+            self.track = track
+            language = languageName(track.language)
+            let original = [track.title, raw].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty && $0 != "未标注" }
+            let description = original ?? track.label
+            isCommentary = track.commentary ?? FilmAudioGroups.isCommentaryTitle(description)
+            isScore = !isCommentary && description.contains(/(?i)\bisolated (?:score|music)\b|独立配乐/)
+            let format = filmLine(track.codec, track.spatial)
+            title = original ?? format.filmText ?? track.label
+        }
+
+        var mix: String? {
+            if isScore { return "独立配乐" }
+            if isCommentary { return name + "评论" }
+            if title.contains(/(?i)\b(?:unrestored|original) (?:mono |stereo )?mix\b|原始混音/) { return "原始混音" }
+            if title.contains(/(?i)\brestored (?:mono |stereo )?mix\b|修复混音/) { return "修复混音" }
+            if title.contains(/公映配音|公映版/) { return "公映版" }
+            if title.contains(/电视配音|电视版/) { return "电视版" }
             return nil
         }
-    }
 
-    static func languages(_ rows: [Row]) -> [Language] {
-        var languages: [Language] = []
-        for row in rows {
-            let score = row.title.contains(/(?i)\bisolated (?:score|music)\b|独立配乐/)
-            let name = score ? "独立配乐" : row.track.languageNameOrIndex
-            if let i = languages.firstIndex(where: { $0.name == name }) {
-                languages[i].rows.append(row)
+        var quality: String {
+            let rate: String?
+            if let bitrate = track.bitrate, bitrate > 0 {
+                rate = bitrate >= 1_000_000 ? String(format: "%.2f Mbps", Double(bitrate) / 1_000_000)
+                    : "\(bitrate / 1000) kbps"
             } else {
-                languages.append(Language(id: row.id, name: name, rows: [row]))
+                rate = track.label.firstMatch(of: /(?i)[\d.]+\s*[mk]bps/).map { String($0.0) }
             }
+            return filmLine(track.lossless == true ? "无损" : nil, rate)
         }
-        return languages
     }
 
-    let groups: [[Row]]
-    let comments: [Row]
+    struct Section: Identifiable {
+        let title: String?
+        let rows: [Row]
+        var id: Int { rows[0].id }
+    }
+
+    let sections: [Section]
     let primary: Track?
+    let summary: String
+    let unknownDefault: Bool
 
     init(_ file: FilmHoldings.Version) {
         let rows = (file.audio_tracks ?? []).enumerated().map { index, track in
             let raw = file.audio.flatMap { $0.indices.contains(index) ? $0[index] : nil }
-            return Row(track: track, title: track.title?.filmText ?? raw?.filmText ?? track.label)
+            return Row(track: track, raw: raw)
         }
-        let main = rows.filter { !$0.isCommentary }
-        comments = rows.filter(\.isCommentary)
-        primary = rows.first { $0.track.is_default == true }?.track
-            ?? main.first { $0.track.is_best == true }?.track ?? main.first?.track ?? comments.first?.track
+        let main = rows.filter { !$0.isCommentary && !$0.isScore }.sorted { $0.rank < $1.rank }
+        primary = main.first?.track
+        unknownDefault = !rows.isEmpty && !rows.contains(where: \.preferred)
+        let count = Set(main.compactMap(\.language)).count
+        summary = filmLine(count > 1 ? "\(count) 种语言" : nil, "\(rows.count) 条")
 
-        // Preserve source order and individual labels. Unknown formats or layouts stay separate.
-        var result: [[Row]] = []
-        var offsets: [GroupKey: Int] = [:]
+        // Language headings are only useful for multiple mixes. Preserve every stream ID.
+        let languages = Dictionary(grouping: main, by: \.name)
+        var result: [Section] = []
+        var singles: [Row] = []
         for row in main {
-            let t = row.track
-            let key = GroupKey(codec: t.codec ?? "", spatial: t.spatial ?? "",
-                               channels: t.channelText, lossless: t.lossless)
-            if let i = offsets[key] {
-                result[i].append(row)
+            guard let tracks = languages[row.name], tracks.first?.id == row.id else { continue }
+            if tracks.count == 1 {
+                singles.append(row)
             } else {
-                if !key.codec.isEmpty, !key.channels.isEmpty { offsets[key] = result.count }
-                result.append([row])
+                result.append(Section(title: row.name, rows: tracks))
             }
         }
-        groups = result
+        if !singles.isEmpty {
+            let first = singles.first?.id == main.first?.id
+            result.insert(Section(title: nil, rows: singles), at: first ? 0 : result.count)
+        }
+        let scores = rows.filter(\.isScore)
+        let comments = rows.filter(\.isCommentary)
+        if !scores.isEmpty || !comments.isEmpty {
+            let title = scores.isEmpty ? "评论音轨" : comments.isEmpty ? "独立配乐" : "配乐与评论"
+            result.append(Section(title: title, rows: scores + comments))
+        }
+        sections = result
     }
 }
 

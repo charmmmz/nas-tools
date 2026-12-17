@@ -11,6 +11,7 @@ type Frame = {
 
 type ListFrame = Pick<Partial<Frame>, 'width' | 'zoom' | 'canvasHeight'> & { top?: number; margin?: number }
 const overrides: Partial<Record<Mark, ListFrame>> = metrics.list.overrides
+export const losslessAspect = metrics.lossless.width
 
 // Detail rows center the artwork. Compact rows align visible capitals with adjacent text.
 export function formatStyle(name: Mark, compact: boolean) {

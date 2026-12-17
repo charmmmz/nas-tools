@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import InlineReveal from './InlineReveal.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { AudioLines, Captions, ChevronDown, ChevronRight, Languages, Mic, ScanLine } from '@lucide/vue'
 import { audioMark, groupAudio, type Edition } from './library'
 import { groupCaptions } from './subtitles'
 import LibraryCaptionRow from './LibraryCaptionRow.vue'
 import LibraryAudioRow from './LibraryAudioRow.vue'
 import FormatMark from './FormatMark.vue'
+import TrackMark from './TrackMark.vue'
 
 const props = defineProps<{
   version: Edition
@@ -33,56 +34,19 @@ const video = computed(() => {
 const audio = computed(() => groupAudio(props.version))
 const primary = computed(() => audio.value.primary)
 const summaryMark = computed(() => {
-  if (primary.value) return primary.value.mark
+  if (audio.value.sections.length) return primary.value?.mark
   if (!props.version.inferred?.includes('audio')) return audioMark(props.version)
 })
-const canExpand = computed(() => !!primary.value)
+const canExpand = computed(() => audio.value.total > 0)
 const hasCaptions = computed(
   () => !!(captions.value.main.length || captions.value.other.length || captions.value.comments.length),
 )
 const audioOpen = ref(true)
 const subtitleOpen = ref(true)
-const commentsOpen = ref(false)
 function toggleCaptions(name: string) {
   const open = name === '其他语言' ? otherOpen : captionCommentsOpen
   open.value = !open.value
 }
-
-// Share one tip across regular and commentary rows. Hover doesn't move keyboard focus.
-const tipId = ref<number>()
-const opened = ref<number>()
-function dismissTip() {
-  tipId.value = undefined
-  opened.value = undefined
-}
-function toggleAudio() {
-  dismissTip()
-  audioOpen.value = !audioOpen.value
-}
-watch([tipId, opened], ([id, selected], _, cleanup) => {
-  if (id === undefined && selected === undefined) return
-  const controller = new AbortController()
-  const options = { capture: true, signal: controller.signal }
-  document.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key !== 'Escape' || event.isComposing) return
-      event.preventDefault()
-      event.stopPropagation()
-      dismissTip()
-    },
-    options,
-  )
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      if (!(event.target instanceof Element && event.target.closest('.lib-languages button'))) tipId.value = undefined
-    },
-    options,
-  )
-  window.addEventListener('blur', () => { tipId.value = undefined }, { signal: controller.signal })
-  cleanup(() => controller.abort())
-})
 </script>
 
 <template>
@@ -94,44 +58,46 @@ watch([tipId, opened], ([id, selected], _, cleanup) => {
     <small class="lib-detail-note" v-if="inferenceNote">推断项 · {{ inferenceNote }}</small>
 
     <button
-      class="lib-row inline-toggle"
+      class="lib-row inline-toggle audio-header"
       :disabled="!canExpand"
       :aria-expanded="canExpand && audioOpen"
-      @click="toggleAudio"
+      @click="audioOpen = !audioOpen"
     >
       <AudioLines />音轨
-      <small v-if="audioOpen && version.audio_tracks?.length && !primary?.preferred">未确定默认音轨</small>
-      <span v-if="!canExpand || !audioOpen" class="lib-track">
+      <span v-if="canExpand && (audioOpen || !primary)" class="audio-count">
+        {{ audio.summary }}
+      </span>
+      <span v-else class="lib-track audio-summary">
+        <small v-if="primary?.best" class="best">最佳</small>
+        <small v-else-if="primary?.preferred">默认</small>
         <FormatMark v-if="summaryMark" :name="summaryMark" />
-        <template v-if="primary">
-          {{ [!summaryMark && primary.codec, primary.name, primary.channels].filter(Boolean).join(' · ') }}
-        </template>
-        <template v-else-if="!summaryMark">暂无信息</template>
+        <TrackMark v-else-if="primary?.codec" :codec="primary.codec" />
+        <template v-else>{{ primary?.name || '暂无信息' }}</template>
+        <span v-if="primary?.channels">{{ primary.channels }}</span>
       </span>
       <ChevronDown v-if="canExpand" />
     </button>
     <InlineReveal :open="audioOpen && canExpand">
-      <div class="lib-track-list">
-        <LibraryAudioRow
-          v-for="group in audio.groups"
-          v-model:tip-id="tipId"
-          v-model:opened="opened"
-          :tracks="group"
-          :key="group[0].id"
-        />
-        <div v-if="audio.comments.length" class="lib-track-section">
-          <button class="inline-toggle" :aria-expanded="commentsOpen" @click="dismissTip(); commentsOpen = !commentsOpen">
-            <Mic />评论音轨<small>{{ audio.comments.length }} 条</small><ChevronDown />
-          </button>
-          <InlineReveal :open="commentsOpen">
-            <LibraryAudioRow
-              v-for="track in audio.comments"
-              v-model:tip-id="tipId"
-              v-model:opened="opened"
-              :tracks="[track]"
-              :key="track.id"
-            />
-          </InlineReveal>
+      <div class="audio-sections">
+        <small v-if="audio.unknownDefault" class="audio-unknown">未确定默认音轨</small>
+        <section
+          v-for="section in audio.sections"
+          :key="section.rows[0].id"
+          class="lib-track-list audio-section"
+          :aria-label="section.title || '单条音轨'"
+        >
+          <div v-if="section.title" class="audio-heading">
+            <strong>{{ section.title }}</strong><small>{{ section.rows.length }} 条</small>
+          </div>
+          <LibraryAudioRow
+            v-for="track in section.rows"
+            :key="track.id"
+            :track="track"
+            :single="!section.title"
+          />
+        </section>
+        <div v-if="!audio.sections.length" class="lib-track-list audio-section">
+          <div v-for="(title, i) in version.audio" :key="i" class="audio-legacy">{{ title }}</div>
         </div>
       </div>
     </InlineReveal>
@@ -167,3 +133,31 @@ watch([tipId, opened], ([id, selected], _, cleanup) => {
     </InlineReveal>
   </div>
 </template>
+
+<style scoped>
+.lib .audio-header[aria-expanded] > svg:last-child { margin-left: 0; }
+.lib .audio-header > .audio-count, .audio-unknown {
+  color: var(--quiet);
+  font-weight: 400;
+}
+.audio-summary { justify-content: flex-end; flex-wrap: wrap; gap: 5px 8px; }
+.audio-summary .best { color: var(--signal); }
+.audio-summary :deep(.format-mark) { font-size: clamp(11px, 3.5cqw, 14px); }
+.audio-sections { display: grid; gap: 9px; padding-bottom: 8px; }
+.audio-unknown { text-align: right; font-size: 12px; }
+.lib-track-list.audio-section {
+  min-width: 0;
+  margin: 0;
+  padding-inline: clamp(10px, 3.8cqw, 14px);
+  border-radius: 14px;
+}
+.audio-heading {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 14px;
+  padding: 12px 0 3px;
+}
+.audio-section .audio-heading + .lib-audio-row { border: 0; }
+.audio-legacy { padding-block: 12px; user-select: text; }
+</style>

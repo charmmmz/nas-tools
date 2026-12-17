@@ -1,216 +1,188 @@
 <script setup lang="ts">
-import TrackMark from './TrackMark.vue'
-import { computed } from 'vue'
-import { AudioWaveform, ChevronDown } from '@lucide/vue'
-import { audioLanguages, type AudioRow } from './library'
-import InlineReveal from './InlineReveal.vue'
+import { computed, ref } from 'vue'
+import { ChevronDown } from '@lucide/vue'
+import { losslessAspect } from './formatMetrics'
+import { markName, type AudioRow } from './library'
 import FormatMark from './FormatMark.vue'
+import InlineReveal from './InlineReveal.vue'
+import TrackMark from './TrackMark.vue'
 
-const props = defineProps<{ tracks: AudioRow[] }>()
-const spec = computed(() => props.tracks[0])
-const tipId = defineModel<number>('tipId')
-const languages = computed(() => audioLanguages(props.tracks))
-const tip = computed(() => languages.value.find(group => group.id === tipId.value))
-const opened = defineModel<number>('opened')
-function focus(event: FocusEvent, id: number) {
-  if (event.currentTarget instanceof HTMLElement && event.currentTarget.matches(':focus-visible')) {
-    tipId.value = id
-  }
+const props = defineProps<{ track: AudioRow; single: boolean }>()
+const expanded = ref(false)
+function close(event: KeyboardEvent) {
+  if (!expanded.value) return
+  event.stopPropagation()
+  expanded.value = false
 }
-function reveal(id: number) {
-  tipId.value = undefined
-  opened.value = opened.value === id ? undefined : id
-}
-function hide(id: number) {
-  if (tipId.value === id) tipId.value = undefined
-}
-function note(track: AudioRow) {
-  const status = [track.preferred && '默认', track.best && '最佳'].filter(Boolean).join(' · ')
-  const quality = track.lossless && !track.detail?.includes('无损') && '无损'
-  const rate = track.bitrate && !/bps/i.test(track.detail) && (track.bitrate >= 1e6
-    ? (track.bitrate / 1e6).toFixed(2) + ' Mbps' : Math.round(track.bitrate / 1000) + ' kbps')
-  return [track.title, status, track.detail !== track.title && track.detail, quality, rate].filter(Boolean).join(' · ')
-}
+const note = computed(() => {
+  const t = props.track
+  const rate = t.bitrate && t.bitrate > 0
+    ? (t.bitrate >= 1e6 ? (t.bitrate / 1e6).toFixed(2) + ' Mbps' : Math.round(t.bitrate / 1000) + ' kbps')
+    : t.detail?.match(/[\d.]+\s*[mk]bps/i)?.[0]
+  const quality = [t.lossless && '无损', rate].filter(Boolean).join(' · ')
+  const format = [t.codec, t.spatial && t.spatial !== t.codec && t.spatial].filter(Boolean).join(' · ')
+  const title = t.title || format || t.detail || t.name
+  const label = [
+    !t.commentary && t.name, t.mix, t.title, format || markName(t.mark), t.channels, t.best && '最佳', t.preferred && '默认', quality,
+  ].filter(Boolean).join('，')
+  return { title, quality, label }
+})
 </script>
 
 <template>
   <div class="lib-audio-row">
-    <div class="lib-languages">
-      <button
-        v-for="group in languages"
-        :key="group.id"
-        type="button"
-        :aria-label="group.name + '，' + group.rows.map(note).join('；')"
-        class="inline-toggle"
-        :aria-expanded="opened === group.id"
-        @pointerenter="$event.pointerType === 'mouse' && (tipId = group.id)"
-        @pointerleave="$event.pointerType === 'mouse' && hide(group.id)"
-        @focus="focus($event, group.id)"
-        @click="reveal(group.id)"
-        @blur="hide(group.id)"
-      >
-        {{ group.name }}<span v-if="group.rows.length > 1" class="lib-count-label">×{{ group.rows.length }}</span>
-        <small v-if="group.preferred">默认</small>
-        <small v-else-if="group.best">最佳</small>
-        <ChevronDown v-if="group.rows.length > 1" />
-      </button>
-    </div>
-    <span class="lib-audio-spec">
-      <span class="lib-audio-format">
-        <FormatMark v-if="spec.mark" :name="spec.mark" />
-        <TrackMark v-else :codec="spec.codec" />
+    <button
+      type="button"
+      class="inline-toggle audio-mix"
+      :class="{ single, combined: track.best && track.preferred }"
+      :aria-label="note.label"
+      :aria-expanded="expanded"
+      :title="expanded ? undefined : note.label"
+      @click="expanded = !expanded"
+      @keydown.esc="close"
+    >
+      <span class="audio-leading">
+        <span v-if="single" class="audio-language">{{ track.name }}</span>
+        <span v-if="track.mark || track.codec" class="lib-audio-format">
+          <FormatMark v-if="track.mark" :name="track.mark" />
+          <TrackMark v-else :codec="track.codec" />
+        </span>
+        <small v-if="!single && track.mix">{{ track.mix }}</small>
+        <small v-else-if="!single && !track.codec">{{ track.title || track.detail || track.name }}</small>
       </span>
-      <span v-if="spec.lossless" class="lib-lossless" role="img" aria-label="无损音频" title="无损音频">
-        <AudioWaveform />
+      <span v-if="track.best || track.preferred" class="audio-status">
+        <span v-if="track.best" class="best">最佳</span>
+        <span v-if="track.preferred">默认</span>
       </span>
-      <span class="lib-channels" :class="{ wide: spec.channels.length > 3 }">{{ spec.channels }}</span>
-    </span>
-    <small v-if="spec.commentary" class="lib-comment-title">{{ spec.title }}</small>
-    <span v-if="tip && tip.id !== opened" class="lib-track-tip" aria-hidden="true">
-      <span v-for="row in tip.rows" :key="row.id">{{ note(row) }}</span>
-    </span>
-    <InlineReveal v-for="group in languages" :key="group.id" :open="opened === group.id">
+      <span v-if="track.lossless" class="lib-lossless" role="img" aria-label="无损音频" title="无损音频" />
+      <span class="lib-channels" :class="{ wide: track.channels.length > 3 }">{{ track.channels }}</span>
+      <ChevronDown aria-hidden="true" />
+    </button>
+    <InlineReveal :open="expanded">
       <div class="lib-audio-notes">
-        <div v-for="row in group.rows" :key="row.id">{{ note(row) }}</div>
+        <span>{{ note.title }}</span>
+        <span v-if="note.quality">{{ note.quality }}</span>
       </div>
     </InlineReveal>
   </div>
 </template>
 
 <style scoped>
-.lib-audio-row {
+.lib-audio-row + .lib-audio-row {
+  border-top: 1px solid var(--line);
+}
+.lib-audio-row button.audio-mix {
+  --wave-height: 12px;
+  --status: 28px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  position: relative;
+  grid-template-columns: minmax(0, 1fr) var(--status) calc(var(--wave-height) * v-bind(losslessAspect)) var(--channel-width, 26px) 14px;
   align-items: center;
-  column-gap: 16px;
-  min-height: 45px;
-  padding: 0 14px;
+  column-gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 0;
+  border-radius: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
-/* Let the languages wrap in their column, without pushing the format down. */
-.lib-audio-row > .inline-reveal, .lib-comment-title {
-  grid-column: 1 / -1;
-}
-.lib-audio-notes {
-  padding-bottom: 10px;
-  color: var(--quiet);
-  font-size: 12px;
-  user-select: text;
-}
-.lib-audio-notes > * + *, .lib-track-tip > * + * {
-  margin-top: 6px;
-}
-.lib-track-tip > span {
-  display: block;
-}
-.lib-count-label {
-  color: var(--quiet);
-  font-size: 0.9em;
-  white-space: nowrap;
-}
-.lib-audio-spec {
-  display: grid;
-  grid-template-columns: auto 18px var(--channel-width, var(--column, 30px));
-  column-gap: inherit;
-  align-items: center;
-  margin-left: auto;
-  min-height: 36px;
-}
-.lib-languages {
+.audio-leading {
   display: flex;
   align-items: center;
+  gap: 5px 10px;
   flex-wrap: wrap;
-  gap: 0 8px;
-}
-.lib-languages button {
-  min-height: 44px;
-  gap: 2px 5px;
-  flex-wrap: wrap;
-  justify-content: flex-start;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.lib-languages button + button::before {
-  content: '·';
-  color: var(--quiet);
+.single .audio-leading {
+  justify-content: space-between;
 }
-.lib-languages small {
-  color: var(--signal);
-  font-size: 11px;
-  white-space: nowrap;
+.single:not(:has(.audio-status)) .audio-leading {
+  grid-column: 1 / 3;
 }
 .lib-audio-format {
   display: flex;
   align-items: center;
-  font-size: 15px;
+  font-size: clamp(11px, 3.6cqw, 15px);
+  max-width: 100%;
 }
-.lib-lossless {
-  justify-self: center;
+.lib-audio-format :deep(.fmt-flac) {
+  margin-left: -.32em;
+}
+.audio-leading small {
   color: var(--quiet);
-  display: flex;
+  font-size: 13px;
 }
-.lib-channels {
-  grid-column: 3;
-  text-align: right;
+.audio-status {
+  grid-column: 2;
+  text-align: center;
+  font-size: 12px;
+  color: var(--quiet);
   white-space: nowrap;
 }
-.lib-audio-format :deep(.lib-plain-codec) { max-width: 26cqw; }
-.lib-comment-title {
-  margin: -4px 0 11px;
+.audio-status span { display: block; }
+.audio-status .best { color: var(--signal); }
+.lib-lossless {
+  grid-column: 3;
+  height: var(--wave-height);
+  background-color: var(--mark-ink);
+  -webkit-mask: url('./assets/formats/indicators/lossless.svg') center / contain no-repeat;
+  mask: url('./assets/formats/indicators/lossless.svg') center / contain no-repeat;
 }
-.lib-track-tip {
-  position: absolute;
-  inset: auto 4px calc(100% - 2px);
-  z-index: 3;
-  padding: 8px 12px;
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 12px;
-  line-height: 1.55;
-  border-radius: 9px;
-  white-space: pre-line;
-  pointer-events: none;
-  box-shadow: 0 4px 12px #0002;
+.lib-channels {
+  grid-column: 4;
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
 }
-@media (hover: hover) {
-  .lib-languages button:hover, .lib-languages button[aria-expanded="true"] {
-    color: var(--signal);
-  }
+.lib-audio-row .audio-mix > svg {
+  grid-column: 5;
+  width: 14px;
+  height: 14px;
+  color: var(--quiet);
 }
-@media (pointer: coarse) {
-  .lib-languages button {
-    min-width: 44px;
-    justify-content: flex-start;
-  }
+.audio-mix:is(:hover, :focus-visible, [aria-expanded='true']) > svg { color: var(--signal); }
+.lib-audio-notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-bottom: 12px;
+  color: var(--quiet);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
-@container edition (max-width: 490px) {
-  .lib-audio-row {
-    --column: 24px;
-    column-gap: 9px;
-    padding-inline: 10px;
-  }
-  .lib-audio-row :deep(:is(.fmt-thdatmos, .fmt-ddpatmos)) {
-    font-size: min(15px, 3.65cqw);
-  }
-}
-@container edition (max-width: 346px) {
-  .lib-languages button,
-  .lib-channels {
-    gap: 4px;
-    font-size: 12px;
-  }
-  .lib-audio-row {
-    --column: 20px;
-    padding-inline: 8px;
+.lib-audio-notes > span + span { white-space: nowrap; }
+@container edition (max-width: 350px) {
+  .lib-audio-row button.audio-mix {
+    --status: 25px;
     column-gap: 5px;
+    font-size: 13px;
   }
+  .audio-leading { column-gap: 6px; }
+  .audio-leading small { font-size: 12px; }
 }
-@container edition (max-width: 260px) {
-  .lib-audio-row {
-    grid-template-columns: minmax(0, 1fr);
+@container edition (min-width: 255px) and (max-width: 324px) {
+  .lib-audio-row button.single:has(.audio-status) {
+    --status: auto;
+    grid-template-rows: auto auto;
+    row-gap: 0;
+    line-height: 1.2;
   }
-  .lib-audio-spec {
-    justify-self: end;
-  }
+  .single:has(.audio-status) .audio-leading { display: contents; }
+  .single:has(.audio-status) .lib-audio-format { grid-area: 1 / 2 / 3; }
+  .single:has(.audio-status) .audio-language { grid-area: 1 / 1; align-self: end; }
+  .single .audio-status { grid-area: 2 / 1; text-align: left; align-self: start; }
+  .single.combined .audio-status { display: flex; gap: 3px; font-size: 11px; }
+  .single.combined .lib-audio-format { font-size: 10.5px; }
+  .single:has(.audio-status) :is(.lib-lossless, .lib-channels, svg) { grid-row: 1 / 3; }
+}
+@container edition (max-width: 254px) {
+  .lib-audio-row button.audio-mix .audio-leading { grid-column: 1 / -1; }
+  .lib-audio-row button.audio-mix { row-gap: 4px; }
+  .lib-audio-format { font-size: min(11px, 6cqw); }
 }
 </style>

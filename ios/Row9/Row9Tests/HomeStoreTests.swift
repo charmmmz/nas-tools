@@ -884,6 +884,13 @@ final class HomeStoreTests: XCTestCase {
         }
     }
 
+    func testLosslessIndicatorFitsTheAudioColumn() throws {
+        let icon = try XCTUnwrap(UIImage(named: "audio-lossless"))
+        let frame = try XCTUnwrap(FilmMarkMetrics.shared?.lossless)
+        XCTAssertEqual(icon.renderingMode, .alwaysTemplate)
+        XCTAssertEqual(icon.size.width / icon.size.height, frame.width, accuracy: 0.05)
+    }
+
     func testHomeDetailSubtitleOmitsLegacyRating() {
         let item = makeItem(id: "1", title: "Legacy", voteText: "8.1")
 

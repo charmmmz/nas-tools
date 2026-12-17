@@ -184,83 +184,103 @@ function channelsOf(track: AudioTrack) {
   return n ? layouts[n] || n + ' 声道' : layout || ''
 }
 
-function describeTrack(track: AudioTrack, raw: string) {
-  const title = track.title || raw || track.label
+function mixLabel(title: string) {
+  if (/\b(?:unrestored|original) (?:mono |stereo )?mix\b|原始混音/i.test(title)) return '原始混音'
+  if (/\brestored (?:mono |stereo )?mix\b|修复混音/i.test(title)) return '修复混音'
+  if (/公映配音|公映版/.test(title)) return '公映版'
+  if (/电视配音|电视版/.test(title)) return '电视版'
+  return ''
+}
+
+function describeTrack(track: AudioTrack, raw?: string) {
+  const title = [track.title, raw].find(s => s?.trim() && s.trim() !== '未标注')?.trim() || ''
   const carrier = audioCodecs[track.codec]
   const sound = track.spatial === 'Dolby Atmos' ? 'atmos' : track.spatial === 'DTS:X' ? 'dtsx' : carrier
-  const language = /^(und|mis|mul|zxx)$/i.test(track.language) ? '' : track.language === 'cmn' ? '普通话' :
-    /^[a-z]{2,3}(-[a-z]{2}|-[a-z]{4})?$/i.test(track.language) && languageNames.of(track.language)
+  const code = track.language?.toLowerCase() || ''
+  const language = code === 'cmn' ? '普通话' :
+    !/^(und|mis|mul|zxx)$/.test(code) && /^[a-z]{2,3}(-[a-z]{2}|-[a-z]{4})?$/.test(code)
+      ? languageNames.of(code) : undefined
+  const name = language || '音轨 ' + (track.id + 1)
+  const commentary = track.commentary ?? /commentary|评论音轨|解说音轨|講評/i.test(title || track.label)
+  const score = !commentary && /\bisolated (?:score|music)\b|独立配乐/i.test(title || track.label)
   return {
-    id: track.id,
-    title,
+    id: track.id, title, name, language, commentary, score,
     detail: track.label,
     bitrate: track.bitrate,
-    name: /\bisolated (?:score|music)\b|独立配乐/i.test(title) ? '独立配乐' : language || '音轨 ' + (track.id + 1),
-    formatKey: track.codec ? [track.codec, track.spatial, track.lossless].join(':') : '',
     mark: audioMark({ sound, carrier }),
     codec: track.codec || track.spatial || '',
+    spatial: track.spatial,
     lossless: track.lossless === true,
     channels: channelsOf(track),
-    commentary: track.commentary ?? /commentary|评论音轨|解说音轨|講評/i.test(title),
     preferred: track.is_default,
-    best: track.is_best,
+    best: !commentary && !score && track.is_best,
+    mix: score ? '独立配乐' : commentary ? name + '评论' : mixLabel(title),
   }
 }
-export type AudioRow = ReturnType<typeof describeTrack>
 
-// Group within a single format/layout only. Each track retains its own role and title.
-export function audioLanguages(tracks: AudioRow[]) {
+export type AudioRow = ReturnType<typeof describeTrack>
+type AudioSection = { title: string; rows: AudioRow[] }
+
+// Only the display order changes. IDs, defaults and original names stay on their own streams.
+export function groupAudio(version: Edition) {
+  const rows = (version.audio_tracks ?? []).map((track, i) => describeTrack(track, version.audio?.[i]))
+  const main = rows.filter(t => !t.commentary && !t.score)
+  const rank = (t: AudioRow) => t.best ? 0 : t.preferred ? 1 : 2
+  main.sort((a, b) => rank(a) - rank(b))
   const languages = new Map<string, AudioRow[]>()
-  for (const track of tracks) {
-    const rows = languages.get(track.name)
-    if (rows) rows.push(track)
+  for (const track of main) {
+    const group = languages.get(track.name)
+    if (group) group.push(track)
     else languages.set(track.name, [track])
   }
-  return [...languages].map(([name, rows]) => ({
-    name, rows, id: rows[0].id,
-    preferred: rows.some(t => t.preferred),
-    best: rows.some(t => t.best),
-  }))
-}
 
-export function groupAudio(version: Edition) {
-  const rows = version.audio_tracks?.length
-    ? version.audio_tracks.map((track, i) => describeTrack(track, version.audio?.[i]))
-    : (version.audio ?? []).map((title, id): AudioRow => ({
-        id, title, detail: '', bitrate: null, name: title, formatKey: '', mark: version.audio.length === 1 ? audioMark(version) : undefined,
-        codec: '', channels: '', lossless: false, commentary: /commentary|评论音轨/i.test(title),
-        preferred: false, best: false,
-      }))
-  const main = rows.filter(t => !t.commentary)
-  const comments = rows.filter(t => t.commentary)
-  // Preserve every language's original title, even for two tracks with the same language.
-  const groups = new Map<string, AudioRow[]>()
-  for (const track of main) {
-    const key = track.formatKey && track.channels ? track.formatKey + ':' + track.channels : 'track:' + track.id
-    const group = groups.get(key) || []
-    group.push(track)
-    groups.set(key, group)
+  // A language with several mixes gets a heading. Single tracks share a compact list.
+  const sections: AudioSection[] = []
+  const singles: AudioRow[] = []
+  for (const [name, tracks] of languages) {
+    if (tracks.length === 1) {
+      singles.push(tracks[0])
+      continue
+    }
+    sections.push({ title: name, rows: tracks })
   }
+  if (singles.length) {
+    const section = { title: '', rows: singles }
+    if (singles[0] === main[0]) sections.unshift(section)
+    else sections.push(section)
+  }
+  const scores = rows.filter(t => t.score)
+  const comments = rows.filter(t => t.commentary)
+  if (scores.length || comments.length) {
+    const title = scores.length && comments.length ? '配乐与评论' : scores.length ? '独立配乐' : '评论音轨'
+    sections.push({ title, rows: [...scores, ...comments] })
+  }
+  const count = new Set(main.map(t => t.language).filter(Boolean)).size
+  const total = rows.length || version.audio?.length || 0
   return {
-    primary: rows.find(t => t.preferred) || main.find(t => t.best) || main[0] || comments[0],
-    groups: [...groups.values()],
-    comments,
+    primary: main.at(0),
+    sections,
+    total,
+    summary: (count > 1 ? count + ' 种语言 · ' : '') + total + ' 条',
+    unknownDefault: rows.length > 0 && !rows.some(t => t.preferred),
   }
 }
 export const versionLabel = (v: Edition, i: number) =>
   [v.resolution, v.source].filter(Boolean).join(' ') || '版本 ' + (i + 1)
 
-// A file's selected soundtrack wins over any higher-scoring or filename-derived sound.
+// Use the same main track in the overview, version picker and collapsed file details.
 export function editionFormats(v: Edition): ListFormats | undefined {
   const effect = v.effect || v.range
   if (!v.audio_tracks?.length) return listFormats({ ...v, effect })
   const picture = listFormats({ resolution: v.resolution, enhanced: v.enhanced, effect })
   const track = groupAudio(v).primary
-  if (!track || track.commentary || v.inferred?.includes('audio')) return picture
+  if (!track || v.inferred?.includes('audio')) return picture
   const audio = track.mark
   const codec = audio ? undefined : track.codec
-  const label = [picture?.label, markName(audio) || codec].filter(Boolean).join(' · ')
-  if (label) return { picture: picture?.picture ?? [], audio, codec, label }
+  if (!audio && !codec) return picture
+  const channels = track.channels || undefined
+  const label = [picture?.label, markName(audio) || codec, channels].filter(Boolean).join(' · ')
+  return { picture: picture?.picture ?? [], audio, codec, channels, label }
 }
 
 export function badges(v?: Specs, full = false): Mark[] {

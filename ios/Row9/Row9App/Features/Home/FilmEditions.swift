@@ -44,6 +44,7 @@ struct FilmMarkMetrics: Decodable {
     }
 
     let formats, tracks: [String: Frame]
+    let lossless: Frame
     let list: Compact
 
     static let shared: FilmMarkMetrics? = {
@@ -249,11 +250,9 @@ extension FilmHoldings.Version {
                                  audioLabel: omitAudio ? nil : (default_audio?.filmText ?? best_audio),
                                  episode: episode)
         if let tracks = audio_tracks, !tracks.isEmpty {
-            let group = FilmAudioGroups(self)
-            let track = group.primary.flatMap { candidate in
-                group.comments.contains { $0.id == candidate.id } || inferredAudio ? nil : candidate
-            }
-            result.setAudio(track?.mark, fallback: forList ? nil : track?.formatLabel)
+            let track = inferredAudio ? nil : FilmAudioGroups(self).primary
+            result.setAudio(track?.mark, fallback: forList ? nil : track?.formatLabel,
+                            channels: forList ? nil : track?.channelText.filmText)
         }
         return result
     }

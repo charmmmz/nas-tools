@@ -112,13 +112,16 @@ struct VersionTests {
               {"id":5,"label":"Isolated Score","language":"zxx","codec":"Dolby Digital","channels":6}]}
             """.utf8))
         let audio = FilmAudioGroups(file)
-        #expect(audio.primary?.id == 1)
-        #expect(audio.groups.map { $0.map(\.id) } == [[0], [1, 2], [4], [5]])
-        #expect(audio.groups.last?.first?.track.languageNameOrIndex == "音轨 6")
-        #expect(audio.groups.first?.first?.track.mark == .dtsx)
-        #expect(audio.groups.first?.first?.title == "Original")
-        #expect(audio.comments.map(\.id) == [3])
-        #expect(audio.primary?.languageNameOrIndex == "普通话")
+        #expect(audio.primary?.id == 0)
+        #expect(audio.summary == "3 种语言 · 6 条")
+        #expect(audio.sections.map { $0.rows.map(\.id) } == [[0, 1, 2, 4], [5, 3]])
+        #expect(audio.sections[0].title == nil)
+        #expect(audio.sections[0].rows.map(\.name) == ["英语", "普通话", "粤语", "音轨 5"])
+        #expect(audio.sections[0].rows[0].track.mark == .dtsx)
+        #expect(audio.sections[0].rows[0].title == "Original")
+        #expect(audio.sections[0].rows[1].preferred)
+        #expect(audio.sections[1].title == "配乐与评论")
+        #expect(audio.sections[1].rows.first?.mix == "独立配乐")
         #expect(FilmAudioGroups.isCommentaryTitle("English Commentary #1"))
         #expect(!FilmAudioGroups.isCommentaryTitle("Restored Mono Mix"))
     }
@@ -130,20 +133,58 @@ struct VersionTests {
                "is_default":true,"lossless":true,"bitrate":480000},
               {"id":1,"title":"Restored Mono Mix","label":"英语","codec":"FLAC","channels":1,"language":"eng",
                "lossless":true,"bitrate":480000},
-              {"id":2,"label":"最佳","codec":"TrueHD","spatial":"Dolby Atmos","channels":8,"is_best":true},
+              {"id":2,"label":"最佳","language":"eng","codec":"TrueHD","spatial":"Dolby Atmos","channels":8,
+               "lossless":true,"bitrate":5600000,"is_best":true},
               {"id":3,"title":"Isolated Score","label":"zxx","language":"zxx","codec":"Dolby Digital","channels":6},
               {"id":4,"label":"Unknown","language":"zxx","codec":"Dolby Digital","channels":6}]}
             """.utf8))
         let audio = FilmAudioGroups(file)
-        #expect(file.formats().audio == nil)
-        #expect(file.formats().codec == "FLAC")
-        #expect(audio.groups[1].first?.track.mark == .thdatmos)
-        let english = FilmAudioGroups.languages(audio.groups[0])
-        #expect(english.map(\.label) == ["英语 ×2"])
-        #expect(english[0].status == "默认")
-        #expect(english[0].rows.map(\.title) == ["Unrestored Mono Mix", "Restored Mono Mix"])
-        #expect(english[0].rows[0].track.description == "默认 · 英语 · 无损 · 480 kbps")
-        #expect(FilmAudioGroups.languages(audio.groups[2]).map(\.label) == ["独立配乐", "音轨 5"])
+        #expect(file.formats().audio == .thdatmos)
+        #expect(file.formats().channels == "7.1")
+        #expect(audio.primary?.id == 2)
+        #expect(!audio.unknownDefault)
+        #expect(audio.sections.map { $0.rows.map(\.id) } == [[2, 0, 1], [4], [3]])
+        #expect(audio.sections[0].title == "英语")
+        let english = audio.sections[0].rows
+        #expect(english.compactMap(\.mix) == ["原始混音", "修复混音"])
+        #expect(english[0].best && !english[0].preferred)
+        #expect(english[0].quality == "无损 · 5.60 Mbps")
+        #expect(english[1].preferred && !english[2].preferred)
+        #expect(english.dropFirst().map(\.title) == ["Unrestored Mono Mix", "Restored Mono Mix"])
+        #expect(english[1].quality == "无损 · 480 kbps")
+        #expect(file.audio_tracks?.map(\.id) == [0, 1, 2, 3, 4])
+    }
+
+    @Test func audioFallbackKeepsExtrasOutOfMainTrackBadges() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"audio_tracks":[
+              {"id":0,"label":"Isolated Music","codec":"TrueHD","is_best":true},
+              {"id":1,"label":"Commentary","codec":"DD+","commentary":true,"is_default":true}]}
+            """.utf8))
+        let audio = FilmAudioGroups(file)
+        #expect(audio.primary == nil)
+        #expect(!file.formats().hasSound)
+        #expect(audio.sections[0].rows.map(\.best) == [false, false])
+        #expect(audio.sections[0].rows.last?.preferred == true)
+    }
+
+    @Test func multilingualTracksKeepEveryStreamAndBothRoles() throws {
+        let languages = ["eng", "eng", "eng", "eng", "cmn", "cmn", "yue", "jpn", "kor", "fra", "deu",
+                         "spa", "ita", "por", "rus", "pol", "tha", "hin", "zxx", "eng"]
+        let tracks: [[String: Any]] = languages.enumerated().map { id, language in
+            ["id": id, "language": language, "codec": "Dolby Digital", "channels": 6,
+             "is_default": id == 2, "is_best": id == 2, "label": id == 18 ? "Isolated Score" : "",
+             "commentary": id == 19]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["audio_tracks": tracks])
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: data)
+        let audio = FilmAudioGroups(file)
+        #expect(audio.summary == "14 种语言 · 20 条")
+        #expect(audio.sections.map(\.title) == ["英语", "普通话", nil, "配乐与评论"])
+        #expect(audio.sections.map { $0.rows.count } == [4, 2, 12, 2])
+        #expect(Set(audio.sections.flatMap(\.rows).map(\.id)).count == 20)
+        let first = try #require(audio.sections.first?.rows.first)
+        #expect(first.id == 2 && first.best && first.preferred)
     }
 
     @Test func releaseMarksRespectDeclaredFormats() {
@@ -169,10 +210,12 @@ struct VersionTests {
                           {"label":"中文","external":false,"commentary":true}]}
             """.utf8))
         let audio = FilmAudioGroups(file)
-        #expect(audio.groups.count == 2)
+        #expect(audio.sections.count == 2)
+        #expect(audio.unknownDefault)
+        #expect(audio.sections[0].rows.map(\.name) == ["音轨 1", "音轨 2"])
         #expect(audio.primary?.mark == nil)
         #expect(audio.primary?.is_default == nil)
-        #expect(audio.comments.first?.title == "English Commentary")
+        #expect(audio.sections.last?.rows.first?.title == "English Commentary")
         let subs = try #require(file.subtitles)
         #expect(subs.map(\.name) == ["简中", "英语", "中文"])
         let captions = FilmSubtitleGroups(subs)

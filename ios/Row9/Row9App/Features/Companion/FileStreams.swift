@@ -8,7 +8,6 @@ struct FileStreams: View {
     @State private var subtitleOpen = true
     @State private var fileOpen = false
     @State private var commentsOpen = false
-    @State private var selected: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -42,32 +41,37 @@ struct FileStreams: View {
 
     @ViewBuilder private var audio: some View {
         let audio = FilmAudioGroups(file)
-        if let primary = audio.primary {
-            let compact = filmLine(primary.mark == nil ? primary.formatLabel : nil,
-                                   primary.languageNameOrIndex, primary.channelText)
-            StreamHeader(title: "音轨", icon: "waveform",
-                         summary: audioOpen ? (primary.is_default == true ? nil : "未确定默认音轨") : compact,
-                         expanded: $audioOpen, mark: audioOpen ? nil : primary.mark)
-            StreamList {
-                ForEach(audio.groups, id: \.first?.id) { group in
-                    if group.first?.id != audio.groups.first?.first?.id { Divider() }
-                    AudioLanguages(rows: group, selected: $selected)
+        if !audio.sections.isEmpty {
+            let compact = audioOpen ? nil : audio.primary
+            StreamHeader(title: "音轨", icon: "waveform", summary: compact == nil ? audio.summary : nil,
+                         expanded: $audioOpen, audio: compact)
+            VStack(alignment: .leading, spacing: 0) {
+                if audio.unknownDefault {
+                    Text("未确定默认音轨").font(.caption).foregroundStyle(Cinema.quiet)
+                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 8)
                 }
-                if !audio.comments.isEmpty {
-                    if !audio.groups.isEmpty { Divider() }
-                    StreamHeader(title: "评论音轨", icon: "mic", summary: "\(audio.comments.count) 条",
-                                 expanded: $commentsOpen)
-                        .padding(.horizontal, 12)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(audio.comments) { track in
-                            Divider()
-                            AudioLanguages(rows: [track], selected: $selected)
+                ForEach(audio.sections) { section in
+                    StreamList {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let title = section.title {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(title).font(.subheadline.weight(.semibold))
+                                    Text("\(section.rows.count) 条").font(.caption).foregroundStyle(Cinema.quiet)
+                                }
+                                .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                                .padding(.top, 12).padding(.bottom, 3)
+                            }
+                            ForEach(section.rows) { row in
+                                AudioMix(row: row, single: section.title == nil)
+                                    .overlay(alignment: .top) {
+                                        if row.id != section.id { Divider() }
+                                    }
+                            }
                         }
+                        .padding(.horizontal, 12)
                     }
-                    .cinemaReveal(commentsOpen)
                 }
-            }
-            .cinemaReveal(audioOpen)
+            }.cinemaReveal(audioOpen)
         } else if let tracks = file.audio, !tracks.isEmpty {
             // Older servers supply titles only. A file-level badge cannot describe multiple tracks.
             let byCommentary = Dictionary(grouping: tracks, by: FilmAudioGroups.isCommentaryTitle)
@@ -126,6 +130,7 @@ private struct StreamHeader: View {
     let summary: String?
     let expanded: Binding<Bool>?
     var mark: FilmFormat?
+    var audio: FilmAudioGroups.Track?
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 13
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -180,6 +185,21 @@ private struct StreamHeader: View {
 
     private var value: some View {
         HStack(spacing: 8) {
+            if let audio {
+                if audio.is_best == true {
+                    Text("最佳").font(.caption).foregroundStyle(Cinema.accent)
+                } else if audio.is_default == true {
+                    Text("默认").font(.caption).foregroundStyle(Cinema.quiet)
+                }
+                if let mark = audio.mark {
+                    FilmFormatMark(mark: mark, scale: min(scale, 13))
+                } else if !audio.formatLabel.isEmpty {
+                    FilmCodecMark(codec: audio.formatLabel, scale: min(scale, 13))
+                } else {
+                    Text(audio.languageNameOrIndex).font(.footnote)
+                }
+                if !audio.channelText.isEmpty { Text(audio.channelText).font(.footnote).monospacedDigit() }
+            }
             if let mark { FilmFormatMark(mark: mark, scale: min(scale, 15)) }
             if let summary {
                 Text(summary).font(.footnote).monospacedDigit().foregroundStyle(Cinema.quiet)
@@ -189,110 +209,117 @@ private struct StreamHeader: View {
     }
 }
 
-private struct AudioLanguages: View {
-    let rows: [FilmAudioGroups.Row]
-    @Binding var selected: Int?
-    private var entries: [FilmAudioGroups.Language] { FilmAudioGroups.languages(rows) }
-    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 12
+private struct AudioMix: View {
+    let row: FilmAudioGroups.Row
+    let single: Bool
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 13
+    @ScaledMetric(relativeTo: .footnote) private var waveSize: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
 
     var body: some View {
-        if let first = rows.first {
-            VStack(alignment: .leading, spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        HStack(spacing: 12) { languages }.fixedSize()
-                        Spacer(minLength: 0)
-                        format(first.track).fixedSize()
-                    }
-                    HStack(spacing: 6) {
-                        VStack(alignment: .leading, spacing: 0) { languages }.fixedSize()
-                        Spacer(minLength: 0)
-                        format(first.track).fixedSize()
-                    }
-                    VStack(alignment: .trailing, spacing: 0) {
-                        HomeRatingFlowLayout(spacing: 8) { languages }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        format(first.track).padding(.bottom, 8)
-                    }
-                }
-                if first.isCommentary {
-                    Text(first.title).font(.footnote).foregroundStyle(Cinema.quiet).padding(.bottom, 8)
-                }
-                ForEach(entries) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(group.rows) { row in
-                            VStack(alignment: .leading, spacing: 3) {
-                                if !row.isCommentary, row.title != row.track.label { Text(row.title) }
-                                Text(row.track.description).foregroundStyle(Cinema.quiet)
-                            }
-                        }
-                    }
-                    .font(.footnote).textSelection(.enabled).padding(.bottom, 10)
-                    .cinemaReveal(selected == group.id)
-                }
-            }
-            .padding(.horizontal, 12)
-        }
-    }
-
-    @ViewBuilder private var languages: some View {
-        ForEach(entries) { group in
+        VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(CinemaDisclosure.motion(reduceMotion: reduceMotion)) {
-                    selected = selected == group.id ? nil : group.id
-                }
+                withAnimation(CinemaDisclosure.motion(reduceMotion: reduceMotion)) { expanded.toggle() }
             } label: {
-                HStack(spacing: 4) {
-                    Text(group.label).font(.footnote.weight(.medium))
-                    if let status = group.status {
-                        Text(status).font(.caption2).foregroundStyle(Cinema.accent)
+                ViewThatFits(in: .horizontal) {
+                    line(compact: false)
+                    line(compact: true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if single { language }
+                        artwork(size: min(scale, 12))
+                        trailing(showStatus: true).frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    if group.rows.count > 1 {
-                        Image(systemName: "chevron.down").font(.caption2)
-                            .rotationEffect(.degrees(selected == group.id ? 180 : 0))
-                            .accessibilityHidden(true)
-                    }
+                    .padding(.vertical, 7)
                 }
-                .frame(minWidth: 44, minHeight: 46, alignment: .leading).contentShape(Rectangle())
+                .frame(minHeight: 46).contentShape(Rectangle())
             }
-            .buttonStyle(CinemaDisclosure.PressStyle(color: selected == group.id ? Cinema.accent : Cinema.ink))
-            .accessibilityHint("查看音轨名称与规格")
-            .accessibilityValue(selected == group.id ? "已展开" : "已收起")
-        }
-    }
-
-    private func format(_ track: FilmAudioGroups.Track) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                artwork(track)
-                channels(track)
-            }.fixedSize()
-            VStack(alignment: .trailing, spacing: 4) {
-                artwork(track)
-                channels(track)
-            }
-        }
-    }
-
-    @ViewBuilder private func artwork(_ track: FilmAudioGroups.Track) -> some View {
-        if let mark = track.mark {
-            FilmFormatMark(mark: mark, scale: min(scale, 14))
-        } else if !track.formatLabel.isEmpty {
-            FilmCodecMark(codec: track.formatLabel, scale: min(scale, 14))
-        }
-    }
-
-    private func channels(_ track: FilmAudioGroups.Track) -> some View {
-        HStack(spacing: 10) {
-            Color.clear.frame(width: 16, height: 16).overlay {
-                if track.lossless == true {
-                    Image(systemName: "waveform").font(.caption).foregroundStyle(Cinema.quiet)
-                        .accessibilityLabel("无损音频").help("无损音频")
+            .buttonStyle(CinemaDisclosure.PressStyle(color: Cinema.ink))
+            .accessibilityLabel(filmLine(row.isCommentary ? nil : row.name, row.mix, row.track.formatLabel, row.track.channelText,
+                                         row.best ? "最佳" : nil, row.preferred ? "默认" : nil, row.quality))
+            .accessibilityHint("查看音轨名称和码率")
+            .accessibilityValue(expanded ? "已展开" : "已收起")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(row.title).fixedSize()
+                    Spacer(minLength: 0)
+                    Text(row.quality).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.title)
+                    if !row.quality.isEmpty { Text(row.quality) }
                 }
             }
-            Text(track.channelText).font(.footnote).monospacedDigit()
-                .frame(minWidth: min(scale, 18) * 2, alignment: .trailing)
+            .font(.caption).monospacedDigit().foregroundStyle(Cinema.quiet)
+            .textSelection(.enabled).padding(.bottom, 12).cinemaReveal(expanded)
+        }
+    }
+
+    private var language: some View {
+        Text(row.name).font(.footnote.weight(.medium))
+    }
+
+    private func line(compact: Bool) -> some View {
+        let stackStatus = single && compact && (row.best || row.preferred)
+        let gap: CGFloat = compact ? 5 : 9
+        return HStack(spacing: 0) {
+            if single {
+                VStack(alignment: .leading, spacing: 0) {
+                    language
+                    if stackStatus {
+                        HStack(spacing: 3) { labels }.font(.caption2.weight(.medium))
+                    }
+                }.fixedSize()
+                Spacer(minLength: gap)
+            }
+            artwork(size: min(scale, compact ? (stackStatus && row.best && row.preferred ? 10 : 11) : 15)).fixedSize()
+            if !single { Spacer(minLength: gap) }
+            trailing(showStatus: !stackStatus).fixedSize()
+                .padding(.leading, single ? gap : 0)
+        }
+    }
+
+    private func artwork(size: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            if let mark = row.track.mark {
+                FilmFormatMark(mark: mark, scale: size)
+            } else if !row.track.formatLabel.isEmpty {
+                FilmCodecMark(codec: row.track.formatLabel, scale: size)
+                    .padding(.leading, row.track.formatLabel.lowercased() == "flac" ? -0.32 * size : 0)
+            }
+            if !single {
+                if let mix = row.mix {
+                    Text(mix).font(.footnote).foregroundStyle(Cinema.quiet)
+                } else if row.track.formatLabel.isEmpty {
+                    Text(row.title).font(.footnote)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var labels: some View {
+        if row.best { Text("最佳").foregroundStyle(Cinema.accent) }
+        if row.preferred { Text("默认").foregroundStyle(Cinema.quiet) }
+    }
+
+    private func trailing(showStatus: Bool) -> some View {
+        HStack(spacing: 8) {
+            if showStatus && (!single || row.best || row.preferred) {
+                VStack(spacing: 0) { labels }.font(.caption.weight(.medium)).frame(minWidth: 26)
+            }
+            if let frame = FilmMarkMetrics.shared?.lossless {
+                let size = min(waveSize, 14)
+                Color.clear.frame(width: frame.width * size, height: size).overlay {
+                    if row.track.lossless == true {
+                        FilmMarkArtwork(asset: "audio-lossless", label: "无损音频", metrics: frame, scale: size)
+                    }
+                }
+            }
+            Text(row.track.channelText).font(.footnote).monospacedDigit()
+                .frame(minWidth: 25, alignment: .trailing)
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                .frame(width: 14).foregroundStyle(expanded ? Cinema.accent : Cinema.quiet)
+                .rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
         }
     }
 }

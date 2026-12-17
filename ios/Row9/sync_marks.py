@@ -62,6 +62,7 @@ def check_metrics():
                 check_fields(name, frame, {"width", "offsetY"}, {"width", "offsetY"})
             else:
                 check_fields(name, frame, {"width", "height", "zoom", "canvasHeight", "offsetY"}, {"width"})
+    check_fields("lossless", metrics["lossless"], {"width"}, {"width"})
     compact = metrics["list"].copy()
     for name, frame in compact.pop("overrides").items():
         if name not in metrics["formats"]:
@@ -75,7 +76,10 @@ def outputs():
     for svg in sorted(APP.glob("rating-*.imageset/*.svg")):
         yield WEB / "providers" / svg.name.removeprefix("rating-"), svg.read_bytes()
     yield WEB / "providers/jellyfin.png", (APP / "jellyfin-logo.imageset/jellyfin-logo.png").read_bytes()
-    images = {"mark-emby": WEB / "providers/emby.svg"}
+    images = {
+        "mark-emby": WEB / "providers/emby.svg",
+        "audio-lossless": WEB / "formats/indicators/lossless.svg",
+    }
     images.update({"format-" + f.stem: f for f in sorted((WEB / "formats").glob("*.svg"))})
     images.update({"track-" + f.stem: f for f in sorted((WEB / "formats/tracks").glob("*.svg"))})
     for name, svg in images.items():

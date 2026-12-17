@@ -26,6 +26,10 @@
 | Opus | [Xiph.Org](https://wiki.xiph.org/File:Opus-Logo.svg) 的标识，去掉渐变 |
 | MP3 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Mp3_format_logo.svg) |
 
+`indicators/lossless.svg` 取自 [Apple Music Audio Assets](https://developer.apple.com/musickit/downloads/Apple-Music-Audio-Assets.zip) 中 `lossless.svg` 的 `Regular-S` 轮廓。Apple [文档](https://developer.apple.com/documentation/applemusicapi/songs/attributes-data.dictionary)描述的是 Apple Music 曲目标识。公开分发前需核对在其他媒体中使用的许可。
+
+无损标识和编码分列，按 `format-metrics.json` 中的 `lossless.width` 预留宽度。仅在该音轨的 `lossless` 为 `true` 时显示，其他音轨留空，声道保持对齐。
+
 ### 同步 Web 和 iOS 标识
 
 评分来源和 Jellyfin 的原图保存在 iOS 的 `Row9App/Assets.xcassets`。Emby 的原图保存在 Web 的 `assets/providers/emby.svg`，影片规格标识和音轨专用标识分别保存在本目录顶层和 `tracks/`。两端用主题色绘制标识，原图需保留透明背景和内部镂空。

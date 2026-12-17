@@ -42,18 +42,21 @@
   Order resolution (4K UHD, FHD, HD, SD), dynamic range, IMAX, then audio.
   Draw one thin divider only between picture and sound on the same line.
   Two-line posters have no divider. Keep precise values in technical details.
-- Use one file and one track per summary. Prefer the default, then the best
-  non-commentary track. Distinguish default and best in details and flag an
-  unknown default. Keep release claims, inferred fields and verified streams
-  distinct. Omit inferred sound in unqualified lists. Never infer SDR from
-  missing data or combine audio attributes across tracks. Retain raw release
-  names, provenance and individual comparison values.
-- Group tracks only by matching codec, spatial format, channel layout and
-  lossless state. Combine repeated languages with a count and reveal each
-  original title, status and bitrate. Separate commentary and identify explicit
-  isolated scores. Keep unknown tracks numbered. Wrap languages first and
-  align the format, waveform and channel columns. Show a waveform only for
-  confirmed lossless audio, with a text equivalent for touch and screen readers.
+- Use one file and one track per summary. In media details, prefer the best
+  main track, falling back to the default main track and then the first main
+  track. Show it first and use its codec and channels in the overview, version
+  picker and collapsed audio header. Identify the actual playback default
+  independently and flag an unknown default. Keep release claims, inferred
+  fields and verified streams distinct. Omit inferred sound in unqualified
+  lists. Never infer SDR from missing data or combine audio attributes across
+  tracks. Retain raw release names, provenance and individual comparison values.
+- Keep each audio stream in its own expandable row, even for identical mixes.
+  Show a language heading and count for multiple tracks in one language. Use
+  the language inline for single tracks and number unknown tracks. Put explicit
+  isolated scores and commentary in a separate section after the main tracks.
+  Keep the original title and bitrate in the disclosure. Align status, lossless
+  mark, channel and chevron columns. Use the shared interwoven waveform only
+  for confirmed lossless audio, with a text equivalent for touch and screen readers.
 - For changes to these views, test the same film from multiple entry points.
   Check narrow and full Web, iPhone and split iPad, light and dark themes,
   missing artwork, restricted access, multiple versions and repeated languages.
