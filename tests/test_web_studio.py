@@ -117,6 +117,28 @@ class StudioTests(ReviewFixture):
         saved = cfg.save_config.call_args.args[0]
         self.assertEqual(saved["jellyfin"]["api_key"], "saved-credential")
         self.assertEqual(saved["jellyfin"]["untouched"], "example")
+        self.assertEqual(saved["jellyfin"]["web_host"], "https://example.invalid")
+        self.assertEqual(saved["jellyfin"]["host"], config["jellyfin"]["host"])
+
+    def test_web_only_update_preserves_viewing_identity(self):
+        from app.viewing_profiles import ViewingProfiles
+
+        cfg = self.mock("web.backend.studio.Config").return_value
+        self.mock("app.mediaserver.MediaServer")
+        for index, service in enumerate(("jellyfin", "emby")):
+            with self.subTest(service=service):
+                saved = {"host": "http://library.invalid:8096", "api_key": "stored"}
+                cfg.get_config.return_value = {"media": {"media_server": service}, service: saved}
+                card = self.cards("mediaserver")[index]
+                self.edit("mediaserver", {service + ".web_host": "https://user:pass@public.invalid"}, card, 400)
+                result = self.edit("mediaserver", {
+                    service + ".host": saved["host"] + "/",
+                    service + ".web_host": "https://public.invalid/media",
+                }, card)
+                self.assertIn("观看账号绑定未变", result["message"])
+                updated = cfg.save_config.call_args.args[0][service]
+                self.assertEqual(updated, {**saved, "web_host": "https://public.invalid/media"})
+                self.assertEqual(ViewingProfiles.server_key(service, updated), ViewingProfiles.server_key(service, saved))
 
     def test_record_roundtrips_and_import(self):
         samples = {

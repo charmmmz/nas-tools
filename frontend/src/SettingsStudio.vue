@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import {
+  ArrowUpRight,
   Check,
   ChevronRight,
   Plus,
@@ -15,6 +16,7 @@ import {
   Folder,
 } from '@lucide/vue'
 import { request, session } from './api'
+import { mediaTestBlocker, mediaWebUrl, sameServerAddress } from './mediaServer'
 import ResourceModal from './ResourceModal.vue'
 import Notice from './Notice.vue'
 
@@ -61,6 +63,7 @@ const selected = ref('')
 const draft = ref<Record<string, Value>>({})
 const dirty = ref(false),
   pending = ref(false),
+  testing = ref(false),
   error = ref(''),
   message = ref('')
 const confirm = ref<'remove' | 'save'>()
@@ -85,11 +88,41 @@ const cards = computed<Card[]>(() => {
     : list
 })
 const item = computed(() => cards.value.find((c) => c.id === selected.value))
+const media = computed(() => {
+  const card = item.value
+  if (props.section !== 'mediaserver' || !card) return
+  const host = card.id + '.host'
+  const web = card.id + '.web_host'
+  const key = card.id + '.api_key'
+  const saved = String(card.values[host] || '')
+  const server = String(draft.value[host] || '').trim()
+  const external = String(draft.value[web] || '').trim()
+  const hasWeb = Object.hasOwn(card.values, web)
+  const unchanged = sameServerAddress(server, saved)
+  const moved = !!saved && !unchanged
+  const link = hasWeb ? mediaWebUrl(external || server) : ''
+  return {
+    host, web, key, server, hasWeb, moved, unchanged, link,
+    blocked: mediaTestBlocker(saved, server),
+    invalidWeb: !!external && !link && external !== card.values[web],
+    canMove: hasWeb && moved && !external && !card.values[web] && !!link,
+    missingKey: moved && !draft.value[key] && card.fields.some((f) => f.key === key && f.configured),
+  }
+})
+function useExternalAddress() {
+  const m = media.value
+  if (!m?.canMove || pending.value || !item.value) return
+  // A key entered for another host must never be submitted to the saved host.
+  draft.value[m.key] = ''
+  draft.value[m.host] = item.value.values[m.host]
+  draft.value[m.web] = m.server
+}
 const diff = computed(() =>
   Object.fromEntries(
     Object.entries(draft.value).filter(
       ([k, v]) =>
         JSON.stringify(v) !== JSON.stringify(item.value?.values[k]) &&
+        !(k === media.value?.host && media.value.unchanged) &&
         !(v === '' && item.value?.fields.some((f) => f.key === k && ['secret', 'proxy'].includes(f.kind))),
     ),
   ),
@@ -118,7 +151,14 @@ const icon: Record<string, string> = {
   assrt: '字',
 }
 const testable = ['downloader', 'indexer', 'mediaserver'].includes(props.section)
+const services = testable || props.section === 'subtitle'
 const network = computed(() => props.section === 'basic' && selected.value === 'network')
+const testLabel = computed(() => {
+  if (testing.value) return '测试中…'
+  if (network.value) return '核对网络草稿'
+  if (media.value) return '测试后台连接'
+  return dirty.value ? '测试草稿连接' : '测试所选服务'
+})
 const layout = ['directorysync', 'library', 'tmdbcache'].includes(props.section)
 const kind = ref('movie')
 const title = ref('Interstellar.2014.2160p.UHD.REMUX')
@@ -235,14 +275,17 @@ async function act(action: 'save' | 'remove' | 'test' | 'preview') {
   const card = item.value
   if (!card || pending.value) return
   pending.value = true
+  testing.value = action === 'test' && (testable || network.value)
   message.value = error.value = ''
   try {
+    const changes = { ...diff.value }
+    if (action === 'test' && media.value) delete changes[media.value.web]
     const r = await request<Result>(endpoint, undefined, {
       action,
       confirm: true,
       version: card.version,
       id: card.id,
-      changes: diff.value,
+      changes,
       preview: sample.value?.preview,
       ...(action === 'test' && props.section === 'filterrule'
         ? { title: title.value, size: size.value, episodes: episodes.value }
@@ -268,6 +311,7 @@ async function act(action: 'save' | 'remove' | 'test' | 'preview') {
     sample.value = undefined
   } finally {
     pending.value = false
+    testing.value = false
     confirm.value = undefined
   }
 }
@@ -301,15 +345,18 @@ async function importRules() {
 }
 const candidates = computed(() => cards.value.filter((c) => c.create))
 const visible = computed(() => cards.value.filter((c) => !c.create))
+const canSubmit = computed(() =>
+  !pending.value && !media.value?.invalidWeb && !media.value?.missingKey && (item.value?.create || dirty.value),
+)
 function ask() {
-  if (selected.value === 'roles' || (!dirty.value && !item.value?.create)) return
+  if (selected.value === 'roles' || !canSubmit.value) return
   if (requiresPreview.value && !sample.value) void act('preview')
   else confirm.value = 'save'
 }
 </script>
 <template>
   <Notice loading-label="正在读取设置" v-if="loadError || isPending" :error="loadError" :busy="isPending" @retry="refetch()" />
-  <section v-else-if="item" class="studio" :class="{ douban: section === 'douban' }">
+  <section v-else-if="item" class="studio" :class="{ douban: section === 'douban', services }">
     <aside v-if="section !== 'douban'">
       <small>{{ titleMap[section] || '服务与选项' }}</small>
       <button
@@ -319,8 +366,10 @@ function ask() {
         :aria-pressed="c.id === selected"
         @click="pick(c.id)"
       >
-        <ProviderMark v-if="c.id === 'jellyfin' || c.id === 'emby'" :name="c.id" />
-        <b v-else-if="icon[c.id]">{{ icon[c.id] }}</b>
+        <span v-if="services" class="service-mark" aria-hidden="true">
+          <ProviderMark v-if="c.id === 'jellyfin' || c.id === 'emby'" :name="c.id" />
+          <b v-else-if="icon[c.id]">{{ icon[c.id] }}</b>
+        </span>
         <strong>{{ c.title }}</strong
         ><ChevronRight v-if="c.id === selected" />
       </button>
@@ -411,7 +460,7 @@ function ask() {
             class="switch-line"
           >
             <span>当前服务 · {{ f.options?.[String(item.values[f.key])] || '未设置' }}</span>
-            <span v-if="item.values[f.key] === selected"><Check />使用中</span>
+            <span v-if="item.values[f.key] === selected" class="in-use"><Check />使用中</span>
             <button
               v-else
               class="link"
@@ -452,6 +501,12 @@ function ask() {
             <input
               v-else-if="f.kind !== 'proxy' || draft[f.key] !== false"
               :type="type(f)"
+              :aria-label="media && f.kind === 'url' ? f.label : undefined"
+              :aria-describedby="media && f.kind === 'url' ? f.key + '-help' : undefined"
+              :aria-invalid="(f.key === media?.web && media.invalidWeb) || undefined"
+              :spellcheck="f.kind === 'url' ? false : undefined"
+              :autocapitalize="f.kind === 'url' ? 'none' : undefined"
+              :inputmode="f.kind === 'url' ? 'url' : undefined"
               :value="draft[f.key]"
               @input="draft[f.key] = ($event.target as HTMLInputElement).value"
               :required="f.required && !f.configured"
@@ -459,15 +514,23 @@ function ask() {
               :min="type(f) === 'number' ? 0 : undefined"
               :autocomplete="secret(f) ? 'new-password' : 'off'"
               :placeholder="
-                f.configured
-                  ? '已配置 · 留空保留'
-                  : f.key === 'password'
-                    ? '至少 8 位'
-                    : f.kind === 'path'
-                      ? '容器内绝对路径'
-                      : ''
+                f.key === media?.key && media.missingKey
+                  ? '更换服务器需重新填写'
+                  : f.configured
+                    ? '已配置 · 留空保留'
+                    : f.key === 'password'
+                      ? '至少 8 位'
+                      : f.kind === 'path'
+                        ? '容器内绝对路径'
+                        : ''
               "
             />
+            <small v-if="f.key === media?.host" :id="f.key + '-help'">
+              {{ media.hasWeb ? 'Row 9 读取片库，优先用内网地址。' : '测试直连需填写 Plex 服务器地址和 Token。' }}
+            </small>
+            <small v-if="f.key === media?.web" :id="f.key + '-help'" :class="{ danger: media.invalidWeb }">
+              {{ media.invalidWeb ? '请填写 HTTP 或 HTTPS 根地址，去掉账号、参数和片段。' : '浏览器打开影片时使用，留空沿用服务器地址。' }}
+            </small>
             <button
               type="button"
               v-if="f.kind === 'proxy' && f.configured"
@@ -575,16 +638,33 @@ function ask() {
           <small v-for="warning in sample.layout.warnings" :key="warning" class="danger">{{ warning }}</small>
         </template>
       </section>
-      <p class="hint" v-if="previewPath && !sample"><Folder />{{ previewPath }}</p>
-      <p class="hint" v-else-if="item.fields.some(secret)">
+      <div v-if="media" class="studio-note server-note" id="media-check-note">
+        <ShieldCheck />
+        <div>
+          <span v-if="media.blocked">{{ media.blocked }}</span>
+          <template v-if="media.hasWeb && media.moved">
+            <span>只改影片链接时，请保留原服务器地址。</span>
+            <button v-if="media.canMove" type="button" class="link" :disabled="pending" @click="useExternalAddress">
+              改填到 Web 外部地址
+            </button>
+            <small v-if="media.canMove && draft[media.key]">改填会恢复原服务器地址，并清除本次输入的 API Key。</small>
+            <small v-if="media.missingKey">更换服务器需重新填写 API Key。</small>
+          </template>
+          <template v-else-if="!media.blocked">
+            {{ media.hasWeb ? '后台测试只连接服务器地址。打开网页不会附带 API Key。' : '仅检查 Plex 直连，不登录云账号。更换地址时请重新填写凭据。' }}
+          </template>
+        </div>
+      </div>
+      <p class="studio-note" v-else-if="previewPath && !sample"><Folder />{{ previewPath }}</p>
+      <p class="studio-note" v-else-if="item.fields.some(secret)">
         <ShieldCheck />已保存的凭据不会回传。更换服务地址时，请重新填写凭据。
       </p>
-      <p v-if="sample && section === 'directorysync'" class="hint">{{ sample.message }}</p>
-      <p v-else-if="sample && risky" class="hint">
+      <p v-if="sample && section === 'directorysync'" class="studio-note">{{ sample.message }}</p>
+      <p v-else-if="sample && risky" class="studio-note">
         命中 {{ sample.count }} 个任务　{{ sample.hits?.join('、') }}
       </p>
-      <p v-if="network" class="hint">仅核对本机端口、证书配对及已登记代理的端口。不会重启或改变当前连接。</p>
-      <p v-if="testable" class="hint">
+      <p v-if="network" class="studio-note">仅核对本机端口、证书配对及已登记代理的端口。不会重启或改变当前连接。</p>
+      <p v-if="testable && !media" class="studio-note">
         测试目标　{{ target }}。只连接本服务已登记的主机与路径，不切换正在使用的服务。
       </p>
       <p role="alert" v-if="error">
@@ -606,6 +686,14 @@ function ask() {
       </p>
       <p v-if="message" role="status">{{ message }}</p>
       <footer v-if="selected !== 'roles'">
+        <a
+          v-if="media?.link"
+          class="link web-preview"
+          :href="media.link"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="media.link"
+        >打开网页<ArrowUpRight /></a>
         <button
           v-if="item.remove"
           type="button"
@@ -619,15 +707,16 @@ function ask() {
           v-if="testable || network"
           class="alternate"
           type="button"
-          :disabled="pending"
+          :aria-describedby="media ? 'media-check-note' : undefined"
+          :disabled="pending || !!media?.blocked || media?.missingKey"
           @click="act('test')"
         >
-          <Plug />{{ network ? '核对网络草稿' : dirty ? '测试草稿连接' : '测试所选服务' }}
+          <Plug />{{ testLabel }}
         </button>
-        <button class="primary" :disabled="pending || (!item.create && !dirty)">
+        <button class="primary" :disabled="!canSubmit">
           <Check />{{
-            pending
-              ? '正在处理…'
+            pending && !testing
+              ? '处理中…'
               : requiresPreview && !sample
                 ? section === 'directorysync'
                   ? '核对路径'
@@ -666,7 +755,13 @@ function ask() {
           }}媒体文件不会删除。
         </p>
         <template v-else>
-          <p>修改仅涉及以下项目。共享设置会影响使用该服务的账号。</p>
+          <p v-if="media && (diff['media.media_server'] || (media.hasWeb && (diff[media.host] || diff[media.key])))" class="danger">
+            更换服务器或 API Key 可能需要重新绑定观看账号。使用跨端待播时，请先在原连接下解绑并确认撤销成功。
+          </p>
+          <p v-else-if="media?.hasWeb && Object.hasOwn(diff, media.web)">
+            只更新所有账号打开影片的网页链接。后台连接、密钥和观看账号绑定保持不变。
+          </p>
+          <p v-else>修改仅涉及以下项目。共享设置会影响使用该服务的账号。</p>
           <div v-for="f in item.fields.filter((x) => Object.hasOwn(diff, x.key))" :key="f.key" class="review">
             <span>{{ f.label }}</span
             ><b>{{
@@ -734,15 +829,19 @@ function ask() {
   min-height: 50px;
   overflow-wrap: anywhere;
 }
-.opt { --provider-size: 26px; }
-.opt b {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+.service-mark {
+  --provider-size: 26px;
+  width: var(--provider-size);
+  height: var(--provider-size);
   color: var(--mark-ink);
   display: grid;
   place-items: center;
   flex: none;
+}
+@media (min-width: 761px) {
+  .studio.services {
+    grid-template-columns: minmax(232px, 27%) minmax(0, 1fr);
+  }
 }
 .opt strong {
   flex: 1;
@@ -847,6 +946,12 @@ function ask() {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
+.in-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
 .studio label > span {
   color: var(--quiet);
 }
@@ -873,14 +978,40 @@ function ask() {
   resize: vertical;
   line-height: 1.6;
 }
-.studio .hint {
+.studio-note {
   display: flex;
   align-items: flex-start;
+  min-width: 0;
   border-radius: 12px;
   background: var(--wash);
   padding: 14px;
   gap: 10px;
   overflow-wrap: anywhere;
+}
+.studio-note > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.server-note {
+  font-size: 14px;
+  color: var(--quiet);
+  line-height: 1.6;
+}
+.server-note .link {
+  color: var(--signal);
+  font-weight: 600;
+}
+.server-note small {
+  margin-top: 4px;
+}
+.studio.services fieldset > label:not(.switch-line) {
+  align-content: start;
+  min-width: 0;
+}
+.web-preview {
+  margin-right: auto;
+  min-height: 40px;
+  gap: 5px;
 }
 .studio .danger,
 .studio [role='alert'] {
@@ -940,6 +1071,24 @@ function ask() {
   }
   .studio footer > * {
     min-height: 44px;
+  }
+  .studio.services footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .studio.services footer .web-preview,
+  .studio.services footer :only-child {
+    grid-column: 1/-1;
+    justify-self: end;
+  }
+  .server-note .link {
+    display: flex;
+    min-height: 40px;
+  }
+  .studio.services footer button {
+    padding-inline: 8px;
+    gap: 5px;
   }
 }
 </style>

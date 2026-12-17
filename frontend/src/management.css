@@ -69,7 +69,6 @@
   box-shadow: 0 0 0 1px var(--line);
 }
 .mg :is(input:not([type='search'], [type='checkbox']), select, textarea) {
-  display: flex;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 13px;
@@ -139,7 +138,7 @@
 .mg .mg-unit input {
   width: 96px;
 }
-.mg input[type='checkbox'] {
+.mg :where(input[type='checkbox']) {
   width: 18px;
   height: 18px;
   accent-color: var(--signal);

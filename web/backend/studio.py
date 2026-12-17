@@ -53,9 +53,10 @@ CHANNELS = {
 }
 AUTH = ("api_key", "API Key", "secret")
 HOST = ("host", "服务器地址", "url")
+WEB_HOST = ("web_host", "Web 外部地址", "url")
 PROFILES = {
-    "jellyfin": group("jellyfin", HOST, ("web_host", "Web 外部地址", "url"), AUTH),
-    "emby": group("emby", HOST, AUTH),
+    "jellyfin": group("jellyfin", HOST, WEB_HOST, AUTH),
+    "emby": group("emby", HOST, WEB_HOST, AUTH),
     "plex": group(
         "plex",
         HOST,
@@ -442,10 +443,18 @@ def config_changes(section, card, body):
         service_key = CHANNELS[section][0]
         if service_key in patch and patch[service_key] != card["id"]:
             raise ManagementError("请先打开要启用的服务")
+    if section == "mediaserver":
+        host = card["id"] + ".host"
+        # Match the viewing profile identity. An unchanged host in a full form
+        # submission must not force a credential change for a Web link edit.
+        if host in patch and patch[host].rstrip("/") == card["values"][host].strip().rstrip("/"):
+            del patch[host]
     moved = any(k.endswith(("host", "port", "base_url")) and not k.endswith("web_host") for k in patch)
     if (section in CHANNELS and moved) or "app.tmdb_domain" in patch:
         for f in card["fields"]:
             if f.get("configured") and f["kind"] == "secret" and f["key"] not in patch:
+                if section == "mediaserver" and card["id"] in ("jellyfin", "emby"):
+                    raise ManagementError("更换服务器地址需重新填写 API Key。只改影片链接，请保留服务器地址，填写「Web 外部地址」。")
                 raise ManagementError("更换地址时需重新填写凭据，避免将原密钥发送到新地址")
     return patch
 
@@ -494,6 +503,8 @@ def save_config(section, card, body):
             client.init_config()
         except Exception:
             return "已保存。服务重载失败，请检查连接并在合适时重启。"
+    if section == "mediaserver" and set(patch) == {card["id"] + ".web_host"}:
+        return "影片网页链接已更新。后台连接和观看账号绑定未变。"
     return "已保存。系统、调度及后台服务参数可能需要重启后生效。"
 
 

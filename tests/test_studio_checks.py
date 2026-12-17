@@ -81,6 +81,56 @@ class PreviewTests(ReviewFixture):
         self.post("studio/mediaserver", {"action": "test", "confirm": True}, 403)
         self.http.request.assert_not_called()
 
+    def test_media_web_links_do_not_change_connection_or_receive_credentials(self):
+        for index, kind, url, header, key in (
+            (0, "jellyfin", "https://jelly.invalid:8920/media", "Authorization", "stored-value"),
+            (1, "emby", "https://emby.invalid:443", "X-Emby-Token", "active-key"),
+        ):
+            with self.subTest(service=kind):
+                saved = self.cfg.get_config.return_value[kind]
+                result = self.check("mediaserver", {
+                    kind + ".web_host": "https://public.invalid:8443/cinema",
+                    kind + ".host": saved["host"] + "/",
+                }, index=index)
+                self.assertIn("后台连接正常", result["message"])
+                self.assertIn("未测试网页地址", result["message"])
+                self.assertNotIn(key, str(result))
+                self.assertNotIn("public.invalid", str(result))
+                self.assertNotIn("web_host", saved)
+                args = self.http.request.call_args
+                self.assertEqual(args.args, ("GET", url + "/Items/Counts"))
+                self.assertIn(key, args.kwargs["headers"][header])
+                self.assertFalse(args.kwargs["allow_redirects"])
+        self.assertEqual(self.http.request.call_count, 2)
+
+    def test_media_draft_reports_the_blocked_target_before_connecting(self):
+        for host, expected in [
+            ("https://public.invalid:8443", "Web 外部地址"),
+            ("https://jelly.invalid:8920/other", "路径"),
+            ("https://jelly.invalid:8443/media", "端口"),
+            ("http://jelly.invalid:8096/media", "降级"),
+        ]:
+            error = self.check("mediaserver", {"jellyfin.host": host, "jellyfin.api_key": "pending-key"}, 400)
+            self.assertIn(expected, error["msg"])
+            self.assertNotIn("pending-key", str(error))
+        error = self.check("mediaserver", {"jellyfin.host": "https://public.invalid"}, 400)
+        self.assertIn("Web 外部地址", error["msg"])
+        self.http.request.assert_not_called()
+
+    def test_media_credentials_are_checked_only_against_the_allowed_server(self):
+        self.response.status_code = 401
+        error = self.check("mediaserver", {
+            "jellyfin.host": "https://jelly.invalid:8096/media",
+            "jellyfin.api_key": "new-key",
+            "jellyfin.web_host": "https://public.invalid",
+        }, 400)
+        self.assertIn("拒绝访问", error["msg"])
+        self.assertNotIn("new-key", str(error))
+        self.assertEqual(self.http.request.call_count, 1)
+        call = self.http.request.call_args
+        self.assertEqual(call.args[1], "https://jelly.invalid:8096/media/Items/Counts")
+        self.assertIn("new-key", call.kwargs["headers"]["Authorization"])
+
     def test_adapter_paths_only_check_service_metadata(self):
         config = self.cfg.get_config.return_value
         config.update({

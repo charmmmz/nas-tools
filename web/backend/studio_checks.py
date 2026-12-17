@@ -49,8 +49,12 @@ def _service_url(kind, saved, candidate):
     if not saved.get(host):
         raise ManagementError("地址格式有效。此服务尚无已登记主机，未发起连接。")
     base = _endpoint(saved[host], saved.get(port))
-    if name != base[1] or path != base[3] or (number != base[2] and number not in _PORTS[kind]):
-        raise ManagementError("仅能测试该服务已登记的主机和路径，端口限当前端口或服务默认端口。未发起连接。")
+    if name != base[1] or path != base[3]:
+        hint = "只改影片链接，请将新地址填入「Web 外部地址」。" if kind in ("jellyfin", "emby") else ""
+        raise ManagementError("主机或路径与已保存的服务不同，未发起连接。" + hint)
+    if number != base[2] and number not in _PORTS[kind]:
+        ports = "、".join(map(str, sorted(_PORTS[kind] | {base[2]})))
+        raise ManagementError(f"此服务仅能测试端口 {ports}，未发起连接。")
     if base[0] == "https" and scheme != "https":
         raise ManagementError("不允许将 HTTPS 连接降级为 HTTP")
     if target != base:
@@ -155,6 +159,10 @@ def service(card, cfg, patch):
         raise ManagementError("无法连接该服务，请核对地址和配置")
     if not ok:
         raise ManagementError("服务响应与预期不符，请核对地址和凭据")
+    if kind in ("jellyfin", "emby"):
+        return {"message": f"{card['title']} 后台连接正常，已读取片库统计。未测试网页地址，未保存设置。"}
+    if kind == "plex":
+        return {"message": "Plex 连接正常。仅测试服务器地址和 Token，未登录云账号或保存设置。"}
     return {"message": card["title"] + " · " + url + " 连接正常。仅检查接口，未保存或切换服务。"}
 
 

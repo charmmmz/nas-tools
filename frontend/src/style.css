@@ -836,7 +836,7 @@ code {
   max-height: 53dvh;
   overflow: auto;
 }
-.hint {
+button.hint {
   display: flex;
   width: 100%;
   padding: 10px 14px;
@@ -851,10 +851,10 @@ code {
 .hint strong {
   font-size: 15px;
 }
-.hint > svg:last-child {
+button.hint > svg:last-child {
   opacity: 0;
 }
-.hint.active > svg:last-child {
+button.hint.active > svg:last-child {
   opacity: 1;
   color: var(--signal);
 }
@@ -1327,7 +1327,7 @@ code {
   .query input {
     font-size: 16px;
   }
-  .hint {
+  button.hint {
     gap: 9px;
     padding: 10px;
   }
