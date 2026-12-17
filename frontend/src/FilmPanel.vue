@@ -496,7 +496,6 @@ function finishSwipe(e: TouchEvent) {
               全部 {{ editions.length }} 个版本<ChevronRight />
             </button>
           </section>
-          <p v-if="film.reason && dismissible" class="fd-reason">{{ film.reason }}</p>
           <DiscoveryActions v-if="allowed('探索')" :film="film" />
           <div v-if="film.overview || valid" class="fd-section-head">
             <h3 class="fd-heading">简介</h3>

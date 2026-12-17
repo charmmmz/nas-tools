@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import ProviderMark from './ProviderMark.vue'
-import type { filmScores } from './providerMarks'
+import { ratingsPerRow, type filmScores } from './providerMarks'
 
 const props = defineProps<{ ratings: ReturnType<typeof filmScores>; compact?: boolean; showAll?: boolean }>()
 const expanded = ref(false)
 const groups = computed(() => {
   if (props.compact) return [props.ratings.slice(0, 2)]
-  return props.showAll || props.ratings.length <= 5 ? [props.ratings] : [props.ratings.slice(0, 5), props.ratings.slice(5)]
+  if (props.showAll || props.ratings.length <= ratingsPerRow) return [props.ratings]
+  return [props.ratings.slice(0, ratingsPerRow), props.ratings.slice(ratingsPerRow)]
 })
 </script>
 
@@ -16,7 +17,7 @@ const groups = computed(() => {
   <div v-if="ratings.length" class="score-strip" :class="{ compact, expanded, 'show-all': showAll }" aria-label="影片评分">
     <div v-for="(group, index) in groups" :key="index" :class="{ 'inline-reveal extra': index > 0 }">
       <div>
-        <div class="scores" :class="{ few: ratings.length < 5 }">
+        <div class="scores" :class="{ few: ratings.length < ratingsPerRow }">
           <component
             v-for="r in group"
             :key="r.name"
@@ -37,7 +38,7 @@ const groups = computed(() => {
       </div>
     </div>
     <button
-      v-if="!compact && !showAll && ratings.length > 5"
+      v-if="groups.length > 1"
       class="more inline-toggle"
       type="button"
       :aria-expanded="expanded"
@@ -68,7 +69,7 @@ const groups = computed(() => {
 }
 .scores {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   row-gap: 20px;
 }
 .extra .scores {
@@ -92,7 +93,7 @@ const groups = computed(() => {
   text-decoration: none;
   text-align: center;
 }
-.rating:not(:nth-child(5n + 1))::before {
+.rating:not(:nth-child(4n + 1))::before {
   content: '';
   position: absolute;
   left: 0;
@@ -206,6 +207,6 @@ const groups = computed(() => {
 }
 @container scores (max-width:259px) {
   .scores { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .rating::before { display: none }
+  .scores .rating::before { display: none }
 }
 </style>

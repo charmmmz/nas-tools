@@ -29,8 +29,8 @@ test('MDBList never takes a slot in previews, details or overflow facts', () => 
   assert.deepEqual(detailScores({ id: '1', tv: false, seed }), { primary: [], facts: [] })
   const extra = Array.from({ length: 11 }, (_, i) => ({ label: 'site' + i, display: '8' }))
   const scores = detailScores({ id: '1', tv: false, seed, extra })
-  assert.equal(scores.primary.length, 10)
-  assert.deepEqual(scores.facts.map(s => s.name), ['site10'])
+  assert.equal(scores.primary.length, 8)
+  assert.deepEqual(scores.facts.map(s => s.name), ['site8', 'site9', 'site10'])
 })
 
 test('film card keeps provider order, links and unique valid scores', () => {

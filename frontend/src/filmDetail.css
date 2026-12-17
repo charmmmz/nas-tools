@@ -275,7 +275,9 @@ dialog.drawer:has(.detail-wide) {
   padding: 13px 0;
   text-align: left;
   color: var(--mark-ink);
-  border-bottom: 1px solid var(--line);
+}
+.film-detail .fd-edition + .fd-edition {
+  border-top: 1px solid var(--line);
 }
 .fd-edition > span {
   display: flex;
@@ -300,11 +302,6 @@ dialog.drawer:has(.detail-wide) {
   line-height: 1.8;
   color: var(--ink);
   white-space: pre-line;
-}
-.film-detail .fd-reason {
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: var(--signal);
 }
 .film-detail dl {
   display: grid;

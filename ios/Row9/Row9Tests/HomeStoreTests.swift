@@ -66,6 +66,23 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(store.localPicks.count, 2)
     }
 
+    func testDiscoveryReasonDoesNotChangeMovieDetails() throws {
+        func film(reason: String) throws -> ForYouItem {
+            let data = try JSONEncoder().encode([
+                "key": "local:15", "tmdbid": "15", "title": "Citizen Kane",
+                "overview": "A newspaper magnate’s story.", "reason": reason
+            ])
+            return try JSONDecoder().decode(ForYouItem.self, from: data)
+        }
+        let recent = try film(reason: "最近入库")
+        let topRated = try film(reason: "高分电影")
+        XCTAssertEqual(recent.reason, "最近入库")
+        XCTAssertEqual(topRated.reason, "高分电影")
+        let detail = try XCTUnwrap(recent.mediaDetailItem)
+        XCTAssertEqual(detail.overview, recent.overview)
+        XCTAssertEqual(detail, topRated.mediaDetailItem)
+    }
+
     func testCinemaTitleArtworkAndLinksSupportOldAndNewServers() throws {
         let data = Data(#"{"key":"k","title":"Arrival","display_title":"降临","media_server":"jellyfin","local":true,"item_id":"42","media_server_url":"javascript:void(0)"}"#.utf8)
         let film = try JSONDecoder().decode(ForYouItem.self, from: data)

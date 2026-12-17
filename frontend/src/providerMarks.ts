@@ -97,11 +97,14 @@ function rank(name: string) {
   return position < 0 ? order.length : position
 }
 
+export const ratingsPerRow = 4
+
 export function detailScores(input: Parameters<typeof filmScores>[0]) {
   const scores = filmScores(input).sort((a, b) => rank(a.name) - rank(b.name))
+  const limit = ratingsPerRow * 2
   return {
-    primary: scores.slice(0, 10),
-    facts: scores.slice(10),
+    primary: scores.slice(0, limit),
+    facts: scores.slice(limit),
   }
 }
 
