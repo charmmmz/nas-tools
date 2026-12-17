@@ -279,22 +279,25 @@ class ActivityLog:
                 self.append(db, task, "ready", server)
 
     @staticmethod
-    def scope(db, owner, admin, directory=False):
+    def scope(db, owner, admin, directory=False, *, downloads=True):
         owners = [owner] if owner and owner not in (SHARED, DIRECTORY) else []
         if admin and owner:
             owners.append(SHARED)
             if directory:
                 owners.append(DIRECTORY)
-        return db.query(Task).filter(Task.owner.in_(owners))
+        tasks = db.query(Task).filter(Task.owner.in_(owners))
+        if not downloads:
+            tasks = tasks.filter(func.coalesce(func.json_extract(Task.media, "$.origin"), "") != "下载识别")
+        return tasks
 
     def inbox(self, owner, admin, *, count_only=False, tab="all", query="", limit=50, before=None,
-              files=False, item_id=None, film=None, plans=False, library=False):
+              files=False, item_id=None, film=None, plans=False, library=False, downloads=False):
         from app.activity_specs import declared_formats, library_formats
 
         with Session(self.engine) as db:
             # SQLite otherwise starts the read transaction only after the first write.
             db.execute(text("BEGIN"))
-            tasks = self.scope(db, owner, admin, directory=files)
+            tasks = self.scope(db, owner, admin, directory=files, downloads=downloads)
             result = {"unread": tasks.filter(Task.unread == 1).count()}
             if count_only:
                 return result
@@ -333,8 +336,11 @@ class ActivityLog:
                 media = json.loads(r.media)
                 unknown_id = media.pop("_unknown", None)
                 media.pop("_copy", None)
+                torrent = media.pop("_torrent", None)
+                if torrent and downloads:
+                    media["torrentChoices"] = torrent["choices"]
                 item = {**media, "id": r.id, "revision": r.latest,
-                        "unread": bool(r.unread), "shared": r.owner == SHARED,
+                        "unread": bool(r.unread), "shared": r.owner == SHARED and media.get("origin") != "下载识别",
                         "state": r.state, "events": timelines[r.id], "client": r.client,
                         "live": json.loads(r.live) if r.live and r.state in ACTIVE else None}
                 item["formats"] = {} if r.state == "ready" else declared_formats(media)
@@ -359,9 +365,10 @@ class ActivityLog:
             optional(library_formats)(items, destinations)
         return {**result, "items": items}
 
-    def mark(self, owner, admin, operation, revision=None, task_id=None, batch=None, *, directory=False):
+    def mark(self, owner, admin, operation, revision=None, task_id=None, batch=None, *, directory=False,
+             downloads=False):
         with self.writer() as db:
-            tasks = self.scope(db, owner, admin, directory=directory)
+            tasks = self.scope(db, owner, admin, directory=directory, downloads=downloads)
             if operation == "all":
                 token = uuid4().hex
                 tasks.filter(Task.unread == 1, Task.latest <= revision).update(

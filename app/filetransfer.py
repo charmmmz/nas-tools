@@ -512,6 +512,9 @@ class FileTransfer:
             candidates, _ = self.check_ignore(candidates)
             if len(candidates) != 1 or os.path.abspath(candidates[0]) not in map(os.path.abspath, files):
                 return
+        return self._download_info(kind, mid)
+
+    def _download_info(self, kind, mid):
         mtype = MediaType.MOVIE if kind == "MOV" else MediaType.TV
         try:
             info = self.media.get_tmdb_info(mtype=mtype, tmdbid=mid, append_to_response="all")
@@ -672,13 +675,32 @@ class FileTransfer:
                 log.info("【Rmt】所有文件均已成功转移过，没有需要处理的文件！如需重新处理，请清理缓存（服务->清理转移缓存）")
                 return __finish_transfer(True, "没有新文件需要处理")
         match = None
+        members = None
+        matched_files = set()
         if (not tmdb_info and not udf_flag and not media_type
                 and (torrent_hash or in_from in (SyncType.MON, SyncType.MAN))):
             source = file_list[0] if not torrent_hash and len(file_list) == 1 else in_path
             match = self._download_match(source, file_list, torrent_hash, min_filesize)
+            if not match:
+                from app.activity_monitor import collection_identities
+                members = collection_identities(source, file_list, torrent_hash)
         if match:
             info, kind = match
             Medias = self.media.get_media_info_on_files(file_list, info, kind, season, episode[0], from_download=True)
+        elif members:
+            Medias = {}
+            remaining = []
+            for file in file_list:
+                selected = self._download_info(*members[file]) if file in members else None
+                if not selected:
+                    remaining.append(file)
+                    continue
+                info, kind = selected
+                Medias.update(self.media.get_media_info_on_files(
+                    [file], info, kind, season, episode[0], from_download=True) or {})
+            matched_files.update(Medias)
+            if remaining:
+                Medias.update(self.media.get_media_info_on_files(remaining, None, None, season, episode[0]) or {})
         else:
             Medias = self.media.get_media_info_on_files(file_list, tmdb_info, media_type, season, episode[0])
         if not Medias:
@@ -904,7 +926,7 @@ class FileTransfer:
                 if refresh_item not in refresh_library_items:
                     refresh_library_items.append(refresh_item)
                 # 查询TMDB详情，需要全部数据
-                if not match:
+                if not match and file_item not in matched_files:
                     media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
                                                                  tmdbid=media.tmdb_id,
                                                                  append_to_response="all"))

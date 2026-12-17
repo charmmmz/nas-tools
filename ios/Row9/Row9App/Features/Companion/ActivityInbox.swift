@@ -252,7 +252,7 @@ private struct ActivityRow: View {
     private var status: some View {
         HStack(spacing: 5) {
             StageMark(state: item.state, progress: item.progress).accessibilityHidden(true)
-            Text(filmLine(InboxItem.label(item.state), item.shared == true ? "共享订阅" : nil))
+            Text(filmLine(InboxItem.label(item.state), item.torrentChoices != nil ? "下载识别" : item.shared == true ? "共享订阅" : nil))
                 .font(.caption).foregroundStyle(Cinema.quiet)
         }
     }

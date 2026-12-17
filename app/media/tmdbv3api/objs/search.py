@@ -41,6 +41,15 @@ class Search(TMDb):
         """
         return self._get_obj(self._call(self._urls["keywords"], urlencode(params)))
 
+    def identity_candidates(self, title, tv, year):
+        # Keep pagination local to this request. A cached failure must not prevent a retry.
+        endpoint = self._urls["tv" if tv else "movies"]
+        params = {"query": title}
+        if year:
+            params["first_air_date_year" if tv else "primary_release_year"] = year
+        result = self._call(endpoint, urlencode(params), call_cached=False)
+        return self._get_obj(result), result.get("total_pages", 1) <= 1
+
     def movies(self, params):
         """
         Search for movies.

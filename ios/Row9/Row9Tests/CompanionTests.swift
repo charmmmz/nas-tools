@@ -4,6 +4,18 @@ import Testing
 @testable import Row9
 
 struct CompanionTests {
+    @Test func pendingTorrentChoiceIsNotAConfirmedFilmOrDownloadControl() throws {
+        let row = try JSONDecoder().decode(InboxItem.self, from: Data("""
+            {"id":17,"revision":3,"state":"identify","title":"Dune.mkv","type":"MOV","tmdbid":"",
+             "unread":true,"events":[{"kind":"identify","time":1}],
+             "torrentChoices":[{"type":"MOV","tmdbid":"2","title":"Dune","year":"2021"}]}
+            """.utf8))
+        #expect(row.torrentChoices?.first?.id == "MOV:2")
+        #expect(row.action == nil)
+        #expect(CompanionFilm(task: row) == nil)
+        #expect(InboxItem.label(row.state) == "待确认片名")
+    }
+
     @Test func sharedMarkMetricsShipWithEveryFormat() throws {
         let metrics = try #require(FilmMarkMetrics.shared)
         #expect(Set(metrics.formats.keys) == Set(FilmFormat.allCases.map(\.rawValue)))

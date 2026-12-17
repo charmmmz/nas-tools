@@ -210,6 +210,38 @@ class TorrentIdentityTest(TestCase):
                 if manual or digest != self.digest:
                     self.transfer.media.get_tmdb_info.assert_not_called()
 
+    def test_external_collection_reuses_each_member_id_during_transfer(self):
+        from app.torrent_metadata import scan_client
+
+        self.video.unlink()
+        files = {42: self.folder / "Arrival.2016.mkv", 7: self.folder / "Dune.2021.mkv"}
+        films = {
+            "42": dict(self.info, id=42, title="Arrival", release_date="2016-01-01"),
+            "7": dict(self.info, id=7, title="Dune", release_date="2021-01-01"),
+        }
+        for path in files.values():
+            path.write_bytes(b"fixture")
+        self.client.get_torrents.return_value = ([dict(hash=self.digest, name="release", state="downloading",
+                                                       added_on=12345, size=14)], False)
+        self.client.get_files.return_value = [dict(name="release/" + p.name, size=7) for p in files.values()]
+        search = Mock()
+        search.identity_candidates.side_effect = [([films["42"]], True), ([films["7"]], True)]
+        with patch("app.torrent_metadata._due", {}), patch("app.torrent_metadata._roots", {}):
+            scan_client(self.store, self.client, DownloaderType.QB, search)
+        self.transfer.media.get_tmdb_info.side_effect = lambda **kw: films[str(kw["tmdbid"])]
+        self.client.get_transfer_task.return_value = [{"id": self.digest, "path": str(self.folder)}]
+        with patch("app.downloader.downloader.Config") as config:
+            config.return_value.get_config.return_value = {}
+            self.assertTrue(self.dl.transfer())
+        self.assertEqual(self.session.query(DOWNLOADMEDIAIDENTITY).count(), 0)
+        rows = self.session.query(TRANSFERHISTORY).all()
+        self.assertEqual({row.TMDBID for row in rows}, set(files))
+        self.assertEqual(self.transfer.media.get_tmdb_info.call_count, len(files))
+        for row in rows:
+            self.assertTrue((Path(row.DEST_PATH) / row.DEST_FILENAME).samefile(files[row.TMDBID]))
+        self.transfer.media.meta.get_meta_data_by_key.assert_not_called()
+        self.transfer.media.save_rename_cache.assert_not_called()
+
     def test_classic_web_prefers_selected_movie_and_only_parses_unknown_results(self):
         row = SimpleNamespace(TYPE="MOV", TMDBID="1891", TORRENT_NAME="obscure.mkv", DESCRIPTION="",
                               TITLE=self.info["title"], YEAR="1980", POSTER="/art.jpg", IMAGE="")

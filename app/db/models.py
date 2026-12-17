@@ -264,6 +264,16 @@ class DOWNLOADMEDIAIDENTITY(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
+class DownloadFileIdentity(Base):
+    """A collection has no single TMDB ID. Match the exact torrent member instead."""
+    __tablename__ = "DOWNLOAD_FILE_IDENTITY"
+    digest = Column(Text, primary_key=True)
+    path = Column(Text, primary_key=True)
+    size = Column(Integer, nullable=False)
+    kind = Column(Text, nullable=False)
+    tmdbid = Column(Text, nullable=False)
+
+
 class DOWNLOADSETTING(Base):
     __tablename__ = 'DOWNLOAD_SETTING'
 

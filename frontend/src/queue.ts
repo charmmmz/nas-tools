@@ -10,6 +10,8 @@ export type Job = Download & {
   client: string
   complete: boolean
   title?: string
+  type?: 'MOV' | 'TV'
+  tmdbid?: string
   year?: string
   episode?: string
   image?: string

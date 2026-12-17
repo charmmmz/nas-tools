@@ -290,6 +290,11 @@ struct FilmHoldings: Decodable {
 }
 
 struct InboxItem: Decodable, Identifiable {
+    struct TorrentChoice: Decodable, Identifiable {
+        let tmdbid, type, title, year: String
+        var id: String { type + ":" + tmdbid }
+    }
+    var torrentChoices: [TorrentChoice]?
     struct Formats: Decodable {
         let resolution, effect, sound, carrier: String?
         let enhanced: Bool?
@@ -355,6 +360,8 @@ struct InboxItem: Decodable, Identifiable {
         case "download_error": "下载失败"
         case "transfer_error": "整理失败"
         case "conflict": "文件重名"
+        case "identify": "待确认片名"
+        case "handled": "已处理"
         default: "状态待确认"
         }
     }

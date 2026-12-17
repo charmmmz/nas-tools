@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.activity import ACTIVE, ISSUES, ActivityLog, Task, delivery_plan, apply_hash_media, torrent_digest, _image
 from app.confirmed_download import managed_path
 from app.db.models import DownloadOrder, DOWNLOADMEDIAIDENTITY
+from app.download_media_identity import tmdb_key
 from app.utils.types import DownloaderType, MediaType
 from config import Config, PT_TAG
 from web.backend.download_confirmation import ReviewError, _locations, _profiles, fingerprint
@@ -171,6 +172,8 @@ def associations(store, owner, admin, kind, rows, include_media):
                     episode=media.get("episode"),
                     resolution=media.get("resolution"),
                 )
+                if include_media and (key := tmdb_key(media.get("type"), media.get("tmdbid"))):
+                    result[task.digest].update(type=key[0], tmdbid=key[1])
             if include_media:
                 missing = [key for key in keys[i : i + 400] if key not in result]
                 if not missing:
@@ -179,19 +182,16 @@ def associations(store, owner, admin, kind, rows, include_media):
                 # A matching title is insufficient to attach an identity.
                 for r in (
                     db.query(DOWNLOADMEDIAIDENTITY)
-                    .filter(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID.in_(missing))
+                    .filter(DOWNLOADMEDIAIDENTITY.DOWNLOAD_ID.collate("NOCASE").in_(missing))
                     .order_by(DOWNLOADMEDIAIDENTITY.ID.desc())
                 ):
-                    result.setdefault(
-                        r.DOWNLOAD_ID,
-                        dict(
-                            title=r.TITLE,
-                            year=r.YEAR,
-                            resolution=r.RESPIX,
-                            image=_image(r.POSTER),
-                            backdrop=_image(r.IMAGE),
-                        ),
-                    )
+                    digest = r.DOWNLOAD_ID.lower()
+                    if digest in result:
+                        continue
+                    result[digest] = dict(title=r.TITLE, year=r.YEAR, resolution=r.RESPIX,
+                                          image=_image(r.POSTER), backdrop=_image(r.IMAGE))
+                    if key := tmdb_key(r.TYPE, r.TMDBID):
+                        result[digest].update(type=key[0], tmdbid=key[1])
     return result
 
 

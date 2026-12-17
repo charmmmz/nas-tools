@@ -9,6 +9,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 import log
 from app.db import MediaDb
 from app.activity_monitor import monitor_activity
+from app.torrent_metadata import scan_download_metadata
 from app.doubansync import DoubanSync
 from app.downloader import Downloader
 from app.helper import MetaHelper
@@ -196,6 +197,7 @@ class Scheduler:
         # 定时把队列中的监控文件转移走
         self.SCHEDULER.add_job(Sync().transfer_mon_files, 'interval', seconds=SYNC_TRANSFER_INTERVAL)
         self.SCHEDULER.add_job(monitor_activity, 'interval', seconds=12, max_instances=1, coalesce=True)
+        self.SCHEDULER.add_job(scan_download_metadata, 'interval', seconds=30, max_instances=1, coalesce=True)
 
         # RSS队列中检索
         self.SCHEDULER.add_job(Subscribe().subscribe_search, 'interval', seconds=RSS_CHECK_INTERVAL)

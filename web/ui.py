@@ -976,7 +976,7 @@ def activity():
     return ActivityLog().inbox(
         account_key(), is_admin(), tab=tab, before=int(before) if before else None,
         query=request.args.get("q", "").strip()[:120], count_only=request.args.get("count") == "1",
-        files=ORGANIZE in rights, item_id=int(item) if item else None,
+        files=ORGANIZE in rights, item_id=int(item) if item else None, downloads=DOWNLOAD in rights,
         plans=DOWNLOAD in rights and bool(film or item), library=LIBRARY in rights,
         film=film.split(":") if film else None,
     )
@@ -996,8 +996,9 @@ def activity_read():
         valid = _activity_number(revision) and (op == "all" or (op in ("read", "unread") and _activity_number(rid)))
     if not valid:
         return {"msg": "无效的已读操作"}, 400
+    rights = permissions(request_user())
     saved = ActivityLog().mark(account_key(), is_admin(), op, revision, rid, batch,
-                               directory=ORGANIZE in permissions(request_user()))
+                               directory=ORGANIZE in rights, downloads=DOWNLOAD in rights)
     return saved if saved else ({"msg": "动态已更新，请重新查看"}, 409)
 
 
@@ -1072,6 +1073,27 @@ def activity_action():
         log.warn(f"【动态】操作失败：{type(exc).__name__}")
         return {"msg": "暂时无法执行，请检查服务或文件状态"}, 503
     return {"msg": "任务或文件已变化，请刷新动态"}, 409
+
+
+@ui.post("/api/web/activity/identify")
+@access(DOWNLOAD, mobile="activity/identify", mobile_methods=("POST",))
+def identify_torrent():
+    from app.torrent_metadata import confirm_metadata
+
+    owner = account_key()
+    if not owner:
+        return {"msg": "请使用个人账号登录"}, 401
+    rid, revision, kind, mid = (request.json.get(key) for key in ("id", "revision", "type", "tmdbid"))
+    if (not _activity_number(rid) or not _activity_number(revision) or kind not in ("MOV", "TV")
+            or not isinstance(mid, str) or not re.fullmatch(r"[1-9][0-9]{0,15}", mid)):
+        return {"msg": "请核对影片类型和 TMDB 编号"}, 400
+    try:
+        if confirm_metadata(ActivityLog(), Downloader(), owner, is_admin(), rid, revision, kind, mid):
+            return {"saved": True}
+        return {"msg": "任务或文件已变化，请刷新动态"}, 409
+    except Exception as exc:
+        log.warn(f"【下载识别】核对任务失败：{type(exc).__name__}")
+        return {"msg": "无法核对下载器或影片资料，请检查编号后重试"}, 503
 
 
 @ui.post("/api/web/activity/review/<operation>")

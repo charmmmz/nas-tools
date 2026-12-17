@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.activity import ACTIVE, ActivityLog, Event, Task, hash_media, media_fields, optional
-from app.db.models import DownloadOrder, TRANSFERHISTORY
+from app.db.models import DownloadFileIdentity, DownloadOrder, TRANSFERHISTORY
 from app.download_media_identity import info_hash, tmdb_key
 from app.utils.types import DownloaderType
 
@@ -101,7 +101,40 @@ def _watch_matches(store, source):
                 location = os.path.normpath(row[2])
                 if location in roots:
                     matches.add((location, task.digest))
-    return matches
+    from app.torrent_metadata import watch_matches
+    return matches | watch_matches(roots)
+
+
+@optional
+def collection_identities(source, files, digest):
+    """Never reuse the ID of one feature for another member of the same torrent."""
+    store = ActivityLog()
+    root = Path(source).absolute()
+    if not digest:
+        matches = _watch_matches(store, root)
+        if len(matches) != 1:
+            return
+        location, digest = matches.pop()
+        root = Path(location)
+    digest = info_hash(digest)
+    if not digest:
+        return
+    with Session(store.engine) as db:
+        if hash_media(db, digest) != {}:
+            return
+        members = {row.path: row for row in db.query(DownloadFileIdentity).filter_by(digest=digest)}
+    if not members:
+        return
+    found = {}
+    for file in files:
+        path = Path(file).absolute()
+        if root not in path.parents:
+            continue
+        relative = path.relative_to(root).as_posix()
+        rows = [members[key] for key in (relative, root.name + "/" + relative) if key in members]
+        if len(rows) == 1 and path.stat().st_size == rows[0].size:
+            found[file] = (rows[0].kind, rows[0].tmdbid)
+    return found
 
 
 @optional

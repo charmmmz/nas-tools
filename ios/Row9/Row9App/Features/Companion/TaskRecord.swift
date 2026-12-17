@@ -36,6 +36,13 @@ struct TaskRecord: View {
                 }.foregroundStyle(Cinema.quiet)
                 cover
                 headline
+                if let choices = item.torrentChoices, session.can("下载管理") {
+                    TorrentConfirmation(choices: choices, initialType: item.type) { [snapshot = item] kind, mid in
+                        await identify(snapshot, kind: kind, mid: mid)
+                    }
+                    .id(item.revision)
+                    .disabled(busy)
+                }
                 if let message {
                     Text(message).font(.footnote).foregroundStyle(Cinema.accent).padding(.bottom, 8)
                 }
@@ -235,6 +242,22 @@ struct TaskRecord: View {
         } catch { if !Task.isCancelled { message = error.localizedDescription } }
     }
 
+    private func identify(_ snapshot: InboxItem, kind: String, mid: String) async {
+        guard !busy, snapshot.revision == item.revision else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            let _: CompanionReply = try await session.api.companion(
+                "activity/identify",
+                body: ["id": snapshot.id, "revision": snapshot.revision, "type": kind, "tmdbid": mid])
+            await refresh()
+        } catch {
+            await refresh()
+            message = error.localizedDescription
+        }
+    }
+
     private func submit(_ operation: String, snapshot: InboxItem) async {
         guard !busy, snapshot.revision == item.revision else { return }
         busy = true
@@ -252,5 +275,63 @@ struct TaskRecord: View {
             await refresh()
             message = error.localizedDescription
         }
+    }
+}
+
+private struct TorrentConfirmation: View {
+    let choices: [InboxItem.TorrentChoice]
+    let initialType: String?
+    let confirm: (String, String) async -> Void
+    @State private var selectedType: String?
+    @State private var mid = ""
+    @State private var saving = false
+
+    private var kind: String { selectedType ?? initialType ?? "MOV" }
+    private var valid: Bool {
+        !mid.isEmpty && mid.count <= 16 && mid.first != "0" && mid.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(choices) { choice in
+                let selected = choice.type == kind && choice.tmdbid == mid
+                Button {
+                    selectedType = choice.type
+                    mid = choice.tmdbid
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(filmLine(choice.title, choice.year))
+                            Text("TMDB " + choice.tmdbid).font(.caption).foregroundStyle(Cinema.quiet)
+                        }
+                        Spacer()
+                        if selected { Image(systemName: "checkmark").foregroundStyle(Cinema.accent) }
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            HStack {
+                Picker("影片类型", selection: Binding(get: { kind }, set: { selectedType = $0 })) {
+                    Text("电影").tag("MOV")
+                    Text("剧集").tag("TV")
+                }.pickerStyle(.menu)
+                TextField("TMDB 编号", text: $mid)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder)
+            }
+            Button(saving ? "正在关联…" : "确认关联") {
+                saving = true
+                Task {
+                    await confirm(kind, mid)
+                    saving = false
+                }
+            }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            .tint(Cinema.ink).foregroundStyle(Cinema.paper)
+            .disabled(!valid || saving)
+        }
+        .font(.subheadline)
+        .padding(.bottom, 16)
     }
 }

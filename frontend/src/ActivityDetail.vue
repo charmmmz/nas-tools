@@ -31,6 +31,9 @@ const failed = ref(false)
 const pending = ref(false)
 const message = ref('')
 const error = ref('')
+const kind = ref(props.item.type)
+const tmdbid = ref('')
+const validID = computed(() => /^[1-9][0-9]{0,15}$/.test(tmdbid.value))
 const stage = computed(() => props.item.state)
 const picture = computed(() => !failed.value && imageUrl(props.item.backdrop))
 const action = computed(() => {
@@ -45,11 +48,13 @@ const action = computed(() => {
 const icons = { pause: Pause, resume: Play, organize: FolderInput, sync: RefreshCw }
 const markLabel = computed(() => (props.item.unread ? '标为已读' : '标为未读'))
 const origin = computed(() =>
-  props.item.directory ? '目录整理' : props.item.shared ? '共享订阅' : props.item.subscription ? '订阅' : '手动添加',
+  props.item.origin === '下载识别' ? '下载识别' :
+    props.item.directory ? '目录整理' : props.item.shared ? '共享订阅' : props.item.subscription ? '订阅' : '手动添加',
 )
 const info = computed(() => {
   const f = props.item
   const live = f.live
+  if (f.torrentChoices) return '选择对应作品或填写 TMDB 编号。确认后仅关联影片资料。'
   if (stage.value === 'ready') return [f.events[0].detail, f.type === 'MOV' ? '电影' : '剧集'].join(' · ')
   if (stage.value === 'complete') return f.delivery === 'save' ? '仅下载，文件保留在下载目录' : f.delivery === 'link' ? '等待自动硬链接到片库' : '等待整理'
   if (stage.value === 'awaiting') return '已添加到下载器，等待开始'
@@ -70,6 +75,8 @@ watch(
   () => props.item.revision,
   () => {
     pane.value = 'log'
+    kind.value = props.item.type
+    tmdbid.value = ''
     message.value = ''
     error.value = ''
   },
@@ -80,13 +87,20 @@ async function send(operation: string) {
   error.value = message.value = ''
   const item = props.item
   try {
-    await request('activity/action', undefined, { operation, id: item.id, revision: item.revision })
-    message.value =
-      operation === 'sync'
-        ? '已请求同步，等待媒体服务器确认'
-        : operation === 'keep'
-          ? '已保留两个版本'
-          : '已提交，等待状态更新'
+    if (operation === 'identify') {
+      await request('activity/identify', undefined, {
+        id: item.id, revision: item.revision, type: kind.value, tmdbid: tmdbid.value,
+      })
+      message.value = '已关联影片资料'
+    } else {
+      await request('activity/action', undefined, { operation, id: item.id, revision: item.revision })
+      message.value =
+        operation === 'sync'
+          ? '已请求同步，等待媒体服务器确认'
+          : operation === 'keep'
+            ? '已保留两个版本'
+            : '已提交，等待状态更新'
+    }
     pane.value = 'log'
   } catch (e) {
     error.value = (e as Error).message
@@ -175,6 +189,24 @@ async function send(operation: string) {
         >任务与文件</RouterLink
       >
     </div>
+    <form v-if="item.torrentChoices && allowed('下载管理')" class="identify" @submit.prevent="validID && send('identify')">
+      <button
+        v-for="choice in item.torrentChoices" :key="choice.type + choice.tmdbid"
+        class="candidate" type="button" :disabled="pending"
+        :aria-pressed="kind === choice.type && tmdbid === choice.tmdbid"
+        @click="kind = choice.type; tmdbid = choice.tmdbid"
+      >
+        <span>{{ choice.title }} {{ choice.year }}</span>
+        <small>TMDB {{ choice.tmdbid }}</small>
+      </button>
+      <div class="association">
+        <select v-model="kind" aria-label="影片类型" :disabled="pending">
+          <option value="MOV">电影</option><option value="TV">剧集</option>
+        </select>
+        <input v-model.trim="tmdbid" inputmode="numeric" maxlength="16" placeholder="TMDB 编号" aria-label="TMDB 编号" :disabled="pending" />
+        <button class="pill" type="submit" :disabled="pending || !validID">{{ pending ? '正在关联…' : '确认关联' }}</button>
+      </div>
+    </form>
     <p class="error" role="alert" v-if="error">{{ error }}</p>
     <p role="status" v-else-if="message">{{ message }}</p>
     <section v-if="pane === 'log'">
@@ -227,6 +259,32 @@ async function send(operation: string) {
   </aside>
 </template>
 <style scoped>
+.identify {
+  padding-block: 8px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.candidate, .association {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  width: 100%;
+  text-align: start;
+}
+.candidate span { overflow-wrap: anywhere }
+.candidate small { flex-shrink: 0 }
+.candidate[aria-pressed=true] { color: var(--signal) }
+.association { flex-wrap: wrap; margin-top: 10px }
+.association input, .association select {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  padding: 10px;
+  border-radius: 10px;
+  min-height: 44px;
+}
+.association input { flex: 1 1 115px; min-width: 0 }
 .detail {
   min-width: 0;
   container: detail/inline-size;

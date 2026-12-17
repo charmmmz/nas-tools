@@ -51,6 +51,8 @@ export type Activity = {
   plan?: DeliveryPlan
   removal?: { time: number; erase: boolean }
   review?: 'identify' | 'conflict'
+  torrentChoices?: { tmdbid: string; type: 'MOV' | 'TV'; title: string; year: string }[]
+  origin?: string
   directory?: boolean
   delivery?: 'link' | 'save'
   tmdbid?: string
