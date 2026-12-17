@@ -164,9 +164,6 @@
 .mg-split h2 {
   margin: 9px 0 10px;
 }
-.mg .mg-groups {
-  display: none;
-}
 .mg-line {
   justify-content: space-between;
   width: 100%;
@@ -267,7 +264,7 @@
     color: var(--signal);
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .mg-split {
     display: block;
     margin-top: 20px;
@@ -275,10 +272,79 @@
   .mg-split aside {
     display: none;
   }
-  .mg .mg-groups {
-    display: block;
+  .mg .mg-back,
+  .mg .mg-help {
+    width: 44px;
+    min-height: 44px;
+    border-radius: 50%;
+    background: var(--wash);
+    flex: none;
+  }
+  .mg .mg-help {
+    margin-right: -10px;
+    color: var(--quiet);
+    background: none;
+  }
+  .mg-explanation p {
+    font-size: 14px;
+    color: var(--quiet);
+    margin: 4px 0 18px;
+    line-height: 1.6;
+  }
+  .mg .mg-top:has(.mg-back) {
+    margin: 8px 0 12px;
+    gap: 10px;
+  }
+  .mg .mg-back + h1 {
+    margin-right: auto;
+    font-size: clamp(23px, 6.65vw, 28px);
+  }
+  .mg-top .mg-tools {
+    margin-block: 0;
+  }
+  .mg-choices button {
+    display: flex;
+    justify-content: start;
     width: 100%;
-    margin-bottom: 20px;
+    font-size: 15px;
+    min-height: 46px;
+    gap: 12px;
+  }
+  .mg-choices button[aria-pressed='true'] {
+    color: var(--signal);
+  }
+  .mg-choices svg:last-child {
+    margin-left: auto;
+  }
+  .mg .studio .switch-line input[role='switch'],
+  .mg .engine .check input[role='switch'] {
+    appearance: none;
+    flex: none;
+    width: 44px;
+    height: 26px;
+    padding: 3px;
+    border-radius: 20px;
+    border: 0;
+    margin: 0;
+    background: var(--quiet);
+  }
+  .mg :is(.switch-line, .check) input[role='switch']:checked {
+    background: var(--signal);
+  }
+  .mg :is(.switch-line, .check) input[role='switch']::before {
+    display: block;
+    content: '';
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--paper);
+    transition: transform var(--inline-motion);
+  }
+  .mg :is(.switch-line, .check) input[role='switch']:checked::before {
+    transform: translateX(18px);
+  }
+  .row9-compact .mg .studio .switch-line {
+    min-height: 48px;
   }
   .mg-top {
     margin-bottom: 18px;

@@ -22,6 +22,7 @@ import {
 } from './watchLaterModel'
 
 const props = defineProps<{
+  inline?: boolean
   start: WatchPanel
   revision: string
   film?: Film
@@ -174,10 +175,11 @@ function acceptClick(e: MouseEvent) {
 </script>
 
 <template>
-  <Teleport to="body">
-    <ResourceModal
-      class="watch-dialog"
-      :title="headings[view]"
+  <Teleport to="body" :disabled="inline">
+    <component
+      :is="inline ? 'div' : ResourceModal"
+      :class="{ 'watch-dialog': !inline }"
+      :title="inline ? undefined : headings[view]"
       @close="close"
       @pointerdown.capture="press"
       @click.capture="acceptClick"
@@ -191,7 +193,7 @@ function acceptClick(e: MouseEvent) {
           {{ current.reason || '请先在个人中心的「观看与推荐」中启用 Jellyfin 观看账号。' }}
         </p>
         <template v-else>
-          <div class="account">
+          <div v-if="!inline" class="account">
             <span class="viewer"><ProviderMark name="jellyfin" />Jellyfin · {{ current.name }}</span>
             <span class="context">{{ film && view !== 'preference' ? title(film) : '仅当前账号生效' }}</span>
           </div>
@@ -312,7 +314,7 @@ function acceptClick(e: MouseEvent) {
           </footer>
         </template>
       </div>
-    </ResourceModal>
+    </component>
   </Teleport>
 </template>
 

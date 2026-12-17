@@ -1,18 +1,34 @@
 <script setup lang="ts">
 import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch, onUnmounted } from 'vue'
-import { ChevronRight, SlidersHorizontal } from '@lucide/vue'
+import { ChevronRight, SlidersHorizontal, Languages, Copy, FileSearch } from '@lucide/vue'
+import SettingRow from './SettingRow.vue'
+import { useSettingsRows } from './settingsRows'
 import { request } from './api'
 import { languages, duplicates, defaults, languageMatches, type SubtitleDefaults } from './subtitleChoices'
 import { path, useSubtitlePreferences } from './useSubtitlePreferences'
 import ResourceModal from './ResourceModal.vue'
 
 const props = defineProps<{ video?: string; profile?: boolean }>()
+const { mobile, expanded } = useSettingsRows()
+const compact = computed(() => mobile.value && props.profile)
 const { preferences, error, retry, save } = useSubtitlePreferences()
 const open = ref(false),
   saving = ref(false),
   checking = ref(false)
 const draft = ref<SubtitleDefaults>({ ...defaults })
+const changed = computed(
+  () =>
+    draft.value.language !== preferences.value?.language ||
+    draft.value.duplicate !== preferences.value?.duplicate,
+)
+watch(
+  draft,
+  () => {
+    notice.value = ''
+  },
+  { deep: true },
+)
 const notice = ref(''),
   failure = ref('')
 const video = ref(''),
@@ -114,44 +130,70 @@ onUnmounted(() => probe?.abort())
   >
     <div class="cc-pref" :class="{ inline: profile }">
       <p>仅用于当前账号的手动字幕搜索。共享服务与凭据不变。</p>
-      <label
-        >首选语言<select v-model="draft.language" :disabled="saving">
-          <option v-for="(label, key) of languages" :key="key" :value="key">{{ label }}</option>
-        </select></label
+      <SettingRow
+        :plain="!profile"
+        label="首选语言"
+        :icon="Languages"
+        :summary="languages[draft.language]"
+        :disabled="saving"
+        :changed="preferences?.language !== draft.language"
+        :value="draft.language"
+        @restore="draft.language = $event"
       >
-      <label
-        >重名处理<select v-model="draft.duplicate" :disabled="saving">
-          <option v-for="(label, key) of duplicates" :key="key" :value="key">{{ label }}</option>
-        </select></label
+        <label
+          ><span v-if="!compact">首选语言</span
+          ><select aria-label="首选语言" v-model="draft.language" :disabled="saving">
+            <option v-for="(label, key) of languages" :key="key" :value="key">{{ label }}</option>
+          </select></label
+        >
+      </SettingRow>
+      <SettingRow
+        :plain="!profile"
+        label="重名处理"
+        :icon="Copy"
+        :summary="duplicates[draft.duplicate]"
+        :disabled="saving"
+        :changed="preferences?.duplicate !== draft.duplicate"
+        :value="draft.duplicate"
+        @restore="draft.duplicate = $event"
       >
-      <p>替换已有外挂字幕时，每次都需单独确认。</p>
-      <h3>字幕匹配预览</h3>
-      <p>只对照文件名，不读取文件或连接字幕服务。</p>
-      <label>视频文件名<input v-model.trim="video" maxlength="250" autocomplete="off" /></label>
-      <label>字幕文件名<input v-model.trim="subtitle" maxlength="250" autocomplete="off" /></label>
-      <button class="alternate" :disabled="checking || saving || !video || !subtitle" @click="preview">
-        {{ checking ? '核对中…' : '试匹配' }}
-      </button>
-      <div v-if="sample" class="cc-sample" role="status">
-        <strong>{{
-          !sample.episode_ok
-            ? '分集不符或缺少集号'
-            : rateConflict
-              ? '帧率不同'
-              : sample.source_ok
-                ? '片源与分辨率相符'
-                : '片源或分辨率待核对'
-        }}</strong>
-        <p>视频　{{ sample.video || '未标注' }} · {{ sample.video_rate || '帧率未知' }}</p>
-        <p>字幕　{{ sample.subtitle || '未标注' }} · {{ sample.subtitle_rate || '帧率未知' }}</p>
-        <p>
-          {{ [sample.language, sample.format].filter(Boolean).join(' · ') }} ·
-          {{ languageMatches(sample.language, draft.language) ? '符合语言筛选' : '不符合语言筛选' }}
-        </p>
-        <small>仅供选片参考，无法据此确认字幕时间轴。</small>
-      </div>
+        <label
+          ><span v-if="!compact">重名处理</span
+          ><select aria-label="重名处理" v-model="draft.duplicate" :disabled="saving">
+            <option v-for="(label, key) of duplicates" :key="key" :value="key">{{ label }}</option>
+          </select></label
+        >
+        <p>替换已有外挂字幕时，每次都需单独确认。</p>
+      </SettingRow>
+      <SettingRow :plain="!profile" name="preview" label="字幕匹配预览" :icon="FileSearch">
+        <h3 v-if="!compact">字幕匹配预览</h3>
+        <p>只对照文件名，不读取文件或连接字幕服务。</p>
+        <label>视频文件名<input v-model.trim="video" maxlength="250" autocomplete="off" /></label>
+        <label>字幕文件名<input v-model.trim="subtitle" maxlength="250" autocomplete="off" /></label>
+        <button class="alternate" :disabled="checking || saving || !video || !subtitle" @click="preview">
+          {{ checking ? '核对中…' : '试匹配' }}
+        </button>
+        <div v-if="sample" class="cc-sample" role="status">
+          <strong>{{
+            !sample.episode_ok
+              ? '分集不符或缺少集号'
+              : rateConflict
+                ? '帧率不同'
+                : sample.source_ok
+                  ? '片源与分辨率相符'
+                  : '片源或分辨率待核对'
+          }}</strong>
+          <p>视频　{{ sample.video || '未标注' }} · {{ sample.video_rate || '帧率未知' }}</p>
+          <p>字幕　{{ sample.subtitle || '未标注' }} · {{ sample.subtitle_rate || '帧率未知' }}</p>
+          <p>
+            {{ [sample.language, sample.format].filter(Boolean).join(' · ') }} ·
+            {{ languageMatches(sample.language, draft.language) ? '符合语言筛选' : '不符合语言筛选' }}
+          </p>
+          <small>仅供选片参考，无法据此确认字幕时间轴。</small>
+        </div>
+      </SettingRow>
       <p v-if="failure" role="alert">{{ failure }}</p>
-      <div class="cc-pref-actions">
+      <div class="cc-pref-actions" v-if="!compact || (changed && !expanded)">
         <button class="link" :disabled="saving" @click="profile ? edit() : close()">
           {{ profile ? '重置' : '取消' }}
         </button>
@@ -195,6 +237,11 @@ onUnmounted(() => probe?.abort())
 .cc-pref.inline h3 {
   font: bold 21px var(--serif);
   margin-top: 28px;
+}
+.cc-pref.inline .setting-row label:has(select) {
+  border: none;
+  padding: 0;
+  min-height: 44px;
 }
 .cc-pref label {
   display: flex;

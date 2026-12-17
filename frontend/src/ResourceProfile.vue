@@ -3,7 +3,7 @@ import { reactive } from 'vue'
 import { Check, Play, TvMinimal } from '@lucide/vue'
 import { capabilities, type Profile } from './resourceScore'
 import ResourceModal from './ResourceModal.vue'
-const props = defineProps<{ profile: Profile | null; busy: boolean; error: string }>()
+const props = defineProps<{ profile: Profile | null; busy: boolean; error: string; inline?: boolean }>()
 const emit = defineEmits<{ close: []; save: [value: Profile] }>()
 const draft = reactive<Profile>(
   props.profile
@@ -12,12 +12,16 @@ const draft = reactive<Profile>(
 )
 </script>
 <template>
-  <ResourceModal title="播放设备" @close="emit('close')">
+  <component
+    :is="inline ? 'div' : ResourceModal"
+    :title="inline ? undefined : '播放设备'"
+    @close="emit('close')"
+  >
     <div class="device">
       <TvMinimal /><select aria-label="常用设备" v-model="draft.device">
         <option>Apple TV</option>
         <option>其他设备</option></select
-      ><small>手动配置</small>
+      ><small v-if="!inline">手动配置</small>
     </div>
     <p>常用播放器</p>
     <button
@@ -40,17 +44,39 @@ const draft = reactive<Profile>(
       :aria-checked="draft[key]"
       @click="draft[key] = !draft[key]"
     >
-      <span>{{ label }}</span><small>{{ draft[key] ? '可用' : '待确认' }}</small
+      <span>{{ label }}</span
+      ><small>{{ draft[key] ? '可用' : '待确认' }}</small
       ><i />
     </button>
     <p>按所有设备的播放能力评估。待确认的格式只提示，不影响推荐分。</p>
     <p v-if="error" role="alert" class="accent">{{ error }}</p>
-    <button class="rc-main" :disabled="busy" @click="emit('save', { ...draft })">
-      {{ busy ? '保存中…' : '完成' }}
-    </button>
-  </ResourceModal>
+    <div :class="{ 'device-actions': inline }">
+      <button v-if="inline" class="link" :disabled="busy" @click="emit('close')">取消</button>
+      <button class="rc-main" :disabled="busy" @click="emit('save', { ...draft })">
+        {{ busy ? '保存中…' : '完成' }}
+      </button>
+    </div>
+  </component>
 </template>
+<style src="./resourceControls.css"></style>
 <style scoped>
+.device-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.device-actions .rc-main {
+  width: auto;
+  border-radius: 24px;
+  margin: 0;
+}
+.device-actions .link {
+  min-height: 44px;
+}
+.device select:last-child {
+  flex: 1;
+}
 .device,
 .choice {
   display: flex;

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import LoadingStatus from './LoadingStatus.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ChevronLeft, ChevronRight, Search, Shield } from '@lucide/vue'
+import { Activity, Check, ChevronLeft, ChevronRight, CircleHelp, Search, Shield } from '@lucide/vue'
+import { useSettingsRows } from './settingsRows'
+import SettingRow from './SettingRow.vue'
+import ResourceModal from './ResourceModal.vue'
 import { allowed, session, request } from './api'
 import { groups, tabs, type Tab } from './management'
 import ManagementSettings from './ManagementSettings.vue'
@@ -15,6 +18,15 @@ import './management.css'
 
 const route = useRoute(),
   router = useRouter()
+const { mobile, expanded } = useSettingsRows()
+const help = ref(false)
+watch(
+  () => route.fullPath,
+  () => {
+    expanded.value = ''
+    help.value = false
+  },
+)
 const operations = computed(() => route.path === '/operations')
 const tab = computed<Tab>(() =>
   typeof route.query.tab === 'string' && Object.hasOwn(tabs, route.query.tab)
@@ -28,6 +40,7 @@ const groupIndex = computed({
     return Number.isInteger(index) && groups[index] ? index : 0
   },
   set(group: number) {
+    expanded.value = ''
     query.value = ''
     router.replace({ path: '/manage', query: { group } })
   },
@@ -89,16 +102,41 @@ const matching = computed(() =>
     <DoubanWish v-else-if="session.admin && item?.id === 'douban' && route.query.wish === '1'" />
     <template v-else-if="item">
       <RouterLink
+        v-if="!mobile"
         class="link"
         :to="{ path: '/manage', query: { group: groups.findIndex((g) => g.items.includes(item!)) } }"
         ><ChevronLeft />管理与设置</RouterLink
       >
       <div class="mg-top">
+        <RouterLink
+          v-if="mobile"
+          class="mg-back"
+          :aria-label="editing && !direct ? '返回概览' : '返回管理与设置'"
+          :to="
+            editing && !direct
+              ? { path: '/manage', query: { ...route.query, edit: undefined, editor: undefined } }
+              : { path: '/manage', query: { group: groups.findIndex((g) => g.items.includes(item!)) } }
+          "
+        >
+          <ChevronLeft />
+        </RouterLink>
         <h1>{{ item.title }}</h1>
-        <RouterLink v-if="session.admin && item.id === 'douban'" class="alternate" to="/manage?item=douban&wish=1">
+        <button
+          v-if="mobile && editing && item.id === 'mediaserver'"
+          class="mg-help"
+          aria-label="连接说明"
+          @click="help = true"
+        >
+          <CircleHelp />
+        </button>
+        <RouterLink
+          v-if="session.admin && item.id === 'douban'"
+          class="alternate"
+          to="/manage?item=douban&wish=1"
+        >
           想看自动追更<ChevronRight />
         </RouterLink>
-        <div v-if="editable && !direct" class="mg-tools">
+        <div v-if="editable && !direct && (!editing || !mobile)" class="mg-tools">
           <RouterLink
             class="alternate"
             :to="{
@@ -110,6 +148,16 @@ const matching = computed(() =>
         </div>
         <small v-else-if="!session.admin && item.id !== 'sitelist'" class="mg-note">只读</small>
       </div>
+      <ResourceModal v-if="help && mobile" title="连接说明" @close="help = false">
+        <div class="mg-body mg-explanation">
+          <strong>服务器地址</strong>
+          <p>Row 9 通过它读取片库。测试连接只检查后台地址。Plex 仅测试直连。</p>
+          <strong>网页地址</strong>
+          <p>浏览器打开 Jellyfin 和 Emby 时使用。留空沿用服务器地址，不会附带 API Key。</p>
+          <strong>连接凭据</strong>
+          <p>更换服务器地址时需重新填写。新主机或路径保存后才能测试。</p>
+        </div>
+      </ResourceModal>
       <SettingsStudio v-if="editing" :key="item.id" :section="item.id" />
       <div v-else-if="item.id === 'basic' && session.admin" class="mg-body">
         <ServerAccess /><SearchSettings />
@@ -151,13 +199,27 @@ const matching = computed(() =>
             ><small>{{ g.items.length }}</small>
           </button>
         </aside>
-        <select v-if="!query.trim()" v-model="groupIndex" class="mg-groups" aria-label="设置分组">
-          <option v-for="(g, i) in groups" :key="g.title" :value="i">
-            {{ g.title }} · {{ g.items.length }}
-          </option>
-        </select>
+        <SettingRow
+          v-if="mobile && !query.trim() && groups.length > 1"
+          label="设置分组"
+          :icon="groups[groupIndex].icon"
+          :summary="groups[groupIndex].title"
+        >
+          <div class="mg-choices" role="group" aria-label="设置分组">
+            <button
+              v-for="(g, i) in groups"
+              :key="g.title"
+              :aria-pressed="groupIndex === i"
+              @click="groupIndex = i"
+            >
+              <component :is="g.icon" />{{ g.title }}<Check v-if="groupIndex === i" />
+            </button>
+          </div>
+        </SettingRow>
         <div>
-          <h2>{{ query.trim() ? '搜索结果' : groups[groupIndex]?.title }}</h2>
+          <h2 v-if="!mobile || query.trim() || groups.length === 1">
+            {{ query.trim() ? '搜索结果' : groups[groupIndex]?.title }}
+          </h2>
           <RouterLink
             v-for="choice in matching"
             :key="choice.id"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LoadingStatus from './LoadingStatus.vue'
-import { computed, ref, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import {
@@ -23,7 +23,13 @@ import {
   ArrowDown,
   LayoutGrid,
   Check,
+  House,
+  Palette,
+  TvMinimal,
+  Type,
 } from '@lucide/vue'
+import SettingRow from './SettingRow.vue'
+import { useSettingsRows } from './settingsRows'
 import { session, allowed, request } from './api'
 import { canManage, destinations, pages } from './pages'
 import { appearance, motion, setTheme, preset, density, families, resetAppearance } from './appearance'
@@ -71,6 +77,14 @@ async function saveHome() {
 }
 const themes = { auto: '跟随系统', light: '浅色', dark: '深色' } as const
 const { preferences, save, saving, message, ready, failed, retry } = usePreferences(allowed('资源搜索'))
+const { mobile, expanded } = useSettingsRows()
+const device = computed(() => {
+  const p = preferences.value.profile
+  return p ? [p.device, p.player].join(' · ') : '尚未设置'
+})
+const family = computed(
+  () => families[Number(appearance.dark)][appearance.dark ? appearance.darkPreset : appearance.lightPreset],
+)
 const layouts = { desktop: '桌面端', mobile: '手机端' } as const
 const {
   data: titles,
@@ -87,7 +101,10 @@ const edit = ref(false),
   pending = ref(false),
   failure = ref('')
 async function profile(value: Profile) {
-  if (await save({ profile: value })) edit.value = false
+  if (await save({ profile: value })) {
+    edit.value = false
+    expanded.value = ''
+  }
 }
 async function selectMode(layout: keyof typeof layouts, event: Event) {
   const el = event.target as HTMLSelectElement
@@ -96,6 +113,7 @@ async function selectMode(layout: keyof typeof layouts, event: Event) {
   try {
     await request('resource-titles', undefined, { layout, mode: el.value })
     await loadTitles()
+    expanded.value = ''
   } catch (e) {
     failure.value = (e as Error).message
     el.value = titles.value?.[layout] || ''
@@ -140,6 +158,9 @@ const account = { id: 'account', label: '账号与服务器' }
 const current = computed(
   () => [...sections, account].find((page) => page.id === route.query.section) ?? sections[0],
 )
+watch(current, () => {
+  expanded.value = ''
+})
 const link = (id: string) => ({ path: '/profile', query: id === 'appearance' ? {} : { section: id } })
 const checks = { mediaserver: '媒体服务器', downloader: '下载器', indexer: '索引器' }
 const results = ref<Record<string, string>>({})
@@ -245,16 +266,26 @@ const {
           </button>
         </div>
         <h3>首页与浏览</h3>
-        <label class="r9-entry"
-          >登录后打开
-          <select v-model="home" :disabled="pending" @change="homeStatus = ''">
-            <option value="default">默认 · {{ pages[0].name }}</option>
-            <option v-for="page in homePages" :key="page.path" :value="page.path.slice(1)">
-              {{ page.name }}
-            </option>
-          </select>
-        </label>
-        <div v-if="home !== savedHome" class="r9-line">
+        <SettingRow
+          label="登录后打开"
+          :icon="House"
+          :summary="home === 'default' ? '默认 · ' + pages[0].name : homePreview.name"
+          :changed="home !== savedHome"
+          :value="home"
+          @restore="home = $event"
+          :disabled="pending"
+        >
+          <label :class="{ 'r9-entry': !mobile }"
+            ><span v-if="!mobile">登录后打开</span>
+            <select aria-label="登录后打开" v-model="home" :disabled="pending" @change="homeStatus = ''">
+              <option value="default">默认 · {{ pages[0].name }}</option>
+              <option v-for="page in homePages" :key="page.path" :value="page.path.slice(1)">
+                {{ page.name }}
+              </option>
+            </select>
+          </label>
+        </SettingRow>
+        <div v-if="home !== savedHome && !expanded" class="r9-line">
           <RouterLink :to="homePreview.path" target="_blank" rel="noopener" class="link"
             >预览首页 <ArrowUpRight
           /></RouterLink>
@@ -274,27 +305,25 @@ const {
         <RouterLink class="r9-entry" to="/discover?customize=1" v-if="allowed('探索')"
           ><LayoutGrid />定制首页<ChevronRight
         /></RouterLink>
-        <details>
-          <summary>
-            主题配色<span>{{
-              families[Number(appearance.dark)][
-                appearance.dark ? appearance.darkPreset : appearance.lightPreset
-              ]
-            }}</span
-            ><ChevronRight />
-          </summary>
-          <div class="skin-list" aria-label="主题配色">
-            <button
-              v-for="(label, i) in families[Number(appearance.dark)]"
-              :key="label"
-              :aria-pressed="(appearance.dark ? appearance.darkPreset : appearance.lightPreset) === i"
-              @click="preset(i)"
-            >
-              <span :data-swatch="i" aria-hidden="true"><b>Row 9</b><i></i><i></i><i></i></span>{{ label }}
-            </button>
-          </div>
-          <p>外观在此设备按账号保存。</p>
-        </details>
+        <SettingRow label="主题配色" :icon="Palette" :summary="family">
+          <component :is="mobile ? 'div' : 'details'">
+            <summary v-if="!mobile">
+              主题配色<span>{{ family }}</span
+              ><ChevronRight />
+            </summary>
+            <div class="skin-list" aria-label="主题配色">
+              <button
+                v-for="(label, i) in families[Number(appearance.dark)]"
+                :key="label"
+                :aria-pressed="(appearance.dark ? appearance.darkPreset : appearance.lightPreset) === i"
+                @click="preset(i)"
+              >
+                <span :data-swatch="i" aria-hidden="true"><b>Row 9</b><i></i><i></i><i></i></span>{{ label }}
+              </button>
+            </div>
+            <p>外观在此设备按账号保存。</p>
+          </component>
+        </SettingRow>
         <button v-if="allowed('探索')" class="r9-entry" @click="preview = true">
           <Compass />在发现页预览<ChevronRight />
         </button>
@@ -318,12 +347,25 @@ const {
         <Viewing />
         <template v-if="allowed('资源搜索')">
           <h3>播放</h3>
-          <button v-if="ready" class="r9-entry" @click="edit = true">
-            播放设备<small>{{
-              preferences.profile
-                ? [preferences.profile.device, preferences.profile.player].join(' · ')
-                : '尚未设置'
-            }}</small
+          <SettingRow
+            v-if="mobile && ready"
+            label="播放设备"
+            :icon="TvMinimal"
+            :summary="device"
+            :disabled="saving"
+            name="player"
+          >
+            <ResourceProfile
+              inline
+              :profile="preferences.profile"
+              :busy="saving"
+              :error="message"
+              @close="expanded = ''"
+              @save="profile"
+            />
+          </SettingRow>
+          <button v-else-if="ready" class="r9-entry" @click="edit = true">
+            播放设备<small>{{ device }}</small
             ><ChevronRight />
           </button>
           <button class="link" v-else-if="failed" @click="retry()">重新读取设备设置</button>
@@ -336,41 +378,79 @@ const {
       <template v-else-if="current.id === 'downloads'">
         <template v-if="allowed('资源搜索')">
           <h3>资源选择</h3>
-          <button v-if="ready" class="r9-entry" @click="edit = true">
-            播放设备<small>{{
-              preferences.profile
-                ? [preferences.profile.device, preferences.profile.player].join(' · ')
-                : '尚未设置'
-            }}</small
+          <SettingRow
+            v-if="mobile && ready"
+            label="播放设备"
+            :icon="TvMinimal"
+            :summary="device"
+            :disabled="saving"
+            name="player"
+          >
+            <ResourceProfile
+              inline
+              :profile="preferences.profile"
+              :busy="saving"
+              :error="message"
+              @close="expanded = ''"
+              @save="profile"
+            />
+          </SettingRow>
+          <button v-else-if="ready" class="r9-entry" @click="edit = true">
+            播放设备<small>{{ device }}</small
             ><ChevronRight />
           </button>
-          <label v-if="ready" class="r9-entry"
-            >做种权重
-            <select
-              :value="preferences.weight"
-              :disabled="saving"
-              @change="
-                save({
-                  weight: Number(($event.target as HTMLSelectElement).value) as (typeof weights)[number],
-                })
-              "
-            >
-              <option v-for="v in weights" :value="v" :key="v">{{ v }} 分</option>
-            </select>
-          </label>
+          <SettingRow
+            v-if="ready"
+            label="做种权重"
+            :summary="preferences.weight + ' 分'"
+            :icon="ArrowDown"
+            :disabled="saving"
+          >
+            <label :class="{ 'r9-entry': !mobile }"
+              ><span v-if="!mobile">做种权重</span>
+              <select
+                aria-label="做种权重"
+                :value="preferences.weight"
+                :disabled="saving"
+                @change="
+                  save({
+                    weight: Number(($event.target as HTMLSelectElement).value) as (typeof weights)[number],
+                  }).then((ok) => {
+                    if (ok) expanded = ''
+                  })
+                "
+              >
+                <option v-for="v in weights" :value="v" :key="v">{{ v }} 分</option>
+              </select>
+            </label>
+          </SettingRow>
           <button class="link" v-if="failed" @click="retry()">重新读取设备设置</button>
           <template v-if="titles">
             <h3>资源标题</h3>
-            <label v-for="(label, key) of layouts" :key="key" class="r9-entry"
-              >{{ label }}
-              <select :value="titles[key]" :disabled="pending" @change="selectMode(key, $event)">
-                <option value="release">完整发布名</option>
-                <option value="specs">解析规格</option>
-              </select>
-            </label>
+            <SettingRow
+              v-for="(label, key) of layouts"
+              :key="key"
+              :label="label"
+              :icon="Type"
+              :disabled="pending"
+              :summary="titles[key] === 'release' ? '完整发布名' : '解析规格'"
+            >
+              <label :class="{ 'r9-entry': !mobile }"
+                ><span v-if="!mobile">{{ label }}</span>
+                <select
+                  :aria-label="label"
+                  :value="titles[key]"
+                  :disabled="pending"
+                  @change="selectMode(key, $event)"
+                >
+                  <option value="release">完整发布名</option>
+                  <option value="specs">解析规格</option>
+                </select>
+              </label>
+            </SettingRow>
           </template>
           <button v-if="titleError" @click="loadTitles()">重试读取标题偏好</button>
-          <p role="alert" v-if="message && !edit">{{ message }}</p>
+          <p role="alert" v-if="message && !edit && expanded !== 'player'">{{ message }}</p>
         </template>
         <h3>任务与管理</h3>
         <RouterLink class="r9-entry" to="/resources" v-if="allowed('资源搜索')"

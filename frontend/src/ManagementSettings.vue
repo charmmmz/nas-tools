@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Search, RefreshCw } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Search, RefreshCw, Hash, ListPlus, ListMinus } from '@lucide/vue'
 import { allowed, request, session } from './api'
 import { bytes } from './queue'
 import { type Entry, type Setting, useManagement } from './management'
@@ -9,6 +9,10 @@ import ManagementConfirm from './ManagementConfirm.vue'
 import Notice from './Notice.vue'
 import ResourceModal from './ResourceModal.vue'
 import SiteTraffic from './SiteTraffic.vue'
+import SettingRow from './SettingRow.vue'
+import { useSettingsRows } from './settingsRows'
+
+const { mobile, expanded } = useSettingsRows()
 
 const props = defineProps<{ setting: Setting }>()
 const key = props.setting.id
@@ -174,6 +178,7 @@ function search() {
   if (remote && query.value === oldQuery) refetch()
 }
 function editSelection(items: Entry[]) {
+  expanded.value = ''
   edit.value = items
   priority.value = Number(items[0].priority)
   include.value = items[0].include || ''
@@ -302,7 +307,13 @@ const notes: Record<string, string> = {
     <div v-else-if="failure || result" :class="['mg-alert', { warn: failure }]" role="status">
       {{ failure || result?.message }}
     </div>
-    <Notice loading-label="正在读取设置" v-if="error || isPending" :busy="isPending" :error="error" @retry="refetch()" />
+    <Notice
+      loading-label="正在读取设置"
+      v-if="error || isPending"
+      :busy="isPending"
+      :error="error"
+      @retry="refetch()"
+    />
     <template v-else-if="data">
       <div v-if="session.admin && catalog && visible.length" class="mg-tools">
         <button class="link" @click="checked = selected.length === visible.length ? [] : visible.slice()">
@@ -343,41 +354,44 @@ const notes: Record<string, string> = {
           清理全部缓存
         </button>
       </div>
-      <form
+      <SettingRow
         v-if="session.admin && ['customwords', 'filterrule'].includes(key)"
-        class="mg-tools"
-        @submit.prevent="test()"
+        :label="key === 'filterrule' ? '测试规则' : '测试识别'"
+        :icon="Search"
+        :disabled="pending"
       >
-        <template v-if="key === 'filterrule'">
-          <select v-model="group" aria-label="规则组" required>
-            <option v-for="g in data.groups" :key="g.id" :value="g.id">
-              {{ g.name }}{{ g.default ? ' · 默认' : '' }}
-            </option>
-          </select>
-          <label class="mg-unit"
-            ><input
-              v-model.number="size"
-              type="number"
-              min="0"
-              max="100000"
-              step="any"
-              required
-              aria-label="大小（GB）"
-            />GB</label
-          >
-        </template>
-        <input
-          v-model="sample"
-          class="mg-grow"
-          required
-          maxlength="240"
-          :placeholder="key === 'filterrule' ? '种子发布名' : '测试文件名'"
-          aria-label="测试名称"
-        />
-        <button class="alternate" :disabled="pending">
-          {{ key === 'filterrule' ? '测试规则' : '测试识别' }}
-        </button>
-      </form>
+        <form class="mg-tools" @submit.prevent="test()">
+          <template v-if="key === 'filterrule'">
+            <select v-model="group" aria-label="规则组" required>
+              <option v-for="g in data.groups" :key="g.id" :value="g.id">
+                {{ g.name }}{{ g.default ? ' · 默认' : '' }}
+              </option>
+            </select>
+            <label class="mg-unit"
+              ><input
+                v-model.number="size"
+                type="number"
+                min="0"
+                max="100000"
+                step="any"
+                required
+                aria-label="大小（GB）"
+              />GB</label
+            >
+          </template>
+          <input
+            v-model="sample"
+            class="mg-grow"
+            required
+            maxlength="240"
+            :placeholder="key === 'filterrule' ? '种子发布名' : '测试文件名'"
+            aria-label="测试名称"
+          />
+          <button class="alternate" :disabled="pending">
+            {{ key === 'filterrule' ? '测试规则' : '测试识别' }}
+          </button>
+        </form>
+      </SettingRow>
       <ResourceModal v-if="cacheEntry" title="修正缓存" @close="!checking && (cacheEntry = undefined)">
         <form class="mg-dialog" @submit.prevent="renameOnly ? changeCache('modify') : match()">
           <div class="tabs">
@@ -680,43 +694,80 @@ const notes: Record<string, string> = {
       @close="!checking && (edit = [])"
     >
       <form class="mg-dialog" @submit.prevent="change(edit)">
-        <label
-          >优先级<input
-            v-model.number="priority"
-            :disabled="checking"
-            required
-            type="number"
-            min="0"
-            max="99"
-            step="1"
-        /></label>
-        <template v-if="key === 'filterrule' && edit.length === 1">
-          <label>包含<textarea v-model="include" :disabled="checking" maxlength="4096" rows="3" /></label>
-          <label>排除<textarea v-model="exclude" :disabled="checking" maxlength="4096" rows="3" /></label>
+        <SettingRow
+          label="优先级"
+          :icon="Hash"
+          :summary="String(priority)"
+          :value="priority"
+          :disabled="checking"
+          @restore="priority = $event"
+        >
           <label
-            >试匹配 · 电影发布名<input v-model.trim="ruleTitle" :disabled="checking" maxlength="240"
-          /></label>
-          <label
-            >大小 · GB<input
+            ><span v-if="!mobile">优先级</span
+            ><input
+              aria-label="优先级"
+              v-model.number="priority"
+              :disabled="checking"
+              required
               type="number"
               min="0"
-              max="100000"
-              step="any"
-              v-model.number="ruleSize"
-              :disabled="checking"
+              max="99"
+              step="1"
           /></label>
-          <button
-            class="alternate"
-            type="button"
-            :disabled="checking || !ruleTitle || pending"
-            @click="quickTest()"
+        </SettingRow>
+        <template v-if="key === 'filterrule' && edit.length === 1">
+          <SettingRow
+            label="包含"
+            :icon="ListPlus"
+            :summary="include ? '已填写' : '未填写'"
+            :value="include"
+            :disabled="checking"
+            @restore="include = $event"
           >
-            测试草稿规则
-          </button>
-          <p v-if="ruleMessage" role="status">{{ ruleMessage }}</p>
+            <label
+              ><span v-if="!mobile">包含</span
+              ><textarea aria-label="包含" v-model="include" :disabled="checking" maxlength="4096" rows="3" />
+            </label>
+          </SettingRow>
+          <SettingRow
+            label="排除"
+            :icon="ListMinus"
+            :summary="exclude ? '已填写' : '未填写'"
+            :value="exclude"
+            :disabled="checking"
+            @restore="exclude = $event"
+          >
+            <label
+              ><span v-if="!mobile">排除</span
+              ><textarea aria-label="排除" v-model="exclude" :disabled="checking" maxlength="4096" rows="3" />
+            </label>
+          </SettingRow>
+          <SettingRow label="试匹配" :icon="Search" :disabled="checking">
+            <label
+              >试匹配 · 电影发布名<input v-model.trim="ruleTitle" :disabled="checking" maxlength="240"
+            /></label>
+            <label
+              >大小 · GB<input
+                type="number"
+                min="0"
+                max="100000"
+                step="any"
+                v-model.number="ruleSize"
+                :disabled="checking"
+            /></label>
+            <button
+              class="alternate"
+              type="button"
+              :disabled="checking || !ruleTitle || pending"
+              @click="quickTest()"
+            >
+              测试草稿规则
+            </button>
+            <p v-if="ruleMessage" role="status">{{ ruleMessage }}</p>
+          </SettingRow>
         </template>
         <p v-if="failure" class="mg-note warn">{{ failure }}</p>
-        <div class="mg-tools">
+        <div v-if="!mobile || !expanded" class="mg-tools">
           <button type="button" class="alternate" :disabled="checking" @click="edit = []">取消</button
           ><button class="primary" :disabled="pending || checking">保存修改</button>
         </div>

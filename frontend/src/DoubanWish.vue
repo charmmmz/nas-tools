@@ -12,10 +12,21 @@ import {
   TvMinimal,
   CircleCheck,
   CircleMinus,
+  Monitor,
+  ListChecks,
+  LibraryBig,
+  ArrowDown,
+  Film,
+  Sun,
+  Volume2,
 } from '@lucide/vue'
 import { request, session } from './api'
 import LoadingStatus from './LoadingStatus.vue'
 import coast from './assets/wish-coast.svg'
+import SettingRow from './SettingRow.vue'
+import { useSettingsRows } from './settingsRows'
+const { mobile, expanded } = useSettingsRows()
+const symbols = { source: Film, hdr: Sun, audio: Volume2 }
 
 type Kind = 'film' | 'tv'
 const categories = { source: '片源', hdr: '动态范围', audio: '音轨' }
@@ -44,6 +55,9 @@ type Preview = {
 const kinds = { film: '电影', tv: '剧集' }
 const targets = { '2160': '4K', '1080': '1080p', '0': '不限' }
 const kind = ref<Kind>('film')
+watch(kind, () => {
+  expanded.value = ''
+})
 const scene = ref('all')
 const draft = ref<Preferences>()
 const rule = computed(() => draft.value?.[kind.value])
@@ -61,6 +75,7 @@ const { data, isPending, isError, refetch } = useQuery({
 })
 const saved = ref<Snapshot>()
 function reset() {
+  expanded.value = ''
   if (saved.value) draft.value = JSON.parse(JSON.stringify(saved.value.preferences))
   message.value = error.value = ''
 }
@@ -142,7 +157,7 @@ async function save() {
             @click="draft.enabled = !draft.enabled"
           ></button>
         </div>
-        <div class="controls">
+        <div v-if="!mobile || (!expanded && (changed || !saved.configured))" class="controls">
           <button class="link" :disabled="saving || !changed" @click="reset">还原</button>
           <button class="primary" :disabled="saving || (!changed && saved.configured)" @click="save">
             <Check />{{ saving ? '保存中…' : '保存偏好' }}
@@ -170,106 +185,151 @@ async function save() {
               <Clapperboard v-if="key === 'film'" /><TvMinimal v-else />{{ title }}
             </button>
           </div>
-          <div class="setting">
-            目标分辨率
-            <div class="rail" role="group" aria-label="目标分辨率">
-              <button
-                v-for="key in ['2160', '1080', '0'] as const"
-                :key="key"
-                :aria-pressed="rule.target === key"
-                @click="rule.target = key"
-              >
-                {{ targets[key] }}
-              </button>
+          <SettingRow
+            label="目标分辨率"
+            :icon="Monitor"
+            :summary="targets[rule.target]"
+            :value="rule.target"
+            :changed="rule.target !== saved.preferences[kind].target"
+            @restore="rule.target = $event"
+          >
+            <div class="setting">
+              <span v-if="!mobile">目标分辨率</span>
+              <div class="rail" role="group" aria-label="目标分辨率">
+                <button
+                  v-for="key in ['2160', '1080', '0'] as const"
+                  :key="key"
+                  :aria-pressed="rule.target === key"
+                  @click="rule.target = key"
+                >
+                  {{ targets[key] }}
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="setting" v-if="rule.target !== '0'">
-            没有 {{ targets[rule.target] }} 时
-            <div class="rail" role="group" aria-label="无目标分辨率时">
-              <button :aria-pressed="rule.fallback === 'wait'" @click="rule.fallback = 'wait'">
-                继续等待
-              </button>
-              <button :aria-pressed="rule.fallback === 'lower'" @click="rule.fallback = 'lower'">
-                接受 {{ rule.target === '2160' ? '1080p' : '720p' }}
-              </button>
+          </SettingRow>
+          <SettingRow
+            v-if="rule.target !== '0'"
+            :label="'没有 ' + targets[rule.target] + ' 时'"
+            :icon="ArrowDown"
+            :summary="
+              rule.fallback === 'wait' ? '继续等待' : '接受 ' + (rule.target === '2160' ? '1080p' : '720p')
+            "
+            :value="rule.fallback"
+            :changed="rule.fallback !== saved.preferences[kind].fallback"
+            @restore="rule.fallback = $event"
+          >
+            <div class="setting">
+              <span v-if="!mobile">没有 {{ targets[rule.target] }} 时</span>
+              <div class="rail" role="group" aria-label="无目标分辨率时">
+                <button :aria-pressed="rule.fallback === 'wait'" @click="rule.fallback = 'wait'">
+                  继续等待
+                </button>
+                <button :aria-pressed="rule.fallback === 'lower'" @click="rule.fallback = 'lower'">
+                  接受 {{ rule.target === '2160' ? '1080p' : '720p' }}
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="setting" v-else>选择依据<small>按下方偏好选择</small></div>
-          <div class="setting">
-            已入库作品
-            <div class="rail" role="group" aria-label="已入库作品">
-              <button :aria-pressed="rule.library === 'skip'" @click="rule.library = 'skip'">跳过</button>
-              <button :aria-pressed="rule.library === 'upgrade'" @click="rule.library = 'upgrade'">
-                允许洗版
-              </button>
+          </SettingRow>
+          <div class="setting" v-else-if="!mobile">选择依据<small>按下方偏好选择</small></div>
+          <SettingRow
+            label="已入库作品"
+            :icon="LibraryBig"
+            :summary="rule.library === 'skip' ? '跳过' : '允许洗版'"
+            :value="rule.library"
+            :changed="rule.library !== saved.preferences[kind].library"
+            @restore="rule.library = $event"
+          >
+            <div class="setting">
+              <span v-if="!mobile">已入库作品</span>
+              <div class="rail" role="group" aria-label="已入库作品">
+                <button :aria-pressed="rule.library === 'skip'" @click="rule.library = 'skip'">跳过</button>
+                <button :aria-pressed="rule.library === 'upgrade'" @click="rule.library = 'upgrade'">
+                  允许洗版
+                </button>
+              </div>
             </div>
-          </div>
+          </SettingRow>
           <div class="heading">
             <h2>版本偏好</h2>
             <small>可多选，未命中也能下载</small>
           </div>
-          <div v-for="(name, key) in categories" :key="key" class="setting multi">
-            {{ name }}
-            <div class="picks" role="group" :aria-label="name">
-              <button
-                v-for="option in saved.choices[key]"
-                :key="option"
-                :aria-pressed="rule[key].includes(option)"
-                @click="toggle(key, option)"
-              >
-                <Check v-if="rule[key].includes(option)" />{{ option }}
-              </button>
+          <SettingRow
+            v-for="(name, key) in categories"
+            :key="key"
+            :label="name"
+            :icon="symbols[key]"
+            :value="rule[key]"
+            :summary="
+              rule[key].length > 2 ? '已选 ' + rule[key].length + ' 项' : rule[key].join('、') || '不限'
+            "
+            :changed="rule[key].join() !== saved.preferences[kind][key].join()"
+            @restore="rule[key] = $event"
+          >
+            <div class="setting multi">
+              <span v-if="!mobile">{{ name }}</span>
+              <div class="picks" role="group" :aria-label="name">
+                <button
+                  v-for="option in saved.choices[key]"
+                  :key="option"
+                  :aria-pressed="rule[key].includes(option)"
+                  @click="toggle(key, option)"
+                >
+                  <Check v-if="rule[key].includes(option)" />{{ option }}
+                </button>
+              </div>
             </div>
-          </div>
+          </SettingRow>
           <small v-if="rule.library === 'upgrade'" class="wish-note"
             >仅升级到更高分辨率。无法确认原画质时跳过，剧集缺集时先补齐。</small
           >
         </fieldset>
-        <aside>
-          <div class="heading">
-            <h2>选片预览</h2>
-            <label>
-              <select v-model="scene" aria-label="模拟资源情况">
-                <option value="all">全部版本</option>
-                <option value="hd">仅有 1080p</option>
-                <option value="in">已入库 1080p</option></select
-              ><ChevronDown />
-            </label>
-          </div>
-          <div class="still">
-            <img :src="coast" alt="" />
-            <h2>{{ kind === 'film' ? '灯塔以南' : '海岸来信' }}</h2>
-            {{ kind === 'film' ? '电影 · 2025' : '剧集 · 第 1 季第 1 集' }} · 示例资源
-          </div>
-          <div>
-            <button v-if="previewError" class="link" @click="retry()">预览失败，重试</button>
-            <template v-else-if="match">
-              <div
-                v-for="edition in match.items"
-                :key="edition.title"
-                class="edition"
-                :class="{ chosen: edition.chosen }"
-              >
-                <span><Check v-if="edition.chosen" /></span>
-                <div>
-                  <strong>{{ edition.title }}</strong
-                  ><small>{{ edition.details }}</small>
+        <SettingRow label="选片预览" :icon="ListChecks" :summary="match?.title">
+          <aside>
+            <div class="heading">
+              <h2 v-if="!mobile">选片预览</h2>
+              <label>
+                <select v-model="scene" aria-label="模拟资源情况">
+                  <option value="all">全部版本</option>
+                  <option value="hd">仅有 1080p</option>
+                  <option value="in">已入库 1080p</option></select
+                ><ChevronDown />
+              </label>
+            </div>
+            <div class="still">
+              <img :src="coast" alt="" />
+              <h2>{{ kind === 'film' ? '灯塔以南' : '海岸来信' }}</h2>
+              {{ kind === 'film' ? '电影 · 2025' : '剧集 · 第 1 季第 1 集' }} · 示例资源
+            </div>
+            <div>
+              <button v-if="previewError" class="link" @click="retry()">预览失败，重试</button>
+              <template v-else-if="match">
+                <div
+                  v-for="edition in match.items"
+                  :key="edition.title"
+                  class="edition"
+                  :class="{ chosen: edition.chosen }"
+                >
+                  <span><Check v-if="edition.chosen" /></span>
+                  <div>
+                    <strong>{{ edition.title }}</strong
+                    ><small>{{ edition.details }}</small>
+                  </div>
+                  <small>{{ edition.size }}</small>
                 </div>
-                <small>{{ edition.size }}</small>
-              </div>
-              <div class="result" role="status">
-                <CircleCheck v-if="match.status === 'take'" /><Clock3
-                  v-else-if="match.status === 'wait'"
-                /><CircleMinus v-else />
-                <div>
-                  <strong>{{ match.title }}</strong
-                  ><small>{{ match.reason }}</small>
+                <div class="result" role="status">
+                  <CircleCheck v-if="match.status === 'take'" /><Clock3
+                    v-else-if="match.status === 'wait'"
+                  /><CircleMinus v-else />
+                  <div>
+                    <strong>{{ match.title }}</strong
+                    ><small>{{ match.reason }}</small>
+                  </div>
                 </div>
-              </div>
-            </template>
-            <LoadingStatus v-else label="正在匹配示例资源" />
-          </div>
-        </aside>
+              </template>
+              <LoadingStatus v-else label="正在匹配示例资源" />
+            </div>
+          </aside>
+        </SettingRow>
       </div>
       <small class="wish-note"
         ><Info />预览使用示例资源，不会发起下载。实际选片还需满足站点和过滤规则。</small
@@ -607,6 +667,27 @@ aside label svg {
   .rail button,
   .picks button {
     min-height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .setting-row .setting {
+    border: 0;
+    padding: 0;
+    min-height: 44px;
+  }
+  .setting-row .rail,
+  .setting-row .picks {
+    width: 100%;
+    max-width: none;
+  }
+  .setting-row .picks {
+    justify-content: start;
+  }
+  .columns {
+    gap: 0;
+  }
+  .setting-row .heading {
+    padding-top: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

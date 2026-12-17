@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import {
   ChevronDown,
   ChevronRight,
+  Clock3,
   Download,
   FileArchive,
   Pause,
@@ -19,6 +20,10 @@ import ManagementConfirm from './ManagementConfirm.vue'
 import ResourceModal from './ResourceModal.vue'
 import StorageBar from './StorageBar.vue'
 import Notice from './Notice.vue'
+import SettingRow from './SettingRow.vue'
+import { useSettingsRows } from './settingsRows'
+
+const { mobile, expanded } = useSettingsRows()
 
 const { tab } = defineProps<{ tab: Tab }>()
 const pause = ref(false),
@@ -142,7 +147,13 @@ function download() {
   <div v-else-if="failure || result" :class="['mg-alert', { warn: failure }]" role="status">
     {{ failure || result?.message }}
   </div>
-  <Notice loading-label="正在读取服务状态" v-if="isPending || (error && !data)" :busy="isPending" :error="error" @retry="refetch()" />
+  <Notice
+    loading-label="正在读取服务状态"
+    v-if="isPending || (error && !data)"
+    :busy="isPending"
+    :error="error"
+    @retry="refetch()"
+  />
   <div v-else-if="data" class="mg-body">
     <p v-if="error" class="mg-note warn">刷新失败，当前显示上次读取的数据。</p>
     <template v-if="tab === 'overview'">
@@ -259,7 +270,7 @@ function download() {
       </div>
       <h2>运行策略</h2>
       <form
-        class="mg-tools"
+        :class="{ 'mg-tools': !mobile }"
         @submit.prevent="
           confirm = {
             title: '保存周期',
@@ -269,17 +280,35 @@ function download() {
           }
         "
       >
-        <label class="mg-unit"
-          >片库同步周期<input
-            v-model.number="hours"
-            type="number"
-            required
-            min="0"
-            max="168"
-            step="1"
-          />小时</label
-        ><small class="mg-grow">0 表示关闭</small>
-        <button class="primary" :disabled="pending || Number(data.interval) === hours">保存周期</button>
+        <SettingRow
+          label="片库同步周期"
+          :icon="Clock3"
+          :summary="hours ? hours + ' 小时' : '已关闭'"
+          :changed="hours !== Number(data.interval)"
+          :disabled="pending"
+          :value="hours"
+          @restore="hours = $event"
+        >
+          <label class="mg-unit"
+            ><span v-if="!mobile">片库同步周期</span
+            ><input
+              aria-label="片库同步周期"
+              v-model.number="hours"
+              type="number"
+              required
+              min="0"
+              max="168"
+              step="1"
+            />小时</label
+          ><small class="mg-grow">0 表示关闭</small>
+        </SettingRow>
+        <button
+          v-if="!mobile || (!expanded && Number(data.interval) !== hours)"
+          class="primary"
+          :disabled="pending || Number(data.interval) === hours"
+        >
+          保存周期
+        </button>
       </form>
     </template>
     <template v-if="tab === 'backups'">

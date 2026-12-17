@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import LoadingStatus from './LoadingStatus.vue'
 import ProviderMark from './ProviderMark.vue'
-import { computed, onMounted, ref } from 'vue'
-import { ChevronRight } from '@lucide/vue'
+import { computed, inject, onMounted, ref } from 'vue'
+import { ChevronRight, ListVideo } from '@lucide/vue'
+import SettingRow from './SettingRow.vue'
+import { settingsGroup } from './settingsRows'
 import { request, session } from './api'
 import { canUseWatchLater, useWatchLater } from './watchLater'
 import { modes } from './watchLaterModel'
@@ -18,8 +20,9 @@ const jellyfin = computed(
   () =>
     canUseWatchLater && profile.value?.server === 'jellyfin' && profile.value.bound && profile.value.enabled,
 )
-const { state, readError, refresh, loading } = useWatchLater(jellyfin)
+const { state, readError, refresh, loading, busy } = useWatchLater(jellyfin)
 const editing = ref('')
+const { mobile, expanded } = inject(settingsGroup)!
 const status = ref('')
 function edit() {
   if (state.value?.enabled) editing.value = state.value.revision
@@ -27,6 +30,7 @@ function edit() {
 }
 function saved(message: string) {
   editing.value = ''
+  expanded.value = ''
   status.value = message
 }
 async function update(enabled?: boolean) {
@@ -69,7 +73,26 @@ onMounted(() => update())
       使用我的观看历史<span class="switch"></span>
     </button>
     <template v-if="jellyfin">
+      <SettingRow
+        v-if="mobile"
+        name="later"
+        label="待播方式"
+        :icon="ListVideo"
+        :summary="state?.enabled ? modes[state.mode] : loading ? '读取中…' : '暂不可用'"
+        :disabled="!state?.enabled || pending || busy"
+        @toggle="(show) => (show ? edit() : (editing = ''))"
+      >
+        <WatchLaterDialog
+          v-if="editing"
+          inline
+          start="preference"
+          :revision="editing"
+          @close="expanded = ''"
+          @done="saved"
+        />
+      </SettingRow>
       <button
+        v-else
         class="r9-entry"
         type="button"
         aria-haspopup="dialog"
@@ -86,7 +109,7 @@ onMounted(() => update())
       </p>
       <p v-if="status" role="status">{{ status }}</p>
       <WatchLaterDialog
-        v-if="editing"
+        v-if="editing && !mobile"
         start="preference"
         :revision="editing"
         @close="editing = ''"

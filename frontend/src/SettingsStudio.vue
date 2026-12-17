@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import ProviderMark from './ProviderMark.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import SettingRow from './SettingRow.vue'
+import { useSettingsRows } from './settingsRows'
+import {
+  fieldSummary,
+  secret,
+  type SettingValue as Value,
+  type SettingField as Field,
+} from './settingsSummary'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import {
@@ -14,21 +22,20 @@ import {
   Plug,
   RefreshCw,
   Folder,
+  Globe,
+  KeyRound,
+  ListChecks,
+  Server,
+  TextCursorInput,
+  Hash,
+  Settings2,
+  UserRound,
 } from '@lucide/vue'
 import { request, session } from './api'
 import { mediaTestBlocker, mediaWebUrl, sameServerAddress } from './mediaServer'
 import ResourceModal from './ResourceModal.vue'
 import Notice from './Notice.vue'
 
-type Value = string | boolean | string[]
-type Field = {
-  key: string
-  label: string
-  kind: string
-  options?: Record<string, string>
-  configured?: boolean
-  required?: boolean
-}
 type Card = {
   wishEnabled?: boolean
   id: string
@@ -57,6 +64,8 @@ type Result = {
   }
 }
 const props = defineProps<{ section: string }>()
+const { mobile, expanded } = useSettingsRows()
+const form = ref<HTMLFormElement>()
 const route = useRoute()
 const cache = useQueryClient()
 const endpoint = 'studio/' + props.section
@@ -103,7 +112,14 @@ const media = computed(() => {
   const moved = !!saved && !unchanged
   const link = hasWeb ? mediaWebUrl(external || server) : ''
   return {
-    host, web, key, server, hasWeb, moved, unchanged, link,
+    host,
+    web,
+    key,
+    server,
+    hasWeb,
+    moved,
+    unchanged,
+    link,
     blocked: mediaTestBlocker(saved, server),
     invalidWeb: !!external && !link && external !== card.values[web],
     canMove: hasWeb && moved && !external && !card.values[web] && !!link,
@@ -153,10 +169,18 @@ const icon: Record<string, string> = {
 }
 const testable = ['downloader', 'indexer', 'mediaserver'].includes(props.section)
 const services = testable || props.section === 'subtitle'
+const serviceKeys = ['media.media_server', 'pt.search_indexer', 'pt.pt_client', 'subtitle.server']
+const serviceField = computed(() => item.value?.fields.find((f) => serviceKeys.includes(f.key)))
+const activeService = computed(() => serviceField.value && item.value?.values[serviceField.value.key])
+const editingField = computed(() => mobile.value && item.value?.fields.some((f) => f.key === expanded.value))
+const showMediaNote = computed(
+  () => media.value && (!mobile.value || media.value.blocked || media.value.moved),
+)
 const network = computed(() => props.section === 'basic' && selected.value === 'network')
 const testLabel = computed(() => {
   if (testing.value) return '测试中…'
   if (network.value) return '核对网络草稿'
+  if (mobile.value) return '测试连接'
   if (media.value) return '测试后台连接'
   return dirty.value ? '测试草稿连接' : '测试所选服务'
 })
@@ -179,7 +203,10 @@ const scope = computed({
 })
 const selectedLists = computed(() =>
   Object.entries(purposes)
-    .filter(([key]) => key !== 'collect' && (key !== 'wish' || item.value?.wishEnabled == null) && scope.value.includes(key))
+    .filter(
+      ([key]) =>
+        key !== 'collect' && (key !== 'wish' || item.value?.wishEnabled == null) && scope.value.includes(key),
+    )
     .map(([, v]) => v)
     .join('、'),
 )
@@ -207,6 +234,7 @@ watch([kind, title, size, episodes], () => {
   error.value = message.value = ''
 })
 function reset(card: Card) {
+  expanded.value = ''
   serviceOnly.value = false
   draft.value = JSON.parse(JSON.stringify(card.values))
   selected.value = card.id
@@ -228,11 +256,7 @@ watch(
   () => {
     const list = cards.value
     const active = list.find((c) =>
-      Object.entries(c.values).some(
-        ([k, v]) =>
-          ['media.media_server', 'pt.search_indexer', 'pt.pt_client', 'subtitle.server'].includes(k) &&
-          v === c.id,
-      ),
+      Object.entries(c.values).some(([k, v]) => serviceKeys.includes(k) && v === c.id),
     )
     const card =
       list.find((c) => c.id === (selected.value || route.query.editor)) ||
@@ -252,11 +276,39 @@ watch(
   },
   { deep: true, flush: 'sync' },
 )
-function secret(f: Field) {
-  return f.kind === 'secret' || f.kind === 'proxy'
-}
 function type(f: Field) {
   return secret(f) ? 'password' : ['int', 'count', 'port', 'float'].includes(f.kind) ? 'number' : 'text'
+}
+function fieldLabel(f: Field) {
+  if (!mobile.value) return f.label
+  if (f.key === media.value?.web) return '网页地址'
+  return f.key === 'douban.types' ? '同步范围' : f.label
+}
+function fieldIcon(f: Field) {
+  if (secret(f)) return KeyRound
+  if (f.key === media.value?.web) return Globe
+  if (['url', 'host'].includes(f.kind)) return Server
+  if (['paths', 'path'].includes(f.kind)) return Folder
+  if (f.kind === 'multi' || f.key === 'douban.types') return ListChecks
+  if (type(f) === 'number') return Hash
+  if (f.key.includes('username')) return UserRound
+  return f.kind === 'select' ? Settings2 : TextCursorInput
+}
+function summary(f: Field) {
+  if (f.key === media.value?.web && !draft.value[f.key]) return '沿用服务器'
+  if (f.key === media.value?.key && media.value?.missingKey) return '需重新填写'
+  if (f.key === 'douban.types')
+    return (
+      Object.entries(purposes)
+        .filter(([key]) => scope.value.includes(key))
+        .map(([, label]) => label)
+        .join('、') || '未选择'
+    )
+  return fieldSummary(f, draft.value[f.key])
+}
+function switchService(key: string) {
+  if (item.value)
+    draft.value[key] = draft.value[key] === selected.value ? item.value.values[key] : selected.value
 }
 
 const requiresPreview = computed(
@@ -300,6 +352,7 @@ async function act(action: 'save' | 'remove' | 'test' | 'preview') {
     }
     if (action === 'preview') {
       sample.value = r
+      if (mobile.value && layout) expanded.value = 'preview'
       return
     }
     dirty.value = false
@@ -346,17 +399,42 @@ async function importRules() {
 }
 const candidates = computed(() => cards.value.filter((c) => c.create))
 const visible = computed(() => cards.value.filter((c) => !c.create))
-const canSubmit = computed(() =>
-  !pending.value && !media.value?.invalidWeb && !media.value?.missingKey && (item.value?.create || dirty.value),
+const canSubmit = computed(
+  () =>
+    !pending.value &&
+    !media.value?.invalidWeb &&
+    !media.value?.missingKey &&
+    (item.value?.create || dirty.value),
 )
 function ask() {
   if (selected.value === 'roles' || !canSubmit.value) return
+  // Closed rows are unmounted. Reveal the first missing required control before review.
+  if (mobile.value) {
+    const missing = item.value?.fields.find(
+      (f) => f.required && !f.configured && !String(draft.value[f.key] ?? '').trim(),
+    )
+    if (missing) {
+      expanded.value = missing.key
+      nextTick(() =>
+        form.value
+          ?.querySelector<HTMLInputElement>('.setting-editor input:invalid, .setting-editor select:invalid')
+          ?.reportValidity(),
+      )
+      return
+    }
+  }
   if (requiresPreview.value && !sample.value) void act('preview')
   else confirm.value = 'save'
 }
 </script>
 <template>
-  <Notice loading-label="正在读取设置" v-if="loadError || isPending" :error="loadError" :busy="isPending" @retry="refetch()" />
+  <Notice
+    loading-label="正在读取设置"
+    v-if="loadError || isPending"
+    :error="loadError"
+    :busy="isPending"
+    @retry="refetch()"
+  />
   <section v-else-if="item" class="studio" :class="{ douban: section === 'douban', services }">
     <aside v-if="section !== 'douban'">
       <small>{{ titleMap[section] || '服务与选项' }}</small>
@@ -387,24 +465,47 @@ function ask() {
         <option v-for="c of candidates" :key="c.id" :value="c.id">{{ c.title }}</option>
       </select>
     </aside>
-    <select
-      v-if="section !== 'douban'"
-      class="mobile-pick"
-      aria-label="选择设置"
-      :value="selected"
-      @change="
-        (e) => {
-          pick((e.target as HTMLSelectElement).value)
-          ;(e.target as HTMLSelectElement).value = selected
-        }
-      "
-    >
-      <option v-for="c of cards" :key="c.id" :value="c.id">{{ c.title }}</option>
-    </select>
-    <form :key="selected" @submit.prevent="ask" autocomplete="off">
-      <header>
+    <form ref="form" :key="selected" @submit.prevent="ask" autocomplete="off">
+      <SettingRow v-if="mobile && cards.length > 1" name="picker" :label="item.title" :disabled="pending">
+        <template v-if="services" #icon>
+          <span class="service-mark" aria-hidden="true">
+            <ProviderMark v-if="['jellyfin', 'emby'].includes(selected)" :name="selected" />
+            <b v-else-if="icon[selected]">{{ icon[selected] }}</b>
+            <Server v-else />
+          </span>
+        </template>
+        <template v-if="serviceField" #trailing>
+          <span v-if="activeService === selected" class="in-use">使用中</span>
+          <button
+            v-else
+            class="link accent"
+            type="button"
+            :disabled="pending"
+            @click="switchService(serviceField.key)"
+          >
+            {{ draft[serviceField.key] === selected ? '取消切换' : '设为当前服务' }}
+          </button>
+        </template>
+        <div class="studio-picker" role="group" :aria-label="titleMap[section] || '选择服务'">
+          <button
+            v-for="c in cards"
+            :key="c.id"
+            type="button"
+            :aria-pressed="c.id === selected"
+            :disabled="pending"
+            @click="c.id === selected ? (expanded = '') : pick(c.id)"
+          >
+            <Plus v-if="c.create" />
+            <ProviderMark v-if="services && ['jellyfin', 'emby'].includes(c.id)" :name="c.id" />
+            {{ c.title }}
+            <small v-if="activeService === c.id">使用中</small>
+            <Check v-if="c.id === selected" class="accent" />
+          </button>
+        </div>
+      </SettingRow>
+      <header v-else-if="!mobile || item.create || selected === 'new'">
         <h2>{{ section === 'douban' ? '账号与同步' : item.title }}</h2>
-        <button type="button" class="link" :disabled="pending" @click="leave() && reset(item)">
+        <button v-if="!mobile" type="button" class="link" :disabled="pending" @click="leave() && reset(item)">
           <RefreshCw />还原
         </button>
       </header>
@@ -448,229 +549,271 @@ function ask() {
       </p>
       <fieldset v-if="selected !== 'roles'" :disabled="pending">
         <template v-for="f of item.fields" :key="f.key">
-          <div v-if="section === 'douban' && f.key === 'douban.types'" class="multi">
-            <strong>同步范围</strong>
-            <label v-for="(label, id) in purposes" :key="id">
-              <input type="checkbox" v-model="scope" :value="id" />{{ label }}
-            </label>
-          </div>
-          <div
-            v-else-if="
-              ['media.media_server', 'pt.search_indexer', 'pt.pt_client', 'subtitle.server'].includes(f.key)
-            "
-            class="switch-line"
-          >
-            <span>当前服务 · {{ f.options?.[String(item.values[f.key])] || '未设置' }}</span>
-            <span v-if="item.values[f.key] === selected" class="in-use"><Check />使用中</span>
-            <button
-              v-else
-              class="link"
-              type="button"
-              @click="draft[f.key] = draft[f.key] === selected ? item.values[f.key] : selected"
-            >
-              {{ draft[f.key] === selected ? '取消切换' : '设为当前服务' }}
-            </button>
-          </div>
+          <template v-if="f === serviceField">
+            <div v-if="!mobile" class="switch-line">
+              <span>当前服务 · {{ f.options?.[String(item.values[f.key])] || '未设置' }}</span>
+              <span v-if="item.values[f.key] === selected" class="in-use"><Check />使用中</span>
+              <button v-else class="link" type="button" @click="switchService(f.key)">
+                {{ draft[f.key] === selected ? '取消切换' : '设为当前服务' }}
+              </button>
+            </div>
+          </template>
           <label v-else-if="f.kind === 'switch'" class="switch-line"
             ><span>{{ section === 'douban' && item.wishEnabled != null ? '在看 · ' : '' }}{{ f.label }}</span
             ><input type="checkbox" role="switch" v-model="draft[f.key]"
           /></label>
-          <div v-else-if="f.kind === 'multi'" class="multi">
-            <strong>{{ f.label }}</strong>
-            <label v-for="(title, k) in f.options" :key="k"
-              ><input type="checkbox" v-model="draft[f.key]" :value="k" />{{ title }}</label
-            >
-          </div>
-          <label v-else :class="{ full: ['paths', 'area', 'path', 'list'].includes(f.kind) }">
-            <span>{{ f.label }} <LockKeyhole v-if="secret(f)" /></span>
-            <select v-if="f.kind === 'select'" v-model="draft[f.key]" :required="f.required">
-              <option
-                v-if="!Object.hasOwn(f.options || {}, String(draft[f.key]))"
-                :value="draft[f.key]"
-                disabled
+          <SettingRow
+            v-else
+            :name="f.key"
+            :label="fieldLabel(f)"
+            :icon="fieldIcon(f)"
+            :summary="summary(f)"
+            :changed="Object.hasOwn(diff, f.key)"
+            :disabled="pending"
+            :value="draft[f.key]"
+            @restore="draft[f.key] = $event"
+          >
+            <div v-if="section === 'douban' && f.key === 'douban.types'" class="multi">
+              <strong v-if="!mobile">同步范围</strong>
+              <label v-for="(label, id) in purposes" :key="id">
+                <input type="checkbox" v-model="scope" :value="id" />{{ label }}
+              </label>
+            </div>
+            <div v-else-if="f.kind === 'multi'" class="multi">
+              <strong v-if="!mobile">{{ f.label }}</strong>
+              <label v-for="(title, k) in f.options" :key="k"
+                ><input type="checkbox" v-model="draft[f.key]" :value="k" />{{ title }}</label
               >
-                {{ draft[f.key] || '请选择' }}
-              </option>
-              <option v-for="(title, k) in f.options" :key="k" :value="k">{{ title }}</option>
-            </select>
-            <textarea
-              v-else-if="['area', 'paths'].includes(f.kind)"
-              rows="3"
-              :value="String(draft[f.key] || '')"
-              @input="draft[f.key] = ($event.target as HTMLTextAreaElement).value"
-            />
-            <input
-              v-else-if="f.kind !== 'proxy' || draft[f.key] !== false"
-              :type="type(f)"
-              :aria-label="media && f.kind === 'url' ? f.label : undefined"
-              :aria-describedby="media && f.kind === 'url' ? f.key + '-help' : undefined"
-              :aria-invalid="(f.key === media?.web && media.invalidWeb) || undefined"
-              :spellcheck="f.kind === 'url' ? false : undefined"
-              :autocapitalize="f.kind === 'url' ? 'none' : undefined"
-              :inputmode="f.kind === 'url' ? 'url' : undefined"
-              :value="draft[f.key]"
-              @input="draft[f.key] = ($event.target as HTMLInputElement).value"
-              :required="f.required && !f.configured"
-              :step="f.kind === 'float' ? 'any' : undefined"
-              :min="type(f) === 'number' ? 0 : undefined"
-              :autocomplete="secret(f) ? 'new-password' : 'off'"
-              :placeholder="
-                f.key === media?.key && media.missingKey
-                  ? '更换服务器需重新填写'
-                  : f.configured
-                    ? '已配置 · 留空保留'
-                    : f.key === 'password'
-                      ? '至少 8 位'
-                      : f.kind === 'path'
-                        ? '容器内绝对路径'
-                        : ''
-              "
-            />
-            <small v-if="f.key === media?.host" :id="f.key + '-help'">
-              {{ media.hasWeb ? 'Row 9 读取片库，优先用内网地址。' : '测试直连需填写 Plex 服务器地址和 Token。' }}
-            </small>
-            <small v-if="f.key === media?.web" :id="f.key + '-help'" :class="{ danger: media.invalidWeb }">
-              {{ media.invalidWeb ? '请填写 HTTP 或 HTTPS 根地址，去掉账号、参数和片段。' : '浏览器打开影片时使用，留空沿用服务器地址。' }}
-            </small>
-            <button
-              type="button"
-              v-if="f.kind === 'proxy' && f.configured"
-              class="link"
-              @click="draft[f.key] = draft[f.key] === false ? '' : false"
-            >
-              {{ draft[f.key] === false ? '已选停用 · 撤销' : '停用代理' }}
-            </button>
-          </label>
+            </div>
+            <label v-else :class="{ full: ['paths', 'area', 'path', 'list'].includes(f.kind) }">
+              <span v-if="!mobile">{{ f.label }} <LockKeyhole v-if="secret(f)" /></span>
+              <select
+                v-if="f.kind === 'select'"
+                :aria-label="f.label"
+                v-model="draft[f.key]"
+                :required="f.required"
+              >
+                <option
+                  v-if="!Object.hasOwn(f.options || {}, String(draft[f.key]))"
+                  :value="draft[f.key]"
+                  disabled
+                >
+                  {{ draft[f.key] || '请选择' }}
+                </option>
+                <option v-for="(title, k) in f.options" :key="k" :value="k">{{ title }}</option>
+              </select>
+              <textarea
+                v-else-if="['area', 'paths'].includes(f.kind)"
+                :aria-label="f.label"
+                rows="3"
+                :value="String(draft[f.key] || '')"
+                @input="draft[f.key] = ($event.target as HTMLTextAreaElement).value"
+              />
+              <input
+                v-else-if="f.kind !== 'proxy' || draft[f.key] !== false"
+                :type="type(f)"
+                :aria-label="fieldLabel(f)"
+                :aria-describedby="media && f.kind === 'url' ? f.key + '-help' : undefined"
+                :aria-invalid="(f.key === media?.web && media.invalidWeb) || undefined"
+                :spellcheck="f.kind === 'url' ? false : undefined"
+                :autocapitalize="f.kind === 'url' ? 'none' : undefined"
+                :inputmode="f.kind === 'url' ? 'url' : undefined"
+                :value="draft[f.key]"
+                @input="draft[f.key] = ($event.target as HTMLInputElement).value"
+                :required="f.required && !f.configured"
+                :step="f.kind === 'float' ? 'any' : undefined"
+                :min="type(f) === 'number' ? 0 : undefined"
+                :autocomplete="secret(f) ? 'new-password' : 'off'"
+                :placeholder="
+                  f.key === media?.key && media.missingKey
+                    ? '更换服务器需重新填写'
+                    : f.configured
+                      ? '已配置 · 留空保留'
+                      : f.key === 'password'
+                        ? '至少 8 位'
+                        : f.kind === 'path'
+                          ? '容器内绝对路径'
+                          : ''
+                "
+              />
+              <small v-if="f.key === media?.host" :id="f.key + '-help'">
+                {{
+                  media.hasWeb
+                    ? 'Row 9 读取片库，优先用内网地址。'
+                    : '测试直连需填写 Plex 服务器地址和 Token。'
+                }}
+              </small>
+              <small v-if="f.key === media?.web" :id="f.key + '-help'" :class="{ danger: media.invalidWeb }">
+                {{
+                  media.invalidWeb
+                    ? '请填写 HTTP 或 HTTPS 根地址，去掉账号、参数和片段。'
+                    : '浏览器打开影片时使用，留空沿用服务器地址。'
+                }}
+              </small>
+              <small v-if="mobile && secret(f)">已保存的凭据不会显示。更换服务地址后需重新填写。</small>
+              <button
+                type="button"
+                v-if="f.kind === 'proxy' && f.configured"
+                class="link"
+                @click="draft[f.key] = draft[f.key] === false ? '' : false"
+              >
+                {{ draft[f.key] === false ? '已选停用 · 撤销' : '停用代理' }}
+              </button>
+            </label>
+          </SettingRow>
         </template>
       </fieldset>
-      <section v-if="section === 'douban'" class="preview-pane" aria-live="polite">
-        <strong>本次设置的用途</strong>
-        <div v-if="scope.includes('wish') && item.wishEnabled != null" class="review">
-          <span>想看</span><RouterLink class="link" to="/manage?item=douban&wish=1">
-            {{ item.wishEnabled ? '按偏好自动追更' : '仅记录' }}<ChevronRight />
-          </RouterLink>
-        </div>
-        <div v-if="selectedLists" class="review">
-          <span>{{ selectedLists }}</span
-          ><b>{{ auto || '不自动处理' }}</b>
-        </div>
-        <div v-if="scope.includes('collect')" class="review"><span>看过</span><b>仅记为已看</b></div>
-        <p v-if="!scope.length">未选中任何列表，下次同步不会读取这三项。</p>
-        <p
-          v-else-if="
-            !String(draft['douban.users'] || '').trim() ||
-            !Number(draft['douban.days']) ||
-            !Number(draft['douban.interval'])
-          "
-        >
-          填好用户 ID、同步天数和间隔后，才会按以上设置同步。
-        </p>
-        <p v-if="scope.includes('collect') && selectedLists">
-          同一账号的同一作品出现在多个列表时，已看优先，不触发下载或追更。
-        </p>
-        <p v-if="selectedLists && draft['douban.auto_rss']">共享追更对有订阅权限的成员可见。</p>
-        <small>仅按选择预览用途，未读取豆瓣记录或执行同步。</small>
-      </section>
-      <section v-if="section === 'filterrule'" class="preview-pane">
-        <strong>试匹配 · 当前草稿</strong>
-        <label>种子发布名<input v-model.trim="title" :disabled="pending" maxlength="240" /></label>
-        <label
-          >大小 · GB<input
-            type="number"
-            min="0"
-            max="100000"
-            step="any"
-            :disabled="pending"
-            v-model.number="size"
-        /></label>
-        <label
-          >集数 · 电影填 0<input
-            type="number"
-            min="0"
-            max="9999"
-            step="1"
-            :disabled="pending"
-            v-model.number="episodes"
-        /></label>
-        <small
-          >按发布名与大小试算，剧集按单集平均大小计算。未提供促销信息，跳过相关条件。原规则继续生效。</small
-        >
-        <button class="alternate" type="button" :disabled="pending || !title" @click="act('test')">
-          测试草稿规则
-        </button>
-      </section>
-      <section v-if="layout" class="preview-pane">
-        <strong>入库预览</strong>
-        <div class="tabs">
+      <SettingRow v-if="section === 'douban'" label="同步用途" :icon="ListChecks">
+        <section class="preview-pane" aria-live="polite">
+          <strong v-if="!mobile">本次设置的用途</strong>
+          <div v-if="scope.includes('wish') && item.wishEnabled != null" class="review">
+            <span>想看</span
+            ><RouterLink class="link" to="/manage?item=douban&wish=1">
+              {{ item.wishEnabled ? '按偏好自动追更' : '仅记录' }}<ChevronRight />
+            </RouterLink>
+          </div>
+          <div v-if="selectedLists" class="review">
+            <span>{{ selectedLists }}</span
+            ><b>{{ auto || '不自动处理' }}</b>
+          </div>
+          <div v-if="scope.includes('collect')" class="review"><span>看过</span><b>仅记为已看</b></div>
+          <p v-if="!scope.length">未选中任何列表，下次同步不会读取这三项。</p>
+          <p
+            v-else-if="
+              !String(draft['douban.users'] || '').trim() ||
+              !Number(draft['douban.days']) ||
+              !Number(draft['douban.interval'])
+            "
+          >
+            填好用户 ID、同步天数和间隔后，才会按以上设置同步。
+          </p>
+          <p v-if="scope.includes('collect') && selectedLists">
+            同一账号的同一作品出现在多个列表时，已看优先，不触发下载或追更。
+          </p>
+          <p v-if="selectedLists && draft['douban.auto_rss']">共享追更对有订阅权限的成员可见。</p>
+          <small>仅按选择预览用途，未读取豆瓣记录或执行同步。</small>
+        </section>
+      </SettingRow>
+      <SettingRow v-if="section === 'filterrule'" label="试匹配" :icon="ListChecks" :disabled="pending">
+        <section class="preview-pane">
+          <strong v-if="!mobile">试匹配 · 当前草稿</strong>
+          <label>种子发布名<input v-model.trim="title" :disabled="pending" maxlength="240" /></label>
+          <label
+            >大小 · GB<input
+              type="number"
+              min="0"
+              max="100000"
+              step="any"
+              :disabled="pending"
+              v-model.number="size"
+          /></label>
+          <label
+            >集数 · 电影填 0<input
+              type="number"
+              min="0"
+              max="9999"
+              step="1"
+              :disabled="pending"
+              v-model.number="episodes"
+          /></label>
+          <small
+            >按发布名与大小试算，剧集按单集平均大小计算。未提供促销信息，跳过相关条件。原规则继续生效。</small
+          >
+          <button class="alternate" type="button" :disabled="pending || !title" @click="act('test')">
+            测试草稿规则
+          </button>
+        </section>
+      </SettingRow>
+      <SettingRow v-if="layout" name="preview" label="入库预览" :icon="Folder" :disabled="pending">
+        <section class="preview-pane">
+          <strong v-if="!mobile">入库预览</strong>
+          <div class="tabs">
+            <button
+              type="button"
+              v-for="(label, k) in { movie: '电影', tv: '电视剧', anime: '动漫' }"
+              :key="k"
+              :disabled="pending"
+              :aria-pressed="k === kind"
+              @click="kind = k"
+            >
+              {{ label }}
+            </button>
+          </div>
+          <small>使用固定样例与本页草稿，其他设置按已保存值计算。不移动文件或写入片库。</small>
           <button
             type="button"
-            v-for="(label, k) in { movie: '电影', tv: '电视剧', anime: '动漫' }"
-            :key="k"
+            class="alternate"
             :disabled="pending"
-            :aria-pressed="k === kind"
-            @click="kind = k"
+            @click="act(section === 'directorysync' ? 'preview' : 'test')"
           >
-            {{ label }}
+            <Folder />{{ section === 'directorysync' ? '核对路径并预览' : '预览样例' }}
           </button>
-        </div>
-        <small>使用固定样例与本页草稿，其他设置按已保存值计算。不移动文件或写入片库。</small>
-        <button
-          type="button"
-          class="alternate"
-          :disabled="pending"
-          @click="act(section === 'directorysync' ? 'preview' : 'test')"
-        >
-          <Folder />{{ section === 'directorysync' ? '核对路径并预览' : '预览样例' }}
-        </button>
-        <template v-if="sample?.layout">
-          <div class="review">
-            <strong>{{ sample.layout.mode }} · {{ sample.layout.category }}</strong
-            ><span>预计新增 {{ sample.layout.extra }}</span>
-          </div>
-          <div>
-            <small>来源 · 样例 {{ sample.layout.size }}</small
-            ><code>{{ sample.layout.source }}</code>
-          </div>
-          <div>
-            <small>预计文件名与目录</small><code>{{ sample.layout.target }}</code>
-          </div>
-          <p>
-            {{
-              (sample.layout.scrape ? '刮削 · ' : '自动刮削已关闭 · 预设 ') +
-              (sample.layout.metadata.join('、') || '未选项目')
-            }}
-          </p>
-          <small>空间估算只含视频数据，目录和元数据另计。</small>
-          <small v-for="warning in sample.layout.warnings" :key="warning" class="danger">{{ warning }}</small>
-        </template>
-      </section>
-      <div v-if="media" class="studio-note server-note" id="media-check-note">
+          <template v-if="sample?.layout">
+            <div class="review">
+              <strong>{{ sample.layout.mode }} · {{ sample.layout.category }}</strong
+              ><span>预计新增 {{ sample.layout.extra }}</span>
+            </div>
+            <div>
+              <small>来源 · 样例 {{ sample.layout.size }}</small
+              ><code>{{ sample.layout.source }}</code>
+            </div>
+            <div>
+              <small>预计文件名与目录</small><code>{{ sample.layout.target }}</code>
+            </div>
+            <p>
+              {{
+                (sample.layout.scrape ? '刮削 · ' : '自动刮削已关闭 · 预设 ') +
+                (sample.layout.metadata.join('、') || '未选项目')
+              }}
+            </p>
+            <small>空间估算只含视频数据，目录和元数据另计。</small>
+            <small v-for="warning in sample.layout.warnings" :key="warning" class="danger">{{
+              warning
+            }}</small>
+          </template>
+        </section>
+      </SettingRow>
+      <div v-if="media && showMediaNote" class="studio-note server-note" id="media-check-note">
         <ShieldCheck />
         <div>
           <span v-if="media.blocked">{{ media.blocked }}</span>
           <template v-if="media.hasWeb && media.moved">
-            <span>只改影片链接时，请保留原服务器地址。</span>
-            <button v-if="media.canMove" type="button" class="link" :disabled="pending" @click="useExternalAddress">
-              改填到 Web 外部地址
+            <span v-if="!mobile">只改影片链接时，请保留原服务器地址。</span>
+            <button
+              v-if="media.canMove"
+              type="button"
+              class="link"
+              :disabled="pending"
+              @click="useExternalAddress"
+            >
+              {{ mobile ? '改填到网页地址' : '改填到 Web 外部地址' }}
             </button>
-            <small v-if="media.canMove && draft[media.key]">改填会恢复原服务器地址，并清除本次输入的 API Key。</small>
+            <small v-if="media.canMove && draft[media.key]"
+              >改填会恢复原服务器地址，并清除本次输入的 API Key。</small
+            >
             <small v-if="media.missingKey">更换服务器需重新填写 API Key。</small>
           </template>
           <template v-else-if="!media.blocked">
-            {{ media.hasWeb ? '后台测试只连接服务器地址。打开网页不会附带 API Key。' : '仅检查 Plex 直连，不登录云账号。更换地址时请重新填写凭据。' }}
+            {{
+              media.hasWeb
+                ? '后台测试只连接服务器地址。打开网页不会附带 API Key。'
+                : '仅检查 Plex 直连，不登录云账号。更换地址时请重新填写凭据。'
+            }}
           </template>
         </div>
       </div>
       <p class="studio-note" v-else-if="previewPath && !sample"><Folder />{{ previewPath }}</p>
-      <p class="studio-note" v-else-if="item.fields.some(secret)">
+      <p class="studio-note" v-else-if="!mobile && item.fields.some(secret)">
         <ShieldCheck />已保存的凭据不会回传。更换服务地址时，请重新填写凭据。
       </p>
       <p v-if="sample && section === 'directorysync'" class="studio-note">{{ sample.message }}</p>
       <p v-else-if="sample && risky" class="studio-note">
         命中 {{ sample.count }} 个任务　{{ sample.hits?.join('、') }}
       </p>
-      <p v-if="network" class="studio-note">仅核对本机端口、证书配对及已登记代理的端口。不会重启或改变当前连接。</p>
-      <p v-if="testable && !media" class="studio-note">
+      <p v-if="network" class="studio-note">
+        仅核对本机端口、证书配对及已登记代理的端口。不会重启或改变当前连接。
+      </p>
+      <p v-if="testable && !media && (!mobile || dirty)" class="studio-note">
         测试目标　{{ target }}。只连接本服务已登记的主机与路径，不切换正在使用的服务。
       </p>
       <p role="alert" v-if="error">
@@ -691,7 +834,7 @@ function ask() {
         </button>
       </p>
       <p v-if="message" role="status">{{ message }}</p>
-      <footer v-if="selected !== 'roles'">
+      <footer v-if="selected !== 'roles' && !editingField">
         <a
           v-if="media?.link"
           class="link web-preview"
@@ -699,9 +842,10 @@ function ask() {
           target="_blank"
           rel="noopener noreferrer"
           :title="media.link"
-        >打开网页<ArrowUpRight /></a>
+          >打开网页<ArrowUpRight
+        /></a>
         <button
-          v-if="item.remove"
+          v-if="item.remove && (!mobile || !dirty)"
           type="button"
           class="link danger"
           :disabled="pending"
@@ -713,13 +857,31 @@ function ask() {
           v-if="testable || network"
           class="alternate"
           type="button"
-          :aria-describedby="media ? 'media-check-note' : undefined"
+          :aria-describedby="showMediaNote ? 'media-check-note' : undefined"
           :disabled="pending || !!media?.blocked || media?.missingKey"
           @click="act('test')"
         >
           <Plug />{{ testLabel }}
         </button>
-        <button class="primary" :disabled="!canSubmit">
+        <button
+          v-if="mobile && dirty"
+          type="button"
+          class="link undo"
+          :disabled="pending"
+          @click="leave() && reset(item)"
+        >
+          <RefreshCw />还原
+        </button>
+        <button
+          v-if="mobile && media?.missingKey"
+          class="primary"
+          type="button"
+          :disabled="pending"
+          @click="expanded = media.key"
+        >
+          填写 API Key
+        </button>
+        <button v-else-if="!mobile || dirty" class="primary" :disabled="!canSubmit">
           <Check />{{
             pending && !testing
               ? '处理中…'
@@ -761,7 +923,12 @@ function ask() {
           }}媒体文件不会删除。
         </p>
         <template v-else>
-          <p v-if="media && (diff['media.media_server'] || (media.hasWeb && (diff[media.host] || diff[media.key])))" class="danger">
+          <p
+            v-if="
+              media && (diff['media.media_server'] || (media.hasWeb && (diff[media.host] || diff[media.key])))
+            "
+            class="danger"
+          >
             更换服务器或 API Key 可能需要重新绑定观看账号。使用跨端待播时，请先在原连接下解绑并确认撤销成功。
           </p>
           <p v-else-if="media?.hasWeb && Object.hasOwn(diff, media.web)">
@@ -769,7 +936,7 @@ function ask() {
           </p>
           <p v-else>修改仅涉及以下项目。共享设置会影响使用该服务的账号。</p>
           <div v-for="f in item.fields.filter((x) => Object.hasOwn(diff, x.key))" :key="f.key" class="review">
-            <span>{{ f.label }}</span
+            <span>{{ fieldLabel(f) }}</span
             ><b>{{
               f.key === 'douban.types'
                 ? Object.entries(purposes)
@@ -1034,9 +1201,6 @@ function ask() {
   padding: 10px 0;
   overflow-wrap: anywhere;
 }
-.studio .mobile-pick {
-  display: none;
-}
 .studio.douban {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -1060,39 +1224,159 @@ function ask() {
 }
 @media (max-width: 760px) {
   .studio {
-    grid-template-columns: 1fr;
-    gap: 21px;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 0 38px;
   }
   .studio aside {
     display: none;
   }
-  .studio .mobile-pick {
-    display: block;
-  }
+  .studio form,
   .studio fieldset {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
-  .studio label {
+  .studio form > :is(p, header, .link, .studio-note, .preview-pane) {
+    margin-block: 10px;
+    font-size: 13px;
+  }
+  .studio form > fieldset:first-child {
+    border-top: 1px solid var(--line);
+  }
+  .studio form > .link {
+    justify-self: start;
+    min-height: 44px;
+  }
+  .studio form > .setting-row:first-child :deep(.setting-trigger) {
+    padding-block: 20px;
+    flex-wrap: nowrap;
+  }
+  .studio form > .setting-row:first-child :deep(.setting-label) {
+    font: 600 24px/1.25 var(--serif);
+    margin-right: 0;
+    letter-spacing: -0.03em;
+  }
+  .studio.services form > .setting-row:first-child :deep(.setting-label) {
+    font-family: var(--latin);
+    font-size: 26px;
+  }
+  .studio .in-use {
+    font-size: 13px;
+    color: var(--quiet);
+    gap: 7px;
+  }
+  .in-use::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--signal);
+  }
+  .studio .setting-row .accent {
+    flex: none;
+    min-height: 44px;
+    color: var(--signal);
+  }
+  .studio-picker {
+    display: grid;
+  }
+  .studio-picker button {
+    min-height: 48px;
+    padding: 9px 4px;
+    justify-content: flex-start;
+    text-align: left;
+    font-size: 15px;
+  }
+  .studio-picker button small {
+    margin-left: auto;
+    font-size: 13px;
+  }
+  .studio-picker button > .accent {
+    margin-left: auto;
+  }
+  .studio-picker button small + .accent {
+    margin-left: 0;
+  }
+  .studio-picker button > svg.accent {
+    min-height: 0;
+  }
+  .studio .server-note {
+    background: none;
+    padding: 4px 0;
+    font-size: 13px;
+  }
+  .studio .server-note > svg {
+    display: none;
+  }
+  .server-note div {
+    display: grid;
+    justify-items: start;
+  }
+  .studio .setting-row .preview-pane {
+    border: 0;
+    padding: 0 0 8px;
+  }
+  .studio .switch-line {
+    min-height: 62px;
     font-size: 16px;
+    cursor: pointer;
+  }
+  .studio .switch-line span {
+    color: var(--ink);
+  }
+  .studio .multi {
+    padding: 0;
+    gap: 4px 12px;
+  }
+  .studio .multi label {
+    min-height: 44px;
+  }
+  .studio .setting-row small {
+    font-size: 13px;
+  }
+  .studio footer {
+    margin-top: 24px;
+  }
+  .studio footer:empty {
+    display: none;
+  }
+  .studio footer .undo {
+    margin-right: auto;
+  }
+  .studio footer :is(.alternate, .primary, .web-preview) {
+    border-radius: 26px;
+    font-size: 14px;
+    font-weight: 550;
+    padding-inline: 17px;
   }
   .studio footer > * {
     min-height: 44px;
   }
   .studio.services footer {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 22px 12px;
   }
-  .studio.services footer .web-preview,
-  .studio.services footer :only-child {
-    grid-column: 1/-1;
-    justify-self: end;
+  .studio.services footer :is(.alternate, .web-preview) {
+    background: var(--wash);
+    border: 0;
+    color: var(--ink);
+    min-height: 46px;
+    flex: 1 0 45%;
+    order: -2;
+  }
+  .studio.services footer .web-preview {
+    order: -1;
+    padding-inline: 8px;
+  }
+  .studio.services footer .web-preview svg {
+    order: -1;
+  }
+  .studio.services footer:not(:has(.web-preview)) .alternate {
+    flex-basis: 100%;
   }
   .server-note .link {
     display: flex;
     min-height: 40px;
   }
-  .studio.services footer button {
+  .studio.services footer .alternate {
     padding-inline: 8px;
     gap: 5px;
   }
