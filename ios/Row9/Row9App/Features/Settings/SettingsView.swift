@@ -235,6 +235,7 @@ struct SettingsView: View {
     @State private var selected = SettingsPage.appearance
     @State private var store: SettingsStore?
     @State private var confirmLogout = false
+    @State private var showingWish = false
     @State private var accountError: String?
     private let injectedAPI: (any SettingsAPI)?
 
@@ -251,6 +252,11 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
+        .sheet(isPresented: $showingWish) {
+            if let api = sessionStore.apiClient, store?.settings?.canManageDouban == true {
+                DoubanWishView(api: api).id(sessionStore.workspaceID)
+            }
+        }
         .task {
             guard store == nil, let api = injectedAPI ?? sessionStore.apiClient else { return }
             let model = SettingsStore(api: api)
@@ -453,7 +459,20 @@ struct SettingsView: View {
                         case .serviceGroup(let group):
                             ForEach(group.services) { ServiceStatusRow(service: $0, store: store).settingsRow() }
                         case .externalAPIs(let services):
-                            ForEach(services) { ExternalServiceStatusRow(service: $0).settingsRow() }
+                            ForEach(services) { service in
+                                VStack(spacing: 0) {
+                                    ExternalServiceStatusRow(service: service).settingsRow()
+                                    if service.id == "douban", settings.canManageDouban {
+                                        Button { showingWish = true } label: {
+                                            HStack {
+                                                Text("想看自动追更")
+                                                Spacer()
+                                                chevron
+                                            }.contentShape(Rectangle())
+                                        }.buttonStyle(.plain).settingsRow()
+                                    }
+                                }
+                            }
                         }
                     }
                 }

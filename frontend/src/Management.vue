@@ -7,6 +7,7 @@ import { allowed, session, request } from './api'
 import { groups, tabs, type Tab } from './management'
 import ManagementSettings from './ManagementSettings.vue'
 import SettingsStudio from './SettingsStudio.vue'
+import DoubanWish from './DoubanWish.vue'
 import Operations from './Operations.vue'
 import SearchSettings from './SearchSettings.vue'
 import ServerAccess from './ServerAccess.vue'
@@ -85,6 +86,7 @@ const matching = computed(() =>
       <p v-if="checking"><LoadingStatus label="正在连接服务" /></p>
       <p v-else role="status">{{ toolStatus }}</p>
     </section>
+    <DoubanWish v-else-if="session.admin && item?.id === 'douban' && route.query.wish === '1'" />
     <template v-else-if="item">
       <RouterLink
         class="link"
@@ -93,6 +95,9 @@ const matching = computed(() =>
       >
       <div class="mg-top">
         <h1>{{ item.title }}</h1>
+        <RouterLink v-if="session.admin && item.id === 'douban'" class="alternate" to="/manage?item=douban&wish=1">
+          想看自动追更<ChevronRight />
+        </RouterLink>
         <div v-if="editable && !direct" class="mg-tools">
           <RouterLink
             class="alternate"

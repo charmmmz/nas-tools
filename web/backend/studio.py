@@ -659,6 +659,10 @@ def transact(section, body):
             db.execute(text("BEGIN IMMEDIATE"))
         cards = cards_for(section, db)
         if body is None:
+            if section == "douban":
+                wish = (Config().get_config("douban") or {}).get("wish_preferences")
+                if isinstance(wish, dict):
+                    cards[0]["wishEnabled"] = wish.get("enabled") is True
             return {"cards": cards}
         action = body.get("action")
         if action not in ("save", "remove", "preview", "test") or body.get("confirm") is not True:

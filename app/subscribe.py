@@ -4,6 +4,7 @@ from threading import Lock
 
 import log
 from app.activity import SHARED
+from app.douban_wish import edited_rule, library_check, stored_rule
 from app.downloader import Downloader
 from app.filter import Filter
 from app.helper import DbHelper, MetaHelper
@@ -62,7 +63,7 @@ class Subscribe:
                           total_ep=None,
                           current_ep=None,
                           state="D",
-                          rssid=None, filter_include=None, filter_exclude=None):
+                          rssid=None, filter_include=None, filter_exclude=None, wish_rule=None):
         """
         添加电影、电视剧订阅
         :param mtype: 类型，电影、电视剧、动漫
@@ -97,6 +98,9 @@ class Subscribe:
             existing = lookup(rssid=rssid)
             if existing:
                 activity_owner = existing[0].ACTIVITY_OWNER or SHARED
+                wish_rule = edited_rule(existing[0], filter_pix)
+                if wish_rule is not None:
+                    over_edition = False
                 filter_include = existing[0].FILTER_INCLUDE
                 filter_exclude = existing[0].FILTER_EXCLUDE
         year = int(year) if str(year).isdigit() else ""
@@ -160,7 +164,7 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_tv(rssid=rssid)
                 code = self.dbhelper.insert_rss_tv(media_info=media_info,
-                                                   activity_owner=activity_owner,
+                                                   activity_owner=activity_owner, wish_rule=wish_rule,
                                                    filter_include=filter_include, filter_exclude=filter_exclude,
                                                    total=total,
                                                    lack=lack,
@@ -186,7 +190,7 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_movie(rssid=rssid)
                 code = self.dbhelper.insert_rss_movie(media_info=media_info,
-                                                      activity_owner=activity_owner,
+                                                      activity_owner=activity_owner, wish_rule=wish_rule,
                                                       filter_include=filter_include, filter_exclude=filter_exclude,
                                                       state=state,
                                                       rss_sites=rss_sites,
@@ -214,7 +218,7 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_movie(rssid=rssid)
                 code = self.dbhelper.insert_rss_movie(media_info=media_info,
-                                                      activity_owner=activity_owner,
+                                                      activity_owner=activity_owner, wish_rule=wish_rule,
                                                       filter_include=filter_include, filter_exclude=filter_exclude,
                                                       state="R",
                                                       rss_sites=rss_sites,
@@ -233,7 +237,7 @@ class Subscribe:
                 if rssid:
                     self.dbhelper.delete_rss_tv(rssid=rssid)
                 code = self.dbhelper.insert_rss_tv(media_info=media_info,
-                                                   activity_owner=activity_owner,
+                                                   activity_owner=activity_owner, wish_rule=wish_rule,
                                                    filter_include=filter_include, filter_exclude=filter_exclude,
                                                    total=0,
                                                    lack=0,
@@ -339,7 +343,7 @@ class Subscribe:
             fuzzy_match = True if rss_movie.FUZZY_MATCH == 1 else False
             keyword = rss_movie.KEYWORD
             # 兼容旧配置
-            if desc and desc.find('{') != -1:
+            if not rss_movie.WISH_RULE and desc and desc.find('{') != -1:
                 desc = self.__parse_rss_desc(desc)
                 rss_sites = desc.get("rss_sites")
                 search_sites = desc.get("search_sites")
@@ -362,7 +366,8 @@ class Subscribe:
             search_sites = [site for site in search_sites if site in search_sites_valid]
             ret_dict[str(rss_movie.ID)] = {
                 **({"_owner": rss_movie.ACTIVITY_OWNER,
-                    "_revision": subscription_revision(rss_movie)} if with_owner else {}),
+                    "_revision": subscription_revision(rss_movie),
+                    "wish_rule": stored_rule(rss_movie.WISH_RULE)} if with_owner else {}),
                 "filter_include": rss_movie.FILTER_INCLUDE,
                 "filter_exclude": rss_movie.FILTER_EXCLUDE,
                 "id": rss_movie.ID,
@@ -415,7 +420,7 @@ class Subscribe:
             fuzzy_match = True if rss_tv.FUZZY_MATCH == 1 else False
             keyword = rss_tv.KEYWORD
             # 兼容旧配置
-            if desc and desc.find('{') != -1:
+            if not rss_tv.WISH_RULE and desc and desc.find('{') != -1:
                 desc = self.__parse_rss_desc(desc)
                 rss_sites = desc.get("rss_sites")
                 search_sites = desc.get("search_sites")
@@ -440,7 +445,8 @@ class Subscribe:
             search_sites = [site for site in search_sites if site in search_sites_valid]
             ret_dict[str(rss_tv.ID)] = {
                 **({"_owner": rss_tv.ACTIVITY_OWNER,
-                    "_revision": subscription_revision(rss_tv)} if with_owner else {}),
+                    "_revision": subscription_revision(rss_tv),
+                    "wish_rule": stored_rule(rss_tv.WISH_RULE)} if with_owner else {}),
                 "filter_include": rss_tv.FILTER_INCLUDE,
                 "filter_exclude": rss_tv.FILTER_EXCLUDE,
                 "id": rss_tv.ID,
@@ -657,10 +663,14 @@ class Subscribe:
                                          save_path=rss_info.get("save_path"))
             # 自定义搜索词
             media_info.keyword = keyword
+            floor = 0
             # 非洗版的情况检查是否存在
             if not over_edition:
                 # 检查是否存在
-                exist_flag, no_exists, _ = self.downloader.check_exists_medias(meta_info=media_info)
+                exist_flag, no_exists, floor = library_check(self.downloader, media_info, rss_info.get("wish_rule"))
+                if exist_flag is None and rss_info.get("wish_rule") is not None:
+                    self.dbhelper.update_rss_movie_state(rssid=rssid, state="R")
+                    continue
                 # 已经存在
                 if exist_flag:
                     log.info("【Subscribe】电影 %s 已存在" % media_info.get_title_string())
@@ -678,7 +688,9 @@ class Subscribe:
             filter_dict = {
                 "restype": rss_info.get('filter_restype'),
                 "audio": rss_info.get('filter_audio'),
-                "pix": rss_info.get('filter_pix'),
+                "pix": rss_info.get('filter_pix') if rss_info.get("wish_rule") is None else None,
+                "wish_rule": rss_info.get("wish_rule"),
+                "wish_floor": floor,
                 "team": rss_info.get('filter_team'),
                 "include": re.escape(rss_info.get("filter_include") or ""),
                 "exclude": rss_info.get("filter_exclude") or "",
@@ -773,10 +785,13 @@ class Subscribe:
                     }
                 ]
             # 非洗版时检查本地媒体库情况
+            floor = 0
             if not over_edition:
-                exist_flag, library_no_exists, _ = self.downloader.check_exists_medias(
-                    meta_info=media_info,
-                    total_ep={season: total_ep})
+                exist_flag, library_no_exists, floor = library_check(
+                    self.downloader, media_info, rss_info.get("wish_rule"), season, total_ep)
+                if exist_flag is None and rss_info.get("wish_rule") is not None:
+                    self.dbhelper.update_rss_tv_state(rssid=rssid, state="R")
+                    continue
                 # 当前剧集已存在，跳过
                 if exist_flag:
                     # 已全部存在
@@ -809,7 +824,9 @@ class Subscribe:
                 "episode_bounds": (current_ep, rss_info.get("total_ep")),
                 "restype": rss_info.get('filter_restype'),
                 "audio": rss_info.get('filter_audio'),
-                "pix": rss_info.get('filter_pix'),
+                "pix": rss_info.get('filter_pix') if rss_info.get("wish_rule") is None else None,
+                "wish_rule": rss_info.get("wish_rule"),
+                "wish_floor": floor,
                 "team": rss_info.get('filter_team'),
                 "include": re.escape(rss_info.get("filter_include") or ""),
                 "exclude": rss_info.get("filter_exclude") or "",

@@ -268,51 +268,23 @@ class DbHelper:
         else:
             self._db.query(RSSTORRENTS).filter(RSSTORRENTS.TORRENT_NAME == title).delete()
 
-    def is_douban_media_exists(self, media):
-        """
-        查询豆瓣是否存在
-        """
-        if not media:
-            return True
-        if self._db.query(DOUBANMEDIAS).filter(DOUBANMEDIAS.NAME == media.get_name()).count() > 0:
-            return True
-        else:
-            return False
-
     @DbPersist(_db)
     def insert_douban_media_state(self, media, state):
-        """
-        将豆瓣的数据插入数据库
-        """
+        """Promote a previously recorded wish only after it has been handled."""
         if not media or not state:
             return
-        if self.is_douban_media_exists(media):
+        name = media.get_name()
+        year = str(media.year) if media.year else None
+        row = self._db.query(DOUBANMEDIAS).filter_by(NAME=name, YEAR=year).first()
+        if row:
+            if row.STATE == "NEW":
+                row.STATE = state
             return
-        else:
-            # 插入
-            self._db.insert(
-                DOUBANMEDIAS(
-                    NAME=media.get_name(),
-                    YEAR=media.year,
-                    TYPE=media.type.value,
-                    RATING=media.vote_average,
-                    IMAGE=media.get_poster_image(),
-                    STATE=state,
-                    ADD_TIME=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))
-                )
-            )
-
-    @DbPersist(_db)
-    def update_douban_media_state(self, media, state):
-        """
-        标记豆瓣数据的状态
-        """
-        self._db.query(DOUBANMEDIAS).filter(DOUBANMEDIAS.NAME == media.title,
-                                            DOUBANMEDIAS.YEAR == media.year).update(
-            {
-                "STATE": state
-            }
-        )
+        self._db.insert(DOUBANMEDIAS(
+            NAME=name, YEAR=year, TYPE=media.type.value, RATING=media.vote_average,
+            IMAGE=media.get_poster_image(), STATE=state,
+            ADD_TIME=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))
+        ))
 
     def get_douban_search_state(self, title, year=None):
         """
@@ -881,7 +853,7 @@ class DbHelper:
                          desc=None,
                          note=None,
                          keyword=None,
-                         activity_owner=None, filter_include=None, filter_exclude=None):
+                         activity_owner=None, filter_include=None, filter_exclude=None, wish_rule=None):
         """
         新增RSS电影
         """
@@ -909,6 +881,7 @@ class DbHelper:
             FILTER_PIX=filter_pix,
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
+            WISH_RULE=wish_rule,
             FILTER_INCLUDE=filter_include,
             FILTER_EXCLUDE=filter_exclude,
             SAVE_PATH=save_path,
@@ -1085,7 +1058,7 @@ class DbHelper:
                       desc=None,
                       note=None,
                       keyword=None,
-                      activity_owner=None, filter_include=None, filter_exclude=None):
+                      activity_owner=None, filter_include=None, filter_exclude=None, wish_rule=None):
         """
         新增RSS电视剧
         """
@@ -1118,6 +1091,7 @@ class DbHelper:
             FILTER_PIX=filter_pix,
             FILTER_RULE=filter_rule,
             FILTER_TEAM=filter_team,
+            WISH_RULE=wish_rule,
             FILTER_INCLUDE=filter_include,
             FILTER_EXCLUDE=filter_exclude,
             SAVE_PATH=save_path,

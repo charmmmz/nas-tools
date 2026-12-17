@@ -163,6 +163,9 @@ def _build_mobile_push(mobile_push):
 def _build_external_services(config):
     trakt = config.get("trakt") or {}
     douban = config.get("douban") or {}
+    users = douban.get("users") or []
+    if not isinstance(users, list):
+        users = [users]
     ratings = config.get("ratings") or {}
     return [
         {
@@ -174,7 +177,7 @@ def _build_external_services(config):
         {
             "id": "douban",
             "name": "豆瓣",
-            "configured": bool(douban.get("users") or douban.get("cookie")),
+            "configured": bool(douban.get("cookie") or any(str(user or "").strip() for user in users)),
             "authorized": bool(douban.get("cookie")),
         },
         {

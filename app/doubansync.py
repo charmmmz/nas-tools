@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import json
 import random
 from threading import Lock
 from time import sleep
@@ -11,6 +12,7 @@ import log
 from app.db.main_db import _Engine
 from app.db.models import DoubanWatched
 from app.downloader import Downloader
+from app.douban_wish import PIX, valid_preferences
 from app.helper import DbHelper
 from app.media import Media, DouBan
 from app.media.meta import MetaInfo
@@ -66,6 +68,7 @@ class DoubanSync:
     _users = None
     _days = None
     _types = None
+    _wish = None
 
     def __init__(self):
         self.douban = DouBan()
@@ -79,6 +82,7 @@ class DoubanSync:
 
     def init_config(self):
         douban = Config().get_config('douban')
+        self._wish = (douban or {}).get("wish_preferences")
         self._types, self._users, self._interval = [], [], None
         if douban:
             # 同步间隔
@@ -100,6 +104,31 @@ class DoubanSync:
             self._types = list(dict.fromkeys(str(t).strip() for t in types
                                              if str(t).strip() in ('wish', 'do', 'collect')))
 
+    def _follow_wish(self, media, search_state):
+        if not valid_preferences(self._wish):
+            log.warn("【Douban】想看偏好无效，跳过自动追更")
+            return
+        if not self._wish["enabled"]:
+            if not search_state:
+                self.dbhelper.insert_douban_media_state(media, "NEW")
+            return
+        rule = self._wish["film" if media.type == MediaType.MOVIE else "tv"]
+        code, msg, _ = self.subscribe.add_rss_subscribe(
+            mtype=media.type, name=media.get_name(), year=media.year, season=media.begin_season,
+            mediaid=f"DB:{media.douban_id}", state="D", filter_pix=PIX[rule["target"]],
+            wish_rule=json.dumps(rule, ensure_ascii=False))
+        if code is False or code not in (0, 9):
+            log.error("【Douban】%s 添加订阅失败：%s" % (media.get_name(), msg))
+            return
+        self.dbhelper.insert_douban_media_state(media, "RSS")
+        if code == 0:
+            self.message.send_rss_success_message(in_from=SearchType.DB, media_info=media)
+
+    @staticmethod
+    def scheduled_sync():
+        # Read the latest accounts and preferences for each scheduled run.
+        DoubanSync().sync()
+
     def sync(self):
         """
         同步豆瓣数据
@@ -119,6 +148,9 @@ class DoubanSync:
                     # 查询数据库状态，已经加入RSS的不处理
                     search_state = self.dbhelper.get_douban_search_state(media.get_name(), media.year)
                     if not search_state or search_state[0] == "NEW":
+                        if self._wish is not None and getattr(media, "_douban_wish", False):
+                            self._follow_wish(media, search_state)
+                            continue
                         if self._auto_search:
                             # 需要检索
                             if media.begin_season:
@@ -292,7 +324,9 @@ class DoubanSync:
                 # 当前类型解析结束
                 log.debug(f"【Douban】用户 {user_name or user} 的 {mtype} 解析完成，共获取到 {user_type_succnum} 个媒体")
             for subject in actionable_marks(user, marks, _Engine):
-                douban_ids.setdefault(subject, {"user_name": user_name})
+                info = douban_ids.setdefault(subject, {"user_name": user_name, "wish": False})
+                if "wish" in marks[subject]:
+                    info["wish"] = True
             log.info(f"【Douban】用户 {user_name or user} 解析完成，共获取到 {user_succnum} 个媒体")
         log.info(f"【Douban】所有用户解析完成，共获取到 {len(douban_ids)} 个媒体")
         # 查询豆瓣详情
@@ -318,6 +352,7 @@ class DoubanSync:
             meta_info.vote_average = rating.get("value") or ""
             meta_info.imdb_id = douban_info.get("imdbid")
             meta_info.user_name = info.get("user_name")
+            meta_info._douban_wish = info["wish"]
             if meta_info not in media_list:
                 media_list.append(meta_info)
             # 随机休眠

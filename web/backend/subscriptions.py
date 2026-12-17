@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 import log
 from app.db.main_db import _Engine
+from app.douban_wish import edited_rule, stored_rule
 from web.backend import feed_formats
 from app.db.models import (
     DOWNLOADSETTING,
@@ -141,7 +142,7 @@ def read(db, tab):
                     **base,
                     id=r.ID,
                     keyword=r.KEYWORD or "",
-                    upgrade=r.OVER_EDITION == 1,
+                    upgrade=r.OVER_EDITION == 1 or (stored_rule(r.WISH_RULE) or {}).get("library") == "upgrade",
                     quality=r.FILTER_PIX or "",
                     include=r.FILTER_INCLUDE or "",
                     exclude=display(r.FILTER_EXCLUDE),
@@ -375,6 +376,10 @@ def change(data, action, permissions):
                 if row.TOTAL:
                     row.LACK = max(0, row.TOTAL - (values["current_ep"] or 1) + 1)
                 db.query(RSSTVEPISODES).filter_by(RSSID=str(row.ID)).delete()
+            if row.WISH_RULE is not None:
+                row.WISH_RULE = edited_rule(row, values["filter_pix"], values["over_edition"])
+                if row.WISH_RULE is not None:
+                    values["over_edition"] = False
             for key, value in values.items():
                 setattr(row, key.upper(), value)
             record_subscription(db, row, "edit")

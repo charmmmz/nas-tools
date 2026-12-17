@@ -4,6 +4,122 @@ import XCTest
 
 final class NastoolAPIClientTests: XCTestCase {
     @MainActor
+    func testDoubanWishPreview() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://media.example")),
+                                   session: URLSession(configuration: config), token: "personal", fallbackToken: "shared")
+        defer { MockURLProtocol.requestHandler = nil }
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/api/v1/mobile/companion/douban-wish")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            if request.httpMethod == "GET" {
+                return (response, Data("""
+                {"revision":"sample","configured":true,"warning":"","interval":"1","days":"2",
+                 "choices":{"source":["Blu-ray","WEB-DL","REMUX"],"hdr":["Dolby Vision","HDR10+","HDR10"],"audio":["TrueHD","DTS-HD MA","Atmos"]},
+                 "preferences":{"enabled":true,
+                  "film":{"target":"2160","fallback":"wait","library":"skip","source":["Blu-ray"],"hdr":["Dolby Vision","HDR10+"],"audio":["TrueHD","DTS-HD MA"]},
+                  "tv":{"target":"1080","fallback":"lower","library":"skip","source":["WEB-DL"],"hdr":["HDR10+"],"audio":["Atmos"]}}}
+                """.utf8))
+            }
+            let data = try requestBodyData(from: request)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(body["action"] as? String, "preview")
+            XCTAssertNil(body["confirm"])
+            return (response, Data("""
+            {"status":"take","title":"会选择 4K · Blu-ray","reason":"符合目标分辨率，命中 3 项版本偏好。",
+             "items":[{"title":"4K · Blu-ray","chosen":true,"size":"48.6 GB","details":"Dolby Vision · TrueHD · Atmos"}]}
+            """.utf8))
+        }
+        let prefs: WishSettings = try await api.companion("douban-wish")
+        let sample: WishSample = try await api.companion("douban-wish", body: [
+            "action": "preview", "preferences": prefs.preferences.payload, "kind": "film", "scene": "all"
+        ])
+        XCTAssertEqual(sample.items.first?.chosen, true)
+    }
+
+    @MainActor
+    func testFilmographyRequiresPersonIDPermissionAndServerSupport() async throws {
+        for invalid in ["", "0", "-1", "name:Ford", "3/4", "12345678901234"] {
+            let credit = FilmCatalog.Credit(id: invalid, name: "Actor", role: "actor", image: nil, character: nil)
+            XCTAssertNil(credit.personID)
+        }
+        for role in ["actor", "creator"] {
+            let credit = FilmCatalog.Credit(id: "45", name: "A", role: role, image: nil, character: nil)
+            XCTAssertEqual(credit.personID, 45)
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://media.example")),
+                                   session: URLSession(configuration: config), token: "personal")
+        let session = CompanionSession(api: api)
+        defer { MockURLProtocol.requestHandler = nil }
+        for (body, allowed) in [
+            (#"{"permissions":["探索"],"filmography":true}"#, true),
+            (#"{"permissions":["探索"]}"#, false),
+            (#"{"permissions":["我的媒体库"],"filmography":true}"#, false),
+        ] {
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/api/v1/mobile/companion/capabilities")
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, Data(body.utf8))
+            }
+            await session.connect()
+            XCTAssertEqual(session.canBrowsePeople, allowed)
+        }
+    }
+
+    @MainActor
+    func testFilmographyKeepsRowsAndRetriesTheSamePage() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://media.example")),
+                                   session: URLSession(configuration: config), token: "personal", fallbackToken: "shared")
+        defer { MockURLProtocol.requestHandler = nil }
+        let movie = #"{"key":"MOV:8","tmdbid":"8","type":"MOV","title":"A","year":"2024","role":"Lead"}"#
+        let other = #"{"key":"MOV:9","tmdbid":"9","type":"MOV","title":"B","role":"Director"}"#
+        func respond(_ kind: String, _ page: Int, _ status: Int, _ body: String) {
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/api/v1/mobile/companion/discover/people/45")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+                XCTAssertFalse(request.httpShouldHandleCookies)
+                XCTAssertEqual(request.httpMethod, "GET")
+                let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                XCTAssertTrue(params.contains(URLQueryItem(name: "kind", value: kind)))
+                XCTAssertTrue(params.contains(URLQueryItem(name: "page", value: String(page))))
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+                return (response, Data(body.utf8))
+            }
+        }
+        let movies = FilmographyResults()
+        respond("MOV", 1, 200, #"{"items":[\#(movie)],"more":true}"#)
+        await movies.loadNext(api, personID: 45, kind: "MOV")
+        XCTAssertEqual(movies.items.first?.role, "Lead")
+        XCTAssertEqual(movies.items.first?.released, "2024")
+        respond("MOV", 2, 503, #"{"msg":"暂时无法读取人物作品"}"#)
+        await movies.loadNext(api, personID: 45, kind: "MOV")
+        XCTAssertTrue(movies.failed)
+        XCTAssertEqual(movies.nextPage, 2)
+        XCTAssertEqual(movies.items.map(\.id), ["MOV:8"])
+        movies.retry()
+        respond("MOV", 2, 200, #"{"items":[\#(movie),\#(other)],"more":false}"#)
+        await movies.loadNext(api, personID: 45, kind: "MOV")
+        XCTAssertEqual(movies.items.map(\.id), ["MOV:8", "MOV:9"])
+        XCTAssertEqual(movies.items.last?.role, "Director")
+        XCTAssertNil(movies.nextPage)
+        let shows = FilmographyResults()
+        respond("TV", 1, 200, #"{"items":[],"more":false}"#)
+        await shows.loadNext(api, personID: 45, kind: "TV")
+        XCTAssertTrue(shows.items.isEmpty)
+        XCTAssertFalse(shows.failed)
+        XCTAssertNil(shows.nextPage)
+    }
+
+    @MainActor
     func testDiscoveryChecksIdentityWithoutCredentials() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]

@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.conf import ModuleConf
+from app.douban_wish import edited_rule
 from app.db.main_db import _Engine
 from app.db.models import RSSHISTORY, RSSMOVIES, RSSTVS, RSSTVEPISODES, SubscriptionEvent
 from app.helper.db_helper import PAUSED, record_subscription
@@ -174,6 +175,7 @@ def change(body):
             if _item(kind, row)["rules"] is None:
                 raise InvalidRule("这条订阅包含只读条件，请重新打开核对后复制为个人草稿。")
             row.FILTER_INCLUDE = rules["filter_include"]
+            row.WISH_RULE = edited_rule(row, rules["filter_pix"])
             row.FILTER_PIX = rules["filter_pix"]
             row.FILTER_RESTYPE = serialize_filter_values(rules["filter_restype"])
             row.RSS_SITES = json.dumps(rules["rss_sites"])

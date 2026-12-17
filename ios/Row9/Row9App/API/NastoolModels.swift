@@ -212,6 +212,7 @@ struct MobileSettings: Decodable, Equatable {
     let notificationClients: [MobileNotificationClient]
     var mobilePush: MobilePushSettings
     let externalServices: [MobileExternalService]
+    var canManageDouban = false
 
     enum CodingKeys: String, CodingKey {
         case serviceStatus = "service_status"
@@ -219,6 +220,7 @@ struct MobileSettings: Decodable, Equatable {
         case notificationClients = "notification_clients"
         case mobilePush = "mobile_push"
         case externalServices = "external_services"
+        case canManageDouban = "can_manage_douban"
     }
 
     init(
@@ -242,6 +244,7 @@ struct MobileSettings: Decodable, Equatable {
         notificationClients = try container.decodeIfPresent([MobileNotificationClient].self, forKey: .notificationClients) ?? []
         mobilePush = try container.decodeIfPresent(MobilePushSettings.self, forKey: .mobilePush) ?? .unavailable
         externalServices = try container.decodeIfPresent([MobileExternalService].self, forKey: .externalServices) ?? []
+        canManageDouban = try container.decodeIfPresent(Bool.self, forKey: .canManageDouban) ?? false
     }
 }
 

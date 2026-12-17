@@ -30,6 +30,7 @@ type Field = {
   required?: boolean
 }
 type Card = {
+  wishEnabled?: boolean
   id: string
   title: string
   fields: Field[]
@@ -178,7 +179,7 @@ const scope = computed({
 })
 const selectedLists = computed(() =>
   Object.entries(purposes)
-    .filter(([key]) => key !== 'collect' && scope.value.includes(key))
+    .filter(([key]) => key !== 'collect' && (key !== 'wish' || item.value?.wishEnabled == null) && scope.value.includes(key))
     .map(([, v]) => v)
     .join('、'),
 )
@@ -471,7 +472,7 @@ function ask() {
             </button>
           </div>
           <label v-else-if="f.kind === 'switch'" class="switch-line"
-            ><span>{{ f.label }}</span
+            ><span>{{ section === 'douban' && item.wishEnabled != null ? '在看 · ' : '' }}{{ f.label }}</span
             ><input type="checkbox" role="switch" v-model="draft[f.key]"
           /></label>
           <div v-else-if="f.kind === 'multi'" class="multi">
@@ -544,6 +545,11 @@ function ask() {
       </fieldset>
       <section v-if="section === 'douban'" class="preview-pane" aria-live="polite">
         <strong>本次设置的用途</strong>
+        <div v-if="scope.includes('wish') && item.wishEnabled != null" class="review">
+          <span>想看</span><RouterLink class="link" to="/manage?item=douban&wish=1">
+            {{ item.wishEnabled ? '按偏好自动追更' : '仅记录' }}<ChevronRight />
+          </RouterLink>
+        </div>
         <div v-if="selectedLists" class="review">
           <span>{{ selectedLists }}</span
           ><b>{{ auto || '不自动处理' }}</b>

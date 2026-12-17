@@ -4,6 +4,7 @@ from app.indexer import Indexer
 from config import Config
 from app.message import Message
 from app.downloader import Downloader
+from app.douban_wish import match_release
 from app.media import Media
 from app.helper import ProgressHelper
 from app.utils.types import SearchType
@@ -95,6 +96,7 @@ class Searcher:
                        "seeders": True}
         if filters:
             filter_args.update(filters)
+        second_search_name = None
         if media_info.keyword:
             # 直接使用搜索词搜索
             first_search_name = media_info.keyword
@@ -118,7 +120,6 @@ class Searcher:
                     if en_title:
                         search_en_name = en_title
             # 两次搜索名称
-            second_search_name = None
             if Config().get_config("laboratory").get("search_en_title"):
                 if search_en_name:
                     first_search_name = search_en_name
@@ -129,22 +130,23 @@ class Searcher:
                 first_search_name = search_cn_name
                 if search_en_name:
                     second_search_name = search_en_name
-        # 开始搜索
-        log.info("【Searcher】开始检索 %s ..." % first_search_name)
-        media_list = self.search_medias(key_word=first_search_name,
-                                        filter_args=filter_args,
-                                        match_media=media_info,
-                                        in_from=in_from)
-        # 使用名称重新搜索
-        if len(media_list) == 0 \
-                and second_search_name \
-                and second_search_name != first_search_name:
-            log.info("【Searcher】%s 未检索到资源,尝试通过 %s 重新检索 ..." % (first_search_name, second_search_name))
-            media_list = self.search_medias(key_word=second_search_name,
-                                            filter_args=filter_args,
-                                            match_media=media_info,
-                                            in_from=in_from)
+        rule = filter_args.pop("wish_rule", None)
+        floor = filter_args.pop("wish_floor", 0)
 
+        def candidates(name):
+            items = self.search_medias(key_word=name, filter_args=filter_args,
+                                       match_media=media_info, in_from=in_from)
+            if rule is None:
+                return items
+            return [item for item in items if match_release(item, rule, floor)]
+
+        log.info("【Searcher】开始检索 %s ..." % first_search_name)
+        media_list = candidates(first_search_name)
+        # Try the alternative title before settling for a lower resolution.
+        if second_search_name and second_search_name != first_search_name and (
+                not media_list or (rule and not any(item._wish_rank[0] for item in media_list))):
+            log.info("【Searcher】尝试通过 %s 重新检索 ..." % second_search_name)
+            media_list = media_list + candidates(second_search_name)
         if len(media_list) == 0:
             log.info("【Searcher】%s 未搜索到任何资源" % second_search_name)
             return None, no_exists, 0, 0

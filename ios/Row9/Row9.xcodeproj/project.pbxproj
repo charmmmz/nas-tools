@@ -28,6 +28,7 @@
 		3EA1E6ED9231FAC83530F52E /* AppRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8378B80A825315481F14EECC /* AppRootView.swift */; };
 		43876A9CECEC236B90BF0DE3 /* HomeMediaDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55B87D9FA13B9836F3A95750 /* HomeMediaDetailView.swift */; };
 		45FA70500BA357EC5EFEC06C /* DownloadActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9D84E3700C7731368BE90A /* DownloadActivityAttributes.swift */; };
+		86C225D340757B0F25C96B5A /* DoubanWishView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134F884244AE016B27832A0D /* DoubanWishView.swift */; };
 		47E22DEFC3633EDB70C09B3D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F73F6CED4FF55E4198B07F /* SettingsView.swift */; };
 		488189F4FF398D014DC20664 /* HomeStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDD15E27DAEABB866D870B1A /* HomeStoreTests.swift */; };
 		49DCEFA10EFDBEB10A16C3B8 /* CompanionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C954745A3A21E6525384BED /* CompanionTests.swift */; };
@@ -166,6 +167,7 @@
 		91F48F310E6E640AC8B97B45 /* ServerDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerDiscovery.swift; sourceTree = "<group>"; };
 		96EC1605D8EDBD3AC0CA4B22 /* DownloadsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsStoreTests.swift; sourceTree = "<group>"; };
 		A0FF64685EA0CBD0AA585819 /* VersionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionStore.swift; sourceTree = "<group>"; };
+		134F884244AE016B27832A0D /* DoubanWishView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoubanWishView.swift; sourceTree = "<group>"; };
 		A1F73F6CED4FF55E4198B07F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A2465C289DE98B7AEDD83CE9 /* Row9Tests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = Row9Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A4E64915F84B24BF4E12A35F /* LoginSmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSmokeUITests.swift; sourceTree = "<group>"; };
@@ -368,6 +370,7 @@
 		7F2D57CBFC730B8C2E1F03A3 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				134F884244AE016B27832A0D /* DoubanWishView.swift */,
 				A1F73F6CED4FF55E4198B07F /* SettingsView.swift */,
 			);
 			path = Settings;
@@ -662,6 +665,7 @@
 				91E8C3E585123FCB17B1CC60 /* ServerDiscovery.swift in Sources */,
 				862490C25F38ACB8F3B9193D /* SessionStore.swift in Sources */,
 				B02170F71F208D21254F2FBF /* SessionStoreFactory.swift in Sources */,
+				86C225D340757B0F25C96B5A /* DoubanWishView.swift in Sources */,
 				47E22DEFC3633EDB70C09B3D /* SettingsView.swift in Sources */,
 				DEC48C1399B7F6FE2C9FB922 /* SubscriptionCalendar.swift in Sources */,
 				9C8C9EE6E683E4BBA36C902B /* SubscriptionSchedule.swift in Sources */,

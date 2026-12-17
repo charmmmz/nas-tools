@@ -159,7 +159,7 @@ class Scheduler:
                             log.info("豆瓣同步服务启动失败：%s" % str(e))
                             douban_interval = 0
                 if douban_interval:
-                    self.SCHEDULER.add_job(DoubanSync().sync, 'interval', hours=douban_interval)
+                    self.SCHEDULER.add_job(DoubanSync.scheduled_sync, 'interval', hours=douban_interval)
                     log.info("豆瓣同步服务启动")
 
         # 媒体库同步

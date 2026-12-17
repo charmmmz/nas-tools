@@ -117,6 +117,8 @@ class SubscriptionFilterSchemaTest(TestCase):
 
         self.assertIn("FILTER_AUDIO", movie_columns)
         self.assertIn("FILTER_AUDIO", tv_columns)
+        self.assertIn("WISH_RULE", movie_columns)
+        self.assertIn("WISH_RULE", tv_columns)
 
 
 class SubscriptionFilterPersistenceSourceTest(TestCase):

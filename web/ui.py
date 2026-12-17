@@ -34,7 +34,7 @@ from app.utils.types import MediaType
 from config import Config
 from web import security
 from web.action import WebAction, download_feed
-from web.backend import following as follow, subscriptions, resource_actions, web_home, studio
+from web.backend import following as follow, subscriptions, resource_actions, web_home, studio, douban_wish
 from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management
 from web.backend.library import search_shelf, shelf
 from app.media.ratings import fetch_douban_ratings, fetch_external_ratings
@@ -192,6 +192,7 @@ discover_pages.register(ui, access)
 resource_actions.register(ui, access, permissions)
 web_home.register(ui, access, permissions)
 studio.register(ui, access)
+douban_wish.register(ui, access)
 file_manager.register(ui, access)
 subscriptions.register(ui, access, permissions)
 management.register(ui, access)

@@ -1469,6 +1469,8 @@ class MobileSettings(ClientResource):
         移动端设置页摘要
         """
         response = WebAction().api_action(cmd='get_mobile_settings')
+        if response.get("success") and is_admin() and account_key():
+            response["data"]["can_manage_douban"] = True
         device_id = request.form.get("device_id", "").strip()
         username = _mobile_username()
         if device_id and username and response.get("success"):

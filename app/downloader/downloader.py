@@ -574,6 +574,20 @@ class Downloader:
         return_items = []
         # 返回按季、集数倒序排序的列表
         download_list = self.get_download_list(media_list)
+        # Resolve target-quality episodes before considering a fallback season pack.
+        # The ordinary pack-first pass would otherwise consume all missing episodes.
+        primary_tv = {item.tmdb_id for item in download_list
+                      if item.type != MediaType.MOVIE and getattr(item, "_wish_rank", (0,))[0]}
+        deferred = []
+        if primary_tv:
+            current = []
+            for item in download_list:
+                if (item.type != MediaType.MOVIE and item.tmdb_id in primary_tv
+                        and getattr(item, "_wish_rank", (1,))[0] == 0):
+                    deferred.append(item)
+                else:
+                    current.append(item)
+            download_list = current
 
         def __download(download_item, torrent_file=None, tag=None, is_paused=None):
             """
@@ -790,6 +804,9 @@ class Downloader:
                             return_items.append(item)
                 index += 1
 
+        if deferred and need_tvs:
+            extra, need_tvs = self.batch_download(in_from, deferred, need_tvs, user_name)
+            return_items.extend(extra)
         # 返回下载的资源，剩下没下完的
         return return_items, need_tvs
 
@@ -1011,7 +1028,8 @@ class Downloader:
 
         # 匹配的资源中排序分组选最好的一个下载
         # 按站点顺序、资源匹配顺序、做种人数下载数逆序排序
-        media_list = sorted(media_list, key=lambda x: get_sort_str(x), reverse=True)
+        media_list = sorted(media_list, key=lambda x: (getattr(x, "_wish_rank", (0, 0)), get_sort_str(x)),
+                            reverse=True)
         # 控重
         can_download_list_item = []
         can_download_list = []

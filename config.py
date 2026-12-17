@@ -161,10 +161,11 @@ class Config(object):
         return self._config.get(node, {})
 
     def save_config(self, new_cfg):
-        self._config = new_cfg
         with open(self._config_path, mode='w', encoding='utf-8') as sf:
             yaml = ruamel.yaml.YAML()
-            return yaml.dump(new_cfg, sf)
+            yaml.dump(new_cfg, sf)
+        # A failed save must not activate a new automatic download policy.
+        self._config = new_cfg
 
     def get_config_path(self):
         return os.path.dirname(self._config_path)

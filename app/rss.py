@@ -4,6 +4,7 @@ from threading import Lock
 
 import log
 from app.downloader import Downloader
+from app.douban_wish import library_check, match_release
 from app.filter import Filter
 from app.helper import DbHelper
 from app.media import Media
@@ -193,13 +194,12 @@ class Rss:
                                                                                   tmdbid=media_info.tmdb_id))
                             if not media_info.tmdb_info:
                                 continue
+                            floor = 0
                             # 非洗版时检查本地是否存在
                             if not match_info.get("over_edition"):
                                 if media_info.type == MediaType.MOVIE:
-                                    exist_flag, rss_no_exists, _ = self.downloader.check_exists_medias(
-                                        meta_info=media_info,
-                                        no_exists=rss_no_exists
-                                    )
+                                    exist_flag, _, floor = library_check(
+                                        self.downloader, media_info, match_info.get("wish_rule"))
                                 else:
                                     # 从登记薄中获取缺失剧集
                                     season = 1
@@ -231,10 +231,8 @@ class Rss:
                                             }
                                         ]
                                     # 检查本地媒体库情况
-                                    exist_flag, library_no_exists, _ = self.downloader.check_exists_medias(
-                                        meta_info=media_info,
-                                        total_ep={season: total_ep}
-                                    )
+                                    exist_flag, library_no_exists, floor = library_check(
+                                        self.downloader, media_info, match_info.get("wish_rule"), season, total_ep)
                                     # 取交集做为缺失集
                                     rss_no_exists = Torrent.get_intersection_episodes(target=rss_no_exists,
                                                                                       source=library_no_exists,
@@ -246,6 +244,9 @@ class Rss:
                                         ))
                                 # 本地已存在
                                 if exist_flag:
+                                    continue
+                                rule = match_info.get("wish_rule")
+                                if rule is not None and (exist_flag is None or not match_release(media_info, rule, floor)):
                                     continue
                             # 洗版模式
                             else:
@@ -527,7 +528,7 @@ class Rss:
                 "episode_bounds": (match_rss_info.get("current_ep"), match_rss_info.get("total_ep")),
                 "restype": match_rss_info.get('filter_restype'),
                 "audio": match_rss_info.get('filter_audio'),
-                "pix": match_rss_info.get('filter_pix'),
+                "pix": match_rss_info.get('filter_pix') if match_rss_info.get("wish_rule") is None else None,
                 "team": match_rss_info.get('filter_team'),
                 "include": re.escape(match_rss_info.get("filter_include") or ""),
                 "exclude": match_rss_info.get("filter_exclude") or "",

@@ -3,6 +3,29 @@ import XCTest
 
 @MainActor
 final class SettingsStoreTests: XCTestCase {
+    func testWishPreferencesAreAdminOnlyAndKeepIndependentRules() throws {
+        let decoder = JSONDecoder()
+        XCTAssertFalse(try decoder.decode(MobileSettings.self, from: Data("{}".utf8)).canManageDouban)
+        XCTAssertTrue(try decoder.decode(MobileSettings.self, from: Data(#"{"can_manage_douban":true}"#.utf8)).canManageDouban)
+        let settings = try decoder.decode(WishSettings.self, from: Data("""
+        {"revision":"before","warning":"","days":"2","interval":"1","configured":false,
+         "choices":{"source":["WEB-DL"],"hdr":["HDR10+"],"audio":["Atmos"]},
+         "preferences":{"enabled":false,
+           "film":{"target":"2160","fallback":"wait","library":"skip","source":[],"hdr":[],"audio":[]},
+           "tv":{"target":"1080","fallback":"lower","library":"skip","source":["WEB-DL"],"hdr":["HDR10+"],"audio":["Atmos"]}}}
+        """.utf8))
+        var draft = settings.preferences
+        draft.enabled = true
+        draft.film.library = "upgrade"
+        let request = settings.saveRequest(draft)
+        XCTAssertEqual(request["revision"] as? String, "before")
+        XCTAssertEqual(request["confirm"] as? Bool, true)
+        let encoded = try JSONSerialization.data(withJSONObject: XCTUnwrap(request["preferences"]))
+        XCTAssertEqual(try decoder.decode(WishPreferences.self, from: encoded), draft)
+        XCTAssertEqual(draft.tv, settings.preferences.tv)
+        XCTAssertFalse(settings.preferences.enabled)
+    }
+
     func testSettingsNavigationKeepsLocalChoicesAvailableOffline() {
         XCTAssertEqual(SettingsPage.allCases.filter { !$0.needsServer }, [.appearance, .account])
         XCTAssertEqual(SettingsPage.allCases.filter(\.needsServer), [.notifications, .downloads, .status])
