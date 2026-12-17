@@ -37,7 +37,7 @@ struct VersionConfirmation: View {
                         if let review = plan.preview {
                             settings(review).disabled(plan.busy).modifier(VersionReveal())
                         } else if plan.busy {
-                            ProgressView("正在核对空间和路径…").padding()
+                            CinemaLoading("正在核对空间和路径").padding()
                         }
                     } else {
                         tracking
@@ -194,7 +194,7 @@ struct VersionConfirmation: View {
                     VersionAction(title: "刷新确认", symbol: "arrow.clockwise") { Task { await plan.review() } }
                         .disabled(plan.busy)
                 } else {
-                    VersionAction(title: plan.busy ? "正在核对…" : "添加下载", symbol: "arrow.down.to.line") {
+                    VersionAction(title: plan.busy && plan.preview != nil ? "处理中…" : "添加下载", symbol: "arrow.down.to.line") {
                         Task { await plan.submit() }
                     }.disabled(!plan.canSubmit).opacity(plan.canSubmit ? 1 : 0.5)
                         .matchedGeometryEffect(id: "delivery", in: movement)

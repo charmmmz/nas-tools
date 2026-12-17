@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Copy, Check } from '@lucide/vue'
@@ -68,7 +69,7 @@ async function clone() {
 <template>
   <section class="legacy-review">
     <p>部分条件无法完整编辑。原订阅保持只读，复制到个人草稿不会触发搜索或下载。</p>
-    <p v-if="isPending" role="status">正在核对订阅条件…</p>
+    <p v-if="isPending"><LoadingStatus label="正在核对订阅条件" /></p>
     <p v-else-if="error" role="alert">
       {{ error.message }} <button class="link" @click="refetch()">重试</button>
     </p>

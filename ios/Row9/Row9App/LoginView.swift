@@ -200,16 +200,20 @@ struct LoginView: View {
                     Spacer()
                     Button { refresh = UUID() } label: {
                         Group {
-                            if discovery.searching { ProgressView().controlSize(.small) }
+                            if discovery.searching && !nearby.isEmpty { CinemaIndicator() }
                             else { Image(systemName: "arrow.clockwise") }
                         }
                         .frame(width: 44, height: 44)
                     }
                     .foregroundStyle(Cinema.quiet).accessibilityLabel("重新搜索")
+                    .disabled(discovery.searching)
                 }
-                if nearby.isEmpty {
-                    Label(discovery.problem ?? (discovery.searching ? "正在搜索局域网…" :
-                        (discovery.nearby.isEmpty ? "未发现服务器。请确认已连接同一网络，并在 Web 端开启局域网发现。" : "附近的服务器均已保存。")),
+                if nearby.isEmpty && discovery.searching {
+                    CinemaLoading("正在搜索局域网")
+                        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+                } else if nearby.isEmpty {
+                    Label(discovery.problem ??
+                        (discovery.nearby.isEmpty ? "未发现服务器。请确认已连接同一网络，并在 Web 端开启局域网发现。" : "附近的服务器均已保存。"),
                           systemImage: "wifi")
                         .font(.subheadline).foregroundStyle(Cinema.quiet)
                         .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
@@ -259,7 +263,7 @@ struct LoginView: View {
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if remembered { Image(systemName: "key.fill").font(.caption).foregroundStyle(Cinema.accent).accessibilityLabel("已记住凭证") }
-            if busy { ProgressView().controlSize(.small) }
+            if busy { CinemaLoading("正在连接服务", iconOnly: true) }
             else { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Cinema.quiet).accessibilityHidden(true) }
         }
         .frame(minHeight: 70)
@@ -338,7 +342,7 @@ struct LoginView: View {
     private func primaryButton(_ title: LocalizedStringKey, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                if sessionStore.isLoading { ProgressView().tint(Cinema.paper) }
+                if sessionStore.isLoading { CinemaLoading("正在登录", iconOnly: true, tint: Cinema.paper) }
                 else { Text(title); Image(systemName: "arrow.right").accessibilityHidden(true) }
             }
             .font(.headline).frame(maxWidth: .infinity, minHeight: 52)

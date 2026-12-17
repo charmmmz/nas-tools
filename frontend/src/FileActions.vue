@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref, watch } from 'vue'
 import { request } from './api'
 import ResourceModal from './ResourceModal.vue'
@@ -101,7 +102,7 @@ function start() {
     @close="!busy && (open = false)"
   >
     <div class="mg-dialog file-action">
-      <p v-if="busy" role="status">正在核对，请稍候…</p>
+      <p v-if="busy"><LoadingStatus label="正在核对文件" /></p>
       <p v-else-if="info?.message">{{ info.message }}</p>
       <template v-else-if="file">
         <section v-if="selected && preview?.moves" aria-label="核对重命名">

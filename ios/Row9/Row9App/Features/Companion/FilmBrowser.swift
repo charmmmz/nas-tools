@@ -66,6 +66,8 @@ struct FilmBrowser: View {
             results = FilmResults()
             owned = FilmResults()
             guard library || !query.isEmpty else { return }
+            if includePrimary { results.loading = .initial }
+            if includeOwned { owned.loading = .initial }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
             guard !Task.isCancelled else { return }
             await refresh()
@@ -123,8 +125,9 @@ struct FilmBrowser: View {
 
     private func catalog(_ current: String?) -> some View {
         let films = groups
+        let waiting = owned.loading == .initial || results.loading == .initial
         return ScrollView {
-            if films.owned.isEmpty && films.results.isEmpty && !owned.loading && !results.loading
+            if films.owned.isEmpty && films.results.isEmpty && owned.loading == nil && results.loading == nil
                 && results.message == nil && owned.message == nil {
                 if !library && query.isEmpty {
                     ContentUnavailableView("输入片名开始搜索", systemImage: "magnifyingglass")
@@ -139,16 +142,21 @@ struct FilmBrowser: View {
                 section(results, films: films.results, current: current, local: library,
                         heading: library ? nil : "探索更多")
             }
+            // Local and online requests share a single status for the user's search.
+            if waiting {
+                CinemaLoading(library ? "正在加载片库" : "正在搜索影片")
+                    .frame(maxWidth: .infinity).padding()
+            }
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await refresh() }
+        .refreshable { await refresh(pulled: true) }
     }
 
     @ViewBuilder private func section(
         _ group: FilmResults, films: [CompanionFilm], current: String?, local: Bool, heading: String?
     ) -> some View {
         let tiles = grid && library
-        if let heading, !films.isEmpty || group.loading || group.message != nil {
+        if let heading, !films.isEmpty || group.message != nil {
             Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 14)
         }
@@ -172,32 +180,33 @@ struct FilmBrowser: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("film." + film.id)
             }
         }.padding(.horizontal, tiles ? 20 : 10).padding(.top, films.isEmpty ? 0 : 16).padding(.bottom, tiles ? 14 : 0)
-        if group.loading {
-            ProgressView().padding()
+        if group.loading == .more {
+            CinemaLoading("正在加载更多").padding()
         } else if group.more {
             Button(local && !library ? "载入更多馆藏" : "载入更多") {
                 Task { await fetch(group, local: local, next: true) }
-            }.padding()
+            }.disabled(group.loading != nil).padding()
         }
     }
 
-    private func refresh(preservingPages: Bool = false) async {
+    private func refresh(preservingPages: Bool = false, pulled: Bool = false) async {
         guard library || !query.isEmpty else { return }
-        async let local: Void = fetchOwned(preservingPages: preservingPages)
-        if includePrimary { await fetch(results, local: library, preservingPages: preservingPages) }
+        async let local: Void = fetchOwned(preservingPages: preservingPages, pulled: pulled)
+        if includePrimary { await fetch(results, local: library, preservingPages: preservingPages, pulled: pulled) }
         await local
     }
 
-    private func fetchOwned(preservingPages: Bool) async {
-        if includeOwned { await fetch(owned, local: true, preservingPages: preservingPages) }
+    private func fetchOwned(preservingPages: Bool, pulled: Bool) async {
+        if includeOwned { await fetch(owned, local: true, preservingPages: preservingPages, pulled: pulled) }
     }
 
-    private func fetch(_ group: FilmResults, local: Bool, next: Bool = false, preservingPages: Bool = false) async {
+    private func fetch(_ group: FilmResults, local: Bool, next: Bool = false,
+                       preservingPages: Bool = false, pulled: Bool = false) async {
         let id = UUID()
         group.requestID = id
-        group.loading = true
+        group.loading = CinemaListLoad(next: next, refreshing: pulled || !group.items.isEmpty)
         group.message = nil
-        defer { if id == group.requestID { group.loading = false } }
+        defer { if id == group.requestID { group.loading = nil } }
         let start = next ? group.page + 1 : 1
         let end = preservingPages ? max(1, group.page) : start
         let term = query
@@ -237,7 +246,7 @@ private final class FilmResults {
     var items: [CompanionFilm] = []
     var more = false
     var page = 0
-    var loading = false
+    var loading: CinemaListLoad?
     var message: String?
     var requestID = UUID()
 }

@@ -26,7 +26,8 @@ struct CompanionColumns<Item: Identifiable, Master: View, Detail: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .id(active.id)
                 } else if wide {
-                    ContentUnavailableView("选择一项查看详情", systemImage: "sidebar.right")
+                    // Wide layouts select the first result automatically. Only the master has a status.
+                    Color.clear.accessibilityHidden(true)
                 }
             }
             .sheet(item: Binding(

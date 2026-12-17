@@ -118,7 +118,7 @@ struct TonightDraw: View {
 
     @ViewBuilder private var unavailable: some View {
         if store.isLoading {
-            ProgressView("正在加载影片…").tint(Cinema.accent)
+            CinemaLoading("正在加载影片")
         } else {
             ContentUnavailableView {
                 Label(store.errorMessage == nil ? "推荐影片不足三部" : "暂时无法加载影片", systemImage: "film")

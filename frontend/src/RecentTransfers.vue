@@ -97,6 +97,7 @@ async function remove() {
       </button>
     </div>
     <Notice
+      loading-label="正在加载整理记录"
       v-if="!data?.items.length || error"
       :busy="isFetching"
       :error="error"

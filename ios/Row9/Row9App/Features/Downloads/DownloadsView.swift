@@ -115,7 +115,7 @@ struct DownloadsView: View {
         List {
             if let message = store.errorMessage { Text(message).foregroundStyle(Cinema.accent).listRowBackground(Color.clear) }
             if store.isLoading && store.tasks.isEmpty && store.completedTasks.isEmpty {
-                ProgressView()
+                CinemaLoading("正在读取下载队列")
             } else if tab == "queue" {
                 if store.tasks.isEmpty { ContentUnavailableView("下载队列为空", systemImage: "tray") }
                 ForEach(store.tasks) { task in
@@ -170,7 +170,7 @@ struct DownloadsView: View {
             if let error = inbox?.error {
                 Text(error).foregroundStyle(Cinema.accent)
             } else if files.isEmpty {
-                if inbox?.loading == true { ProgressView() }
+                if inbox?.loading == true { CinemaLoading("正在读取文件") }
                 else { ContentUnavailableView(filter.isEmpty ? "没有待确认的文件" : "没有匹配文件", systemImage: "tray") }
             }
             ForEach(files) { file in
@@ -498,7 +498,7 @@ private struct DownloadTaskDetailView: View {
                     }
                 } label: {
                     if isMatching {
-                        ProgressView()
+                        CinemaLoading("正在匹配文件", iconOnly: true)
                             .frame(maxWidth: .infinity)
                     } else {
                         Label("尝试匹配媒体详情", systemImage: "magnifyingglass")

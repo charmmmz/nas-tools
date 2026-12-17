@@ -255,6 +255,7 @@ function dropDraft(){
     <p v-if="route.query.tab==='feeds' && !session.admin" role="status">自定义订阅仅向管理员开放。当前显示共享订阅。</p>
     <p v-if="note" role="status"><Check /> {{ note }}</p>
     <Notice
+      loading-label="正在加载订阅"
       v-if="!items.length"
       :busy="isFetching"
       :error="error"

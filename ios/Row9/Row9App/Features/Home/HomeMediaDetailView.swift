@@ -114,8 +114,7 @@ struct HomeMediaDetailView: View {
             }
             .buttonStyle(.plain)
         } else if detail == nil && badges.isEmpty {
-            ProgressView("正在获取影片资料").tint(Cinema.accent)
-                .font(.footnote).foregroundStyle(Cinema.quiet).frame(maxWidth: .infinity, minHeight: 48)
+            CinemaLoading("正在获取影片资料").frame(maxWidth: .infinity, minHeight: 48)
         } else if badges.isEmpty {
             Text("暂无评分").font(.footnote).foregroundStyle(Cinema.quiet)
         }

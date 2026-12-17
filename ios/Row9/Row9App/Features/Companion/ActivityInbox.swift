@@ -33,7 +33,8 @@ struct ActivityInbox: View {
     @State private var tools = false
     @State private var undo: String?
     @State private var error: String?
-    @State private var busy = false
+    @State private var loading: CinemaListLoad?
+    private var busy: Bool { loading != nil }
     @State private var updating = false
     @State private var requestID = UUID()
     @Environment(\.scenePhase) private var phase
@@ -75,11 +76,11 @@ struct ActivityInbox: View {
                     ], selection: $filter)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let error { Text(error).font(.footnote).foregroundStyle(Cinema.accent).padding() }
+                        if let error, !busy { Text(error).font(.footnote).foregroundStyle(Cinema.accent).padding() }
                         if items.isEmpty {
-                            if busy {
-                                ProgressView().frame(maxWidth: .infinity).padding()
-                            } else {
+                            if loading == .initial {
+                                CinemaLoading("正在加载动态").frame(maxWidth: .infinity).padding()
+                            } else if !busy || (page != nil && error == nil) {
                                 ContentUnavailableView(error == nil ? "暂无相关动态" : "暂时无法读取动态", systemImage: "tray")
                                 if error != nil { Button("重试") { Task { await load() } }.padding() }
                             }
@@ -100,13 +101,15 @@ struct ActivityInbox: View {
                                 }.buttonStyle(.plain).accessibilityIdentifier("activity.\(item.id)")
                             }
                         }
-                        if page?.more == true {
+                        if loading == .more {
+                            CinemaLoading("正在加载更多").frame(maxWidth: .infinity).padding()
+                        } else if page?.more == true {
                             Button("载入更多") { Task { await load(next: true) } }.padding().disabled(busy)
                         }
                     }.padding(.horizontal, 6)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .refreshable { await load() }
+                .refreshable { await load(pulled: true) }
             }
         } detail: { item, wide in
             TaskRecord(
@@ -126,6 +129,8 @@ struct ActivityInbox: View {
             selectedByCover = false
             page = nil
             items = []
+            requestID = UUID()
+            loading = .initial
             if !term.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await load() }
         }
@@ -174,14 +179,14 @@ struct ActivityInbox: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func load(next: Bool = false, keep: Bool = false) async {
+    private func load(next: Bool = false, keep: Bool = false, pulled: Bool = false) async {
         let id = UUID()
         requestID = id
         let key = [filter, term]
         var fields = ["tab": filter, "q": term]
         if next, let last = items.last { fields["before"] = String(last.revision) }
-        busy = true
-        defer { if requestID == id { busy = false } }
+        loading = CinemaListLoad(next: next, refreshing: pulled || page != nil)
+        defer { if requestID == id { loading = nil } }
         do {
             let result: InboxPage = try await session.api.companion("activity", query: fields)
             guard !Task.isCancelled, requestID == id, key == [filter, term] else { return }

@@ -355,7 +355,7 @@ watch(
     :season="tv ? season : 0"
     :episode="tv ? episode : 0"
   />
-  <p v-else-if="managing" class="lib-hint" role="status">
-    {{ library.isLoading.value ? '正在核对版本…' : '请先选择能核对文件的 Jellyfin 或 Emby 版本' }}
+  <p v-else-if="managing && !library.isLoading.value" class="lib-hint" role="status">
+    请先选择能核对文件的 Jellyfin 或 Emby 版本
   </p>
 </template>

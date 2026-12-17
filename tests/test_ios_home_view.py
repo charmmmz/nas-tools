@@ -9,6 +9,15 @@ HOME_DIR = ROOT_DIR / "ios/Row9/Row9App/Features/Home"
 
 
 class IOSHomeViewSourceTest(TestCase):
+    def test_app_uses_shared_indeterminate_loading_indicator(self):
+        app = HOME_DIR.parents[1]
+        for view in app.rglob("*.swift"):
+            if view.name == "Cinema.swift":
+                continue
+            with self.subTest(view=view.relative_to(app)):
+                # Allow native progress bars for measured values such as downloads.
+                self.assertNotRegex(view.read_text(encoding="utf-8"), r"\bProgressView\s*\((?!\s*value:)")
+
     def test_featured_hero_opens_configured_media_server(self):
         home_view = (
             ROOT_DIR
@@ -149,7 +158,7 @@ class IOSHomeViewSourceTest(TestCase):
         self.assertIn(".task(id: item.id) { await loadDetail() }", detail)
         self.assertIn("let badges = HomeDetailRating.badges(for: film)", detail)
         self.assertIn("detail == nil && badges.isEmpty", detail)
-        self.assertIn('ProgressView("正在获取影片资料")', detail)
+        self.assertIn('CinemaLoading("正在获取影片资料")', detail)
 
     def test_detail_rating_badges_prefer_loaded_detail_and_keep_fallback_on_failure(self):
         detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")

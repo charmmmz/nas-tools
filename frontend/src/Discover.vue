@@ -214,6 +214,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         <button v-if="mode === 'saved'" class="link" :disabled="busy || refreshing || !!settings?.favorites_error" @click="toggle(f)">取消收藏</button>
       </div>
       <Notice
+        :loading-label="mode === 'saved' ? '正在加载收藏' : mode === 'continue' ? '正在加载继续观看' : '正在获取片单'"
         v-if="!activeList && !(mode === 'saved' && settings?.favorites_error)"
         :busy="isFetching || (mode === 'saved' && refreshing) || (mode === 'continue' && episodes.isFetching.value)"
         :error="mode === 'saved' ? prefError : error"
@@ -269,6 +270,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           @save="toggle(current)"
         />
         <Notice
+          loading-label="正在加载推荐"
           v-if="!current && (!shelves.length || error)"
           :busy="isPending || isFetching"
           :error="error"

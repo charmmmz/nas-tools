@@ -383,6 +383,9 @@
   min-height: 87px;
   padding: 14px 0;
 }
+.dc-foot > .dc-primary {
+  margin-inline-start: auto;
+}
 .dc-foot strong {
   display: block;
   font-size: 18px;

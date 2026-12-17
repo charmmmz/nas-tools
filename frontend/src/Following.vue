@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -432,7 +433,7 @@ onUnmounted(() => {
       :backdrop="work?.backdrop"
       @back="back"
     />
-    <Notice v-if="!board" :busy="isFetching" :error="error" @retry="refetch()" />
+    <Notice loading-label="正在加载订阅" v-if="!board" :busy="isFetching" :error="error" @retry="refetch()" />
     <div v-else v-show="!reviewing" class="follow-body" :class="{ focused }">
       <div class="f-page">
         <div class="f-mast">
@@ -498,7 +499,8 @@ onUnmounted(() => {
                 <BookmarkCheck v-else class="muted" />
               </button>
               <p class="blank" v-if="!group.rows.length && group.empty">
-                {{ loading && tab < 2 ? '正在核对…' : group.empty }}
+                <LoadingStatus v-if="loading && tab < 2" :label="tab === 0 ? '正在读取日程' : '正在核对缺集'" />
+                <template v-else>{{ group.empty }}</template>
               </p>
             </template>
             <p class="blank" v-if="!groups.length">暂无订阅</p>
@@ -541,19 +543,9 @@ onUnmounted(() => {
               @review="review"
               @details="$emit('details', $event)"
             />
-            <div v-else class="f-line empty">
+            <div v-else-if="!loading || tab >= 2" class="f-line empty">
               <CalendarDays />
-              <h3>
-                {{
-                  loading
-                    ? '正在核对日程…'
-                    : tab === 1
-                      ? '没有待补集数'
-                      : tab === 3
-                        ? '暂无执行记录'
-                        : '还没有订阅'
-                }}
-              </h3>
+              <h3>{{ tab === 1 ? '没有待补集数' : tab === 3 ? '暂无执行记录' : '还没有订阅' }}</h3>
               <button v-if="items.length" class="f-soft" @click="switchTab(2)">全部订阅</button>
               <button v-else-if="allowed('资源搜索')" class="f-primary" @click="open('pick')">
                 <Plus />新增订阅

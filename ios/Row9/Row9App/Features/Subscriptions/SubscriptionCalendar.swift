@@ -160,7 +160,7 @@ struct SubscriptionCalendar: View {
 
     @ViewBuilder private var agenda: some View {
         if empty && store.isLoading {
-            ProgressView("正在读取订阅").frame(maxWidth: .infinity).padding(.vertical, 40)
+            CinemaLoading("正在加载订阅").frame(maxWidth: .infinity).padding(.vertical, 40)
         } else if empty && store.errorMessage == nil {
             SubscriptionEmpty(title: "暂无订阅", symbol: "bookmark", text: "订阅后，播出和上映日期会显示在这里。", add: add)
         } else if !empty {
@@ -171,13 +171,14 @@ struct SubscriptionCalendar: View {
                     Text(selection == today ? "今天" : BroadcastDay.label(selection))
                         .font(Cinema.heading(23)).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if store.isLoadingSchedule { ProgressView().controlSize(.small) }
                     Text((selection == today ? BroadcastDay.label(selection) + " · " : "") + "周" + weekday(selection))
                         .font(.subheadline).foregroundStyle(Cinema.quiet)
                 }
                 .padding(.bottom, 6)
-                if current.isEmpty {
-                    Text(store.isLoadingSchedule ? "正在读取日程…" : store.scheduleFailures > 0 ? "暂未查到这天的更新" : "这天没有更新")
+                if current.isEmpty && store.isLoadingSchedule {
+                    CinemaLoading("正在读取日程").padding(.vertical, 14)
+                } else if current.isEmpty {
+                    Text(store.scheduleFailures > 0 ? "暂未查到这天的更新" : "这天没有更新")
                         .font(.subheadline).foregroundStyle(Cinema.quiet).padding(.vertical, 14)
                 }
                 ForEach(current) { event in

@@ -7,6 +7,13 @@
   animate the height and chevron together over 220 ms, and respect reduced
   motion. Keep the trigger visible without a separate fade.
 
+## Loading states
+
+- Follow [the Web and iOS loading pattern](docs/loading-states.md). Show one
+  status per operation. Reuse `LoadingStatus` or `CinemaLoading`, preserve
+  visible results during refresh, and keep waiting, error and empty states
+  mutually exclusive for the same request.
+
 ## Changelog
 
 - Read `CHANGELOG.md` and `docs/changelog-workflow.md` before making user-visible,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import InlineReveal from './InlineReveal.vue'
 import ProviderMark from './ProviderMark.vue'
 import FilmActions from './FilmActions.vue'
@@ -451,7 +452,7 @@ function finishSwipe(e: TouchEvent) {
         <p v-if="followError" role="alert">
           无法读取订阅 <button class="fd-link" @click="subs.refetch()">重试</button>
         </p>
-        <p v-else-if="!followData" role="status">正在核对订阅…</p>
+        <p v-else-if="!followData"><LoadingStatus label="正在核对订阅" /></p>
         <FilmRules v-else-if="editingRules && currentSub" :key="currentSub.id" :kind="tv ? 'TV' : 'MOV'"
           :mid="followData.mid || id" :season="tv ? season : 0" :rid="currentSub.id"
           @close="editingRules = false" />
@@ -504,7 +505,10 @@ function finishSwipe(e: TouchEvent) {
             </button>
           </div>
           <p v-if="film.overview" class="fd-story">{{ film.overview }}</p>
-          <p v-else class="fd-muted">{{ reading ? '正在读取简介…' : '暂无简介' }}</p>
+          <p v-else class="fd-muted">
+            <LoadingStatus v-if="reading" label="正在读取简介" />
+            <template v-else>暂无简介</template>
+          </p>
           <InlineReveal :open="fullInfo">
             <dl class="fd-data" aria-label="作品资料">
               <dt>来源</dt><dd>{{ numeric ? 'TMDB' : '豆瓣' }} · {{ numeric ? id : id.slice(3) }}</dd>
@@ -563,7 +567,7 @@ function finishSwipe(e: TouchEvent) {
           @close="emit('close')"
         />
         <template v-else>
-          <p v-if="syncing && !stock" class="fd-muted" role="status">正在核对馆藏…</p>
+          <p v-if="syncing && !stock" class="fd-muted"><LoadingStatus label="正在核对馆藏" /></p>
           <p v-else-if="libraryError || (stock?.local && !stock.complete)" class="fd-muted" role="status">
             馆藏信息不完整 <button class="fd-link" @click="library.refetch()"><RefreshCw />重试</button>
           </p>

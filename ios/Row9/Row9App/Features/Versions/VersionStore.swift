@@ -287,7 +287,7 @@ final class VersionStore {
             shelfNote = target.kind == "TV" ? "仅支持单集对照" : "无法匹配馆藏"
             return
         }
-        shelfNote = "正在核对…"
+        shelfNote = "核对中…"
         do {
             let result: FilmHoldings = try await session.api.companion(
                 "films/\(target.kind)/\(target.mediaID)/library", query: ["season": String(lookup.season)])

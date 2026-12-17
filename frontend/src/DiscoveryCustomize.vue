@@ -30,12 +30,12 @@ function toggle(key: ShelfId) {
         <RotateCcw />恢复默认
       </button>
     </div>
-    <Notice v-if="!settings" :busy="!error" :error="error" @retry="retry()" />
+    <Notice loading-label="正在读取首页设置" v-if="!settings" :busy="!error" :error="error" @retry="retry()" />
     <div v-else class="customize">
       <section>
         <div class="dc-line">
           <small>{{ session.username }} · 个人设置</small>
-          <small role="status">{{ busy ? '正在保存…' : message ? '保存失败' : '自动保存' }}</small>
+          <small role="status">{{ busy ? '保存中…' : message ? '保存失败' : '自动保存' }}</small>
         </div>
         <p v-if="message" role="alert" class="error">{{ message }}</p>
         <div v-for="(key, i) of layout.order" :key="key" class="dc-row">

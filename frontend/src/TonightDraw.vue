@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { ArrowUpRight, ChevronsUpDown, Clock, Film as FilmIcon, RefreshCw, RotateCcw, Theater, X } from '@lucide/vue'
@@ -109,10 +110,10 @@ onBeforeUnmount(() => panel.value?.close())
           </div>
         </div>
       </div>
-      <div v-else-if="deck.length < 3" class="empty" role="status">
-        <p v-if="isFetching">正在加载影片…</p>
+      <div v-else-if="deck.length < 3" class="empty">
+        <LoadingStatus v-if="isFetching" label="正在加载影片" />
         <template v-else>
-          <p>{{ error ? '暂时无法加载影片' : '推荐影片不足三部' }}</p>
+          <p role="status">{{ error ? '暂时无法加载影片' : '推荐影片不足三部' }}</p>
           <button @click="refetch()">重试</button>
         </template>
       </div>

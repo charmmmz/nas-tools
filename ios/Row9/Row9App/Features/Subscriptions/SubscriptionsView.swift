@@ -40,7 +40,7 @@ struct SubscriptionsView: View {
             } else if shows.isEmpty && movies.isEmpty {
                 ScrollView {
                     if store.isLoading {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 44)
+                        CinemaLoading("正在加载订阅").frame(maxWidth: .infinity).padding(.top, 44)
                     } else if store.errorMessage == nil {
                         if filter == "missing" {
                             SubscriptionEmpty(title: "没有缺集", symbol: "checkmark.circle", text: "当前没有需要补齐的剧集。")

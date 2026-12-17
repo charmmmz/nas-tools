@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Search, RefreshCw } from '@lucide/vue'
 import { allowed, request, session } from './api'
@@ -297,10 +298,11 @@ const notes: Record<string, string> = {
       /></label>
       <button class="alternate" :disabled="isFetching || (browse && !site)">搜索</button>
     </form>
-    <div v-if="pending || failure || result" :class="['mg-alert', { warn: failure }]" role="status">
-      {{ pending ? '正在处理…' : failure || result?.message }}
+    <div v-if="pending" class="mg-alert"><LoadingStatus label="正在更新设置" /></div>
+    <div v-else-if="failure || result" :class="['mg-alert', { warn: failure }]" role="status">
+      {{ failure || result?.message }}
     </div>
-    <Notice v-if="error || isPending" :busy="isPending" :error="error" @retry="refetch()" />
+    <Notice loading-label="正在读取设置" v-if="error || isPending" :busy="isPending" :error="error" @retry="refetch()" />
     <template v-else-if="data">
       <div v-if="session.admin && catalog && visible.length" class="mg-tools">
         <button class="link" @click="checked = selected.length === visible.length ? [] : visible.slice()">
@@ -413,7 +415,7 @@ const notes: Record<string, string> = {
               删除此条
             </button>
             <button class="primary" :disabled="checking">
-              {{ renameOnly ? '保存标题' : checking ? '正在核对…' : candidate ? '确认修正' : '查询匹配' }}
+              {{ renameOnly ? '保存标题' : checking ? '核对中…' : candidate ? '确认修正' : '查询匹配' }}
             </button>
           </div>
         </form>

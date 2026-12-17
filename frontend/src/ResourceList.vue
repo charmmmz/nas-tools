@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import InlineReveal from './InlineReveal.vue'
 import { computed, ref, watch, onMounted, onUnmounted, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -455,8 +456,8 @@ function weight(n: Preferences['weight']) {
             <button class="primary" @click="filtering = false">查看 {{ matches.length }} 个结果</button>
           </div>
         </ResourceModal>
-        <p v-if="data?.running && !error" class="notice" role="status">
-          <span class="loading" />正在检索站点… <span class="waiting-title">{{ data.title }}</span>
+        <p v-if="data?.running && !error" class="notice">
+          <LoadingStatus label="正在检索站点" /> <span class="waiting-title">{{ data.title }}</span>
           <RouterLink class="link" :to="{ path: '/resources', query: route.query }">返回列表，后台继续</RouterLink>
           <button v-if="data.can_stop" type="button" class="link" :disabled="resubmitting" @click="stop">
             停止搜索
@@ -482,6 +483,7 @@ function weight(n: Preferences['weight']) {
           </button>
         </div>
         <Notice
+          loading-label="正在读取搜索结果"
           v-else-if="!rows.length"
           :busy="isFetching"
           :error="error"

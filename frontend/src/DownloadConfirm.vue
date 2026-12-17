@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref } from 'vue'
 import {
   ArrowLeft,
@@ -127,7 +128,7 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
           </button>
         </div>
       </div>
-      <div class="dc-block" aria-live="polite">
+      <div class="dc-block">
         <div class="dc-topline">
           <h1>{{ title }}</h1>
           <span class="dc-size">{{ review?.size ? money(review.size) : item.specs.size }}</span>
@@ -150,7 +151,7 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
           </div>
         </template>
         <template v-else-if="task">
-          <div class="dc-ok">
+          <div class="dc-ok" role="status">
             <CircleCheck />{{ review?.task ? '已找到原任务，不会重复添加' : '已记录任务' }}
           </div>
           <div class="dc-ticks">
@@ -254,8 +255,8 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
               <span class="dc-value">{{ methods[method] }}<ChevronDown v-if="review.canOrganize" /></span>
             </button>
           </div>
-          <div v-if="busy === 'preview'" class="dc-hint" role="status">
-            <span class="loading" />正在核对空间和路径…
+          <div v-if="busy === 'preview'" class="dc-hint">
+            <LoadingStatus label="正在核对空间和路径" />
           </div>
           <div v-else-if="error || review.issue" role="alert" class="dc-alert">
             <CircleAlert />
@@ -278,7 +279,7 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
               <button v-else @click="preview()">刷新确认</button>
             </div>
           </div>
-          <div v-else class="dc-preview">
+          <div v-else class="dc-preview" aria-live="polite">
             <div class="dc-inside">
               <h3>{{ method === 'link' ? '入库预览' : '下载位置' }}</h3>
               <button v-if="details" class="dc-link" @click="modal = 'paths'">
@@ -315,13 +316,14 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
             <p class="dc-caption" v-if="review.paused">当前设置会暂停添加的任务。</p>
           </div>
           <div class="dc-foot">
-            <span v-if="busy" class="dc-muted">{{
-              busy === 'submit' ? '正在复核并提交…' : '正在更新…'
-            }}</span>
-            <button v-else-if="review.issue || error" class="dc-link" @click="$emit('back')">
+            <LoadingStatus
+              v-if="busy && busy !== 'preview'"
+              :label="busy === 'submit' ? '正在复核并提交' : '正在更新任务'"
+            />
+            <button v-else-if="!busy && (review.issue || error)" class="dc-link" @click="$emit('back')">
               <ArrowLeft />更换版本
             </button>
-            <div v-else-if="remaining != null">
+            <div v-else-if="!busy && remaining != null">
               <small>下载后预计可用</small><strong>{{ money(remaining) }}</strong>
             </div>
             <button class="dc-primary" :disabled="!!busy || !review.ticket || !!error" @click="submit">
@@ -335,7 +337,7 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
             <strong>{{ error }}</strong><button @click="preview()">重新核对</button>
           </div>
         </div>
-        <div v-else class="dc-hint"><span class="loading" />正在核对下载设置…</div>
+        <div v-else class="dc-hint"><LoadingStatus label="正在核对下载设置" /></div>
       </div>
     </div>
     <ResourceModal v-if="modal" :title="dialogs[modal]" @close="modal = undefined">

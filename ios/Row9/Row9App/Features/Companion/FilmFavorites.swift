@@ -114,7 +114,7 @@ struct FavoritesPage: View {
                         Label(error, systemImage: "arrow.clockwise").padding()
                     }
                 } else if store.items.isEmpty {
-                    if store.loading { ProgressView().padding() }
+                    if store.loading { CinemaLoading("正在加载收藏").padding() }
                     else { ContentUnavailableView("暂无收藏", systemImage: "heart") }
                 }
                 ForEach(store.items) { film in

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import InlineReveal from './InlineReveal.vue'
 import { computed, nextTick, ref, useId } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -177,7 +178,7 @@ function escape(event: KeyboardEvent) {
       >
         <Check v-if="original" /><BookmarkPlus v-else />{{
           busy
-            ? '正在保存…'
+            ? '保存中…'
             : original
               ? '保存条件'
               : work.season
@@ -188,5 +189,5 @@ function escape(event: KeyboardEvent) {
     </div>
   </template>
   <button class="f-soft" v-else-if="error" @click="refetch()">加载条件失败，重试</button>
-  <p class="blank" v-else>正在读取可用条件…</p>
+  <p class="blank" v-else><LoadingStatus label="正在读取可用条件" /></p>
 </template>

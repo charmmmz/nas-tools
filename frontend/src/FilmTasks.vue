@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import InlineReveal from './InlineReveal.vue'
 import ActivityFormats from './ActivityFormats.vue'
 import { computed, ref } from 'vue'
@@ -28,7 +29,7 @@ function selectRecord(id: number) {
   }
   selected.value = selected.value === id ? undefined : id
 }
-const { data, error, isFetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+const { data, error, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
   queryKey: ['activity', 'film', props.filmKey],
   enabled: canRead && /^(TV|MOV):[1-9]\d*$/.test(props.filmKey),
   initialPageParam: 0,
@@ -68,8 +69,9 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
     <p v-if="error" role="alert">
       {{ error.message }} <button class="fd-link" @click="refetch()">重试</button>
     </p>
-    <p v-else-if="!records.length && !tasks.length" class="fd-muted">
-      {{ busy || isFetching ? '正在核对任务…' : '暂无可确认的关联任务' }}
+    <p v-else-if="!records.length && !tasks.length && !isFetchingNextPage" class="fd-muted">
+      <LoadingStatus v-if="busy || isFetching" label="正在核对任务" />
+      <template v-else>暂无可确认的关联任务</template>
     </p>
     <div v-if="records.length && tasks.length" class="fd-section-name">我的动态</div>
     <article v-for="record of records" :key="record.id">
@@ -108,7 +110,8 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
       </InlineReveal>
     </article>
     <button v-if="hasNextPage" :disabled="isFetching" class="fd-link" @click="fetchNextPage()">
-      更早的记录
+      <LoadingStatus v-if="isFetchingNextPage" label="正在加载更多" />
+      <template v-else>更早的记录</template>
     </button>
   </section>
 </template>

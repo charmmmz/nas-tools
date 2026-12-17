@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref, watch } from 'vue'
 import { Search, ChevronRight } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -34,7 +35,7 @@ const { data, error, refetch } = useQuery({
   /></label>
   <p class="blank" v-if="!text.trim()">输入片名查找电影或剧集</p>
   <button v-else-if="error" class="f-soft" @click="refetch()">查找失败，重试</button>
-  <p class="blank" v-else-if="text.trim() !== word || !data">正在查找…</p>
+  <p class="blank" v-else-if="text.trim() !== word || !data"><LoadingStatus label="正在搜索影片" /></p>
   <p class="blank" v-else-if="!data.items.length">没有找到相关作品</p>
   <div v-else>
     <button

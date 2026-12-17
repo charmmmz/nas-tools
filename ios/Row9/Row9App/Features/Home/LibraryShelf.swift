@@ -49,7 +49,7 @@ struct LibraryShelf: View {
                 }
                 if list.isEmpty {
                     if store.isLoading {
-                        ProgressView().frame(maxWidth: .infinity)
+                        CinemaLoading("正在加载片库").frame(maxWidth: .infinity)
                     } else {
                         ContentUnavailableView(
                             store.errorMessage ?? (term.isEmpty ? "暂无馆内选片" : "未找到匹配影片"),

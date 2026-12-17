@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
@@ -350,6 +351,7 @@ function label(f: ShelfItem) {
         搜索历史加载失败 <button class="link" @click="recent.refetch()">重试</button>
       </p>
       <Notice
+        loading-label="正在加载片库"
         v-if="library.isPending.value || library.error.value || !library.data.value?.items.length"
         :busy="library.isFetching.value"
         :error="library.error.value"
@@ -426,6 +428,7 @@ function label(f: ShelfItem) {
           </div>
           <p v-if="startError" class="up-alert" role="alert">{{ startError }}</p>
           <Notice
+            loading-label="正在核对馆藏"
             v-if="
               libraryLookup.isPending.value ||
               libraryLookup.error.value ||
@@ -451,8 +454,8 @@ function label(f: ShelfItem) {
             </div>
             <p v-if="!searchId">暂时没有匹配的个人搜索记录。查找版本后，可在这里对照画质、音轨和大小。</p>
             <Notice v-else-if="results.error.value" :error="results.error.value" @retry="results.refetch()" />
-            <p v-else-if="results.isPending.value || results.data.value?.running || !ready" role="status">
-              <span class="loading" /> 正在核对候选…
+            <p v-else-if="results.isPending.value || results.data.value?.running || !ready">
+              <LoadingStatus label="正在核对候选版本" />
             </p>
             <p v-else-if="!current">
               {{

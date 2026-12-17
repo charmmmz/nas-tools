@@ -555,8 +555,8 @@ const options = [
           <button aria-label="列表" :aria-pressed="display.list" @click="switchView(true)"><List /></button>
         </div>
       </div>
-      <button v-if="data?.needsIndex" class="lib-hint lib-index" @click="popup = '同步片库'">
-        <RefreshCw />{{ syncing ? '正在同步片库…' : '部分影音规格待补全，点此同步' }}
+      <button v-if="data?.needsIndex && !syncing" class="lib-hint lib-index" @click="popup = '同步片库'">
+        <RefreshCw />部分影音规格待补全，点此同步
       </button>
     </template>
     <div class="lib-body" :class="{ 'lib-split': showing && !mobile && !editing }">

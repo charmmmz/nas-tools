@@ -11,6 +11,7 @@ struct HomeView: View {
     let forYouStore: ForYouStore
     @State private var playbackStore: PlaybackStore
     @State private var isShowingRegionSheet = false
+    @State private var pullingToRefresh = false
     @State private var selectedItem: MediaDetailItem?
     @State private var fullLineupStart: String?
     @AppStorage("row9.explore.list") private var exploreList = false
@@ -105,14 +106,16 @@ struct HomeView: View {
                 }
 
                 if store.items.isEmpty {
-                    HomeEmptyState(isLoading: store.isLoading)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 56)
+                    if store.errorMessage == nil && !pullingToRefresh {
+                        HomeEmptyState(isLoading: store.isLoading)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 56)
+                    }
                 } else {
                     HomePosterWall(
                         items: store.items, list: exploreList,
                         ratingSource: (store.loadedFeedKey?.group ?? store.selectedGroup).posterRatingSource,
-                        isRefreshing: HomePosterLoadingPresentation.showsRefreshOverlay(
+                        isRefreshing: !pullingToRefresh && HomePosterLoadingPresentation.showsRefreshOverlay(
                             isRefreshingItems: store.isRefreshingItems,
                             itemCount: store.items.count
                         ),
@@ -134,7 +137,7 @@ struct HomeView: View {
                         isRefreshingItems: store.isRefreshingItems,
                         itemCount: store.items.count
                     ) {
-                        ProgressView()
+                        CinemaLoading("正在加载更多")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 18)
                     }
@@ -149,6 +152,8 @@ struct HomeView: View {
         .background(Cinema.paper)
         .foregroundStyle(Cinema.ink)
         .refreshable {
+            pullingToRefresh = true
+            defer { pullingToRefresh = false }
             await forYouStore.reload()
             if forYouStore.lineup.isEmpty { await featuredStore.reloadCurrent() }
             await store.loadInitial()
@@ -429,7 +434,7 @@ private struct HomeFeaturedSection: View {
             value: isSwitching
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(movie == nil && isLoading ? "Loading library recommendation" : "Library recommendation")
+        .accessibilityLabel(movie == nil && isLoading ? "正在加载馆藏推荐" : "馆藏推荐")
     }
 }
 
@@ -557,8 +562,7 @@ private struct HomeFeaturedHero: View {
                                 Button(action: onAddToContinue) {
                                     Group {
                                         if isAddingToContinue {
-                                            ProgressView()
-                                                .tint(.white)
+                                            CinemaLoading("正在加入继续观看", iconOnly: true, tint: .white)
                                         } else {
                                             Image(
                                                 systemName: isInContinueWatching
@@ -650,10 +654,6 @@ private struct HomeFeaturedSkeleton: View {
             .foregroundStyle(.white.opacity(0.16))
             .padding(18)
             .redacted(reason: .placeholder)
-
-            ProgressView()
-                .tint(.white)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity)
         .frame(height: HomeFeaturedHeroLayout.height)
@@ -835,9 +835,9 @@ private struct HomePosterWall: View {
         .allowsHitTesting(!isRefreshing)
         .overlay(alignment: .top) {
             if isRefreshing {
-                ProgressView().tint(Cinema.accent).padding(12)
+                CinemaLoading("正在刷新影片", iconOnly: true).padding(12)
                     .background(Cinema.surface, in: Circle())
-                    .padding(.top, 12).accessibilityLabel("正在刷新影片")
+                    .padding(.top, 12)
             }
         }
     }
@@ -1503,7 +1503,7 @@ private struct HomeEmptyState: View {
 
     var body: some View {
         if isLoading {
-            ProgressView("正在加载影片…")
+            CinemaLoading("正在加载影片")
         } else {
             ContentUnavailableView("暂无影片", systemImage: "film.stack")
         }
@@ -1583,7 +1583,7 @@ struct HomeRemoteImage: View {
                     case .failure:
                         placeholder
                     case .empty:
-                        ProgressView()
+                        CinemaIndicator()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     @unknown default:
                         placeholder
@@ -1672,8 +1672,7 @@ struct HomeAuthenticatedRemoteImage: View {
                         .resizable()
                         .scaledToFill()
                 } else if isLoading {
-                    ProgressView()
-                        .tint(.white)
+                    CinemaIndicator(tint: .white)
                 } else {
                     Image(
                         systemName:

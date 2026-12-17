@@ -56,7 +56,7 @@ struct FilmSummary: View {
             return holdings.label(tv: film.isTV, season: number, total: total).filmText
                 ?? (film.isTV && holdings.complete ? String(format: "S%02d · 暂无已收录剧集", number) : "已入库")
         }
-        return film.ownedSpec.filmText ?? (film.local == true ? "已入库" : fetching ? "正在核对" : "暂时无法核对")
+        return film.ownedSpec.filmText ?? (film.local == true ? "已入库" : "暂时无法核对")
     }
     private var description: String {
         if let holdings {
@@ -327,7 +327,9 @@ struct FilmSummary: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("film.task.\(task.id)")
                 Divider()
             }
-        } else if !fetching {
+        } else if fetching {
+            CinemaLoading("正在核对任务").padding(.vertical)
+        } else {
             Text("任务状态暂不可用").font(.footnote).padding(.vertical)
         }
     }
@@ -335,7 +337,9 @@ struct FilmSummary: View {
     private var collection: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                if let holdings, holdings.local, !film.isTV, !holdings.versions.isEmpty {
+                if fetching && holdings == nil {
+                    CinemaLoading("正在核对馆藏")
+                } else if let holdings, holdings.local, !film.isTV, !holdings.versions.isEmpty {
                     Text("馆藏版本").font(Cinema.heading(22)).accessibilityAddTraits(.isHeader)
                 } else {
                     Label(spec, systemImage: "books.vertical").font(.headline)

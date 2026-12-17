@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import ActivityFormats from './ActivityFormats.vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/vue-query'
@@ -406,12 +407,13 @@ const reviewed = computed(() =>
           <button class="link" v-if="eligible.length" @click="checked=marked.length?[]:eligible.slice(0,80)">{{marked.length?'取消选择':eligible.length>80?'选前 80 条':'全选本页'}}</button>
         </div>
         <Notice
-          v-if="results.isPending.value || results.error.value"
+          loading-label="正在加载动态"
+          v-if="!wrapping && !results.isFetchingNextPage.value && (results.isPending.value || results.error.value)"
           :busy="results.isFetching.value"
           :error="results.error.value"
           @retry="results.refetch()"
         />
-        <div v-else-if="!rows.length && !finished" class="blank">
+        <div v-else-if="!rows.length && !finished && !wrapping && !results.isFetchingNextPage.value" class="blank">
           <InboxIcon />
           {{
             search
@@ -480,10 +482,11 @@ const reviewed = computed(() =>
           :disabled="results.isFetching.value"
           @click="results.fetchNextPage()"
         >
-          更早的动态
+          <LoadingStatus v-if="results.isFetchingNextPage.value && !wrapping" label="正在加载更多" />
+          <template v-else>更早的动态</template>
         </button>
       </section>
-      <aside v-if="wrapping" class="detail" role="status">正在核对下一条…</aside>
+      <aside v-if="wrapping" class="detail"><LoadingStatus label="正在核对下一条" /></aside>
       <aside v-else-if="finished" class="detail review-done" aria-live="polite">
         <Clock3 v-if="summary?.issues" /><CircleCheck v-else />
         <h2>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { ArrowRight, CirclePlus, CirclePause, Copy, CircleHelp, RefreshCw } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -98,8 +99,8 @@ const blocked = computed(() =>
   <button class="f-soft" v-else-if="failure || error || data?.failed" @click="error ? refetch() : run()">
     <RefreshCw />{{ failure || '资源搜索失败' }} · 重试
   </button>
-  <p v-else-if="!data || data.running" role="status" class="blank">
-    正在查找{{ pack ? '整季包' : number ? code(work, number) : '资源' }}…
+  <p v-else-if="!data || data.running" class="blank">
+    <LoadingStatus :label="'正在查找' + (pack ? '整季包' : number ? code(work, number) : '资源')" />
   </p>
   <template v-else>
     <p v-if="!candidates.length" class="blank">

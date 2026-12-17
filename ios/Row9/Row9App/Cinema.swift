@@ -30,6 +30,58 @@ enum Cinema {
     }
 }
 
+/// Only initial loads and appending a page need a list indicator.
+enum CinemaListLoad {
+    case initial, refresh, more
+
+    init(next: Bool, refreshing: Bool) {
+        self = next ? .more : (refreshing ? .refresh : .initial)
+    }
+}
+
+/// Decorative when a button or surrounding status already describes the operation.
+struct CinemaIndicator: View {
+    var tint: Color = Cinema.accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Image(systemName: "hourglass").font(.footnote).foregroundStyle(tint)
+            } else {
+                ProgressView().controlSize(.small).tint(tint)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One status per operation. Only use iconOnly where the context is already visible.
+struct CinemaLoading: View {
+    let label: String
+    let iconOnly: Bool
+    let tint: Color
+
+    init(_ label: String, iconOnly: Bool = false, tint: Color = Cinema.accent) {
+        self.label = label
+        self.iconOnly = iconOnly
+        self.tint = tint
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            CinemaIndicator(tint: tint)
+            if !iconOnly {
+                Text(label + "…").font(.subheadline).foregroundStyle(Cinema.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}
+
 struct CinemaWordmark: View {
     var height: CGFloat = 34
 

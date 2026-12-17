@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import ProviderMark from './ProviderMark.vue'
 import { onMounted, ref } from 'vue'
 import { ChevronRight } from '@lucide/vue'
@@ -63,6 +64,6 @@ onMounted(() => update())
         profile.bound ? '请检查媒体账号是否仍然可用。' : '由管理员在用户管理中分配观看账号。'
       }}
     </p>
-    <p v-else>正在读取个人设置…</p>
+    <p v-else><LoadingStatus label="正在读取个人设置" /></p>
   </section>
 </template>

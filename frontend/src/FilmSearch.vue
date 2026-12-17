@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { lookup } from './filmLookup'
 import { computed, ref, watch, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
@@ -328,17 +329,19 @@ function keys(e: KeyboardEvent) {
       <p v-if="controlError" class="warning" role="alert">{{ controlError }}</p>
       <div v-if="!query" class="nothing">输入片名，搜索电影或剧集</div>
       <Notice
+        loading-label="正在搜索影片"
         v-else-if="error || (!films.length && isFetching)"
         :busy="isFetching"
         :error="error"
         @retry="refetch()"
       />
-      <div v-else-if="!rows.length" class="nothing" role="status">
-        <template v-if="waiting && ['active', 'paused'].includes(status.id) && films.length"
-          >正在读取下载队列…</template
-        >
+      <div v-else-if="!rows.length" class="nothing">
+        <LoadingStatus
+          v-if="waiting && ['active', 'paused'].includes(status.id) && films.length"
+          label="正在读取下载队列"
+        />
         <template v-else>
-          {{ films.length ? '没有符合筛选条件的影片' : '没有找到匹配的影片' }}
+          <span role="status">{{ films.length ? '没有符合筛选条件的影片' : '没有找到匹配的影片' }}</span>
           <button
             class="accent"
             v-if="kind || status.id"
@@ -389,7 +392,8 @@ function keys(e: KeyboardEvent) {
         </article>
       </div>
       <button class="more-results" v-if="hasNextPage" :disabled="isFetching" @click="fetchNextPage()">
-        {{ isFetchingNextPage ? '正在加载…' : '显示更多' }}
+        <LoadingStatus v-if="isFetchingNextPage" label="正在加载更多" />
+        <template v-else>显示更多</template>
       </button>
       <div class="keys" v-if="!narrow && rows.length">
         <kbd>↑</kbd><kbd>↓</kbd> 选片 <kbd>↵</kbd> 进入操作区

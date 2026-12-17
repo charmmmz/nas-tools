@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch } from 'vue'
 import { ArrowRight, Check, ChevronDown, FileUp, HardDrive, Magnet } from '@lucide/vue'
 import { act, payload, bytes, digits, useQueue, type Choice, type DownloadDisk, type Job, type JobFile } from './queue'
@@ -178,7 +179,7 @@ function back() {
           </div>
           <div class="dq-storage" role="radiogroup" aria-label="保存位置" :aria-busy="checking">
             保存位置
-            <span v-if="checking" role="status"> · 正在读取…</span>
+            <LoadingStatus v-if="checking" label="正在读取保存位置" />
             <div v-else-if="choices?.disks.length" class="dq-disks">
               <div v-for="d in choices.disks" :key="d.id" class="dq-disk">
                 <input
@@ -248,7 +249,7 @@ function back() {
           >
             {{
               sending
-                ? '请稍候…'
+                ? '提交中…'
                 : step === 'confirm'
                   ? erase
                     ? '移除并删除文件'

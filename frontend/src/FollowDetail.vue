@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, nextTick, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import {
@@ -131,7 +132,7 @@ const canSearch = computed(() => numeric.value && allowed('资源搜索') && (!t
 const canEdit = computed(() => !!sub.value || canSearch.value)
 const hint = computed(() => {
   const e = ep.value
-  if (!e) return info.value?.loading ? '正在读取分集…' : '暂无分集资料'
+  if (!e) return info.value?.loading ? '' : '暂无分集资料'
   if (e.state === 'job' && e.task) return taskLabel(e.task)
   if (e.state === 'have')
     return [files.value?.[0]?.resolution, serverName({ ...w.value, media_server: stock.value?.server })]
@@ -225,13 +226,9 @@ const label = { miss: '已播缺集', have: '已入库', later: '未播出', job
               </option>
             </select>
           </label>
-          <span class="sub">{{
-            stock?.complete
-              ? '已入库 ' + have + ' / ' + list.length + ' 集'
-              : info?.loading
-                ? '正在核对…'
-                : '馆藏待核对'
-          }}</span>
+          <span v-if="stock?.complete" class="sub">已入库 {{ have }} / {{ list.length }} 集</span>
+          <LoadingStatus v-else-if="info?.loading" label="正在核对分集" />
+          <span v-else class="sub">馆藏待核对</span>
         </div>
         <div ref="grid" class="episodes" role="group" aria-label="分集进度" v-if="list.length">
           <button
@@ -370,7 +367,7 @@ const label = { miss: '已播缺集', have: '已入库', later: '未播出', job
           :disabled="busy"
           @click="emit('change')"
         >
-          {{ busy ? '正在更新…' : '确认' + heading.slice(0, 2) }}
+          {{ busy ? '更新中…' : '确认' + heading.slice(0, 2) }}
         </button>
       </div>
     </template>

@@ -394,7 +394,7 @@ struct SettingsView: View {
                         }
                         if let settings = store.settings {
                             serverPage(page, settings, store)
-                        } else if store.isLoading { ProgressView() }
+                        } else if store.isLoading { CinemaLoading("正在读取设置") }
                     } else {
                         Text("未连接服务器").foregroundStyle(Cinema.quiet)
                     }
@@ -600,7 +600,7 @@ struct SettingsView: View {
                     Text(failure).foregroundStyle(.secondary)
                     Button("重试") { Task { await update() } }.disabled(busy)
                 } else if profile == nil {
-                    ProgressView()
+                    CinemaLoading("正在读取个人设置")
                 }
             }
             .task { await update() }

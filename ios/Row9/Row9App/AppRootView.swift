@@ -168,7 +168,7 @@ private struct CinemaWorkspace: View {
                     Button("重新连接") { Task { await companion.connect(); await companion.syncBadge() } }
                 }
             } else {
-                ProgressView()
+                CinemaLoading("正在连接服务")
             }
         } else {
             workspacePage(tab)

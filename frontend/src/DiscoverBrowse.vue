@@ -155,11 +155,11 @@ function remind(item: BrowseFilm) {
         </select>
       </template>
     </div>
-    <div class="db-filters">
-      <small
-        >{{ data?.label || '正在获取片单' }}
-        <template v-if="upcoming"> · 可导入日历，提前一天提醒</template></small
-      >
+    <div v-if="data?.label || upcoming" class="db-filters">
+      <small>
+        {{ data?.label }}
+        <template v-if="upcoming">{{ data?.label ? ' · ' : '' }}可导入日历，提前一天提醒</template>
+      </small>
       <RouterLink v-if="upcoming && allowed('订阅管理')" class="link" to="/following"
         >剧集日程 <ChevronRight
       /></RouterLink>
@@ -171,6 +171,7 @@ function remind(item: BrowseFilm) {
     <Notice
       v-if="!data?.items?.length"
       :busy="isFetching"
+      :loading-label="upcoming ? '正在获取上映日程' : '正在获取片单'"
       :error="error"
       :empty="
         source === 'trakt'

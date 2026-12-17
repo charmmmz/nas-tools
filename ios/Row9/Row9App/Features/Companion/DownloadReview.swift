@@ -61,7 +61,7 @@ struct DownloadReview: View {
                 }
                 Section("下载位置") {
                     if loading {
-                        ProgressView()
+                        CinemaLoading("正在读取保存位置")
                     } else {
                         destination("使用服务器默认设置", detail: nil, value: nil)
                         ForEach(locations) { location in
@@ -76,7 +76,7 @@ struct DownloadReview: View {
                 Button {
                     Task { await confirm() }
                 } label: {
-                    if submitting { ProgressView() } else { Label("确认加入下载队列", systemImage: "arrow.down.circle") }
+                    if submitting { CinemaLoading("正在提交下载", iconOnly: true) } else { Label("确认加入下载队列", systemImage: "arrow.down.circle") }
                 }.disabled(submitting || loading || selected?.fits(choice.bytes) == false)
             }
             .navigationTitle("核对下载").navigationBarTitleDisplayMode(.inline)

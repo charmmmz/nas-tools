@@ -59,6 +59,7 @@ function updated() {
       部分记录已变更或已处理，请重新核对勾选项。
     </p>
     <Notice
+      loading-label="正在加载未识别文件"
       v-if="!data?.items.length || error"
       :error="error"
       :busy="isFetching"

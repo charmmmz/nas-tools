@@ -15,7 +15,7 @@ struct VersionPanel: View {
                     } else if let error = store.preferenceError {
                         Button(error) { Task { await store.updatePreferences() } }.disabled(store.saving)
                     } else {
-                        ProgressView("正在读取偏好…")
+                        CinemaLoading("正在读取偏好")
                     }
                 } else if panel == .names, let option = store.current {
                     let versions = store.page == .compare ? store.selected : [option]

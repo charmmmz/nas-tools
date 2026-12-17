@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ArrowUpRight, Command, Search, ArrowUp, ArrowDown, History } from '@lucide/vue'
@@ -273,11 +274,10 @@ function key(e: KeyboardEvent) {
       <button aria-label="关闭搜索" @click="emit('close')"><kbd>esc</kbd></button>
     </div>
     <div class="matches">
-      <p v-if="looking" class="result-note" role="status">正在提交资源搜索…</p>
+      <p v-if="looking" class="result-note"><LoadingStatus label="正在提交资源搜索" /></p>
       <ResourceSubmitted :id="submittedSearch" inline />
       <p v-if="findError" class="result-note" role="alert">{{findError}}</p>
-      <p v-if="pending && !library && !results.length" class="result-note" role="status">正在查找…</p>
-      <p v-if="!pending && !choices.length && !libraryError && !onlineError" class="empty">没有匹配的结果</p>
+      <p v-if="!looking && !pending && !choices.length && !libraryError && !onlineError" class="empty">没有匹配的结果</p>
       <p v-if="libraryError || searchNotice(library)" class="result-note" role="status">
         {{ libraryError || searchNotice(library) }}
       </p>
@@ -300,6 +300,7 @@ function key(e: KeyboardEvent) {
         </button>
       </template>
       <p v-if="onlineError" class="result-note" role="status">{{ onlineError }}</p>
+      <p v-if="!looking && pending" class="result-note"><LoadingStatus label="正在搜索影片" /></p>
     </div>
     <div class="shortcuts"><ArrowUp /><ArrowDown /> 选择 <kbd>Enter</kbd> 打开</div>
   </div>

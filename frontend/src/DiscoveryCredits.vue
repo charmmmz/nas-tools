@@ -112,6 +112,7 @@ function open(f: Film) {
         </button>
       </div>
       <Notice
+        loading-label="正在加载作品"
         v-if="!data?.items.length"
         :busy="isFetching"
         :error="error"

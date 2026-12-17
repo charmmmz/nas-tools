@@ -210,7 +210,7 @@ struct VersionFlow: View {
         case .list:
             if store.loading {
                 VStack(spacing: 14) {
-                    ProgressView("正在读取搜索结果…")
+                    CinemaLoading("正在读取搜索结果")
                     Button("返回，搜索将在后台继续") { dismiss() }
                         .font(.subheadline).foregroundStyle(Cinema.accent)
                 }.padding(.top, 44)

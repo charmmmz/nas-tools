@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { ChevronRight } from '@lucide/vue'
@@ -140,7 +141,8 @@ function toggle(e: Event) {
         </div>
       </fieldset>
     </form>
-    <p role="status" v-if="pending || message" :class="{ failed }">{{ pending ? '正在处理…' : message }}</p>
+    <p v-if="pending"><LoadingStatus label="正在更新设置" /></p>
+    <p v-else-if="message" role="status" :class="{ failed }">{{ message }}</p>
   </details>
 </template>
 

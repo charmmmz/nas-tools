@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref, computed, watch, nextTick } from 'vue'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
@@ -438,7 +439,8 @@ async function removed() {
         />
       </div>
       <Notice
-        v-else
+        loading-label="正在读取下载任务"
+        v-else-if="!archived || !history.isFetchingNextPage.value"
         :busy="archived ? history.isFetching.value : isPending"
         :error="archived ? history.error.value : error"
         :empty="word || state ? '没有匹配的任务' : archived ? '还没有下载记录' : '列表为空'"
@@ -456,7 +458,8 @@ async function removed() {
           }
         "
       >
-        更早的记录
+        <LoadingStatus v-if="history.isFetchingNextPage.value" label="正在加载更多" />
+        <template v-else>更早的记录</template>
       </button>
       <div class="dq-line dq-links">
         <RouterLink to="/activity" class="link"><Inbox />我的动态</RouterLink>
@@ -494,6 +497,7 @@ async function removed() {
             :live="record.live ? task(record) : undefined"
           />
           <Notice
+            loading-label="正在读取任务进展"
             v-else
             :busy="log.isFetching.value"
             :error="log.error.value"
@@ -613,6 +617,7 @@ async function removed() {
             {{ f.name }} <small>{{ bytes(f.size) }}</small>
           </div>
           <Notice
+            loading-label="正在读取文件"
             v-if="current.identity && !filesQuery.data.value?.items.length"
             :busy="filesQuery.isFetching.value"
             :error="filesQuery.error.value"
@@ -627,6 +632,7 @@ async function removed() {
             :live="!error && !current.complete ? current : undefined"
           />
           <Notice
+            loading-label="正在读取任务记录"
             v-else
             :busy="log.isFetching.value"
             :error="log.error.value"

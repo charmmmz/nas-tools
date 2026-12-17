@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch } from 'vue'
 import {
   ChevronDown,
@@ -137,10 +138,11 @@ function download() {
       </button>
     </div>
   </div>
-  <div v-if="pending || failure || result" :class="['mg-alert', { warn: failure }]" role="status">
-    {{ pending ? '正在处理…' : failure || result?.message }}
+  <div v-if="pending" class="mg-alert"><LoadingStatus label="正在执行操作" /></div>
+  <div v-else-if="failure || result" :class="['mg-alert', { warn: failure }]" role="status">
+    {{ failure || result?.message }}
   </div>
-  <Notice v-if="isPending || (error && !data)" :busy="isPending" :error="error" @retry="refetch()" />
+  <Notice loading-label="正在读取服务状态" v-if="isPending || (error && !data)" :busy="isPending" :error="error" @retry="refetch()" />
   <div v-else-if="data" class="mg-body">
     <p v-if="error" class="mg-note warn">刷新失败，当前显示上次读取的数据。</p>
     <template v-if="tab === 'overview'">
@@ -383,8 +385,9 @@ function download() {
       >
         重启服务<ChevronRight />
       </button>
-      <p v-if="sys.failure.value || sys.result.value || sys.pending.value" role="status">
-        {{ sys.pending.value ? '正在请求…' : sys.failure.value || sys.result.value?.message }}
+      <p v-if="sys.pending.value"><LoadingStatus label="正在提交请求" /></p>
+      <p v-else-if="sys.failure.value || sys.result.value" role="status">
+        {{ sys.failure.value || sys.result.value?.message }}
       </p>
       <RouterLink class="mg-line" to="/manage?item=basic">基础设置<ChevronRight /></RouterLink>
       <RouterLink class="mg-line" to="/manage?item=tmdbcache">TMDB 缓存<ChevronRight /></RouterLink>

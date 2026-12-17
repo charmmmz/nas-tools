@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref } from 'vue'
 import { ChevronRight } from '@lucide/vue'
 import { request } from './api'
@@ -53,7 +54,8 @@ function toggle(e: Event) {
         <button type="submit">保存设置</button>
       </fieldset>
     </form>
-    <p role="status" v-if="pending || message" :class="{ warn: failed }">{{ pending ? '正在处理…' : message }}</p>
+    <p v-if="pending"><LoadingStatus label="正在更新设置" /></p>
+    <p v-else-if="message" role="status" :class="{ warn: failed }">{{ message }}</p>
   </details>
 </template>
 
@@ -69,7 +71,7 @@ input[type=text] { width: 100%; min-width: 0; box-sizing: border-box; color: var
 p { font-size: 13px; color: var(--quiet); margin: 0 0 6px; line-height: 1.55; }
 p.warn { color: var(--signal); }
 .discovery { display: flex; justify-content: space-between; align-items: center; min-height: 40px; cursor: pointer; }
-.discovery input { appearance: none; width: 44px; height: 26px; padding: 3px; border: none; background: var(--quiet); border-radius: 18px; cursor: pointer; }
+.discovery input { appearance: none; flex: none; width: 44px; height: 26px; padding: 3px; margin: 0; border: none; background: var(--quiet); border-radius: 18px; cursor: pointer; }
 .discovery input:checked { background: var(--signal); }
 .discovery input::after { content: ''; display: block; width: 20px; height: 20px; background: white; border-radius: 50%; }
 .discovery input:checked::after { transform: translateX(18px); }

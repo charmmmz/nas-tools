@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, onUnmounted, nextTick, watch } from 'vue'
 import {
   ArrowRight,
@@ -395,15 +396,13 @@ inspect()
       </p>
     </template>
     <ActivityTimeline v-if="screen==='history'" :events="item.events"/>
-    <p v-if="busy" class="note" role="status">
-      {{
-        {
-          inspect: '正在核对文件…',
-          lookup: '正在查找电影…',
-          preview: '正在核对入库路径…',
-          commit: '正在提交，请稍候…',
-        }[busy]
-      }}
+    <p v-if="busy" class="note">
+      <LoadingStatus :label="{
+        inspect: '正在核对文件',
+        lookup: '正在查找电影',
+        preview: '正在核对入库路径',
+        commit: '正在提交整理任务',
+      }[busy]" />
     </p>
     <RouterLink
       v-if="canOpenFiles && !conflict && !busy && !uncertain && screen !== 'history'"

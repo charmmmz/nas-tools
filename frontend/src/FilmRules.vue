@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { request } from './api'
@@ -59,7 +60,7 @@ async function save(sub: Sub, rules: Rules) {
 <template>
   <section class="follow-page" aria-label="订阅条件">
     <div class="follow-body" style="min-height: 0">
-      <p v-if="isPending">正在核对订阅…</p>
+      <p v-if="isPending"><LoadingStatus label="正在核对订阅" /></p>
       <p v-else-if="error" role="alert">{{ error.message }} <button @click="refetch()">重试</button></p>
       <FollowEditor
         v-else-if="work"

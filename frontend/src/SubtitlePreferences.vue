@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { ChevronRight, SlidersHorizontal } from '@lucide/vue'
 import { request } from './api'
@@ -99,7 +100,7 @@ onUnmounted(() => probe?.abort())
 </script>
 <template>
   <button v-if="error && !preferences" class="link cc-pref-trigger" @click="retry()">重新读取字幕偏好</button>
-  <p v-else-if="profile && !preferences" role="status">正在读取字幕偏好…</p>
+  <p v-else-if="profile && !preferences"><LoadingStatus label="正在读取字幕偏好" /></p>
   <button v-else-if="!profile" class="link cc-pref-trigger" :disabled="!preferences" @click="edit">
     <SlidersHorizontal />字幕偏好<small>{{ summary }}</small
     ><ChevronRight />
@@ -129,7 +130,7 @@ onUnmounted(() => probe?.abort())
       <label>视频文件名<input v-model.trim="video" maxlength="250" autocomplete="off" /></label>
       <label>字幕文件名<input v-model.trim="subtitle" maxlength="250" autocomplete="off" /></label>
       <button class="alternate" :disabled="checking || saving || !video || !subtitle" @click="preview">
-        {{ checking ? '正在核对…' : '试匹配' }}
+        {{ checking ? '核对中…' : '试匹配' }}
       </button>
       <div v-if="sample" class="cc-sample" role="status">
         <strong>{{
@@ -155,7 +156,7 @@ onUnmounted(() => probe?.abort())
           {{ profile ? '重置' : '取消' }}
         </button>
         <button class="primary" :disabled="saving" @click="commit">
-          {{ saving ? '正在保存…' : '保存偏好' }}
+          {{ saving ? '保存中…' : '保存偏好' }}
         </button>
       </div>
     </div>

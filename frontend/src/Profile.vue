@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -398,7 +399,7 @@ const {
           {{ connection.server || '媒体服务器' }}
           <small>{{ connection.bound ? connection.name || '账号不可用' : '未绑定' }}</small>
         </div>
-        <p v-else role="status">正在读取连接信息…</p>
+        <p v-else><LoadingStatus label="正在读取连接信息" /></p>
         <template v-if="canCheck">
           <h3>服务检查</h3>
           <div v-for="(name, key) of checks" :key="key">

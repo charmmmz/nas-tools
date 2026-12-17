@@ -308,7 +308,7 @@ function ask() {
 }
 </script>
 <template>
-  <Notice v-if="loadError || isPending" :error="loadError" :busy="isPending" @retry="refetch()" />
+  <Notice loading-label="正在读取设置" v-if="loadError || isPending" :error="loadError" :busy="isPending" @retry="refetch()" />
   <section v-else-if="item" class="studio" :class="{ douban: section === 'douban' }">
     <aside v-if="section !== 'douban'">
       <small>{{ titleMap[section] || '服务与选项' }}</small>

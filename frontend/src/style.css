@@ -1622,19 +1622,6 @@ nav:before {
 .notice button {
   color: var(--signal);
 }
-.loading {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid var(--line);
-  border-top-color: var(--signal);
-  animation: spin 0.75s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .shelf-tools,
 .pager,
 .library-filter,

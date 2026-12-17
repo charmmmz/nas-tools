@@ -258,7 +258,7 @@ watch(
       </button>
     </div>
     <p role="alert" v-if="locateError">{{ locateError }}</p>
-    <Notice v-if="locating" busy />
+    <Notice loading-label="正在定位文件" v-if="locating" busy />
     <UnknownFiles v-else-if="tab === 'unknown'" />
     <RecentTransfers v-else-if="tab === 'history'" @total="historyTotal = $event" />
     <div v-else-if="submitted" class="r9-box">
@@ -323,6 +323,7 @@ watch(
       </section>
     </div>
     <Notice
+      loading-label="正在读取文件"
       v-else-if="!data || error || !data.sources.length"
       :busy="isFetching"
       :error="error"
@@ -478,7 +479,7 @@ watch(
         <label class="r9-entry">一并整理同名字幕<input type="checkbox" v-model="subtitles" /></label>
         <p role="alert" v-if="message">{{ message }}</p>
         <button class="primary" :disabled="!selected.length || !disk || pending || !mid" @click="preview">
-          {{ pending ? '正在核对…' : '预览整理' }}<ArrowRight />
+          {{ pending ? '核对中…' : '预览整理' }}<ArrowRight />
         </button>
       </section>
     </div>

@@ -156,12 +156,13 @@ async function deleteRecord() {
       <RouterLink :to="{ path: '/resources/' + task.search_id, query: { page: String(page) } }">
         <span>
           <strong>{{ task.title }}</strong>
-          <small><i class="loading" aria-hidden="true" />搜索中<span v-if="task.started_at"> · {{ task.started_at }}</span></small>
+          <small>搜索中<span v-if="task.started_at"> · {{ task.started_at }}</span></small>
         </span>
         <ChevronRight />
       </RouterLink>
     </article>
     <Notice
+      loading-label="正在加载搜索记录"
       v-if="!saved.length && (error || (!running?.length && !taskError))"
       :busy="isFetching || loadingTasks"
       :error="error"
@@ -302,10 +303,6 @@ h2 {
 }
 .pending small span {
   color: var(--quiet);
-}
-.pending .loading {
-  width: 14px;
-  height: 14px;
 }
 .archive-name {
   overflow-wrap: anywhere;

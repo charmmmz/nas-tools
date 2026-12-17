@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowDown, ArrowUp, ArrowRight, X, CircleAlert } from '@lucide/vue'
@@ -81,7 +82,10 @@ onUnmounted(() => {
       >
       <p v-if="message" role="status">{{ message }}</p>
       <QueueRow v-for="t of preview" :key="t.id" :item="t" @pick="locate(t)" />
-      <p v-if="!error && !preview.length">{{ isPending ? '正在读取…' : '队列已清空' }}</p>
+      <p v-if="!error && !preview.length">
+        <LoadingStatus v-if="isPending" label="正在读取下载队列" />
+        <template v-else>队列已清空</template>
+      </p>
       <div class="dq-line dq-links">
         <small>{{ running.length }} 个任务</small
         ><button class="link" @click="locate()">打开下载管理<ArrowRight /></button>

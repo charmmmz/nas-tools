@@ -89,11 +89,10 @@ struct SearchView: View {
                     .listRowBackground(Color.clear)
             }
             if !recent.isEmpty {
-                Section("正在搜索") {
+                Section("搜索任务") {
                     ForEach(recent) { entry in
                         Button { review = entry } label: {
                             HStack(spacing: 12) {
-                                ProgressView().controlSize(.small).tint(Cinema.accent).accessibilityHidden(true)
                                 Text(filmLine(entry.title, entry.season.map { "第 \($0) 季" }))
                                     .font(.headline).foregroundStyle(Cinema.ink).lineLimit(2)
                                 Spacer()
@@ -171,8 +170,8 @@ struct SearchView: View {
                 }
             }
 
-            if store.isLoadingHistory && recent.isEmpty && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
-                ProgressView()
+            if !store.isSearching && store.isLoadingHistory && recent.isEmpty && store.histories.isEmpty && store.candidates.isEmpty && store.results.isEmpty {
+                CinemaLoading("正在加载搜索记录")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                     .listRowBackground(Color.clear)
@@ -281,7 +280,7 @@ struct SearchView: View {
 
     private var statusToast: SearchStatusToastContent? {
         if store.isSearching {
-            return SearchStatusToastContent(kind: .loading, message: "正在搜索…")
+            return SearchStatusToastContent(kind: .loading, message: "正在搜索资源")
         }
 
         if let errorMessage = store.errorMessage {
@@ -312,13 +311,18 @@ private struct SearchStatusBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            leadingIcon
-
-            Text(content.message)
-                .font(.footnote.weight(.semibold))
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .foregroundStyle(.primary)
+            if content.kind == .loading {
+                CinemaLoading(content.message)
+            } else {
+                Image(systemName: content.kind == .success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                Text(content.message)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(.primary)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -331,28 +335,10 @@ private struct SearchStatusBanner: View {
         .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
     }
 
-    @ViewBuilder
-    private var leadingIcon: some View {
-        switch content.kind {
-        case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .tint(tint)
-        case .success:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-        case .error:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-        }
-    }
-
     private var tint: Color {
         switch content.kind {
         case .loading:
-            return .blue
+            return Cinema.accent
         case .success:
             return .green
         case .error:
@@ -961,7 +947,7 @@ private struct SearchTorrentRow: View {
 
             Button(action: onDownload) {
                 if isDownloading {
-                    ProgressView()
+                    CinemaLoading("正在提交下载", iconOnly: true)
                 } else {
                     Image(systemName: "arrow.down.circle")
                 }
@@ -1004,7 +990,7 @@ private struct PosterThumbnail: View {
                     case .failure:
                         placeholder
                     case .empty:
-                        ProgressView()
+                        CinemaIndicator()
                     @unknown default:
                         placeholder
                     }

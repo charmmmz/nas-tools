@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import {
@@ -257,15 +258,11 @@ load()
       <button v-if="screen === 'list'" @click="load"><RefreshCw />重新核对</button>
       <button v-if="screen === 'search'" @click="search"><RefreshCw />重新搜索</button>
     </p>
-    <div v-if="pending && pending !== 'save'" role="status" class="cc-busy">
-      <RefreshCw class="lib-spinning" />{{
-        pending === 'search'
-          ? '正在搜索 Assrt…'
-          : pending === 'preview'
-            ? '正在核对字幕文件…'
-            : '正在读取字幕…'
-      }}
-    </div>
+    <LoadingStatus
+      v-if="pending && pending !== 'save'"
+      class="cc-busy"
+      :label="pending === 'search' ? '正在搜索 Assrt' : pending === 'preview' ? '正在核对字幕文件' : '正在读取字幕'"
+    />
     <template v-else-if="screen === 'list' && ready">
       <SubtitlePreferences :video="version.file" />
       <div class="cc-tabs r9-section-tabs" role="group" aria-label="字幕来源">
@@ -489,7 +486,7 @@ load()
           @click="save"
         >
           <RefreshCw v-if="pending" class="lib-spinning" /><Replace v-else-if="replace" /><Download v-else />
-          {{ pending ? '正在保存…' : replace ? '确认替换' : '确认下载' }}
+          {{ pending ? '保存中…' : replace ? '确认替换' : '确认下载' }}
         </button>
       </div>
     </template>

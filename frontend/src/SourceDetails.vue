@@ -58,7 +58,7 @@ async function download() {
     <div class="source-info">
       <strong>{{ row.torrent_name }}</strong>
       <p>{{ row.site }} · {{ item.specs.size }} · {{ item.specs.seeds }} 人做种</p>
-      <Notice v-if="!data" :error="error" :busy="isPending" @retry="refetch()" />
+      <Notice loading-label="正在读取资源详情" v-if="!data" :error="error" :busy="isPending" @retry="refetch()" />
       <template v-else>
         <a v-if="data.url" class="link" :href="data.url" target="_blank" rel="noopener noreferrer"
           >在原站查看 <ArrowUpRight
@@ -66,7 +66,7 @@ async function download() {
         <template v-if="data.file">
           <label><input type="checkbox" v-model="consent" />文件可能含个人站点标识，仅供本人使用。</label>
           <button class="primary" :disabled="!consent || busy" @click="download">
-            <FileDown />{{ busy ? '正在获取…' : '下载种子文件' }}
+            <FileDown />{{ busy ? '获取中…' : '下载种子文件' }}
           </button>
         </template>
         <p v-else>当前来源或账号不支持下载种子文件。</p>

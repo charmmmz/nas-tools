@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Activity, ChevronLeft, ChevronRight, Search, Shield } from '@lucide/vue'
@@ -81,7 +82,8 @@ const matching = computed(() =>
       >
         <strong class="mg-grow">{{ name }}</strong> 测试连接 <ChevronRight />
       </button>
-      <p role="status">{{ checking ? '正在连接…' : toolStatus }}</p>
+      <p v-if="checking"><LoadingStatus label="正在连接服务" /></p>
+      <p v-else role="status">{{ toolStatus }}</p>
     </section>
     <template v-else-if="item">
       <RouterLink
