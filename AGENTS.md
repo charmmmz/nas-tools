@@ -14,6 +14,51 @@
   visible results during refresh, and keep waiting, error and empty states
   mutually exclusive for the same request.
 
+## Media details on Web and iOS
+
+- Keep one detail screen per platform. Discovery, search, library, following,
+  favorites and activity pass the title identity, season, episode, version
+  and initial tab to Web `FilmDetail` → `FilmPanel` or iOS `FilmSummary`.
+  Gate individual actions and paths by permissions and server capabilities.
+  Keep available metadata visible on older servers and for unidentified items.
+- Let the available width choose the layout. Keep the backdrop and its height
+  stable across tabs and async updates. Preserve the active tab, episode, file
+  and expanded content when resizing. Use the cover and actions, then overview,
+  seasons/episodes when relevant, versions and files, and task history.
+- In overview show ratings, owned versions, synopsis, credits and similar titles
+  when available. Wide layouts may place ratings under the cover. Selecting
+  a version opens that file. Reuse Web `LibraryVersionFiles` / `LibraryStreams`
+  and iOS `FilmEditions` / `FileStreams` for inspection and version selection.
+- Show the first four people as portrait cards, creators first, with character
+  names where known. Reveal additional cards in place. Use initials for each
+  missing or failed image. Without browsing access keep names and roles visible
+  and omit the filmography action.
+
+## Picture and audio marks
+
+- Reuse `FilmListFormats` on both platforms for inline rows, including file
+  review, search, release selection and confirmation. Use the shared
+  `frontend/src/assets/formats/format-metrics.json` and monochrome artwork.
+  Order resolution (4K UHD, FHD, HD, SD), dynamic range, IMAX, then audio.
+  Draw one thin divider only between picture and sound on the same line.
+  Two-line posters have no divider. Keep precise values in technical details.
+- Use one file and one track per summary. Prefer the default, then the best
+  non-commentary track. Distinguish default and best in details and flag an
+  unknown default. Keep release claims, inferred fields and verified streams
+  distinct. Omit inferred sound in unqualified lists. Never infer SDR from
+  missing data or combine audio attributes across tracks. Retain raw release
+  names, provenance and individual comparison values.
+- Group tracks only by matching codec, spatial format, channel layout and
+  lossless state. Combine repeated languages with a count and reveal each
+  original title, status and bitrate. Separate commentary and identify explicit
+  isolated scores. Keep unknown tracks numbered. Wrap languages first and
+  align the format, waveform and channel columns. Show a waveform only for
+  confirmed lossless audio, with a text equivalent for touch and screen readers.
+- For changes to these views, test the same film from multiple entry points.
+  Check narrow and full Web, iPhone and split iPad, light and dark themes,
+  missing artwork, restricted access, multiple versions and repeated languages.
+  Include a default FLAC 1.0 track alongside a best TrueHD + Atmos 7.1 track.
+
 ## Changelog
 
 - Read `CHANGELOG.md` and `docs/changelog-workflow.md` before making user-visible,
