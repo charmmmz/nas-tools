@@ -258,32 +258,40 @@
   min-height: 30px;
 }
 .lib-stamps {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1;
-}
-.lib-cover .lib-stamps {
   --mark-ink: #f3f1e9;
   position: absolute;
   inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1;
   padding: 40px 12px 12px;
   background: linear-gradient(0deg, #030608dc, #040607a3 48%, transparent);
+}
+.lib-picture {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  max-width: 100%;
+}
+/* The SVG masks scale to fit side by side, even on the densest shelf. */
+.lib-stamps .lib-picture .format-mark {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.lib-resolution {
+  color: var(--mark-ink);
+  font: 600 1.08em/1 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transform: translateY(-0.1em);
+  text-shadow: 0 1px 2px #080a0c55;
 }
 .lib-cover .format-mark {
   max-width: 100%;
   filter: drop-shadow(0 1px 2px #080a0c55);
-}
-.lib-cover .lib-stamps:has(:is(.fmt-thdatmos, .fmt-ddpatmos)) {
-  font-size: clamp(8px, 7.3cqw, 13px);
-}
-.lib-stamps:has(:is(.fmt-thdatmos, .fmt-ddpatmos)),
-.lib-stamps:has(.fmt-vision):has(:is(.fmt-atmos, .fmt-thd, .fmt-dd, .fmt-ddp)) {
-  flex-direction: column;
-  align-items: var(--stamp-align, flex-start);
-  gap: 5px;
 }
 .lib-list .lib-meta {
   display: flex;
@@ -339,23 +347,15 @@
   min-height: 105px;
 }
 @container shelftile (max-width:160px) {
-  .lib-cover .lib-stamps {
+  .lib-stamps {
     font-size: 11.5px;
     padding: 29px 8px 9px;
-    gap: 8px;
   }
   .lib-caption strong {
     font-size: 14px;
   }
 }
 @container shelftile (max-width:137px) {
-  .lib-cover .lib-stamps:has(.fmt-ma),
-  .lib-cover .lib-stamps:has(.fmt-dtsx) {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    font-size: 11px;
-  }
   .lib-count {
     left: 6px;
     top: 6px;
@@ -365,10 +365,9 @@
   }
 }
 @container shelftile (max-width:116px) {
-  .lib-cover .lib-stamps {
+  .lib-stamps {
     font-size: min(9.6cqw, 11px);
     padding: 23px 6px 8px;
-    gap: 5px;
   }
   .lib-wall .lib-caption {
     padding: 9px 0 0;

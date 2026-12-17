@@ -108,15 +108,19 @@ struct VersionTests {
               {"id":1,"label":"国语","language":"cmn","codec":"DD+","channels":6,"is_default":true},
               {"id":2,"label":"粤语","language":"yue","codec":"DD+","layout":"5.1(side)"},
               {"id":3,"label":"粤语评论","codec":"DD+","channel_label":"5.1","commentary":true},
-              {"id":4,"label":"另一条","codec":"DD+","channels":2}]}
+              {"id":4,"label":"另一条","codec":"DD+","channels":2},
+              {"id":5,"label":"Isolated Score","language":"zxx","codec":"Dolby Digital","channels":6}]}
             """.utf8))
         let audio = FilmAudioGroups(file)
         #expect(audio.primary?.id == 1)
-        #expect(audio.groups.map { $0.map(\.id) } == [[0], [1, 2], [4]])
+        #expect(audio.groups.map { $0.map(\.id) } == [[0], [1, 2], [4], [5]])
+        #expect(audio.groups.last?.first?.track.languageNameOrIndex == "音轨 6")
         #expect(audio.groups.first?.first?.track.mark == .dtsx)
         #expect(audio.groups.first?.first?.title == "Original")
         #expect(audio.comments.map(\.id) == [3])
         #expect(audio.primary?.languageNameOrIndex == "普通话")
+        #expect(FilmAudioGroups.isCommentaryTitle("English Commentary #1"))
+        #expect(!FilmAudioGroups.isCommentaryTitle("Restored Mono Mix"))
     }
 
     @Test func tracksKeepMissingFieldsAndSubtitleFlagsDistinct() throws {
@@ -135,21 +139,55 @@ struct VersionTests {
         #expect(audio.comments.first?.title == "English Commentary")
         let subs = try #require(file.subtitles)
         #expect(subs.map(\.name) == ["简中", "英语", "中文"])
-        #expect(FilmHoldings.Version.Subtitle.preview(subs) == "简中 · 英语 · 3 条")
+        let captions = FilmSubtitleGroups(subs)
+        #expect(captions.preview == "简中 · 英语")
+        #expect(captions.main.map(\.details) == [["强制 · SRT"], ["听障 · PGS"]])
+        #expect(captions.comments.map(\.name) == ["中文"])
         #expect(subs.first?.summary == "SRT · 外挂 · 强制")
         #expect(subs[1].summary == "PGS · 内嵌 · 听障")
         #expect(subs.last?.isCommentary == true)
     }
 
+    @Test func subtitleRowsKeepEachKindTogetherAndSeparateCommentary() throws {
+        let tracks = try JSONDecoder().decode([FilmHoldings.Version.Subtitle].self, from: Data("""
+            [{"label":"English SDH","format":"SRT","external":false},
+             {"label":"English","format":"subrip","external":true},
+             {"label":"English","format":"SRT","external":false},
+             {"label":"English","format":"pgssub","external":false,"sdh":true},
+             {"label":"French","language":"fra","format":"hdmv_pgs_subtitle","external":false},
+             {"label":"English Commentary #2","format":"SRT","external":false}]
+            """.utf8))
+        let groups = FilmSubtitleGroups(tracks)
+        #expect(groups.main.map(\.name) == ["英语"])
+        #expect(groups.main.first?.details == ["SRT", "听障 · SRT / PGSSUB"])
+        #expect(groups.main.first?.tracks.count == 4)
+        #expect(groups.other.first?.details == ["PGS"])
+        #expect(groups.comments.first?.details == ["SRT · 评论 2"])
+        #expect(FilmSubtitleGroups([tracks[4]]).preview == "法语")
+    }
+
     @Test func compactFileSummaryPreservesVideoDetailsAndSourceAttribution() throws {
         let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
             {"file":"Sample.mkv","inferred":["source"],"source":"蓝光","range":"DV / HDR10",
+             "effect":"vision","codec":"HEVC","resolution":"4K",
              "video_detail":"3840 × 1600 · 10 bit · 23.976 fps · 20.14 Mbps"}
             """.utf8))
-        #expect(file.videoLines.summary == "3840 × 1600 · 23.976 fps")
-        #expect(file.videoLines.detail == "DV / HDR10 · 10 bit · 20.14 Mbps")
+        #expect(file.videoLines.mark == .vision)
+        #expect(file.videoLines.summary == "HEVC · 2160p")
+        #expect(file.videoLines.detail == "DV / HDR10 · 3840 × 1600 · 10 bit · 23.976 fps · 20.14 Mbps")
         #expect(file.containerLabel == "MKV")
         #expect(file.onlySourceInferred)
+    }
+
+    @Test func videoRowsShowOnlyKnownFormats() throws {
+        let files = try JSONDecoder().decode([FilmHoldings.Version].self, from: Data("""
+            [{"effect":"hdr","codec":"HEVC","resolution":"4K"},
+             {"effect":"sdr","resolution":"1080p"}, {"effect":"plus"},
+             {"video_detail":"1920 × 800"}, {"file":"Fake.DV.Atmos.mkv"}]
+            """.utf8))
+        #expect(files.map { $0.videoLines.mark } == [.hdr, nil, .plus, nil, nil])
+        #expect(files.map { $0.videoLines.summary } == ["HEVC · 2160p", "SDR · 1080p", nil, "1920 × 800", "暂无信息"])
+        #expect(files.allSatisfy { $0.videoLines.detail == nil })
     }
 
     @Test func changingClientDiscardsDiskAndRename() throws {

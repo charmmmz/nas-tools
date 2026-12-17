@@ -9,6 +9,9 @@ export const formats = {
   hdr: ['HDR10', '静态元数据'],
   ma: ['DTS-HD MA', '无损音频'],
   uhd: ['4K UHD', '3840 × 2160'],
+  fhd: ['FHD', '1080p'],
+  hd: ['HD', '720p'],
+  sd: ['SD', '480p / 576p'],
   thd: ['Dolby TrueHD', '无损音频'],
   imax: ['IMAX Enhanced', '增强影音格式'],
   dd: ['Dolby Digital', '杜比数字'],
@@ -18,7 +21,7 @@ export const formats = {
 } as const
 export type Mark = keyof typeof formats
 export const formatGroups = {
-  画面: ['uhd', 'vision', 'hdr', 'plus', 'imax'],
+  画面: ['uhd', 'fhd', 'hd', 'sd', 'vision', 'hdr', 'plus', 'imax'],
   声音: ['atmos', 'thd', 'dtsx', 'dd', 'ddp', 'ma'],
   全景声组合: ['thdatmos', 'ddpatmos'],
 } as const satisfies Record<string, readonly Mark[]>
@@ -93,27 +96,30 @@ type ListSpecs = Pick<Specs, 'resolution' | 'sound' | 'carrier' | 'enhanced'> & 
 type PictureBadge = { mark: Mark; text?: never } | { text: string; mark?: never }
 export type ListFormats = { picture: PictureBadge[]; audio?: Mark; label: string }
 
-const resolutions = new Map([
-  ['1080p', 'FHD'], ['720p', 'HD'], ['576p', 'SD'], ['480p', 'SD'],
+const resolutionMarks = new Map<string, Mark>([
+  ['4k', 'uhd'], ['2160p', 'uhd'], ['1080p', 'fhd'], ['720p', 'hd'], ['576p', 'sd'], ['480p', 'sd'],
+  ['fhd', 'fhd'], ['hd', 'hd'], ['sd', 'sd'],
 ])
+const resolutionMark = (value?: string) => resolutionMarks.get(value?.trim().toLowerCase() ?? '')
+
 // Search returns display names, while the shelf returns the short effect codes.
 const rangeMarks = new Map<string, Mark>([
   ['vision', 'vision'], ['dv', 'vision'], ['dolby vision', 'vision'],
   ['hdr', 'hdr'], ['hdr10', 'hdr'], ['plus', 'plus'], ['hdr10+', 'plus'],
 ])
 
-export function listFormats(spec?: ListSpecs): ListFormats | undefined {
+export function listFormats(spec?: ListSpecs, layout: 'list' | 'poster' = 'list'): ListFormats | undefined {
   if (!spec) return
   const picture: PictureBadge[] = []
-  const resolution = spec.resolution?.toLowerCase() ?? ''
-  if (resolution === '4k' || resolution === '2160p') picture.push({ mark: 'uhd' })
-  else if (spec.resolution) picture.push({ text: resolutions.get(resolution) ?? spec.resolution })
-  if (spec.effect) {
-    const effect = spec.effect.toLowerCase()
-    const mark = rangeMarks.get(effect)
-    picture.push(mark ? { mark } : { text: effect === 'sdr' ? 'SDR' : spec.effect })
-  }
-  if (spec.enhanced) picture.push({ mark: 'imax' })
+  const resolution = resolutionMark(spec.resolution)
+  if (resolution) picture.push({ mark: resolution })
+  else if (spec.resolution) picture.push({ text: spec.resolution })
+  const effect = spec.effect?.toLowerCase()
+  const range = effect && rangeMarks.get(effect)
+  if (range) picture.push({ mark: range })
+  else if (layout === 'list' && spec.effect) picture.push({ text: effect === 'sdr' ? 'SDR' : spec.effect })
+  // A poster has room for one picture mark alongside the resolution.
+  if (spec.enhanced && (layout === 'list' || !range)) picture.push({ mark: 'imax' })
   const audio = spec.inferred?.includes('audio') ? undefined : audioMark(spec)
   if (!picture.length && !audio) return
   const names = picture.map(b => b.mark ? markName(b.mark) : b.text)
@@ -209,6 +215,8 @@ export function badges(v?: Specs, full = false): Mark[] {
 }
 export function guideMarks(v?: Specs) {
   const result = new Set(badges(v, true))
+  const resolution = resolutionMark(v?.resolution)
+  if (resolution) result.add(resolution)
   if (v?.sound) result.add(v.sound)
   if (v?.carrier) result.add(v.carrier)
   return result

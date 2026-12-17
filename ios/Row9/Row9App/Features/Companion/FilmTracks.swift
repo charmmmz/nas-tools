@@ -3,7 +3,7 @@ import Foundation
 private func languageName(_ code: String?) -> String? {
     guard let code = code?.lowercased().filmText else { return nil }
     switch code {
-    case "und", "mis", "mul": return nil
+    case "und", "mis", "mul", "zxx": return nil
     case "eng", "en": return "英语"
     case "chi", "zho", "zh": return "中文"
     case "cmn": return "普通话"
@@ -28,14 +28,16 @@ extension FilmHoldings.Version {
         return suffix.uppercased()
     }
 
-    var videoLines: (summary: String, detail: String?) {
-        let parts = video_detail?.components(separatedBy: " · ") ?? []
-        let visible = parts.filter { $0.contains("×") || $0.hasSuffix(" fps") }
-        let extra = parts.filter { !visible.contains($0) }
-        let rangeNote = range?.contains("/") == true ? range : nil
-        let detail = filmLine(rangeNote, extra.joined(separator: " · "))
-        if visible.isEmpty { return (detail, nil) }
-        return (visible.joined(separator: " · "), detail.filmText)
+    var videoLines: (mark: FilmFormat?, summary: String?, detail: String?) {
+        let mark: FilmFormat?
+        if case .logo(let logo) = formats().range { mark = logo } else { mark = nil }
+        let rangeLabel = mark == nil ? (range?.filmText ?? effect?.uppercased()) : nil
+        let pixels = resolution?.lowercased() == "4k" ? "2160p" : resolution
+        let summary = filmLine(rangeLabel, codec, pixels).filmText
+        let rangeNote = mark != nil && range?.contains("/") == true ? range : nil
+        let detail = filmLine(rangeNote, video_detail).filmText
+        if mark == nil && summary == nil { return (nil, detail ?? "暂无信息", nil) }
+        return (mark, summary, detail)
     }
 }
 
@@ -60,6 +62,10 @@ extension FilmHoldings.Version.AudioTrack {
 
 struct FilmAudioGroups {
     typealias Track = FilmHoldings.Version.AudioTrack
+    static func isCommentaryTitle(_ title: String) -> Bool {
+        title.contains(/(?i)commentary|评论音轨|解说音轨|講評/)
+    }
+
     private struct GroupKey: Hashable {
         let format, channels: String
         let lossless: Bool?
@@ -70,7 +76,7 @@ struct FilmAudioGroups {
         let title: String
         var id: Int { track.id }
         var isCommentary: Bool {
-            track.commentary ?? (title.firstMatch(of: /(?i)commentary|评论音轨|解说音轨|講評/) != nil)
+            track.commentary ?? FilmAudioGroups.isCommentaryTitle(title)
         }
     }
 
@@ -108,13 +114,6 @@ struct FilmAudioGroups {
 extension FilmHoldings.Version.Subtitle {
     static let preferredLanguages = ["简中", "繁中", "英语", "中文", "粤语", "简英双语", "繁英双语", "双语字幕"]
 
-    static func preview(_ tracks: [Self]) -> String {
-        let available = Set(tracks.filter { !$0.isCommentary }.map(\.name))
-        let names = preferredLanguages.filter { available.contains($0) }
-        let preview = (names.isEmpty ? available.sorted() : names).prefix(2)
-        return filmLine(preview.joined(separator: " · "), "\(tracks.count) 条")
-    }
-
     var name: String {
         let description = (label + " " + (language ?? "")).lowercased()
         switch description {
@@ -125,17 +124,83 @@ extension FilmHoldings.Version.Subtitle {
         case _ where description.contains(/zh[-_](tw|hk)|\bhant\b|\bcht\b|繁中|繁体|繁體|traditional/): return "繁中"
         case _ where description.contains(/粤语|粵語|cantonese/): return "粤语"
         case _ where description.contains(/英语|英文|\benglish\b/): return "英语"
+        case _ where description.contains(/中文|\bchinese\b/): return "中文"
         default: return languageName(language) ?? label.filmText ?? "语言未知"
         }
     }
 
     var isCommentary: Bool { commentary == true || label.contains(/(?i)commentary|评论字幕|讲评/) }
 
+    var codec: String? {
+        let value = format?.filmText ?? label.firstMatch(of: /(?i)\b(PGS|SRT|ASS|SSA|VTT|SUBRIP)\b/).map { String($0.0) }
+        switch value?.uppercased() {
+        case "SUBRIP": return "SRT"
+        case "HDMV_PGS_SUBTITLE": return "PGS"
+        default: return value?.uppercased()
+        }
+    }
+
+    var kind: String {
+        filmLine(sdh == true || label.contains(/(?i)\bsdh\b|hearing impaired|听障/) ? "听障" : nil,
+                 forced == true || label.contains(/(?i)\bforced\b|强制/) ? "强制" : nil)
+    }
+
     var summary: String {
-        let codec = format?.filmText ?? label.firstMatch(of: /(?i)\b(PGS|SRT|ASS|SSA|VTT|SUBRIP)\b/).map { String($0.0) }
-        return filmLine(codec?.uppercased().replacingOccurrences(of: "SUBRIP", with: "SRT"),
-                        external ? "外挂" : "内嵌",
-                        sdh == true || label.contains(/(?i)\bsdh\b|hearing impaired|听障/) ? "听障" : nil,
-                        forced == true || label.contains(/(?i)\bforced\b|强制/) ? "强制" : nil)
+        filmLine(codec, external ? "外挂" : "内嵌", kind)
+    }
+}
+
+/// As on the web, keep the ordinary, SDH and forced formats distinct within each language.
+struct FilmSubtitleGroups {
+    typealias Track = FilmHoldings.Version.Subtitle
+
+    struct Row: Identifiable {
+        let name: String
+        let tracks: [Track]
+        var id: String { name }
+        var details: [String] {
+            if tracks.first?.isCommentary == true {
+                return tracks.map { track in
+                    let number = track.label.firstMatch(of: /(?i)commentary\s*#?(\d+)/)?.1
+                    return filmLine(track.codec, number.map { "评论 \($0)" })
+                }.filter { !$0.isEmpty }.uniquedInOrder()
+            }
+            var kinds: [String: [String]] = [:]
+            var order: [String] = []
+            for track in tracks {
+                let kind = track.kind
+                if kinds[kind] == nil { order.append(kind) }
+                kinds[kind, default: []].append(track.codec ?? "")
+            }
+            return order.sorted { $0.count < $1.count }.compactMap { kind in
+                let formats = (kinds[kind] ?? []).filter { !$0.isEmpty }.uniquedInOrder()
+                return filmLine(kind, formats.joined(separator: " / ")).filmText
+            }
+        }
+    }
+
+    let main, other, comments: [Row]
+    var preview: String {
+        let visible = main.isEmpty ? other : main
+        return visible.isEmpty ? "评论字幕" : visible.prefix(3).map(\.name).joined(separator: " · ")
+    }
+
+    init(_ tracks: [Track]) {
+        let normal = tracks.filter { !$0.isCommentary }
+        let commentary = tracks.filter(\.isCommentary)
+        let languages = normal.map(\.name).uniquedInOrder()
+        let preferred = Track.preferredLanguages
+        let groups = Dictionary(grouping: normal, by: \.name)
+        main = preferred.compactMap { name in groups[name].map { Row(name: name, tracks: $0) } }
+        other = languages.filter { !preferred.contains($0) }.map { Row(name: $0, tracks: groups[$0] ?? []) }
+        let byLanguage = Dictionary(grouping: commentary, by: \.name)
+        comments = commentary.map(\.name).uniquedInOrder().map { Row(name: $0, tracks: byLanguage[$0] ?? []) }
+    }
+}
+
+private extension Array where Element == String {
+    func uniquedInOrder() -> [String] {
+        var seen = Set<String>()
+        return filter { seen.insert($0).inserted }
     }
 }

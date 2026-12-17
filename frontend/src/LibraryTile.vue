@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount } from 'vue'
 import { Ellipsis, Layers } from '@lucide/vue'
 import { title } from './api'
-import { badges, listFormats, markName, type Choice, type ShelfItem } from './library'
+import { listFormats, type Choice, type ShelfItem } from './library'
 import Poster from './Poster.vue'
 import FormatMark from './FormatMark.vue'
 import FilmListFormats from './FilmListFormats.vue'
@@ -16,19 +16,17 @@ const props = defineProps<{
   copies: boolean
 }>()
 const emit = defineEmits<{ select: []; more: [el: HTMLElement, x: number, y: number] }>()
-const marks = computed(() => (props.showTags && !props.list ? badges(props.choice) : []))
-const formats = computed(() => props.showTags && props.list ? listFormats(props.choice) : undefined)
-const tags = computed(() => formats.value?.label ?? marks.value.map(markName).join(' · '))
+const formats = computed(() => props.showTags ? listFormats(props.choice, props.list ? 'list' : 'poster') : undefined)
 const multi = computed(() => props.copies && (props.choice?.count || 0) > 1)
 const secondary = computed(() => {
   const season = props.choice?.season
-  const resolution = formats.value ? '' : props.choice?.resolution
+  const resolution = props.list && !formats.value ? props.choice?.resolution : ''
   const parts = [
     props.film.year,
     season ? '第 ' + season + ' 季' : resolution || (props.film.type === 'TV' ? '剧集' : ''),
   ]
   if (props.list && season && props.film.seasons[season]) parts.push(props.film.seasons[season] + ' 集')
-  if (formats.value && props.choice?.episode) parts.push('E' + String(props.choice.episode).padStart(2, '0'))
+  if ((!props.list || formats.value) && props.choice?.episode) parts.push('E' + String(props.choice.episode).padStart(2, '0'))
   if (props.list && multi.value) parts.push(props.choice!.count + ' 个版本')
   return parts.filter(Boolean).join(' · ')
 })
@@ -75,7 +73,7 @@ onBeforeUnmount(cancel)
       :data-film="film.key"
       :aria-pressed="selected"
       :aria-label="'查看' + title(film)"
-      :aria-description="[secondary, tags].filter(Boolean).join(' · ')"
+      :aria-description="[secondary, formats?.label].filter(Boolean).join(' · ')"
       @click="choose"
       @contextmenu.prevent="menu"
       @keydown.shift.f10.prevent="menu"
@@ -89,9 +87,15 @@ onBeforeUnmount(cancel)
       <span class="lib-cover">
         <Poster :src="film.image" />
         <span class="lib-count" v-if="!list && multi"><Layers />{{ choice?.count }}</span>
-        <span v-if="!list && marks.length" class="lib-stamps" :title="tags"
-          ><FormatMark v-for="m in marks" :name="m" :key="m"
-        /></span>
+        <span v-if="!list && formats" class="lib-stamps" :title="formats.label">
+          <span v-if="formats.picture.length" class="lib-picture">
+            <template v-for="badge in formats.picture" :key="badge.mark || badge.text">
+              <FormatMark v-if="badge.mark" :name="badge.mark" />
+              <span v-else class="lib-resolution">{{ badge.text }}</span>
+            </template>
+          </span>
+          <FormatMark v-if="formats.audio" :name="formats.audio" />
+        </span>
       </span>
       <span class="lib-caption">
         <strong :title="title(film)">{{ title(film) }}</strong>
@@ -100,7 +104,7 @@ onBeforeUnmount(cancel)
           <small v-if="choice?.size" class="lib-end">{{ choice.size }}</small>
         </span>
         <small v-else>{{ secondary }}</small>
-        <FilmListFormats v-if="formats" :formats="formats" />
+        <FilmListFormats v-if="list && formats" :formats="formats" />
       </span>
     </button>
     <button

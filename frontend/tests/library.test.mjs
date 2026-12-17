@@ -29,16 +29,40 @@ const tv = {
 }
 const all = [movie, tv]
 const filters = emptyFilters()
+test('poster puts resolution beside one effect and keeps audio on its own row', () => {
+  const poster = spec => listFormats(spec, 'poster')
+  assert.deepEqual(poster({ ...movie.choices[0], enhanced: true }), {
+    picture: [{ mark: 'uhd' }, { mark: 'vision' }],
+    audio: 'thdatmos',
+    label: '4K UHD · Dolby Vision · Dolby TrueHD + Atmos',
+  })
+  assert.equal(poster(pick(tv, { ...filters, resolution: '1080p' })).label, 'FHD · HDR10 · Dolby Digital Plus')
+  assert.equal(poster({ resolution: '2160p', effect: 'plus', sound: 'atmos', carrier: 'ddp' }).label,
+    '4K UHD · HDR10+ · Dolby Digital Plus + Atmos')
+  assert.equal(poster({ resolution: '720p', effect: 'sdr', enhanced: true }).label, 'HD · IMAX Enhanced')
+  assert.equal(poster({ resolution: '480p', effect: 'sdr' }).label, 'SD')
+  assert.equal(poster({ resolution: '4K' }).label, '4K UHD')
+  assert.equal(poster({ resolution: '1440p' }).label, '1440p')
+  assert.deepEqual(poster({ sound: 'dtsx' }).picture, [])
+  assert.equal(poster({ effect: 'sdr' }), undefined)
+  assert.equal(poster(undefined), undefined)
+})
+
 test('list badges preserve video order and keep precise values available for filters', () => {
-  for (const [resolution, text] of [['1080p','FHD'], ['1080P','FHD'], ['720p','HD'], ['480p','SD'],
-    ['576p','SD'], ['1080i','1080i'], ['1440p','1440p']]) {
-    assert.deepEqual(listFormats({ resolution, effect: 'sdr' }).picture, [{ text }, { text: 'SDR' }])
+  for (const [resolution, mark] of [['1080p','fhd'], ['1080P','fhd'], ['720p','hd'], ['480p','sd'],
+    ['576p','sd'], ['FHD','fhd'], ['HD','hd'], ['SD','sd']]) {
+    assert.deepEqual(listFormats({ resolution, effect: 'sdr' }).picture, [{ mark }, { text: 'SDR' }])
+    assert.deepEqual(listFormats({ resolution, effect: 'vision' }, 'poster').picture, [{ mark }, { mark: 'vision' }])
+    assert.deepEqual(guideMarks({ resolution }), new Set([mark]))
+  }
+  for (const resolution of ['1080i', '1440p']) {
+    assert.deepEqual(listFormats({ resolution }).picture, [{ text: resolution }])
   }
   const choice = pick(movie, { ...filters, resolution: '1080p' })
   assert.equal(listFormats(choice).label, 'FHD · SDR · DTS-HD MA')
   assert.equal(choice.resolution, '1080p')
   assert.deepEqual(listFormats({resolution:'4K', effect:'SDR'}).picture, [{mark:'uhd'}, {text:'SDR'}])
-  assert.deepEqual(listFormats({resolution:'720p'}).picture, [{text:'HD'}])
+  assert.deepEqual(listFormats({resolution:'720p'}).picture, [{mark:'hd'}])
 })
 test('search and shelf use one confirmed file, even if a preview reports another resolution', () => {
   const version = { resolution: '1080p', effect: 'DV', sound: 'atmos', carrier: 'ddp', local: true }
@@ -85,12 +109,24 @@ test('shelf and detail show one Atmos badge with the selected carrier when known
 })
 
 test('format groups cover all available badges and use self-contained SVGs', () => {
-  assert.equal(Object.keys(formats).length, 13)
+  assert.equal(Object.keys(formats).length, 16)
   assert.deepEqual(Object.values(formatGroups).flat().sort(), Object.keys(formats).sort())
   for (const id of Object.keys(formats)) {
     const svg = readFileSync(new URL('../src/assets/formats/' + id + '.svg', import.meta.url), 'utf8')
     assert.match(svg, /<svg[\s>]/)
     assert.doesNotMatch(svg, /<(image|script|foreignObject|animate)\b|\bon(load|error)\s*=|\bhref=["'](?!#)/i)
+  }
+})
+
+test('resolution wordmarks share the HDR canvas and use their own aspect ratios', () => {
+  for (const id of ['fhd', 'hd', 'sd']) {
+    const svg = readFileSync(new URL('../src/assets/formats/' + id + '.svg', import.meta.url), 'utf8')
+    assert.doesNotMatch(svg, /<text\b/)
+    const [, width] = svg.match(/viewBox="0 0 ([\d.]+) 15\.66"/)
+    for (const compact of [true, false]) {
+      const size = parseFloat(formatStyle(id, compact)['--format-width'])
+      assert.ok(Math.abs(size - Number(width) / 15.66) < 0.001)
+    }
   }
 })
 

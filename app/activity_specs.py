@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 
 from app.db.media_db import MediaDb
-from app.library_specs import file_match, resolution
+from app.library_specs import file_match, resolution, verified_resolution
 from app.version_specs import dynamic_range
 
 
@@ -26,8 +26,8 @@ def _verified(spec):
         return {}
     inferred = spec.get("inferred") or []
     result = {}
-    if spec.get("resolution") and ("resolution" not in inferred or spec.get("measured")):
-        result["resolution"] = spec["resolution"]
+    if pixels := verified_resolution(spec):
+        result["resolution"] = pixels
     if spec.get("effect") and "range" not in inferred:
         result["effect"] = spec["effect"]
     if spec.get("enhanced") and "enhanced" not in inferred:

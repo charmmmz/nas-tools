@@ -30,6 +30,14 @@ def _video_resolution(video):
     return "", ""
 
 
+def verified_resolution(spec):
+    """Ignore filename guesses when comparing an existing copy with a new one."""
+    if spec.get("basis") == "server" and (
+            "resolution" not in (spec.get("inferred") or []) or spec.get("measured")):
+        return spec.get("resolution")
+    return None
+
+
 def synced_movie_spec(row):
     """Use the first version on the shelf, falling back to the filename before the first scan."""
     specs = json.loads(getattr(row, "SHELF_SPECS", None) or "[]")

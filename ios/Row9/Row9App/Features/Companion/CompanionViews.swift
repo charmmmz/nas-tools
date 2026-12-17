@@ -272,15 +272,14 @@ struct FilmListRow: View {
             if grid {
                 VStack(alignment: .leading, spacing: 6) {
                     poster.aspectRatio(2 / 3, contentMode: .fit)
-                        .overlay { FilmPosterFormats(marks: formats?.posterMarks ?? []) }
+                        .overlay { if let formats { FilmPosterFormats(formats: formats) } }
                         .clipShape(RoundedRectangle(cornerRadius: 7))
                         .overlay {
                             RoundedRectangle(cornerRadius: 7).stroke(
                                 selected ? Cinema.accent : .clear, lineWidth: 2)
                         }
                     Text(film.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    let caption = filmLine(film.released, film.isTV ? seasonLabel : formats?.posterResolution,
-                                           formats?.episode)
+                    let caption = filmLine(film.released, seasonLabel, formats?.episode)
                     if !caption.isEmpty {
                         Text(caption).font(.caption).foregroundStyle(Cinema.quiet)
                     }

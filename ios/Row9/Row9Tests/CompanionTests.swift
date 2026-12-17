@@ -99,31 +99,55 @@ struct CompanionTests {
         #expect(row.listFormats?.text == "")
     }
 
-    @Test func posterKeepsResolutionInCaptionAndShowsOnePictureAndOneSoundMark() {
+    @Test func posterPairsResolutionWithOneEffectAndKeepsAudioSeparate() {
         let dolby = FilmFormats(resolution: "2160p", effect: "vision", enhanced: true, sound: "atmos", carrier: "thd")
-        #expect(dolby.posterResolution == "4K")
-        #expect(dolby.posterMarks == [.vision, .thdatmos])
+        #expect(dolby.resolution == .logo(.uhd))
+        #expect(dolby.posterEffect == .vision)
+        #expect(dolby.audio == .thdatmos)
         let imax = FilmFormats(resolution: "1080p", effect: "sdr", enhanced: true, sound: "dtsx", carrier: "ma")
-        #expect(imax.posterResolution == "1080p")
-        #expect(imax.posterMarks == [.imax, .dtsx])
+        #expect(imax.resolutionMark == .fhd)
+        #expect(imax.posterEffect == .imax)
+        #expect(imax.audio == .dtsx)
         let plain = FilmFormats(resolution: "4K", effect: "sdr", enhanced: false, sound: nil, carrier: nil)
-        #expect(plain.posterResolution == "4K")
-        #expect(plain.posterMarks.isEmpty)
+        #expect(plain.resolution == .logo(.uhd))
+        #expect(plain.posterEffect == nil)
+        #expect(plain.audio == nil)
+        let sound = FilmFormats(resolution: nil, effect: nil, enhanced: false, sound: "ddp", carrier: nil)
+        #expect(sound.resolution == nil && sound.posterEffect == nil)
+        #expect(sound.audio == .ddp)
+    }
+
+    @Test func narrowPosterOnlyShrinksTheRowThatNeedsIt() throws {
+        let metrics = try #require(FilmMarkMetrics.shared)
+        for (source, mark) in [("1080p", FilmFormat.fhd), ("720p", .hd), ("480p", .sd), ("576p", .sd)] {
+            let formats = FilmFormats(resolution: source, effect: "vision", enhanced: false, sound: "atmos", carrier: "ddp")
+            let layout = FilmPosterLayout(width: 118, formats: formats, metrics: metrics)
+            let resolution = try #require(metrics.formats[mark.rawValue])
+            let vision = try #require(metrics.formats["vision"])
+            let available = 118 - 2 * layout.inset - layout.spacing
+            #expect(formats.resolutionMark == mark)
+            #expect(layout.pictureScale == min(11.5, available / (resolution.width + vision.width)))
+            if mark != .fhd { #expect(layout.pictureScale == 11.5) }
+            #expect(layout.audioScale < layout.pictureScale)
+        }
     }
 
     @Test(arguments: [118, 137, 160, 170, 200, 270])
     func posterMarksFitInsideCover(width: CGFloat) throws {
         let metrics = try #require(FilmMarkMetrics.shared)
-        for audio in [FilmFormat.thdatmos, .ddpatmos, .ddp, .dtsx, .ma] {
-            let marks: [FilmFormat] = [.vision, audio]
-            let layout = FilmPosterLayout(width: width, marks: marks, metrics: metrics)
-            let widths = try marks.map { mark in
-                try #require(metrics.formats[mark.rawValue]).width * layout.scale
-            }
-            let required = layout.stacked ? max(widths[0], widths[1]) : widths[0] + widths[1] + layout.spacing
-            #expect(required + 2 * layout.inset <= width + 0.001)
-            if audio == .ddpatmos || audio == .thdatmos || audio == .ddp { #expect(layout.stacked) }
-            if audio == .dtsx && width >= 200 { #expect(!layout.stacked) }
+        let uhd = try #require(metrics.formats["uhd"])
+        let vision = try #require(metrics.formats["vision"])
+        for carrier in ["ddp", "thd", "ma"] {
+            let formats = FilmFormats(resolution: "4K", effect: "vision", enhanced: false,
+                                      sound: carrier == "ma" ? "dtsx" : "atmos", carrier: carrier)
+            let audio = try #require(formats.audio)
+            let frame = try #require(metrics.formats[audio.rawValue])
+            let layout = FilmPosterLayout(width: width, formats: formats, metrics: metrics)
+            let available = width - 2 * layout.inset
+            let videoWidth = (uhd.width + vision.width) * layout.pictureScale + layout.spacing
+            #expect(layout.pictureScale > 0 && layout.audioScale > 0)
+            #expect(videoWidth <= available + 0.001)
+            #expect(frame.width * layout.audioScale <= available + 0.001)
         }
     }
 
@@ -163,8 +187,8 @@ struct CompanionTests {
     func listQualityKeepsTheSourceResolutionInDetails(_ resolution: String) {
         let formats = FilmFormats(resolution: resolution, effect: "sdr", enhanced: false,
                                   sound: "ddp", carrier: nil)
-        let labels = ["1080p": "FHD", "1080P": "FHD", "720p": "HD", "576p": "SD", "480p": "SD"]
-        #expect(formats.resolution?.listLabel == (labels[resolution] ?? resolution))
+        let marks: [String: FilmFormat] = ["1080p": .fhd, "1080P": .fhd, "720p": .hd, "576p": .sd, "480p": .sd]
+        #expect(formats.resolutionMark == marks[resolution])
         #expect(formats.range == .text("SDR"))
         #expect(formats.audio == .ddp)
         #expect(formats.text == resolution + " · SDR")
@@ -173,7 +197,7 @@ struct CompanionTests {
     @Test func listSeparatesResolutionAndDynamicRange() {
         let video = FilmFormats(resolution: "1080p", effect: "DV", enhanced: true,
                                 sound: "atmos", carrier: "ddp")
-        #expect(video.resolution?.listLabel == "FHD")
+        #expect(video.resolutionMark == .fhd)
         #expect(video.range == .logo(.vision))
         #expect(video.audio == .ddpatmos)
         let audio = FilmFormats(resolution: "", effect: "", enhanced: nil, sound: "dtsx", carrier: "ma")
@@ -224,7 +248,7 @@ struct CompanionTests {
         #expect(ready.listFormats?.marks == [.uhd, .vision, .dtsx])
         #expect(try item("ready", "{}").listFormats == nil)
         #expect(try item("ready", "null").listFormats == nil)
-        #expect(try item("running", "null").listFormats?.resolution?.listLabel == "HD")
+        #expect(try item("running", "null").listFormats?.resolutionMark == .hd)
     }
 
     @Test func acknowledgedDownloadsHaveOneStartEvent() throws {

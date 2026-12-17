@@ -1,6 +1,9 @@
 {
   "formats": {
     "uhd":      { "width": 3.69 },
+    "fhd":      { "width": 2.076 },
+    "hd":       { "width": 1.417 },
+    "sd":       { "width": 1.362 },
     "vision":   { "width": 6.74 },
     "hdr":      { "width": 3.2 },
     "plus":     { "width": 3.8 },

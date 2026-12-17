@@ -1,13 +1,16 @@
 import SwiftUI
 
 enum FilmFormat: String, Identifiable, CaseIterable {
-    case uhd, vision, hdr, plus, imax
+    case uhd, fhd, hd, sd, vision, hdr, plus, imax
     case atmos, thd, dd, ddp, dtsx, ma, thdatmos, ddpatmos
 
     var id: String { rawValue }
     var label: String {
         switch self {
         case .uhd: "4K UHD"
+        case .fhd: "FHD"
+        case .hd: "HD"
+        case .sd: "SD"
         case .vision: "Dolby Vision"
         case .hdr: "HDR10"
         case .plus: "HDR10+"
@@ -77,21 +80,17 @@ struct FilmFormats: Equatable {
         case logo(FilmFormat)
         case text(String)
 
-        var listLabel: String {
+        var label: String {
             switch self {
-            case .logo(let mark): return mark.label
-            case .text(let value):
-                switch value.lowercased() {
-                case "1080p": return "FHD"
-                case "720p": return "HD"
-                case "480p", "576p": return "SD"
-                default: return value
-                }
+            case .logo(let mark): mark.label
+            case .text(let value): value
             }
         }
     }
 
     let resolution: Picture?
+    // Posters and lists share wordmarks. Edition details retain the original resolution.
+    let resolutionMark: FilmFormat?
     let range: Picture?
     let enhanced: Bool
     let audio: FilmFormat?
@@ -99,25 +98,10 @@ struct FilmFormats: Equatable {
     var hasPicture: Bool { resolution != nil || range != nil || enhanced }
     var isEmpty: Bool { !hasPicture && audio == nil }
 
-    // Match LibraryTile on the web. Keep resolution in the caption and use
-    // at most one picture mark and one sound mark on the poster.
-    var posterResolution: String? {
-        switch resolution {
-        case .logo(.uhd): "4K"
-        case .text(let value): value
-        default: nil
-        }
-    }
-
-    var posterMarks: [FilmFormat] {
-        var result: [FilmFormat] = []
-        if case .logo(let mark) = range {
-            result.append(mark)
-        } else if enhanced {
-            result.append(.imax)
-        }
-        if let audio { result.append(audio) }
-        return result
+    // Reserve one spot beside the resolution. HDR takes precedence over IMAX.
+    var posterEffect: FilmFormat? {
+        if case .logo(let mark) = range { return mark }
+        return enhanced ? .imax : nil
     }
 
     // The detail card keeps the precise resolution in its technical notes.
@@ -140,8 +124,15 @@ struct FilmFormats: Equatable {
 
     init(resolution: String?, effect: String?, enhanced: Bool?, sound: String?, carrier: String?,
          audioLabel: String? = nil, episode: Int? = nil) {
-        let uhd = ["4k", "2160p"].contains(resolution?.lowercased() ?? "")
-        self.resolution = uhd ? .logo(.uhd) : resolution?.filmText.map(Picture.text)
+        let raw = resolution?.trimmingCharacters(in: .whitespacesAndNewlines).filmText
+        switch raw?.lowercased() {
+        case "4k", "2160p": resolutionMark = .uhd
+        case "1080p", "fhd": resolutionMark = .fhd
+        case "720p", "hd": resolutionMark = .hd
+        case "480p", "576p", "sd": resolutionMark = .sd
+        default: resolutionMark = nil
+        }
+        self.resolution = resolutionMark == .uhd ? .logo(.uhd) : raw.map(Picture.text)
         switch effect?.lowercased() {
         case "vision", "dv", "dolby vision": range = .logo(.vision)
         case "hdr", "hdr10": range = .logo(.hdr)
@@ -234,45 +225,44 @@ private struct FormatDivider: View {
 }
 
 struct FilmPosterLayout {
-    let compact, stacked: Bool
-    let scale, inset, spacing: CGFloat
+    let compact: Bool
+    let pictureScale, audioScale, inset, spacing: CGFloat
 
-    init(width: CGFloat, marks: [FilmFormat], metrics: FilmMarkMetrics) {
+    init(width: CGFloat, formats: FilmFormats, metrics: FilmMarkMetrics) {
         compact = width <= 160
         inset = compact ? 8 : 12
-        let gap: CGFloat = compact ? 8 : 10
         let available = max(0, width - inset * 2)
-        let widths = marks.compactMap { metrics.formats[$0.rawValue]?.width }
-        let combined = marks.contains(.thdatmos) || marks.contains(.ddpatmos)
-        let preferred: CGFloat = combined ? min(13, width * 0.073) : (compact ? 11.5 : 13)
-        scale = min(preferred, available / (widths.max() ?? 1))
-
-        // Match the web cover's long Dolby pairs and compact DTS layout.
-        let dolbyPair = marks.first == .vision && marks.contains { [.atmos, .thd, .dd, .ddp].contains($0) }
-        let narrowDTS = width <= 137 && (marks.contains(.ma) || marks.contains(.dtsx))
-        let lineWidth = widths.reduce(0, +) * scale + gap
-        stacked = marks.count > 1 && (combined || dolbyPair || narrowDTS || lineWidth > available)
-        spacing = stacked ? 5 : gap
+        let preferred: CGFloat = compact ? 11.5 : 13
+        func units(_ mark: FilmFormat?) -> CGFloat {
+            mark.flatMap { metrics.formats[$0.rawValue]?.width } ?? 0
+        }
+        let resolution: CGFloat
+        if let mark = formats.resolutionMark {
+            resolution = units(mark)
+        } else if case .text(let value) = formats.resolution {
+            let font = UIFont.systemFont(ofSize: preferred * 1.08, weight: .semibold)
+            resolution = (value as NSString).size(withAttributes: [.font: font]).width / preferred
+        } else {
+            resolution = 0
+        }
+        let effect = units(formats.posterEffect)
+        spacing = resolution > 0 && effect > 0 ? preferred * 0.65 : 0
+        pictureScale = min(preferred, max(0, available - spacing) / max(1, resolution + effect))
+        audioScale = min(preferred, available / max(1, units(formats.audio)))
     }
 }
 
 struct FilmPosterFormats: View {
-    let marks: [FilmFormat]
+    let formats: FilmFormats
 
     var body: some View {
-        if !marks.isEmpty, let metrics = FilmMarkMetrics.shared {
+        let hasPicture = formats.resolution != nil || formats.posterEffect != nil
+        if hasPicture || formats.audio != nil, let metrics = FilmMarkMetrics.shared {
             GeometryReader { proxy in
-                let style = FilmPosterLayout(width: proxy.size.width, marks: marks, metrics: metrics)
-                let layout = style.stacked
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: style.spacing))
-                    : AnyLayout(HStackLayout(spacing: style.spacing))
-                layout {
-                    ForEach(marks) { mark in
-                        if let frame = metrics.formats[mark.rawValue] {
-                            FilmMarkArtwork(asset: "format-" + mark.rawValue, label: mark.label,
-                                            metrics: frame, scale: style.scale, ink: Cinema.ink)
-                        }
-                    }
+                let style = FilmPosterLayout(width: proxy.size.width, formats: formats, metrics: metrics)
+                VStack(alignment: .leading, spacing: 5) {
+                    if hasPicture { picture(style, metrics: metrics) }
+                    if let audio = formats.audio { mark(audio, scale: style.audioScale, metrics: metrics) }
                 }
                 .environment(\.colorScheme, .dark)
                 .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
@@ -285,6 +275,34 @@ struct FilmPosterFormats: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
             .allowsHitTesting(false)
+        }
+    }
+
+    private func picture(_ style: FilmPosterLayout, metrics: FilmMarkMetrics) -> some View {
+        let scale = style.pictureScale
+        return HStack(spacing: style.spacing) {
+            if let resolution = formats.resolution {
+                if let logo = formats.resolutionMark {
+                    mark(logo, scale: scale, metrics: metrics)
+                        .accessibilityLabel(resolution.label)
+                } else {
+                    Text(resolution.label)
+                        .font(.system(size: scale * 1.08, weight: .semibold))
+                        .foregroundStyle(Cinema.ink)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(height: scale)
+                        .offset(y: -scale * 0.1)
+                }
+            }
+            if let effect = formats.posterEffect { mark(effect, scale: scale, metrics: metrics) }
+        }
+    }
+
+    @ViewBuilder private func mark(_ mark: FilmFormat, scale: CGFloat, metrics: FilmMarkMetrics) -> some View {
+        if let frame = metrics.formats[mark.rawValue] {
+            FilmMarkArtwork(asset: "format-" + mark.rawValue, label: mark.label,
+                            metrics: frame, scale: scale, ink: Cinema.ink)
         }
     }
 }
@@ -320,7 +338,13 @@ struct FilmListFormats: View {
     }
 
     @ViewBuilder private var picture: some View {
-        if let resolution = formats.resolution { badge(resolution) }
+        if let resolution = formats.resolution {
+            if let logo = formats.resolutionMark {
+                mark(logo).accessibilityLabel(resolution.label)
+            } else {
+                badge(resolution)
+            }
+        }
         if let range = formats.range { badge(range) }
         if formats.enhanced { mark(.imax) }
     }
@@ -329,7 +353,7 @@ struct FilmListFormats: View {
         switch value {
         case .logo(let logo): mark(logo)
         case .text(let original):
-            Text(value.listLabel)
+            Text(original)
                 .font(.system(size: scale * 11.8 / 10.8, weight: .semibold)).tracking(-0.15)
                 .fixedSize().frame(height: height)
                 .offset(x: original == "SDR" ? -0.85 : -1)
@@ -439,17 +463,18 @@ struct FilmEditions: View {
         if selection == nil, index > 0 { Divider().padding(.vertical, 13) }
         let version = versions[index]
         let formats = version.formats()
-        let note = filmLine(formats.text, version.codec, version.size)
+        // Selected editions show the full video summary immediately below in FileStreams.
+        let note = selection == nil ? filmLine(formats.text, version.codec, version.size) : (version.size ?? "")
         VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     provider(index).fixedSize()
                     Spacer(minLength: 12)
-                    Text(note).fixedSize()
+                    if !note.isEmpty { Text(note).fixedSize() }
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     provider(index)
-                    Text(note)
+                    if !note.isEmpty { Text(note) }
                 }
             }.font(.footnote).foregroundStyle(Cinema.quiet)
             if !formats.marks.isEmpty {

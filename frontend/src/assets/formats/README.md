@@ -5,6 +5,7 @@
 | 标识 | 矢量素材来源 |
 | --- | --- |
 | 4K UHD、HDR10、HDR10+ | Row 9 片库详情原型的单行字标 |
+| FHD、HD、SD | 沿用 HDR10 的 H、D 轮廓和字高，补绘 F、S。画布高 15.66，字高 12.02，按各自的实际宽度排版。 |
 | IMAX Enhanced | [Nuvio Minimalist Badges](https://github.com/sweatycab/nuvio-minimalist-badges/blob/main/badges/white-IMAX-enhanced.svg) |
 | Dolby Vision | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dolby_Vision_(logo).svg) |
 | Dolby Atmos | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dolby_Atmos_(logo).svg) |

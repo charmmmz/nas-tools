@@ -852,7 +852,7 @@ final class HomeStoreTests: XCTestCase {
         let data = Data(#"[{"resolution":"4K","effect":"vision","sound":"atmos","carrier":"thd"},{"effect":"hdr","sound":"atmos","carrier":"ddp"},{"file":"4k.DV.atmos.mkv","codec":"HEVC"},{"sound":"dtsx","carrier":"ma"}]"#.utf8)
         let versions = try JSONDecoder().decode([FilmHoldings.Version].self, from: data)
         XCTAssertEqual(versions.map(\.marks), [[.uhd, .vision, .thdatmos], [.hdr, .ddpatmos], [], [.dtsx]])
-        for name in ["uhd", "plus", "vision", "ddp", "thdatmos", "ma", "dtsx", "imax"] {
+        for name in ["uhd", "fhd", "hd", "sd", "plus", "vision", "ddp", "thdatmos", "ma", "dtsx", "imax"] {
             XCTAssertNotNil(UIImage(named: "format-" + name))
         }
     }
