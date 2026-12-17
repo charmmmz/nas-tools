@@ -9,7 +9,7 @@ import Poster from './Poster.vue'
 import Notice from './Notice.vue'
 import ResourceModal from './ResourceModal.vue'
 import InlineReveal from './InlineReveal.vue'
-const props = defineProps<{ catalog: Catalog; tv: boolean; portraits: boolean }>()
+const props = defineProps<{ catalog: Catalog; tv: boolean }>()
 const emit = defineEmits<{ related: [film: Film] }>()
 const groups = computed(() => {
   const sources = [
@@ -18,11 +18,14 @@ const groups = computed(() => {
   ] as const
   return sources.map(group => ({
     title: group.title,
-    members: (group.names || []).map(name => {
+    members: [...new Set([
+      ...(group.names ?? []),
+      ...(props.catalog.people ?? []).filter(c => c.role === group.role).map(c => c.name),
+    ])].filter(Boolean).map(name => {
       const entry = props.catalog.people?.find(c => c.role === group.role && c.name === name)
       return {
         name, key: group.role + ':' + name,
-        credit: allowed('探索') ? entry : undefined,
+        credit: allowed('探索') && entry?.id ? entry : undefined,
         image: imageUrl(entry?.image),
         caption: entry?.character || group.title,
         initials: name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase(),
@@ -64,41 +67,26 @@ function open(f: Film) {
 <template>
   <div class="fd-section-head">
     <h3 class="fd-heading">主创与演员</h3>
-    <button v-if="portraits && rows.length > 1" class="inline-toggle" :aria-expanded="expanded"
+    <button v-if="rows.length > 1" class="inline-toggle" :aria-expanded="expanded"
       @click="expanded = !expanded">
       {{ expanded ? '收起' : '全部 ' + people.length + ' 人' }}<ChevronDown />
     </button>
   </div>
-  <template v-if="portraits">
-    <InlineReveal v-for="(row, index) in rows" :key="index" :open="index === 0 || expanded">
-      <div class="faces">
-        <component v-for="entry in row" :key="entry.key" :is="entry.credit ? 'button' : 'div'"
-          :aria-label="entry.credit ? '查看' + entry.name + '的作品' : undefined"
-          @click="entry.credit && lookup(entry.credit)">
-          <span aria-hidden="true" class="avatar">
-            <img v-if="entry.image && !failed.has(entry.image)" :key="entry.image" :src="entry.image" alt=""
-              loading="lazy" @error="failed.add(entry.image)" />
-            <template v-else>{{ entry.initials }}</template>
-          </span>
-          <strong>{{ entry.name }}</strong>
-          <small>{{ entry.caption }}</small>
-        </component>
-      </div>
-    </InlineReveal>
-  </template>
-  <dl v-else class="fd-cast">
-    <template v-for="group in groups" :key="group.title">
-      <dt>{{ group.title }}</dt>
-      <dd>
-        <template v-for="(member, n) in group.members" :key="member.key">
-          <template v-if="n">、</template>
-          <button v-if="member.credit" :aria-label="'查看' + member.name + '的作品'"
-            @click="lookup(member.credit)">{{ member.name }}</button>
-          <template v-else>{{ member.name }}</template>
-        </template>
-      </dd>
-    </template>
-  </dl>
+  <InlineReveal v-for="(row, index) in rows" :key="index" :open="index === 0 || expanded">
+    <div class="faces">
+      <component v-for="entry in row" :key="entry.key" :is="entry.credit ? 'button' : 'div'"
+        :aria-label="entry.credit ? '查看' + entry.name + '的作品' : undefined"
+        @click="entry.credit && lookup(entry.credit)">
+        <span aria-hidden="true" class="avatar">
+          <img v-if="entry.image && !failed.has(entry.image)" :key="entry.image" :src="entry.image" alt=""
+            loading="lazy" @error="failed.add(entry.image)" />
+          <template v-else>{{ entry.initials }}</template>
+        </span>
+        <strong>{{ entry.name }}</strong>
+        <small>{{ entry.caption }}</small>
+      </component>
+    </div>
+  </InlineReveal>
   <ResourceModal v-if="person" :title="person.name" @close="person = undefined">
     <div class="works">
       <div role="group" aria-label="作品类型">
@@ -171,18 +159,15 @@ function open(f: Film) {
   width: 100%;
   height: 100%;
   min-height: 0;
+  object-fit: cover;
   object-position: center 26%;
 }
-.faces strong { text-wrap: balance }
+.faces strong, .faces small { text-wrap: balance; overflow-wrap: anywhere; max-width: 100% }
 .faces button:hover strong { color: var(--signal) }
 .faces small { font-size: 12px }
-.fd-cast button {
-  display: inline;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  border-bottom: 1px dotted var(--soft);
+@container (max-width: 355px) {
+  .faces { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.fd-cast button:hover,
 .work:hover {
   color: var(--signal);
 }

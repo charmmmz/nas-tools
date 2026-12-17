@@ -156,21 +156,25 @@ class IOSHomeViewSourceTest(TestCase):
     def test_detail_rating_badges_wait_for_lazy_detail_when_missing(self):
         detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
         self.assertIn(".task(id: item.id) { await loadDetail() }", detail)
-        self.assertIn("let badges = HomeDetailRating.badges(for: film)", detail)
-        self.assertIn("detail == nil && badges.isEmpty", detail)
+        summary = (HOME_DIR.parent / "Companion/FilmSummary.swift").read_text(encoding="utf-8")
+        self.assertIn("FilmSummary(", detail)
+        self.assertNotIn("legacyDetail", detail)
+        self.assertIn("homeStatus.failed || badges.isEmpty", summary)
+        self.assertIn("loading: detail == nil", detail)
         self.assertIn('CinemaLoading("正在获取影片资料")', detail)
 
     def test_detail_rating_badges_prefer_loaded_detail_and_keep_fallback_on_failure(self):
         detail = (HOME_DIR / "HomeMediaDetailView.swift").read_text(encoding="utf-8")
-        self.assertIn("detail.map(item.merged) ?? item", detail)
-        self.assertIn("let film = displayItem", detail)
+        summary = (HOME_DIR.parent / "Companion/FilmSummary.swift").read_text(encoding="utf-8")
+        self.assertIn("let film = detail.map(item.merged) ?? item", detail)
+        self.assertIn("home: film, detail: detail", detail)
         self.assertIn("detail = result", detail)
         self.assertIn("loadFailed = true", detail)
-        ratings = detail.split("private func ratings(", 1)[1].split("private func actions(", 1)[0]
-        self.assertLess(ratings.index("DetailRatings(badges:"), ratings.index("if loadFailed"))
-        self.assertIn("Task { await loadDetail() }", ratings)
-        self.assertIn("影片资料加载失败，轻点重试", ratings)
-        self.assertIn("暂无评分", ratings)
+        ratings = summary.split("private var ratings:", 1)[1].split("private var available:", 1)[0]
+        self.assertLess(ratings.index("DetailRatings(badges:"), ratings.index("if let homeStatus"))
+        self.assertIn("Task { await loadDetail() }", detail)
+        self.assertIn("影片资料加载失败，轻点重试", detail)
+        self.assertIn("暂无评分", detail)
 
     def test_detail_view_uses_in_memory_detail_cache(self):
         home = (HOME_DIR / "HomeView.swift").read_text(encoding="utf-8")

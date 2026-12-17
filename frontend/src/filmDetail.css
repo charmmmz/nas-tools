@@ -272,7 +272,8 @@ dialog.drawer:has(.detail-wide) {
   text-align: left;
   color: var(--mark-ink);
 }
-.film-detail .fd-edition + .fd-edition {
+.film-detail .fd-edition + .fd-edition,
+.fd-editions > .inline-reveal + .inline-reveal .fd-edition:first-child {
   border-top: 1px solid var(--line);
 }
 .fd-edition > span {

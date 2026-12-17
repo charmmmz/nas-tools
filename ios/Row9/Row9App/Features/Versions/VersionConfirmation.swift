@@ -20,11 +20,11 @@ struct VersionConfirmation: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(filmLine(option.group, option.title)).font(.headline).lineLimit(2)
+                    Text(filmLine(option.group, option.sourceLabel, option.target.episode).filmText ?? option.name).font(.headline).lineLimit(2)
                         .matchedGeometryEffect(id: "version", in: movement, properties: .position, anchor: .leading)
-                    Text(filmLine(option.target.episode, option.specs[.range], option.specs[.audio]))
-                        .font(.caption).foregroundStyle(Cinema.quiet).lineLimit(2)
-                        .modifier(VersionReveal())
+                    if !option.advertisedFormats.isEmpty {
+                        FilmListFormats(formats: option.advertisedFormats).modifier(VersionReveal())
+                    }
                 }
                 Spacer()
                 Text(cost).font(.headline).monospacedDigit().fixedSize()
@@ -107,12 +107,10 @@ struct VersionConfirmation: View {
                         typeSize.isAccessibilitySize || store.versions.count > 1
                         ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
                     layout {
-                        if let shelf = store.shelf {
-                            versionCard(
-                                "保留", filmLine(shelf[.resolution], shelf[.source]),
-                                filmLine(shelf[.audio], shelf[.size]), adding: false)
+                        if let file = store.file {
+                            versionCard("保留", filmLine(file.source, file.size), file.formats(forList: true), adding: false)
                         }
-                        versionCard("新增", option.title, filmLine(option.specs[.audio], cost), adding: true)
+                        versionCard("新增", filmLine(option.sourceLabel, cost), option.advertisedFormats, adding: true)
                     }.padding(.bottom, 12)
                     if !store.shelfNote.isEmpty {
                         Text(store.shelfNote).font(.caption).foregroundStyle(Cinema.quiet)
@@ -153,12 +151,12 @@ struct VersionConfirmation: View {
             .background(Cinema.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func versionCard(_ tag: String, _ heading: String, _ sub: String, adding: Bool) -> some View {
+    private func versionCard(_ tag: String, _ heading: String, _ formats: FilmFormats, adding: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Label(tag, systemImage: adding ? "plus.circle" : "checkmark.circle")
                 .font(.caption.weight(.medium)).foregroundStyle(adding ? Cinema.accent : .green)
             Text(heading).font(.subheadline.weight(.semibold))
-            Text(sub).font(.caption).foregroundStyle(Cinema.quiet)
+            if !formats.isEmpty { FilmListFormats(formats: formats) }
         }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(adding ? Cinema.accent.opacity(0.09) : Cinema.wash, in: RoundedRectangle(cornerRadius: 15))
     }

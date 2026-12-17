@@ -544,7 +544,7 @@
 .lib-inside:has(> .film-actions button) {
   padding-top: 0;
 }
-.lib .lib-inside .lib-file-toggle {
+.lib .lib-action.lib-file-toggle {
   min-height: 57px;
   font-size: 14px;
   border-radius: 0;
@@ -592,15 +592,16 @@
   box-shadow: inset 0 0 0 1.5px var(--red);
   background: var(--warm);
 }
-.lib-versions button strong {
-  font-size: 14px;
-  font-weight: 620;
+.lib-versions .list-formats.detail {
+  font-size: clamp(11px, 3.4cqw, 14px);
 }
-.lib-versions button span:nth-child(2) {
+.lib-versions button > span:nth-child(2) {
+  text-align: left;
   flex: 1;
   min-width: 0;
 }
-.lib-versions span small {
+.lib-versions button > span > small {
+  display: block;
   margin-top: 4px;
 }
 .lib-versions button > small {
@@ -655,16 +656,13 @@
   overflow-wrap: anywhere;
 }
 .lib .lib-row > svg:last-child,
-.lib .lib-track-list svg:last-child {
+.lib .lib-track-list button > svg:last-child {
   width: 14px;
   color: var(--quiet);
 }
-.lib-track-list details[open] > summary > svg:last-child {
-  transform: scaleY(-1);
-}
 .lib-row[aria-expanded='true'] > svg:last-child,
-.lib-track-list summary small,
-.lib-track-list summary > svg:nth-child(2),
+.lib-track-section > button small,
+.lib-track-section > button > svg:nth-child(2),
 .lib-manage-tracks svg:last-child {
   margin-left: auto;
 }
@@ -706,6 +704,9 @@
   margin: 6px 0 11px;
   overflow-wrap: anywhere;
 }
+.lib-track-list:has(.lib-channels.wide) {
+  --channel-width: 4.25em;
+}
 .lib-track-list {
   background: var(--wash);
   margin: 1px 0 7px;
@@ -713,10 +714,10 @@
   font-size: 13px;
 }
 .lib-track-list > * + *,
-.lib-track-list details > :not(summary) {
+.lib-track-section > .inline-reveal > div > * {
   border-top: 1px solid var(--line);
 }
-.lib-track-list summary,
+.lib-track-section > button,
 .lib-track-list .lib-manage-tracks,
 .lib-caption-row {
   display: flex;
@@ -726,7 +727,7 @@
   min-height: 45px;
   padding: 7px 14px;
 }
-.lib-track-list summary,
+.lib-track-section > button,
 .lib-track-list .lib-manage-tracks {
   list-style: none;
   justify-content: flex-start;
@@ -734,9 +735,6 @@
   font-size: 12.5px;
   cursor: pointer;
   border-radius: 0;
-}
-.lib-track-list summary::-webkit-details-marker {
-  display: none;
 }
 .lib-track-list :focus-visible {
   outline-offset: -3px;
@@ -758,7 +756,7 @@
   padding-left: 10px;
   border-left: 1px solid var(--line);
 }
-.lib-track-list summary:hover,
+.lib-track-section > button:hover,
 .lib-track-list .lib-manage-tracks:hover {
   color: var(--ink);
 }
@@ -777,7 +775,7 @@
   .lib-track :is(.fmt-thdatmos, .fmt-ddpatmos) {
     font-size: min(15px, 3.85cqw);
   }
-  .lib-track-list summary,
+  .lib-track-section > button,
   .lib-track-list .lib-manage-tracks,
   .lib-caption-row {
     padding-inline: 10px;
@@ -807,7 +805,7 @@
   .lib-track .fmt-vision {
     font-size: 13px;
   }
-  .lib .lib-inside .lib-file-toggle {
+  .lib .lib-action.lib-file-toggle {
     min-height: 50px;
     font-size: 13px;
   }

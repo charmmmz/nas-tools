@@ -67,7 +67,7 @@ struct FilmAudioGroups {
     }
 
     private struct GroupKey: Hashable {
-        let format, channels: String
+        let codec, spatial, channels: String
         let lossless: Bool?
     }
 
@@ -78,6 +78,32 @@ struct FilmAudioGroups {
         var isCommentary: Bool {
             track.commentary ?? FilmAudioGroups.isCommentaryTitle(title)
         }
+    }
+
+    struct Language: Identifiable {
+        let id: Int
+        let name: String
+        var rows: [Row]
+        var label: String { rows.count == 1 ? name : "\(name) ×\(rows.count)" }
+        var status: String? {
+            if rows.contains(where: { $0.track.is_default == true }) { return "默认" }
+            if rows.contains(where: { $0.track.is_best == true }) { return "最佳" }
+            return nil
+        }
+    }
+
+    static func languages(_ rows: [Row]) -> [Language] {
+        var languages: [Language] = []
+        for row in rows {
+            let score = row.title.contains(/(?i)\bisolated (?:score|music)\b|独立配乐/)
+            let name = score ? "独立配乐" : row.track.languageNameOrIndex
+            if let i = languages.firstIndex(where: { $0.name == name }) {
+                languages[i].rows.append(row)
+            } else {
+                languages.append(Language(id: row.id, name: name, rows: [row]))
+            }
+        }
+        return languages
     }
 
     let groups: [[Row]]
@@ -99,11 +125,12 @@ struct FilmAudioGroups {
         var offsets: [GroupKey: Int] = [:]
         for row in main {
             let t = row.track
-            let key = GroupKey(format: t.formatLabel, channels: t.channelText, lossless: t.lossless)
+            let key = GroupKey(codec: t.codec ?? "", spatial: t.spatial ?? "",
+                               channels: t.channelText, lossless: t.lossless)
             if let i = offsets[key] {
                 result[i].append(row)
             } else {
-                if !key.format.isEmpty, !key.channels.isEmpty { offsets[key] = result.count }
+                if !key.codec.isEmpty, !key.channels.isEmpty { offsets[key] = result.count }
                 result.append([row])
             }
         }

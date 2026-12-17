@@ -23,8 +23,9 @@ const panel = ref<InstanceType<typeof FilmPanel>>()
 const container = ref<HTMLElement>()
 const half = computed(() => mobile.value && !expanded.value)
 function resize() {
+  // A resize must not unmount the selected tab by switching to the half sheet.
+  if (media.matches) expanded.value = true
   mobile.value = media.matches
-  expanded.value = false
 }
 media.addEventListener('change', resize)
 onUnmounted(() => media.removeEventListener('change', resize))

@@ -5,8 +5,8 @@ import ProviderMark from './ProviderMark.vue'
 import FilmActions from './FilmActions.vue'
 import { showWatchLater } from './watchLater'
 import FilmRatings from './FilmRatings.vue'
-import FormatMark from './FormatMark.vue'
-import { badges, type Edition } from './library'
+import FilmListFormats from './FilmListFormats.vue'
+import { editionFormats, type Edition } from './library'
 import { useQuery } from '@tanstack/vue-query'
 import { detailScores, type Score } from './providerMarks'
 import { computed, ref, watch } from 'vue'
@@ -97,7 +97,8 @@ const canSearch = allowed('资源搜索') && valid
 const canEdit = canSearch && canFollow && numeric
 const editingRules = ref(false)
 const fullInfo = ref(false)
-const selectedFile = ref<string>()
+const allVersions = ref(false)
+const selectedFile = ref<Film['initialVersion']>(props.seed.initialVersion)
 const canReadTasks = allowed('订阅管理') || allowed('下载管理') || allowed('媒体整理')
 const canReadFiles = allowed('我的媒体库')
 const feed = useFilmFeed(() => canSearch && numeric)
@@ -128,14 +129,14 @@ const scores = computed(() => detailScores({
 const ratings = computed(() => scores.value.primary)
 const editions = computed(() => {
   if (tv || !canReadFiles || !stock.value?.local) return []
-  return stock.value.versions.map((v: Edition) => ({
-    fileKey: v.file_key,
-    marks: badges(v, true),
-    notes: [v.resolution !== '4K' && v.resolution, !v.effect && v.range, v.effect === 'sdr' && 'SDR',
-      v.codec, v.size].filter(Boolean).join(' · '),
+  return stock.value.versions.map((v: Edition, index) => ({
+    selection: { fileKey: v.file_key, index },
+    formats: editionFormats(v),
+    notes: [v.codec, v.size].filter(Boolean).join(' · '),
     inferred: v.inference_note,
   }))
 })
+const editionRows = computed(() => [editions.value.slice(0, 2), editions.value.slice(2)].filter(row => row.length))
 const tabs = computed<FilmTab[]>(() => {
   const list: FilmTab[] = ['概览']
   if (tv) list.push('季集')
@@ -216,17 +217,19 @@ const episodeSummary = computed(() => {
   const file = episodeFile.value
   if (!file) return ''
   const tracks = file.subtitles
-  return [file.resolution, tracks?.length ? tracks.length + ' 条字幕' : ''].filter(Boolean).join(' · ')
+  return [tracks?.length ? tracks.length + ' 条字幕' : ''].filter(Boolean).join(' · ')
 })
 const gapToFind = computed(() => gaps.value.find((e) => !e.task))
 const showingGaps = computed(() => onlyMissing.value && !props.half && !manage.value && tab.value === '季集')
 const primary = computed(() => {
   if (tv && gaps.value.length) return 'missing'
-  if (active.value && (tab.value !== '任务记录' || props.half || manage.value)) return 'task'
+  if (active.value && tabs.value.includes('任务记录')) return 'task'
   if (canPlay.value) return 'play'
-  if (stock.value?.local && canReadFiles && tab.value !== '版本与文件') return 'files'
+  if (stock.value?.local && canReadFiles) return 'files'
   return ''
 })
+const onFiles = computed(() => tab.value === '版本与文件' && !props.half && !manage.value)
+const onTasks = computed(() => tab.value === '任务记录' && !props.half && !manage.value)
 const busy = ref(false)
 const searchError = ref('')
 const submittedSearch = ref('')
@@ -255,7 +258,6 @@ async function find(ep?: number) {
 }
 function open(next: FilmTab) {
   manage.value = false
-  selectedFile.value = undefined
   tab.value = next
   if (props.half) emit('expand', true)
 }
@@ -286,12 +288,14 @@ function manageSubscription(){
 }
 defineExpose({ back,manageSubscription })
 function choose(value: number) {
+  if (value !== episode.value) selectedFile.value = undefined
   selected.value = value
   if (!gaps.value.some((e) => e.number === value)) onlyMissing.value = false
 }
 watch(season, () => {
   editingRules.value = false
   selected.value = 0
+  selectedFile.value = undefined
   onlyMissing.value = false
 })
 let touch: Touch | undefined
@@ -348,15 +352,16 @@ function finishSwipe(e: TouchEvent) {
           <button v-if="primary === 'missing'" class="fd-pill focused" @click="missing">
             <ListFilter />{{ showingGaps ? '全部 ' + numbers.length + ' 集' : '缺 ' + gaps.length + ' 集' }}
           </button>
-          <button v-else-if="primary === 'files'" class="fd-pill focused" @click="open('版本与文件')">
-            <FolderOpen />查看文件
+          <button v-else-if="primary === 'files'" class="fd-pill focused" @click="open(onFiles ? '概览' : '版本与文件')">
+            <template v-if="onFiles"><ArrowLeft />回到概览</template>
+            <template v-else><FolderOpen />查看文件</template>
           </button>
           <button
             v-else-if="primary === 'task' && active"
             class="fd-pill focused"
             :title="taskLabel(active)"
-            aria-label="查看下载进度"
-            @click="open('任务记录')"
+            :aria-label="onTasks ? '回到概览' : '查看下载进度'"
+            @click="open(onTasks ? '概览' : '任务记录')"
           >
             <DownloadRing :task="active" />{{
               [active.target, active.noprogress ? '' : Math.round(active.progress || 0) + '%']
@@ -417,8 +422,9 @@ function finishSwipe(e: TouchEvent) {
       <template v-if="half">
         <button v-if="canReadFiles && film.local" class="fd-row" @click="open('版本与文件')">
           <CircleCheck class="fd-green" />
-          <span
-            ><strong>{{
+          <span>
+            <FilmListFormats v-if="editions[0]?.formats" :formats="editions[0].formats" />
+            <strong v-else>{{
               tv && stock?.complete && total
                 ? 'S' + season + ' · ' + owned.length + '/' + total + ' 集'
                 : version || '已入库'
@@ -490,19 +496,24 @@ function finishSwipe(e: TouchEvent) {
         <template v-if="tab === '概览'">
           <FilmRatings v-if="!split" :ratings="ratings" />
           <section v-if="editions.length" class="fd-editions">
-            <h3 class="fd-heading">馆藏版本</h3>
-            <button v-for="(edition, index) in editions.slice(0, 2)" :key="index"
-              class="fd-edition" @click="open('版本与文件'); selectedFile = edition.fileKey">
-              <span><ProviderMark :name="server" />{{ server }}</span>
-              <span v-if="edition.marks.length" class="fd-marks">
-                <FormatMark v-for="mark in edition.marks" :key="mark" :name="mark" />
-              </span>
-              <small>{{ edition.notes }}<template v-if="edition.inferred"> · 推断项 {{ edition.inferred }}</template></small>
-              <ChevronRight />
-            </button>
-            <button v-if="editions.length > 2" class="fd-link" @click="open('版本与文件')">
-              全部 {{ editions.length }} 个版本<ChevronRight />
-            </button>
+            <div class="fd-section-head">
+              <h3 class="fd-heading">馆藏版本</h3>
+              <button v-if="editionRows.length > 1" class="inline-toggle" :aria-expanded="allVersions"
+                @click="allVersions = !allVersions">
+                {{ allVersions ? '收起' : '全部 ' + editions.length + ' 个版本' }}<ChevronDown />
+              </button>
+            </div>
+            <InlineReveal v-for="(row, i) in editionRows" :key="i" :open="!i || allVersions">
+              <button v-for="edition in row" :key="edition.selection.index" class="fd-edition"
+                @click="selectedFile = edition.selection; open('版本与文件')">
+                <span><ProviderMark :name="server" />{{ server }}</span>
+                <span v-if="edition.formats" class="fd-marks">
+                  <FilmListFormats :formats="edition.formats" detail />
+                </span>
+                <small>{{ edition.notes }}<template v-if="edition.inferred"> · 推断项 {{ edition.inferred }}</template></small>
+                <ChevronRight />
+              </button>
+            </InlineReveal>
           </section>
           <DiscoveryActions v-if="allowed('探索') && film.media_server === 'emby'" :film="film" />
           <div v-if="film.overview || valid" class="fd-section-head">
@@ -535,10 +546,9 @@ function finishSwipe(e: TouchEvent) {
             </dl>
           </InlineReveal>
           <DiscoveryCredits
-            v-if="catalog?.directors?.length || catalog?.cast?.length"
+            v-if="catalog?.directors?.length || catalog?.cast?.length || catalog?.people?.length"
             :catalog="catalog"
             :tv="tv"
-            :portraits="split"
             @related="emit('related', $event)"
           />
           <div v-if="catalog?.related?.length" class="fd-recs">
@@ -582,7 +592,7 @@ function finishSwipe(e: TouchEvent) {
             v-if="tab === '版本与文件'"
             :film="film"
             :stock="stock"
-            :initial-file="selectedFile"
+            v-model:selection="selectedFile"
             :season="season"
             :episode="episode"
             :episodes="numbers"
@@ -638,7 +648,8 @@ function finishSwipe(e: TouchEvent) {
               <CircleDashed v-else />
               <span
                 ><strong>第 {{ episode }} 集</strong
-                ><small>{{
+                ><FilmListFormats v-if="picked.have && episodeFile && !picked.task" :formats="editionFormats(episodeFile)" />
+                <small>{{
                   picked.task
                     ? taskLabel(picked.task)
                     : picked.have

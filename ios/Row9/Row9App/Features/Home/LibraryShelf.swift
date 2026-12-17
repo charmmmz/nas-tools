@@ -95,7 +95,7 @@ struct LibraryShelf: View {
         .refreshable { await store.reload() }
         .sheet(item: $detail) { item in
             HomeMediaDetailView(
-                item: item, api: api, detailCache: $cache, imageBaseURL: api.baseURL, selectedDetent: $detent
+                item: item, api: api, detailCache: $cache, selectedDetent: $detent
             )
             .presentationDetents([.medium, .large], selection: $detent)
             .presentationDragIndicator(.visible)

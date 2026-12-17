@@ -99,7 +99,6 @@ struct DownloadsView: View {
                     item: item,
                     api: detailAPI,
                     detailCache: $detailCache,
-                    imageBaseURL: imageBaseURL,
                     selectedDetent: $selectedDetailDetent
                 )
                 .presentationDetents([.medium, .large], selection: $selectedDetailDetent)

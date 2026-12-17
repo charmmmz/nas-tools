@@ -1,6 +1,7 @@
 export type Film = {
   key: string
   originTaskId?: number
+  initialVersion?: { fileKey?: string; index: number }
   title: string
   display_title?: string
   original_title?: string

@@ -180,7 +180,7 @@ private struct StreamHeader: View {
 
     private var value: some View {
         HStack(spacing: 8) {
-            if let mark { FilmFormatLine(marks: [mark], scale: min(scale, 15), spacing: 0) }
+            if let mark { FilmFormatMark(mark: mark, scale: min(scale, 15)) }
             if let summary {
                 Text(summary).font(.footnote).monospacedDigit().foregroundStyle(Cinema.quiet)
                     .multilineTextAlignment(.trailing)
@@ -192,6 +192,7 @@ private struct StreamHeader: View {
 private struct AudioLanguages: View {
     let rows: [FilmAudioGroups.Row]
     @Binding var selected: Int?
+    private var entries: [FilmAudioGroups.Language] { FilmAudioGroups.languages(rows) }
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -204,6 +205,11 @@ private struct AudioLanguages: View {
                         Spacer(minLength: 0)
                         format(first.track).fixedSize()
                     }
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 0) { languages }.fixedSize()
+                        Spacer(minLength: 0)
+                        format(first.track).fixedSize()
+                    }
                     VStack(alignment: .trailing, spacing: 0) {
                         HomeRatingFlowLayout(spacing: 8) { languages }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,13 +219,17 @@ private struct AudioLanguages: View {
                 if first.isCommentary {
                     Text(first.title).font(.footnote).foregroundStyle(Cinema.quiet).padding(.bottom, 8)
                 }
-                ForEach(rows) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        if !row.isCommentary, row.title != row.track.label { Text(row.title) }
-                        Text(row.track.description).foregroundStyle(Cinema.quiet)
+                ForEach(entries) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(group.rows) { row in
+                            VStack(alignment: .leading, spacing: 3) {
+                                if !row.isCommentary, row.title != row.track.label { Text(row.title) }
+                                Text(row.track.description).foregroundStyle(Cinema.quiet)
+                            }
+                        }
                     }
                     .font(.footnote).textSelection(.enabled).padding(.bottom, 10)
-                    .cinemaReveal(selected == row.id)
+                    .cinemaReveal(selected == group.id)
                 }
             }
             .padding(.horizontal, 12)
@@ -227,25 +237,28 @@ private struct AudioLanguages: View {
     }
 
     @ViewBuilder private var languages: some View {
-        ForEach(rows) { row in
-            let track = row.track
+        ForEach(entries) { group in
             Button {
                 withAnimation(CinemaDisclosure.motion(reduceMotion: reduceMotion)) {
-                    selected = selected == row.id ? nil : row.id
+                    selected = selected == group.id ? nil : group.id
                 }
             } label: {
-                HStack(spacing: 6) {
-                    if row.id != rows.first?.id { Text("·").foregroundStyle(Cinema.quiet).accessibilityHidden(true) }
-                    Text(track.languageNameOrIndex).font(.subheadline)
-                    if track.is_default == true || track.is_best == true {
-                        Text(track.is_default == true ? "默认" : "最佳").font(.caption).foregroundStyle(Cinema.accent)
+                HStack(spacing: 4) {
+                    Text(group.label).font(.footnote.weight(.medium))
+                    if let status = group.status {
+                        Text(status).font(.caption2).foregroundStyle(Cinema.accent)
+                    }
+                    if group.rows.count > 1 {
+                        Image(systemName: "chevron.down").font(.caption2)
+                            .rotationEffect(.degrees(selected == group.id ? 180 : 0))
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(minWidth: 44, minHeight: 46, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(CinemaDisclosure.PressStyle(color: selected == row.id ? Cinema.accent : Cinema.ink))
+            .buttonStyle(CinemaDisclosure.PressStyle(color: selected == group.id ? Cinema.accent : Cinema.ink))
             .accessibilityHint("查看音轨名称与规格")
-            .accessibilityValue(selected == row.id ? "已展开" : "已收起")
+            .accessibilityValue(selected == group.id ? "已展开" : "已收起")
         }
     }
 
@@ -264,21 +277,22 @@ private struct AudioLanguages: View {
 
     @ViewBuilder private func artwork(_ track: FilmAudioGroups.Track) -> some View {
         if let mark = track.mark {
-            FilmFormatLine(marks: [mark], scale: min(scale, 14), spacing: 0)
-        } else if let codec = track.codec?.lowercased(),
-                  let metrics = FilmMarkMetrics.shared?.tracks[codec] {
-            FilmMarkArtwork(asset: "track-" + codec, label: track.formatLabel, metrics: metrics, scale: min(scale, 14))
+            FilmFormatMark(mark: mark, scale: min(scale, 14))
         } else if !track.formatLabel.isEmpty {
-            Text(track.formatLabel).font(.footnote).foregroundStyle(Cinema.mark)
+            FilmCodecMark(codec: track.formatLabel, scale: min(scale, 14))
         }
     }
 
     private func channels(_ track: FilmAudioGroups.Track) -> some View {
         HStack(spacing: 10) {
-            Text(track.lossless == true ? "无损" : "").font(.caption).foregroundStyle(Cinema.quiet)
-                .frame(minWidth: scale * 2)
+            Color.clear.frame(width: 16, height: 16).overlay {
+                if track.lossless == true {
+                    Image(systemName: "waveform").font(.caption).foregroundStyle(Cinema.quiet)
+                        .accessibilityLabel("无损音频").help("无损音频")
+                }
+            }
             Text(track.channelText).font(.footnote).monospacedDigit()
-                .frame(minWidth: scale * 2, alignment: .trailing)
+                .frame(minWidth: min(scale, 18) * 2, alignment: .trailing)
         }
     }
 }

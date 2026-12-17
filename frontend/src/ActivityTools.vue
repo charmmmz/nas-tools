@@ -27,7 +27,7 @@ import {
   act,
   description,
   jobTitle,
-  marks,
+  queueFormats,
   payload,
   useQueue,
   speed,
@@ -53,7 +53,7 @@ import QueueRow from './QueueRow.vue'
 import QueueDialog from './QueueDialog.vue'
 import Notice from './Notice.vue'
 import Art from './Art.vue'
-import FormatMark from './FormatMark.vue'
+import FilmListFormats from './FilmListFormats.vue'
 const route = useRoute(),
   router = useRouter()
 const {
@@ -476,7 +476,7 @@ async function removed() {
         <div>
           <em v-if="current.episode || current.year">{{ current.episode || current.year }}</em>
           <h2>{{ jobTitle(current) }}</h2>
-          <div class="dq-marks"><FormatMark v-for="mark of marks(current)" :key="mark" :name="mark" /></div>
+          <div v-if="queueFormats(current)" class="dq-marks"><FilmListFormats :formats="queueFormats(current)" />发布标注</div>
         </div>
       </div>
       <template v-if="archived">

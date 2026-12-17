@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FilmListFormats from './FilmListFormats.vue'
+import { editionFormats } from './library'
 import LoadingStatus from './LoadingStatus.vue'
 import { computed, nextTick, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -384,7 +386,7 @@ const label = { miss: '已播缺集', have: '已入库', later: '未播出', job
       <div v-for="f in files" :key="f.file" class="info">
         <FileVideo /><span class="grow"
           ><strong>{{ f.file || '已入库' }}</strong
-          ><small>{{ [f.resolution, f.codec, f.size].filter(Boolean).join(' · ') }}</small>
+          ><FilmListFormats :formats="editionFormats(f)" /><small>{{ [f.codec, f.size].filter(Boolean).join(' · ') }}</small>
           <a
             class="list-link"
             v-if="playLink({ ...work, media_server_url: f.url })"

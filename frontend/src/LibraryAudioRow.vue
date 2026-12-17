@@ -1,106 +1,120 @@
 <script setup lang="ts">
-import { trackStyle } from './formatMetrics'
-import { markURL } from './providerMarks'
+import TrackMark from './TrackMark.vue'
 import { computed } from 'vue'
-import type { AudioRow } from './library'
+import { AudioWaveform, ChevronDown } from '@lucide/vue'
+import { audioLanguages, type AudioRow } from './library'
+import InlineReveal from './InlineReveal.vue'
 import FormatMark from './FormatMark.vue'
 
 const props = defineProps<{ tracks: AudioRow[] }>()
-// These codec marks belong only to the expanded track list.
-const codecIcons = import.meta.glob<string>('./assets/formats/tracks/*.svg', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-})
 const spec = computed(() => props.tracks[0])
-const codecId = computed(() => spec.value.codec.toLowerCase())
-const codecIcon = computed(() => {
-  const style = trackStyle(codecId.value)
-  const asset = codecIcons[`./assets/formats/tracks/${codecId.value}.svg`]
-  return style && asset ? { ...style, '--mask': markURL(asset) } : undefined
-})
 const tipId = defineModel<number>('tipId')
-const tip = computed(() => props.tracks.find((track) => track.id === tipId.value))
+const languages = computed(() => audioLanguages(props.tracks))
+const tip = computed(() => languages.value.find(group => group.id === tipId.value))
+const opened = defineModel<number>('opened')
 function focus(event: FocusEvent, id: number) {
   if (event.currentTarget instanceof HTMLElement && event.currentTarget.matches(':focus-visible')) {
     tipId.value = id
   }
 }
-function reveal(event: MouseEvent, id: number) {
-  // Mouse hover already opened the tip before the click. A second tap toggles it off.
-  const mouse = event instanceof PointerEvent && event.pointerType === 'mouse'
-  tipId.value = !mouse && tipId.value === id ? undefined : id
+function reveal(id: number) {
+  tipId.value = undefined
+  opened.value = opened.value === id ? undefined : id
 }
 function hide(id: number) {
   if (tipId.value === id) tipId.value = undefined
 }
 function note(track: AudioRow) {
   const status = [track.preferred && '默认', track.best && '最佳'].filter(Boolean).join(' · ')
-  return [track.title, track.detail !== track.title && track.detail, status].filter(Boolean).join('\n')
+  const quality = track.lossless && !track.detail?.includes('无损') && '无损'
+  const rate = track.bitrate && !/bps/i.test(track.detail) && (track.bitrate >= 1e6
+    ? (track.bitrate / 1e6).toFixed(2) + ' Mbps' : Math.round(track.bitrate / 1000) + ' kbps')
+  return [track.title, status, track.detail !== track.title && track.detail, quality, rate].filter(Boolean).join(' · ')
 }
 </script>
 
 <template>
-  <div class="lib-audio-row" :class="{ grouped: tracks.length > 1 }">
+  <div class="lib-audio-row">
     <div class="lib-languages">
       <button
-        v-for="track in tracks"
-        :key="track.id"
+        v-for="group in languages"
+        :key="group.id"
         type="button"
-        :aria-label="track.name + '，' + note(track)"
-        @pointerenter="$event.pointerType === 'mouse' && (tipId = track.id)"
-        @pointerleave="$event.pointerType === 'mouse' && hide(track.id)"
-        @focus="focus($event, track.id)"
-        @click="reveal($event, track.id)"
-        @blur="hide(track.id)"
+        :aria-label="group.name + '，' + group.rows.map(note).join('；')"
+        class="inline-toggle"
+        :aria-expanded="opened === group.id"
+        @pointerenter="$event.pointerType === 'mouse' && (tipId = group.id)"
+        @pointerleave="$event.pointerType === 'mouse' && hide(group.id)"
+        @focus="focus($event, group.id)"
+        @click="reveal(group.id)"
+        @blur="hide(group.id)"
       >
-        {{ track.name }}
-        <small v-if="track.preferred">默认</small>
-        <small v-else-if="track.best">最佳</small>
+        {{ group.name }}<span v-if="group.rows.length > 1" class="lib-count-label">×{{ group.rows.length }}</span>
+        <small v-if="group.preferred">默认</small>
+        <small v-else-if="group.best">最佳</small>
+        <ChevronDown v-if="group.rows.length > 1" />
       </button>
     </div>
     <span class="lib-audio-spec">
       <span class="lib-audio-format">
         <FormatMark v-if="spec.mark" :name="spec.mark" />
-        <span
-          v-else-if="codecIcon"
-          class="lib-codec-icon"
-          :class="'fmt-' + codecId"
-          role="img"
-          :aria-label="spec.codec"
-          :style="codecIcon"
-        />
-        <span v-else class="lib-plain-codec">{{ spec.codec }}</span>
+        <TrackMark v-else :codec="spec.codec" />
       </span>
-      <small v-if="spec.lossless" class="lib-lossless">无损</small>
+      <span v-if="spec.lossless" class="lib-lossless" role="img" aria-label="无损音频" title="无损音频">
+        <AudioWaveform />
+      </span>
       <span class="lib-channels" :class="{ wide: spec.channels.length > 3 }">{{ spec.channels }}</span>
     </span>
     <small v-if="spec.commentary" class="lib-comment-title">{{ spec.title }}</small>
-    <span v-if="tip" class="lib-track-tip" aria-hidden="true">{{ note(tip) }}</span>
+    <span v-if="tip && tip.id !== opened" class="lib-track-tip" aria-hidden="true">
+      <span v-for="row in tip.rows" :key="row.id">{{ note(row) }}</span>
+    </span>
+    <InlineReveal v-for="group in languages" :key="group.id" :open="opened === group.id">
+      <div class="lib-audio-notes">
+        <div v-for="row in group.rows" :key="row.id">{{ note(row) }}</div>
+      </div>
+    </InlineReveal>
   </div>
 </template>
 
 <style scoped>
 .lib-audio-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   position: relative;
   align-items: center;
   column-gap: 16px;
   min-height: 45px;
   padding: 0 14px;
 }
-/* Keep all three columns together when a long language name needs its own line. */
+/* Let the languages wrap in their column, without pushing the format down. */
+.lib-audio-row > .inline-reveal, .lib-comment-title {
+  grid-column: 1 / -1;
+}
+.lib-audio-notes {
+  padding-bottom: 10px;
+  color: var(--quiet);
+  font-size: 12px;
+  user-select: text;
+}
+.lib-audio-notes > * + *, .lib-track-tip > * + * {
+  margin-top: 6px;
+}
+.lib-track-tip > span {
+  display: block;
+}
+.lib-count-label {
+  color: var(--quiet);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
 .lib-audio-spec {
   display: grid;
-  grid-template-columns: auto var(--quality-width, 28px) var(--channel-width, 30px);
+  grid-template-columns: auto 18px var(--channel-width, var(--column, 30px));
   column-gap: inherit;
   align-items: center;
   margin-left: auto;
   min-height: 36px;
-}
-.lib-track-list:has(.lib-channels.wide) .lib-audio-row {
-  --channel-width: 4.25em;
 }
 .lib-languages {
   display: flex;
@@ -110,7 +124,10 @@ function note(track: AudioRow) {
 }
 .lib-languages button {
   min-height: 44px;
-  gap: 7px;
+  gap: 2px 5px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .lib-languages button + button::before {
@@ -130,27 +147,15 @@ function note(track: AudioRow) {
 .lib-lossless {
   justify-self: center;
   color: var(--quiet);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-.lib-codec-icon {
-  display: block;
-  background-color: var(--mark-ink);
-  -webkit-mask: var(--mask) center / contain no-repeat;
-  mask: var(--mask) center / contain no-repeat;
+  display: flex;
 }
 .lib-channels {
   grid-column: 3;
   text-align: right;
   white-space: nowrap;
 }
-.lib-plain-codec {
-  color: var(--quiet);
-  font-size: 13px;
-  max-width: 26cqw;
-}
+.lib-audio-format :deep(.lib-plain-codec) { max-width: 26cqw; }
 .lib-comment-title {
-  flex-basis: 100%;
   margin: -4px 0 11px;
 }
 .lib-track-tip {
@@ -168,7 +173,7 @@ function note(track: AudioRow) {
   box-shadow: 0 4px 12px #0002;
 }
 @media (hover: hover) {
-  .lib-languages button:hover {
+  .lib-languages button:hover, .lib-languages button[aria-expanded="true"] {
     color: var(--signal);
   }
 }
@@ -180,23 +185,12 @@ function note(track: AudioRow) {
 }
 @container edition (max-width: 490px) {
   .lib-audio-row {
-    --channel-width: 24px;
+    --column: 24px;
     column-gap: 9px;
     padding-inline: 10px;
   }
-  .grouped .lib-languages {
-    flex-basis: 100%;
-    gap: 0 4px;
-  }
-  .grouped .lib-languages button {
-    min-width: 44px;
-    justify-content: flex-start;
-  }
-  .grouped .lib-languages button::before {
-    display: none;
-  }
-  .lib-audio-row :is(.fmt-thdatmos, .fmt-ddpatmos) {
-    font-size: min(15px, 3.75cqw);
+  .lib-audio-row :deep(:is(.fmt-thdatmos, .fmt-ddpatmos)) {
+    font-size: min(15px, 3.65cqw);
   }
 }
 @container edition (max-width: 346px) {
@@ -206,10 +200,17 @@ function note(track: AudioRow) {
     font-size: 12px;
   }
   .lib-audio-row {
-    --quality-width: 26px;
-    --channel-width: 20px;
+    --column: 20px;
     padding-inline: 8px;
     column-gap: 5px;
+  }
+}
+@container edition (max-width: 260px) {
+  .lib-audio-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lib-audio-spec {
+    justify-self: end;
   }
 }
 </style>

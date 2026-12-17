@@ -612,7 +612,7 @@ const options = [
           :part="ui.part"
           @close="close"
           @subtitles="subtitles(selected!)"
-          @overview="emit('details', selected)"
+          @overview="emit('details', $event)"
           @more="(e) => quick(selected!, e.currentTarget as HTMLElement, e.clientX, e.clientY)"
           @subscribe="(n) => subscribe(selected!, n)"
           @find="(s, e) => find(selected!, s, e)"

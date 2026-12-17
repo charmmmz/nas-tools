@@ -49,7 +49,9 @@ struct DownloadReview: View {
                 Section(choice.result.title) {
                     if let torrent = choice.torrent {
                         Text(torrent.torrentName).font(.subheadline).textSelection(.enabled)
-                        Text(filmLine(torrent.qualityText, torrent.site, torrent.size)).font(.caption)
+                        let formats = FilmFormats.release(resolution: torrent.respix, range: torrent.reseffect, audio: nil)
+                        if !formats.isEmpty { FilmListFormats(formats: formats) }
+                        Text(filmLine(torrent.restype, torrent.videoEncode, torrent.site, torrent.size)).font(.caption)
                             .foregroundStyle(Cinema.quiet)
                     } else {
                         Text(filmLine(choice.result.year, choice.result.mediaType))

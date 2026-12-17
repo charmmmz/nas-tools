@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { AudioLines, Captions, ChevronDown, ChevronRight, Languages, Mic, ScanLine } from '@lucide/vue'
 import { audioMark, groupAudio, type Edition } from './library'
 import { groupCaptions } from './subtitles'
+import LibraryCaptionRow from './LibraryCaptionRow.vue'
 import LibraryAudioRow from './LibraryAudioRow.vue'
 import FormatMark from './FormatMark.vue'
 
@@ -15,39 +16,51 @@ const props = defineProps<{
 defineEmits<{ subtitles: [] }>()
 
 const captions = computed(() => groupCaptions(props.version.subtitles))
+const otherOpen = ref(!captions.value.main.length)
+const captionCommentsOpen = ref(false)
 const sections = computed(() => [
-  { name: '其他语言', icon: Languages, rows: captions.value.other },
-  { name: '评论字幕', icon: Mic, rows: captions.value.comments },
+  { name: '其他语言', icon: Languages, rows: captions.value.other, open: otherOpen.value },
+  { name: '评论字幕', icon: Mic, rows: captions.value.comments, open: captionCommentsOpen.value },
 ])
 const video = computed(() => {
   const { codec, resolution, effect, range } = props.version
   const mark = effect && effect !== 'sdr' ? effect : undefined
-  const label = [!mark && range, codec, resolution === '4K' ? '2160p' : resolution]
+  const label = [!mark && (range || (effect === 'sdr' && 'SDR')), codec, resolution === '4K' ? '2160p' : resolution]
     .filter(Boolean)
     .join(' · ')
   return { mark, label: label || (mark ? '' : '暂无信息') }
 })
 const audio = computed(() => groupAudio(props.version))
 const primary = computed(() => audio.value.primary)
-const summaryMark = computed(() => (primary.value ? primary.value.mark : audioMark(props.version)))
+const summaryMark = computed(() => {
+  if (primary.value) return primary.value.mark
+  if (!props.version.inferred?.includes('audio')) return audioMark(props.version)
+})
 const canExpand = computed(() => !!primary.value)
 const hasCaptions = computed(
   () => !!(captions.value.main.length || captions.value.other.length || captions.value.comments.length),
 )
 const audioOpen = ref(true)
 const subtitleOpen = ref(true)
+const commentsOpen = ref(false)
+function toggleCaptions(name: string) {
+  const open = name === '其他语言' ? otherOpen : captionCommentsOpen
+  open.value = !open.value
+}
 
 // Share one tip across regular and commentary rows. Hover doesn't move keyboard focus.
 const tipId = ref<number>()
+const opened = ref<number>()
 function dismissTip() {
   tipId.value = undefined
+  opened.value = undefined
 }
 function toggleAudio() {
   dismissTip()
   audioOpen.value = !audioOpen.value
 }
-watch(tipId, (id, _, cleanup) => {
-  if (id === undefined) return
+watch([tipId, opened], ([id, selected], _, cleanup) => {
+  if (id === undefined && selected === undefined) return
   const controller = new AbortController()
   const options = { capture: true, signal: controller.signal }
   document.addEventListener(
@@ -55,6 +68,7 @@ watch(tipId, (id, _, cleanup) => {
     (event) => {
       if (event.key !== 'Escape' || event.isComposing) return
       event.preventDefault()
+      event.stopPropagation()
       dismissTip()
     },
     options,
@@ -62,11 +76,11 @@ watch(tipId, (id, _, cleanup) => {
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (!(event.target instanceof Element && event.target.closest('.lib-languages button'))) dismissTip()
+      if (!(event.target instanceof Element && event.target.closest('.lib-languages button'))) tipId.value = undefined
     },
     options,
   )
-  window.addEventListener('blur', dismissTip, { signal: controller.signal })
+  window.addEventListener('blur', () => { tipId.value = undefined }, { signal: controller.signal })
   cleanup(() => controller.abort())
 })
 </script>
@@ -101,20 +115,24 @@ watch(tipId, (id, _, cleanup) => {
         <LibraryAudioRow
           v-for="group in audio.groups"
           v-model:tip-id="tipId"
+          v-model:opened="opened"
           :tracks="group"
           :key="group[0].id"
         />
-        <details v-if="audio.comments.length">
-          <summary @click="dismissTip">
+        <div v-if="audio.comments.length" class="lib-track-section">
+          <button class="inline-toggle" :aria-expanded="commentsOpen" @click="dismissTip(); commentsOpen = !commentsOpen">
             <Mic />评论音轨<small>{{ audio.comments.length }} 条</small><ChevronDown />
-          </summary>
-          <LibraryAudioRow
-            v-for="track in audio.comments"
-            v-model:tip-id="tipId"
-            :tracks="[track]"
-            :key="track.id"
-          />
-        </details>
+          </button>
+          <InlineReveal :open="commentsOpen">
+            <LibraryAudioRow
+              v-for="track in audio.comments"
+              v-model:tip-id="tipId"
+              v-model:opened="opened"
+              :tracks="[track]"
+              :key="track.id"
+            />
+          </InlineReveal>
+        </div>
       </div>
     </InlineReveal>
 
@@ -131,19 +149,16 @@ watch(tipId, (id, _, cleanup) => {
     </button>
     <InlineReveal :open="subtitleOpen && hasCaptions">
       <div class="lib-track-list">
-        <div v-for="row in captions.main" :key="row.name" class="lib-caption-row">
-          {{ row.name }}
-          <span
-            ><span v-for="detail in row.details" :key="detail">{{ detail }}</span></span
-          >
-        </div>
+        <LibraryCaptionRow v-for="row in captions.main" :key="row.name" :row="row" />
         <template v-for="group in sections" :key="group.name">
-          <details v-if="group.rows.length" :open="!captions.main.length && group === sections[0]">
-            <summary><component :is="group.icon" />{{ group.name }}<ChevronDown /></summary>
-            <div v-for="row in group.rows" :key="row.name" class="lib-caption-row">
-              {{ row.name }}<span>{{ row.details.join(' · ') }}</span>
-            </div>
-          </details>
+          <div v-if="group.rows.length" class="lib-track-section">
+            <button class="inline-toggle" :aria-expanded="group.open" @click="toggleCaptions(group.name)">
+              <component :is="group.icon" />{{ group.name }}<ChevronDown />
+            </button>
+            <InlineReveal :open="group.open">
+              <LibraryCaptionRow v-for="row in group.rows" :key="row.name" :row="row" />
+            </InlineReveal>
+          </div>
         </template>
         <button v-if="canManage" class="lib-manage-tracks" @click="$emit('subtitles')">
           <Captions />字幕管理<ChevronRight />

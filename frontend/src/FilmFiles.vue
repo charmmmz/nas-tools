@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import InlineReveal from './InlineReveal.vue'
+import LibraryVersionFiles from './LibraryVersionFiles.vue'
+import FilmListFormats from './FilmListFormats.vue'
+import { editionFormats } from './library'
 import { computed, ref, watch } from 'vue'
-import { Captions, CircleCheck, Circle, ChevronDown, Search, Play } from '@lucide/vue'
-import { allowed, playLink, serverName, type Film } from './api'
+import { ChevronDown, Search } from '@lucide/vue'
+import { serverName, type Download, type Film } from './api'
 import type { Holdings } from './filmDetail'
 import { taskLabel } from './filmStatus'
-import type { Download } from './api'
-import AudioTracks from './AudioTracks.vue'
 import DownloadRing from './DownloadRing.vue'
 
 const props = defineProps<{
   film: Film
   stock?: Holdings
-  initialFile?: string
   season: number
   episode: number
   episodes: number[]
@@ -25,20 +24,19 @@ const tv = computed(() => props.film.type === 'TV')
 const versions = computed(() =>
   tv.value ? props.stock?.episodes[props.episode] || [] : props.stock?.versions || [],
 )
-const pick = ref(props.initialFile ? Math.max(0, versions.value.findIndex(v => v.file_key === props.initialFile)) : 0)
-const showSubs = ref(false)
-function chooseVersion(index: number) {
-  pick.value = index
-  showSubs.value = false
+const selection = defineModel<Film['initialVersion']>('selection')
+const files = ref(false)
+const index = computed(() => {
+  const { fileKey, index = 0 } = selection.value ?? {}
+  if (fileKey) return Math.max(0, versions.value.findIndex(v => v.file_key === fileKey))
+  return versions.value[index] ? index : 0
+})
+const current = computed(() => versions.value[index.value])
+const formats = computed(() => versions.value.length === 1 && current.value ? editionFormats(current.value) : undefined)
+function chooseVersion(i: number) {
+  selection.value = { fileKey: versions.value[i]?.file_key, index: i }
 }
-const current = computed(() => versions.value[pick.value] || versions.value[0])
-watch(
-  () => [props.episode, props.season, props.stock],
-  () => {
-    pick.value = 0
-    showSubs.value = false
-  },
-)
+watch([() => props.episode, () => props.season, index], () => { files.value = false })
 </script>
 <template>
   <section aria-label="版本与文件">
@@ -62,67 +60,18 @@ watch(
         <Search />{{ tv && episode ? '查找本集' : '查找版本' }}
       </button>
     </div>
-    <template v-if="current">
-      <button
-        v-for="(version, index) of versions"
-        :key="index"
-        class="fd-row"
-        :aria-pressed="current === version"
-        @click="chooseVersion(index)"
-      >
-        <CircleCheck v-if="current === version" class="fd-green" /><Circle v-else />
-        <span
-          ><strong>{{ version.resolution || '画质未知' }}</strong
-          ><small>{{
-            [version.codec, version.range, version.size].filter(Boolean).join(' · ') || version.file
-          }}</small></span
-        >
-        <small v-if="versions.length > 1">版本 {{ index + 1 }}</small>
-      </button>
-      <dl class="fd-data">
-        <template v-if="current.video_detail">
-          <dt>视频</dt>
-          <dd>{{ current.video_detail }}</dd>
-        </template>
-        <dt>音轨</dt>
-        <dd><AudioTracks :version="current" /></dd>
-        <template v-if="current.inferred?.length">
-          <dt>推断</dt>
-          <dd>{{ current.inference_note }}</dd>
-        </template>
-        <dt>字幕</dt>
-        <dd>
-          <button
-            v-if="current.subtitles?.length"
-            class="fd-link inline-toggle"
-            :aria-expanded="showSubs"
-            @click="showSubs = !showSubs"
-          >
-            <Captions />{{ current.subtitles.length }} 条字幕 <ChevronDown />
-          </button>
-          <template v-else>{{ current.subtitles === null ? '暂无信息' : '未发现字幕' }}</template>
-          <InlineReveal :open="showSubs">
-            <div v-for="(track, index) of current.subtitles" :key="index">
-              {{ track.label }} · {{ track.external ? '外挂' : '内嵌' }}
-            </div>
-          </InlineReveal>
-        </dd>
-        <dt>文件</dt>
-        <dd class="fd-path">{{ current.file || '未提供文件名' }}</dd>
-        <template v-if="current.folder && allowed('媒体整理')"
-          ><dt>位置</dt>
-          <dd class="fd-path">{{ current.folder }}</dd></template
-        >
-      </dl>
-      <a
-        v-if="playLink({ ...film, media_server_url: current.url })"
-        :href="current.url"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="fd-link"
-        ><Play />在 {{ serverName(film) }} 中打开条目</a
-      >
-    </template>
+    <div v-if="current" class="lib fd-library">
+      <FilmListFormats v-if="formats" :formats="formats" detail />
+      <LibraryVersionFiles
+        v-model:files="files"
+        inside-tab
+        :film="film"
+        :versions="versions"
+        :index="index"
+        :target-key="[season, episode, current.file_key].join(':')"
+        @select="chooseVersion"
+      />
+    </div>
     <div v-else-if="task" class="fd-row">
       <DownloadRing :task="task" /><span>{{ taskLabel(task) }}</span
       ><button @click="emit('tasks')" class="fd-link">查看任务</button>
@@ -138,3 +87,11 @@ watch(
     </p>
   </section>
 </template>
+
+<style scoped>
+.lib.fd-library {
+  container: edition / inline-size;
+  min-height: 0;
+  margin-top: 12px;
+}
+</style>

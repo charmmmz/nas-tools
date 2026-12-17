@@ -95,6 +95,14 @@ struct ReleaseOption: Decodable, Identifiable {
     let bytes: Double?
     let promotion: String?
 
+    var advertisedFormats: FilmFormats {
+        .release(resolution: specs[.resolution], range: specs[.range], audio: specs[.audio])
+    }
+
+    var sourceLabel: String {
+        specs[.source] == "未知" ? "" : specs[.source]
+    }
+
     var title: String {
         let res = specs[.resolution] == "2160p" ? "4K" : specs[.resolution]
         let src = ["UHD Remux": "原盘封装", "UHD Blu-ray": "蓝光"][specs[.source]] ?? specs[.source]

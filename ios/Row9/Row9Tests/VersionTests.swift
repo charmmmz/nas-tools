@@ -123,6 +123,42 @@ struct VersionTests {
         #expect(!FilmAudioGroups.isCommentaryTitle("Restored Mono Mix"))
     }
 
+    @Test func defaultFlacAndAlternateAtmosAreDifferentTracks() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"resolution":"4K","effect":"hdr","sound":"atmos","carrier":"thd","audio_tracks":[
+              {"id":0,"title":"Unrestored Mono Mix","label":"英语","codec":"FLAC","channels":1,"language":"eng",
+               "is_default":true,"lossless":true,"bitrate":480000},
+              {"id":1,"title":"Restored Mono Mix","label":"英语","codec":"FLAC","channels":1,"language":"eng",
+               "lossless":true,"bitrate":480000},
+              {"id":2,"label":"最佳","codec":"TrueHD","spatial":"Dolby Atmos","channels":8,"is_best":true},
+              {"id":3,"title":"Isolated Score","label":"zxx","language":"zxx","codec":"Dolby Digital","channels":6},
+              {"id":4,"label":"Unknown","language":"zxx","codec":"Dolby Digital","channels":6}]}
+            """.utf8))
+        let audio = FilmAudioGroups(file)
+        #expect(file.formats().audio == nil)
+        #expect(file.formats().codec == "FLAC")
+        #expect(audio.groups[1].first?.track.mark == .thdatmos)
+        let english = FilmAudioGroups.languages(audio.groups[0])
+        #expect(english.map(\.label) == ["英语 ×2"])
+        #expect(english[0].status == "默认")
+        #expect(english[0].rows.map(\.title) == ["Unrestored Mono Mix", "Restored Mono Mix"])
+        #expect(english[0].rows[0].track.description == "默认 · 英语 · 无损 · 480 kbps")
+        #expect(FilmAudioGroups.languages(audio.groups[2]).map(\.label) == ["独立配乐", "音轨 5"])
+    }
+
+    @Test func releaseMarksRespectDeclaredFormats() {
+        let marks = FilmFormats.release(resolution: "1080p", range: "DV / HDR10", audio: "DD+ Atmos 5.1")
+        #expect(marks.resolutionMark == .fhd)
+        #expect(marks.range == .logo(.vision))
+        #expect(marks.secondaryRange == .logo(.hdr))
+        #expect(marks.audio == .ddpatmos)
+        #expect(marks.channels == "5.1")
+        let mixed = FilmFormats.release(resolution: nil, range: "HDR", audio: "TrueHD / Dolby Atmos")
+        #expect(mixed.audio == nil)
+        #expect(mixed.range == .text("HDR"))
+        #expect(FilmFormats.release(resolution: nil, range: "未知", audio: "未标注").isEmpty)
+    }
+
     @Test func tracksKeepMissingFieldsAndSubtitleFlagsDistinct() throws {
         let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
             {"file":"Movie.Atmos.mkv","audio":["Audio 1","Audio 2","English Commentary"],

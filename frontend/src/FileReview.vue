@@ -22,8 +22,8 @@ import {
 import { session, allowed, imageUrl, request, type Film } from './api'
 import { volume, type Activity, type ReviewOutcome } from './activity'
 import ActivityTimeline from './ActivityTimeline.vue'
-import { badges, type Specs } from './library'
-import FormatMark from './FormatMark.vue'
+import { listFormats, type Specs } from './library'
+import FilmListFormats from './FilmListFormats.vue'
 import Poster from './Poster.vue'
 
 type FileInfo = { name: string; folder: string; bytes: number; spec: Specs }
@@ -290,8 +290,7 @@ inspect()
         ><small>{{ file.folder }}</small>
         <div class="marks">
           <span>{{ volume(file.bytes) }}</span>
-          <span v-if="file.spec.resolution && file.spec.resolution !== '4K'">{{ file.spec.resolution }}</span>
-          <FormatMark v-for="badge in badges(file.spec, true)" :key="badge" :name="badge" />
+          <FilmListFormats :formats="listFormats(file.spec)" />
         </div>
       </div>
     </div>
@@ -341,9 +340,8 @@ inspect()
         <div v-for="(v, i) in [plan.old, plan.source]" :key="i" class="edition">
           <strong><component :is="i ? Download : LibraryBig" />{{ i ? '新下载' : '库内版本' }}</strong>
           <div class="marks">
-            <span v-if="v.spec.resolution !== '4K'">{{ v.spec.resolution || '分辨率未知' }}</span>
-            <span v-if="v.spec.effect === 'sdr'">SDR</span>
-            <FormatMark v-for="badge in badges(v.spec, true)" :key="badge" :name="badge" />
+            <span v-if="!v.spec.resolution">分辨率未知</span>
+            <FilmListFormats :formats="listFormats(v.spec)" />
           </div>
           <small>{{ volume(v.bytes) }}</small>
         </div>

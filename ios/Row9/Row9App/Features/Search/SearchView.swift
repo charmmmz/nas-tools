@@ -738,9 +738,7 @@ private struct SearchTorrentQualityGroupView: View {
                         .lineLimit(1)
                     Text("/")
                         .foregroundStyle(.secondary)
-                    Text(group.respixDisplay)
-                        .foregroundStyle(.orange)
-                        .lineLimit(1)
+                    FilmListFormats(formats: .release(resolution: group.respixDisplay, range: nil, audio: nil))
                     Spacer(minLength: 8)
                     Text("\(group.total) torrents")
                         .font(.caption.weight(.semibold))
@@ -801,7 +799,6 @@ private struct SearchTorrentBadgeCloud: View {
         var result: [SearchTorrentBadgeInfo] = []
         append(torrent.site, color: .secondary, to: &result)
         append(torrent.videoEncode, color: .orange, to: &result)
-        append(torrent.reseffect, color: .purple, to: &result)
         append(torrent.size, color: .yellow, to: &result)
         append(torrent.releasegroup, color: .cyan, to: &result)
         if let uploadValue = torrent.uploadValue, uploadValue != 1 {
@@ -929,7 +926,7 @@ private struct SearchTorrentRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(full ? torrent.torrentName : torrent.qualityText.filmText ?? torrent.torrentName)
+                Text(full ? torrent.torrentName : torrent.restype?.filmText ?? torrent.torrentName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(3)
 
@@ -940,6 +937,8 @@ private struct SearchTorrentRow: View {
                         .lineLimit(2)
                 }
 
+                let formats = FilmFormats.release(resolution: torrent.respix, range: torrent.reseffect, audio: nil)
+                if !formats.isEmpty { FilmListFormats(formats: formats) }
                 SearchTorrentBadgeCloud(torrent: torrent)
             }
 

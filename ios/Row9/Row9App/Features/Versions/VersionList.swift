@@ -78,8 +78,10 @@ struct VersionList: View {
                             if let media = filmLine(x.media, x.target.episode).filmText {
                                 Text(media).font(.caption.weight(.medium)).foregroundStyle(Cinema.accent)
                             }
-                            Text(full ? x.name : filmLine(x.title, x.group)).font(.subheadline.weight(.semibold))
-                            Text(filmLine(x.specs[.audio], x.specs[.range])).font(.caption)
+                            if let headline = full ? x.name : filmLine(x.sourceLabel, x.group).filmText {
+                                Text(headline).font(.subheadline.weight(.semibold))
+                            }
+                            if !x.advertisedFormats.isEmpty { FilmListFormats(formats: x.advertisedFormats) }
                             Text(filmLine(x.specs[.site], x.specs[.size], x.seeds.map { "\($0) 做种" }, x.promotion))
                                 .font(.caption).foregroundStyle(Cinema.quiet)
                         }.frame(maxWidth: .infinity, alignment: .leading)

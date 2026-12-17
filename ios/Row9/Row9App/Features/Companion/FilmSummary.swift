@@ -7,17 +7,21 @@ struct FilmSummary: View {
     var detent: Binding<PresentationDetent>?
     var home: MediaDetailItem?
     var detail: HomeMediaDetail?
+    var homeStatus: HomeDetailStatus?
+    var legacyActions: HomeDetailActions?
     let close: () -> Void
 
     private enum Section: String {
-        case overview = "概览", library = "版本与文件", activity = "任务记录"
+        case overview = "概览", episodes = "季集", library = "版本与文件", activity = "任务记录"
     }
     private enum Anchor { case tabs }
     private struct LoadKey: Equatable {
         let season: Int
         let permissions: Set<String>?
+        let legacy: Bool
     }
     @State private var section: Section = .overview
+    @State private var holdingsSeason: Int?
     @State private var tabsPinned = false
     @State private var related: CompanionFilm?
     @State private var info: FilmCatalog?
@@ -131,7 +135,7 @@ struct FilmSummary: View {
                     .onChange(of: home?.backdropPath, initial: true) { _, path in
                         if firstBackdrop == nil { firstBackdrop = film.art ?? path?.filmText }
                     }
-                    .task(id: LoadKey(season: number, permissions: session.permissions)) { await load() }
+                    .task(id: LoadKey(season: number, permissions: session.permissions, legacy: session.legacy)) { await load() }
                     .task(id: info?.imdb_id) {
                         let values = await fetchScores(douban: false)
                         if !Task.isCancelled { extraRatings = values }
@@ -177,15 +181,15 @@ struct FilmSummary: View {
 
     @ViewBuilder private var scrollingDetail: some View {
         let scroller = ScrollViewReader { scroll in
-            ScrollView { content(scroll) }
+            GeometryReader { proxy in
+                let wide = proxy.size.width >= 760 && !typeSize.isAccessibilitySize && detent?.wrappedValue != .medium
+                ScrollView { content(scroll, sidebar: wide ? min(440, proxy.size.width * 0.4) : nil) }
+            }
         }
-        if let detent {
+        if detent != nil {
             // Pull-to-refresh competes with the sheet's pan gesture in both detents.
             scroller
                 .presentationContentInteraction(.resizes)
-                .onChange(of: detent.wrappedValue) { _, size in
-                    if size == .medium { section = .overview }
-                }
         } else {
             scroller.refreshable {
                 if session.canFavorite { await session.favorites.reload(session.api) }
@@ -195,39 +199,52 @@ struct FilmSummary: View {
         }
     }
 
-    private func content(_ scroll: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cover
+    private func content(_ scroll: ScrollViewProxy, sidebar: CGFloat?) -> some View {
+        // Preserve view identity, selection and disclosures as the window changes width.
+        let layout = sidebar == nil
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        return layout {
             VStack(alignment: .leading, spacing: 0) {
-                if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
-                    Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
-                        ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
+                // Size art from the column, independent of the selected tab's content height.
+                cover.frame(height: sidebar.map { min(390, $0 * 0.94) })
+                VStack(alignment: .leading, spacing: 0) {
+                    if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
+                        Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
+                            ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
+                        }
+                    }
+                    if let legacyActions { legacyActions } else { actions }
+                    if let message { Text(message).foregroundStyle(Cinema.accent).font(.footnote) }
+                    if sidebar != nil || detent?.wrappedValue == .medium { ratings }
+                    if let detent, detent.wrappedValue == .medium {
+                        Button { detent.wrappedValue = .large } label: {
+                            Label("完整详情", systemImage: "chevron.up")
+                                .font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 46)
+                        }
+                        .foregroundStyle(Cinema.accent)
+                        .overlay(alignment: .top) { Divider() }
+                        .padding(.top, 12)
                     }
                 }
-                actions
-                if let message { Text(message).foregroundStyle(Cinema.accent).font(.footnote) }
-                if let detent, detent.wrappedValue == .medium {
-                    ratings
-                    Button { detent.wrappedValue = .large } label: {
-                        Label("完整详情", systemImage: "chevron.up")
-                            .font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 46)
-                    }
-                    .foregroundStyle(Cinema.accent)
-                    .overlay(alignment: .top) { Divider() }
-                    .padding(.top, 12)
-                } else {
-                    sections(scroll)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
+                .padding(.horizontal, 18).padding(.top, 10)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
-            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 24)
+            .frame(width: sidebar)
+            if detent?.wrappedValue != .medium {
+                sections(scroll, wide: sidebar != nil)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, sidebar == nil ? 18 : 26).padding(.top, 10)
+            }
         }
+        .padding(.bottom, 24)
     }
 
     private var cover: some View {
         FilmBanner(
             api: session.api, image: film.image ?? home?.posterPath, backdrop: backdrop,
-            original: nil, title: film.title,
+            original: nil, title: home?.title ?? film.title,
             subtitle: filmLine(film.released ?? home?.year, runtime, HomeDetailSubtitle.genres(info?.genres ?? detail?.genres)),
             kind: film.kind, immersive: true, onBackdropFailure: { backdropFailed = true })
             .overlay(alignment: .topLeading) {
@@ -258,21 +275,25 @@ struct FilmSummary: View {
         if !badges.isEmpty, scoreWidth > 0 {
             DetailRatings(badges: badges, width: scoreWidth, showAll: true).padding(.top, 16)
         }
+        if let homeStatus, homeStatus.failed || badges.isEmpty { homeStatus }
     }
 
     private var available: [Section] {
         var result: [Section] = [.overview]
-        if session.can("我的媒体库") { result.append(.library) }
+        if session.can("我的媒体库") {
+            if film.isTV && (!episodeNumbers.isEmpty || total != nil) { result.append(.episodes) }
+            result.append(.library)
+        }
         if session.hasInbox && film.mediaID != nil { result.append(.activity) }
         return result
     }
 
-    @ViewBuilder private func sections(_ scroll: ScrollViewProxy) -> some View {
+    @ViewBuilder private func sections(_ scroll: ScrollViewProxy, wide: Bool) -> some View {
         let active = available.contains(section) ? section : .overview
         if available.count > 1 {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 SwiftUI.Section {
-                    VStack(alignment: .leading, spacing: 0) { sectionContent(active) }
+                    VStack(alignment: .leading, spacing: 0) { sectionContent(active, scroll: scroll, wide: wide) }
                 } header: {
                     tabs(active) { target in
                         section = target
@@ -285,7 +306,7 @@ struct FilmSummary: View {
                 proxy.frame(in: .scrollView(axis: .vertical)).minY <= 0
             } action: { tabsPinned = $0 }
         } else {
-            sectionContent(active)
+            sectionContent(active, scroll: scroll, wide: wide)
         }
     }
 
@@ -310,14 +331,44 @@ struct FilmSummary: View {
         .background(Cinema.paper)
     }
 
-    @ViewBuilder private func sectionContent(_ active: Section) -> some View {
+    @ViewBuilder private func sectionContent(_ active: Section, scroll: ScrollViewProxy, wide: Bool) -> some View {
         switch active {
         case .overview:
-            ratings
+            if !wide { ratings }
+            if !film.isTV, session.can("我的媒体库"), let holdings, holdings.local, !holdings.versions.isEmpty {
+                DetailSection("馆藏版本") {
+                    FilmEditions(holdings: holdings, open: { index in
+                        version = index
+                        section = .library
+                        if !wide { scroll.scrollTo(Anchor.tabs, anchor: .top) }
+                    })
+                }.padding(.top, 18)
+            }
             FilmOverview(session: session, film: film, catalog: info, home: home, detail: detail,
                          additionalScores: scores.facts) { related = $0 }
-            if !fetching && info == nil && film.catalogID != nil {
+            if !fetching && info == nil && film.catalogID != nil && home == nil && !session.legacy {
                 Button("重新获取影片资料") { Task { await load() } }.padding(.vertical)
+            }
+        case .episodes:
+            let count = max(min(total ?? 0, 9999), episodeNumbers.last ?? 0)
+            if count > 0 {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 80))], spacing: 10) {
+                    ForEach(1...count, id: \.self) { n in
+                        let stored = !(holdings?.episodes[String(n)] ?? []).isEmpty
+                        Button {
+                            if currentEpisode != n { episode = n; version = 0 }
+                            section = .library
+                            scroll.scrollTo(Anchor.tabs, anchor: .top)
+                        } label: {
+                            Text("第 \(n) 集").font(.footnote.monospacedDigit())
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(stored ? Cinema.ink : Cinema.quiet)
+                                .background(Cinema.surface, in: RoundedRectangle(cornerRadius: 9))
+                        }
+                        .disabled(!stored)
+                        .accessibilityValue(stored ? "已入库" : "暂无文件")
+                    }
+                }.padding(.vertical)
             }
         case .library: collection
         case .activity: activity
@@ -521,15 +572,27 @@ struct FilmSummary: View {
         if firstBackdrop == nil { firstBackdrop = film.art }
         fetching = true
         message = nil
-        episode = nil
-        version = 0
-        holdings = nil
+        if holdingsSeason != requested || !session.can("我的媒体库") {
+            episode = nil
+            version = 0
+            holdings = nil
+            holdingsSeason = requested
+        }
         defer { if !Task.isCancelled { fetching = false } }
+        guard !session.legacy else { return }
         async let catalog = try? session.api.catalog(film)
         if session.can("我的媒体库"), film.mediaID != nil || film.item_id?.filmText != nil {
             let result = try? await session.api.holdings(film, season: requested)
             guard !Task.isCancelled else { return }
-            holdings = result
+            if let result {
+                let selectedKey = currentFile?.file_key?.filmText
+                if let episode, result.episodes[String(episode)] == nil { self.episode = nil }
+                holdings = result
+                let files = currentEpisode.map { result.episodes[String($0)] ?? [] } ?? result.versions
+                if let selectedKey {
+                    version = files.firstIndex { $0.file_key == selectedKey } ?? 0
+                } else if !files.indices.contains(version) { version = 0 }
+            }
         }
         if let mid = film.mediaID {
             if session.hasInbox {

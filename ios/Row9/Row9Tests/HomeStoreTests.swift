@@ -709,11 +709,21 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertEqual(urls, [nil, nil, nil, nil])
     }
 
-    func testDetailPrioritizesDoubanWithoutAddingAThirdRow() throws {
+    func testUnidentifiedHomeItemRetainsDisplayDataWithoutBuildingCatalogLinks() {
+        let home = makeItem(id: "local:unmatched", title: "Untitled", backdropPath: "/scene.jpg").mediaDetailItem
+        let film = CompanionFilm(home: home)
+        XCTAssertEqual(film.art, "/scene.jpg")
+        XCTAssertEqual(film.title, "Untitled")
+        XCTAssertNil(film.catalogID)
+        XCTAssertNil(film.mediaID)
+        XCTAssertNil(film.favoriteKey)
+    }
+
+    func testDetailPrioritizesDoubanWithoutAddingAThirdRow() {
         let home = makeItem(id: "278", title: "Rated", ratings: [
             .init(source: "trakt", label: "Trakt", displayText: "8"),
         ]).mediaDetailItem
-        let film = try XCTUnwrap(CompanionFilm(home: home))
+        let film = CompanionFilm(home: home)
         let sources = ["mdblist", "popcorn", "tomatoes", "imdb", "metacritic", "letterboxd", "rogerebert", "douban"]
         let scores = FilmDetailScores(film: film, home: home, vote: 8.1,
             douban: .init(source: "douban", label: "豆瓣", displayText: "9.7",

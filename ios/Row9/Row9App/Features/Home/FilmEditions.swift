@@ -91,12 +91,22 @@ struct FilmFormats: Equatable {
     let resolution: Picture?
     // Posters and lists share wordmarks. Edition details retain the original resolution.
     let resolutionMark: FilmFormat?
-    let range: Picture?
+    private(set) var range: Picture?
+    private(set) var secondaryRange: Picture?
     let enhanced: Bool
-    let audio: FilmFormat?
+    private(set) var audio: FilmFormat?
+    var codec: String?
+    var channels: String?
     let episode: String?
     var hasPicture: Bool { resolution != nil || range != nil || enhanced }
-    var isEmpty: Bool { !hasPicture && audio == nil }
+    var hasSound: Bool { audio != nil || codec != nil }
+    var isEmpty: Bool { !hasPicture && !hasSound }
+
+    mutating func setAudio(_ mark: FilmFormat?, fallback: String?, channels: String? = nil) {
+        audio = mark
+        codec = mark == nil ? fallback?.filmText : nil
+        self.channels = channels
+    }
 
     // Reserve one spot beside the resolution. HDR takes precedence over IMAX.
     var posterEffect: FilmFormat? {
@@ -143,6 +153,36 @@ struct FilmFormats: Equatable {
         self.enhanced = enhanced == true
         audio = Self.audio(sound, carrier, audioLabel)
         self.episode = episode.map { String(format: "E%02d", $0) }
+    }
+
+    // Use supplied release fields only. Generic HDR and multi-track labels must stay literal.
+    static func release(resolution: String?, range: String?, audio: String?) -> FilmFormats {
+        func known(_ value: String?) -> String? {
+            guard let text = value?.filmText, text != "未知", text != "未标注" else { return nil }
+            return text
+        }
+        func badge(_ token: String) -> Picture {
+            if token.uppercased() == "HDR" { return .text(token) }
+            return FilmFormats(resolution: nil, effect: token, enhanced: nil, sound: nil, carrier: nil).range
+                ?? .text(token)
+        }
+        var result = FilmFormats(resolution: known(resolution), effect: nil, enhanced: nil, sound: nil, carrier: nil)
+        if let text = known(range) {
+            let ranges = text.components(separatedBy: " / ")
+            result.range = ranges.count == 2 ? badge(ranges[0]) : badge(text)
+            if ranges.count == 2 { result.secondaryRange = badge(ranges[1]) }
+        }
+        if let text = known(audio) {
+            let parts = text.wholeMatch(of: /([^\/]+?) (\d+\.\d(?:\.\d)?)/)
+            let name = parts.map { String($0.1) } ?? text
+            let mark: FilmFormat? = switch name {
+            case "DD+ Atmos": .ddpatmos
+            case "TrueHD Atmos": .thdatmos
+            default: audioMark(fields: [name])
+            }
+            result.setAudio(mark, fallback: name, channels: parts.map { String($0.2) })
+        }
+        return result
     }
 
     static func audioMark(fields: [String]) -> FilmFormat? {
@@ -202,12 +242,20 @@ extension FilmHoldings {
 
 extension FilmHoldings.Version {
     func formats(episode: Int? = nil, forList: Bool = false) -> FilmFormats {
-        // The detail card can annotate inferred audio, but the list has no such note.
-        let omitAudio = forList && inferred?.contains("audio") == true
-        return FilmFormats(resolution: resolution, effect: effect?.filmText ?? range, enhanced: enhanced,
-                           sound: omitAudio ? nil : sound, carrier: omitAudio ? nil : carrier,
-                           audioLabel: omitAudio ? nil : (default_audio?.filmText ?? best_audio),
-                           episode: episode)
+        let inferredAudio = inferred?.contains("audio") == true
+        let omitAudio = inferredAudio && forList
+        var result = FilmFormats(resolution: resolution, effect: effect?.filmText ?? range, enhanced: enhanced,
+                                 sound: omitAudio ? nil : sound, carrier: omitAudio ? nil : carrier,
+                                 audioLabel: omitAudio ? nil : (default_audio?.filmText ?? best_audio),
+                                 episode: episode)
+        if let tracks = audio_tracks, !tracks.isEmpty {
+            let group = FilmAudioGroups(self)
+            let track = group.primary.flatMap { candidate in
+                group.comments.contains { $0.id == candidate.id } || inferredAudio ? nil : candidate
+            }
+            result.setAudio(track?.mark, fallback: forList ? nil : track?.formatLabel)
+        }
+        return result
     }
 
     var marks: [FilmFormat] { formats().marks }
@@ -307,10 +355,24 @@ struct FilmPosterFormats: View {
     }
 }
 
+struct FilmCodecMark: View {
+    let codec: String
+    let scale: CGFloat
+
+    var body: some View {
+        if let metrics = FilmMarkMetrics.shared?.tracks[codec.lowercased()] {
+            FilmMarkArtwork(asset: "track-" + codec.lowercased(), label: codec, metrics: metrics, scale: scale)
+        } else {
+            Text(codec).font(.footnote).foregroundStyle(Cinema.mark)
+        }
+    }
+}
+
 struct FilmListFormats: View {
     let formats: FilmFormats
     @ScaledMetric(relativeTo: .caption) private var markSize: CGFloat = 10.8
-    private var scale: CGFloat { min(markSize, 14) }
+    var detail = false
+    private var scale: CGFloat { min(detail ? markSize * 1.25 : markSize, detail ? 17 : 14) }
     private var cap: CGFloat { scale * (FilmMarkMetrics.shared?.list.capHeight ?? 1) }
     private var height: CGFloat {
         let margin = formats.marks.compactMap { FilmMarkMetrics.shared?.list.overrides[$0.rawValue]?.margin }.max() ?? 0
@@ -321,20 +383,33 @@ struct FilmListFormats: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 9) {
                 picture
-                if let audio = formats.audio {
+                if formats.hasSound {
                     if formats.hasPicture {
                         FormatDivider(scale: scale)
                             .alignmentGuide(.firstTextBaseline) { [cap] d in (d.height + cap) / 2 }
                     }
-                    mark(audio)
+                    sound
                 }
-            }
-            HomeRatingFlowLayout(spacing: 9) {
-                picture
-                if let audio = formats.audio { mark(audio) }
+            }.fixedSize()
+            VStack(alignment: .leading, spacing: 4) {
+                if formats.hasPicture { HomeRatingFlowLayout(spacing: 9) { picture } }
+                if formats.hasSound { sound }
             }
         }
         .foregroundStyle(Cinema.mark)
+    }
+
+    private var sound: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if let audio = formats.audio {
+                mark(audio)
+            } else if let codec = formats.codec {
+                FilmCodecMark(codec: codec, scale: scale)
+                    .frame(height: height)
+                    .alignmentGuide(.firstTextBaseline) { [cap] d in (d.height + cap) / 2 }
+            }
+            if let channels = formats.channels { Text(channels).font(.caption).monospacedDigit() }
+        }
     }
 
     @ViewBuilder private var picture: some View {
@@ -346,6 +421,7 @@ struct FilmListFormats: View {
             }
         }
         if let range = formats.range { badge(range) }
+        if let secondary = formats.secondaryRange { badge(secondary) }
         if formats.enhanced { mark(.imax) }
     }
 
@@ -382,40 +458,18 @@ struct FilmListFormats: View {
     }
 }
 
-struct FilmFormatLine: View {
-    let marks: [FilmFormat]
+// A single logo within the technical video or audio rows.
+struct FilmFormatMark: View {
+    let mark: FilmFormat
     let scale: CGFloat
-    let spacing: CGFloat
-    var audio: FilmFormat?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: spacing) {
-                ForEach(marks) { mark in
-                    if mark == audio && marks.count > 1 { FormatDivider(scale: scale) }
-                    logo(mark)
-                }
-            }
-            .fixedSize()
-            // Do not leave a divider at the end or beginning of a wrapped line.
-            HomeRatingFlowLayout(spacing: spacing) {
-                ForEach(marks) { mark in logo(mark) }
-            }
-        }
-    }
-
-    @ViewBuilder private func logo(_ mark: FilmFormat) -> some View {
         if let frame = FilmMarkMetrics.shared?.formats[mark.rawValue] {
             FilmMarkArtwork(asset: "format-" + mark.rawValue, label: mark.label, metrics: frame, scale: scale)
-                .frame(height: rowHeight)
+                .frame(height: scale * max(1.8, frame.height ?? 1))
         } else {
             Text(mark.label).font(.footnote)
         }
-    }
-
-    private var rowHeight: CGFloat {
-        let tallest = marks.compactMap { FilmMarkMetrics.shared?.formats[$0.rawValue]?.height }.max() ?? 1
-        return scale * max(1.8, tallest)
     }
 }
 
@@ -423,12 +477,12 @@ struct FilmEditions: View {
     let holdings: FilmHoldings
     var episode: Int?
     var selection: Binding<Int>?
+    var open: ((Int) -> Void)?
     private var versions: [FilmHoldings.Version] {
         guard let episode else { return holdings.versions }
         return holdings.episodes[String(episode)] ?? []
     }
     @State private var expanded = false
-    @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -461,11 +515,27 @@ struct FilmEditions: View {
 
     @ViewBuilder private func edition(_ index: Int) -> some View {
         if selection == nil, index > 0 { Divider().padding(.vertical, 13) }
+        if let open {
+            Button { open(index) } label: {
+                HStack {
+                    editionBody(index)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                        .foregroundStyle(Cinema.quiet).accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("查看这个版本的文件和音轨")
+        } else {
+            editionBody(index)
+        }
+    }
+
+    private func editionBody(_ index: Int) -> some View {
         let version = versions[index]
         let formats = version.formats()
         // Selected editions show the full video summary immediately below in FileStreams.
-        let note = selection == nil ? filmLine(formats.text, version.codec, version.size) : (version.size ?? "")
-        VStack(alignment: .leading, spacing: 12) {
+        let note = selection == nil ? filmLine(version.codec, version.size) : (version.size ?? "")
+        return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     provider(index).fixedSize()
@@ -477,8 +547,8 @@ struct FilmEditions: View {
                     if !note.isEmpty { Text(note) }
                 }
             }.font(.footnote).foregroundStyle(Cinema.quiet)
-            if !formats.marks.isEmpty {
-                FilmFormatLine(marks: formats.marks, scale: min(height, 17), spacing: 12, audio: formats.audio)
+            if !formats.isEmpty {
+                FilmListFormats(formats: formats, detail: true)
             }
             if let note = version.inference_note?.nilIfEmpty, selection == nil || !version.onlySourceInferred {
                 Text("推断项 · \(note)").font(.caption).foregroundStyle(Cinema.quiet)

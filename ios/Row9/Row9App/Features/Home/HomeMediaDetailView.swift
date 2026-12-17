@@ -1,151 +1,32 @@
 import SwiftUI
-import UIKit
 
 struct HomeMediaDetailView: View {
     let item: MediaDetailItem
     let api: any HomeDetailAPI
     @Binding var detailCache: HomeMediaDetailCache
-    let imageBaseURL: URL?
     @Binding var selectedDetent: PresentationDetent
 
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(CompanionSession.self) private var companion: CompanionSession?
-    @State private var holdings: FilmHoldings?
+    @Environment(CompanionSession.self) private var companion
+    @Environment(\.dismiss) private var dismiss
     @State private var detail: HomeMediaDetail?
     @State private var loadFailed = false
-    @State private var searchState: HomeDetailSearchSubmissionState = .idle
-    @State private var submittedSearch: VersionEntry?
-    @State private var review: VersionEntry?
-    @State private var subscribing = false
-    @State private var subscribed = false
-    @State private var errorMessage: String?
-    @State private var artColors: [Color]?
-
-    private var displayItem: MediaDetailItem {
-        detail.map(item.merged) ?? item
-    }
-
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if let companion, companion.supportsFavorites || companion.canWatchLater, let seed = CompanionFilm(home: item) {
-            FilmSummary(session: companion, film: seed, detent: $selectedDetent, home: displayItem, detail: detail) {
-                dismiss()
-            }
-            .task(id: item.id) { await loadDetail() }
-            .modifier(DetailPageSizing())
-        } else {
-            legacyDetail
-        }
-    }
-
-    private var legacyDetail: some View {
-        GeometryReader { proxy in
-            let width = HomeDetailLayout.contentWidth(for: proxy.size.width)
-            let film = displayItem
-            let colors = artColors ?? HomeDetailTheme.gradientColors(for: item)
-            ScrollView {
-                VStack(spacing: 0) {
-                    DetailCover(
-                        film: film, detail: detail, width: proxy.size.width,
-                        selection: HomeDetailHeroMedia.selection(for: item, hydratedItem: film),
-                        api: api as? any AuthenticatedImageAPI, baseURL: imageBaseURL,
-                        colors: colors, artColors: $artColors
-                    )
-                    VStack(alignment: .leading, spacing: 0) {
-                        actions(for: film)
-                            .padding(.top, 18)
-                        ratings(for: film, width: width)
-                            .padding(.vertical, 20)
-                        if let holdings, holdings.local, !holdings.versions.isEmpty {
-                            DetailSection("馆藏版本") { FilmEditions(holdings: holdings) }
-                                .padding(.bottom, 22)
-                        }
-                        DetailNotes(film: film, detail: detail, imageBaseURL: imageBaseURL,
-                                    wide: width > 650 && typeSize < .xxLarge)
-                    }
-                    .frame(width: width, alignment: .leading)
-                    .padding(.bottom, 30)
-                }
-                .frame(width: proxy.size.width)
-            }
-            .scrollIndicators(.hidden)
-            .background {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(scheme == .dark ? 0.07 : 0.025).background(Cinema.paper).ignoresSafeArea()
-            }
-        }
-        .foregroundStyle(Cinema.ink)
-        .modifier(DetailPageSizing())
-        .fullScreenCover(item: $review) { entry in
-            if let companion { VersionFlow(session: companion, entry: entry) }
-        }
+        let seed = CompanionFilm(home: item)
+        let film = detail.map(item.merged) ?? item
+        FilmSummary(
+            session: companion, film: seed, detent: $selectedDetent, home: film, detail: detail,
+            homeStatus: seed.catalogID == nil ? nil : HomeDetailStatus(
+                failed: loadFailed, loading: detail == nil, retry: { Task { await loadDetail() } }),
+            legacyActions: companion.legacy && seed.catalogID != nil
+                ? HomeDetailActions(film: film, api: api) : nil
+        ) { dismiss() }
         .task(id: item.id) { await loadDetail() }
-        .task(id: companion?.can("我的媒体库")) {
-            holdings = nil
-            guard let companion, companion.can("我的媒体库"),
-                item.mediaType == "MOV", item.tmdbID.wholeMatch(of: /[1-9][0-9]{0,15}/) != nil else { return }
-            let result: FilmHoldings? = try? await companion.api.companion("films/MOV/\(item.tmdbID)/library")
-            if !Task.isCancelled { holdings = result }
-        }
-        .alert("操作失败", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
-    }
-
-    @ViewBuilder private func ratings(for film: MediaDetailItem, width: CGFloat) -> some View {
-        let badges = HomeDetailRating.badges(for: film)
-        let primary = FilmDetailScores(badges: badges).primary
-        if !primary.isEmpty {
-            DetailRatings(badges: primary, width: width)
-        }
-        if loadFailed {
-            Button {
-                Task { await loadDetail() }
-            } label: {
-                Label("影片资料加载失败，轻点重试", systemImage: "arrow.clockwise")
-                    .font(.footnote).foregroundStyle(Cinema.accent).frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-        } else if detail == nil && badges.isEmpty {
-            CinemaLoading("正在获取影片资料").frame(maxWidth: .infinity, minHeight: 48)
-        } else if badges.isEmpty {
-            Text("暂无评分").font(.footnote).foregroundStyle(Cinema.quiet)
-        }
-    }
-
-    private func actions(for film: MediaDetailItem) -> some View {
-        let hasSubscription = subscribed || film.rssID != nil
-        return FilmActionBar {
-            Button {
-                if let submittedSearch { review = submittedSearch }
-                else { Task { await search(film) } }
-            } label: {
-                FilmActionLabel(
-                    title: submittedSearch == nil ? HomeDetailSearchActionPresentation.title(for: searchState) : "查看结果",
-                    systemImage: submittedSearch == nil ? HomeDetailSearchActionPresentation.systemImageName(for: searchState) : "list.bullet",
-                    search: true)
-            }
-            .disabled(HomeDetailSearchActionPresentation.isDisabled(state: searchState))
-            .accessibilityIdentifier("detail.search")
-            Button {
-                Task { await subscribe(film) }
-            } label: {
-                FilmActionLabel(title: subscribing ? "订阅中…" : hasSubscription ? "已订阅" : "订阅",
-                                systemImage: hasSubscription ? "bell.fill" : "bell", selected: hasSubscription)
-            }
-            .disabled(subscribing || hasSubscription)
-            .accessibilityIdentifier("detail.subscribe")
-        }
+        .modifier(DetailPageSizing())
     }
 
     private func loadDetail() async {
+        guard CompanionFilm(home: item).catalogID != nil else { return }
         let key = HomeMediaDetailCacheKey(item: item)
         if let cached = detailCache.detail(for: key) {
             detail = cached
@@ -165,6 +46,67 @@ struct HomeMediaDetailView: View {
             if !Task.isCancelled { loadFailed = true }
         }
     }
+}
+
+struct HomeDetailStatus: View {
+    let failed: Bool
+    let loading: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        if failed {
+            Button(action: retry) {
+                Label("影片资料加载失败，轻点重试", systemImage: "arrow.clockwise")
+                    .font(.footnote).foregroundStyle(Cinema.accent).frame(minHeight: 44)
+            }.buttonStyle(.plain)
+        } else if loading {
+            CinemaLoading("正在获取影片资料").frame(maxWidth: .infinity, minHeight: 48)
+        } else {
+            Text("暂无评分").font(.footnote).foregroundStyle(Cinema.quiet)
+        }
+    }
+}
+
+// Servers without Companion capabilities retain their original command endpoints.
+struct HomeDetailActions: View {
+    let film: MediaDetailItem
+    let api: any HomeDetailAPI
+    @State private var searchState: HomeDetailSearchSubmissionState = .idle
+    @State private var subscribing = false
+    @State private var subscribed = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        let hasSubscription = subscribed || film.rssID != nil
+        FilmActionBar {
+            Button {
+                Task { await search(film) }
+            } label: {
+                FilmActionLabel(
+                    title: HomeDetailSearchActionPresentation.title(for: searchState),
+                    systemImage: HomeDetailSearchActionPresentation.systemImageName(for: searchState),
+                    search: true)
+            }
+            .disabled(HomeDetailSearchActionPresentation.isDisabled(state: searchState))
+            .accessibilityIdentifier("detail.search")
+            Button {
+                Task { await subscribe(film) }
+            } label: {
+                FilmActionLabel(title: subscribing ? "订阅中…" : hasSubscription ? "已订阅" : "订阅",
+                                systemImage: hasSubscription ? "bell.fill" : "bell", selected: hasSubscription)
+            }
+            .disabled(subscribing || hasSubscription)
+            .accessibilityIdentifier("detail.subscribe")
+        }
+        .alert("操作失败", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
 
     private func search(_ film: MediaDetailItem) async {
         guard searchState == .idle else { return }
@@ -173,14 +115,6 @@ struct HomeMediaDetailView: View {
             let response = try await api.searchKeyword(
                 film.title, quickMode: false, tmdbID: film.tmdbID, mediaType: film.mediaType, searchID: nil)
             searchState = response.isSuccess ? .submitted : .idle
-            if response.isSuccess, let companion, companion.resourceReview, let id = response.searchID {
-                let entry = VersionEntry(title: film.title, year: film.year, backdrop: film.backdropPath,
-                                         poster: film.posterPath, searchID: id)
-                if entry.validID {
-                    companion.resourceSearches.register(entry)
-                    submittedSearch = entry
-                }
-            }
             if !response.isSuccess { showError(response) }
         } catch {
             searchState = .idle
@@ -218,10 +152,17 @@ struct HomeMediaDetailView: View {
     }
 }
 
-private struct DetailPageSizing: ViewModifier {
+@available(iOS 18.0, *)
+private struct DetailPageSize: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        ProposedViewSize(width: 980, height: 800)
+    }
+}
+
+struct DetailPageSizing: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
-            content.presentationSizing(.page)
+            content.presentationSizing(DetailPageSize())
         } else {
             content
         }
@@ -246,125 +187,6 @@ struct FilmByline: View {
         .font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.92))
         .accessibilityElement(children: .combine)
             .environment(\.colorScheme, .dark)
-    }
-}
-
-private struct DetailCover: View {
-    let film: MediaDetailItem
-    let detail: HomeMediaDetail?
-    let width: CGFloat
-    let selection: HomeDetailHeroImageSelection
-    let api: (any AuthenticatedImageAPI)?
-    let baseURL: URL?
-    let colors: [Color]
-    @Binding var artColors: [Color]?
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var size
-    @State private var image: UIImage?
-    @State private var loaded: HomeDetailHeroImageSelection?
-
-    private var candidates: [HomeDetailHeroImageSelection] {
-        guard selection.hasBackdrop, let poster = film.posterPath?.nilIfEmpty, poster != selection.path
-        else { return [selection] }
-        return [selection, .init(path: poster, hasBackdrop: false)]
-    }
-
-    var body: some View {
-        let height = HomeDetailLayout.heroHeight(for: width, hasBackdrop: true)
-        let hasPoster = loaded?.hasBackdrop == false
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark").font(.subheadline.weight(.semibold))
-                        .frame(width: 34, height: 34).versionGlass()
-                        .frame(width: 44, height: 44).contentShape(Circle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("关闭").accessibilityIdentifier("detail.close")
-            }
-            .padding(.top, 14).padding(.horizontal, 14)
-            Spacer(minLength: 16)
-            HStack(alignment: .bottom, spacing: 14) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(film.title)
-                        .font(Cinema.heading(width > 500 ? 42 : 37))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("detail.title")
-                    let metadata = HomeDetailSubtitle.text(for: film, detail: detail)
-                    FilmByline(kind: HomeDetailSubtitle.kind(film.mediaType), metadata: metadata)
-                }
-                .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if hasPoster, let image, !size.isAccessibilitySize {
-                    Image(uiImage: image).resizable().scaledToFit().frame(width: min(105, width * 0.24))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                        .shadow(color: .black.opacity(0.32), radius: 8, y: 3).accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, HomeDetailLayout.inset(for: width)).padding(.bottom, width > 550 ? 26 : 19)
-        }
-        .frame(width: width).frame(minHeight: height, alignment: .bottomLeading)
-        .foregroundStyle(.white)
-        .background {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                .overlay {
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFill().blur(radius: 24)
-                            .opacity(hasPoster ? 0.6 : 1)
-                        if !hasPoster {
-                            Image(uiImage: image).resizable().scaledToFit()
-                        }
-                    } else if selection.path == nil {
-                        OrbitMark().padding(36).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                }
-                .clipped()
-                .overlay {
-                    LinearGradient(stops: [
-                        .init(color: .black.opacity(0.16), location: 0),
-                        .init(color: .black.opacity(0.03), location: 0.3),
-                        .init(color: .black.opacity(0.58), location: 0.69),
-                        .init(color: .black.opacity(0.93), location: 1),
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                .overlay {
-                    if scheme == .dark {
-                        LinearGradient(colors: [.clear, Cinema.paper], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom)
-                    }
-                }
-                .accessibilityHidden(true)
-        }
-        .environment(\.colorScheme, .dark)
-        .task(id: candidates) { await loadCover() }
-    }
-
-    // Reuse the displayed artwork for the paper tint, including authenticated server images.
-    private func loadCover() async {
-        guard loaded != selection else { return }
-        for candidate in candidates {
-            guard !Task.isCancelled, loaded != candidate else { return }
-            guard let url = HomeImageURLResolver.resolvedURL(path: candidate.path, baseURL: baseURL) else { continue }
-            do {
-                let data: Data
-                if let api {
-                    data = try await api.fetchAuthenticatedImage(from: url)
-                } else {
-                    data = try await URLSession.shared.data(from: url).0
-                }
-                guard !Task.isCancelled, let cover = UIImage(data: data) else { continue }
-                image = cover
-                loaded = candidate
-                artColors = HomeDetailTheme.gradientColors(from: data)
-                return
-            } catch {
-                continue
-            }
-        }
     }
 }
 
@@ -486,130 +308,5 @@ struct DetailSection<Content: View>: View {
             }
             content
         }
-    }
-}
-
-private struct DetailNotes: View {
-    let film: MediaDetailItem
-    let detail: HomeMediaDetail?
-    let imageBaseURL: URL?
-    let wide: Bool
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        let credits = HomeDetailCredit.credits(for: detail?.crews ?? [])
-        VStack(alignment: .leading, spacing: 22) {
-            if wide && !credits.isEmpty && (film.overview?.nilIfEmpty != nil || detail?.facts.isEmpty == false) {
-                HStack(alignment: .top, spacing: 42) {
-                    VStack(alignment: .leading, spacing: 25) { synopsis; facts }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    crew(credits).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                synopsis
-                crew(credits)
-                facts
-            }
-            if let actors = detail?.actors, !actors.isEmpty {
-                DetailSection("演员") {
-                    DetailCast(actors: actors, imageBaseURL: imageBaseURL)
-                }
-            }
-            if let detail, detail.link != nil || detail.doubanLink != nil {
-                HStack(spacing: 24) {
-                    if let url = detail.link { external("TMDB", url: url) }
-                    if let url = detail.doubanLink { external("豆瓣", url: url) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                .overlay(alignment: .top) { Divider() }
-            }
-        }
-    }
-
-    @ViewBuilder private var synopsis: some View {
-        if let overview = film.overview?.nilIfEmpty {
-            DetailSection("简介") {
-                Text(overview).font(wide ? .body : .callout).lineSpacing(wide ? 7 : 5)
-                    .foregroundStyle(Cinema.ink.opacity(0.82))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    @ViewBuilder private var facts: some View {
-        let facts = detail?.facts ?? []
-        let more = FilmDetailScores(badges: HomeDetailRating.badges(for: film)).facts
-        if !facts.isEmpty || !more.isEmpty {
-            DetailSection("影片资料") {
-                FilmScoreFacts(badges: more)
-                ForEach(facts, id: \.self) { fact in line(fact.title, fact.value) }
-            }
-        }
-    }
-
-    @ViewBuilder private func crew(_ credits: [HomeDetailCredit]) -> some View {
-        if !credits.isEmpty {
-            DetailSection("主创") {
-                VStack(alignment: .leading, spacing: wide ? 19 : 12) {
-                    ForEach(credits) { credit in
-                        line(credit.jobs.joined(separator: " · "), credit.person)
-                    }
-                }
-            }
-        }
-    }
-
-    private func line(_ label: String, _ value: String) -> some View {
-        let stacked = size.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
-        return layout {
-            Text(label).font(.footnote).foregroundStyle(Cinema.quiet)
-                .frame(width: stacked ? nil : 100, alignment: .leading)
-            Text(value).font(.callout.weight(.medium))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func external(_ title: String, url: URL) -> some View {
-        Link(destination: url) {
-            HStack(spacing: 5) {
-                Text(title)
-                Image(systemName: "arrow.up.right").font(.caption)
-            }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(Cinema.accent).frame(minHeight: 44)
-        }
-    }
-}
-
-private struct DetailCast: View {
-    let actors: [HomeMediaActor]
-    let imageBaseURL: URL?
-    @ScaledMetric(relativeTo: .caption) private var nameWidth: CGFloat = 90
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(actors) { actor in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HomeRemoteImage(path: actor.imagePath, baseURL: imageBaseURL)
-                            .frame(width: min(130, nameWidth), height: min(130, nameWidth) * 1.35)
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
-                            .accessibilityHidden(true)
-                        Text(actor.name).font(.caption.weight(.semibold))
-                        if let role = actor.role?.nilIfEmpty {
-                            Text(role).font(.caption2).foregroundStyle(Cinema.quiet)
-                        }
-                    }
-                    .frame(width: nameWidth, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned)
     }
 }

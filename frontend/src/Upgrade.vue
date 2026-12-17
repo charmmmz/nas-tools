@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FilmListFormats from './FilmListFormats.vue'
+import { releaseFormats } from './library'
 import LoadingStatus from './LoadingStatus.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -158,6 +160,7 @@ const shelf = computed<Shelf>(() => {
     server: label,
     specs: file.value ? librarySpecs(file.value, label) : undefined,
     file: file.value?.file,
+    version: file.value,
     inferred: file.value?.inference_note,
     status: !info?.complete ? '馆藏信息不全' : '',
     failed: libraryLookup.isError.value,
@@ -526,11 +529,9 @@ function label(f: ShelfItem) {
     <ResourceModal v-if="replace" title="更换候选" @close="replace = false">
       <button v-for="item of candidates" :key="item.id" class="up-candidate" @click="change(item.id)">
         <Check v-if="shown.some((c) => c.id === item.id)" /><span
-          ><strong>{{ item.title }}</strong
-          ><small
-            >{{ item.specs.site }} · {{ item.specs.audio }} · {{ item.specs.hdr }} ·
-            {{ item.specs.size }}</small
-          ></span
+          ><strong>{{ item.sourceLabel }}</strong>
+          <FilmListFormats :formats="releaseFormats(item.specs)" />
+          <small>{{ item.specs.site }} · {{ item.specs.size }}</small></span
         >
         <b>{{ item.grade }}</b>
       </button>

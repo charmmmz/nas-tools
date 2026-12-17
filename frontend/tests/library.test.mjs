@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { formatStyle, trackStyle } from '../src/formatMetrics.ts'
 import {
   badges, guideMarks, formats, formatGroups, groupAudio, audioMark, emptyFilters, pick, subset, order, seasonList,
-  listFormats, searchFormats, activityFormats,
+  listFormats, searchFormats, activityFormats, audioLanguages, editionFormats, releaseFormats,
 } from '../src/library.ts'
 
 const movie = {
@@ -185,7 +185,7 @@ test('tracks with matching specs share a row, but keep their names and separate 
   assert.equal(groupAudio({ audio: ['Legacy track'] }).primary.title, 'Legacy track')
 })
 
-test('track-only logos stay out of the collapsed summary and the library guide', () => {
+test('codec assets stay independent of the library format guide', () => {
   for (const codec of ['FLAC', 'AAC', 'PCM', 'Opus', 'MP3']) {
     const { primary } = groupAudio({ audio: [], audio_tracks: [{ id: 0, codec, is_default: true }] })
     assert.equal(primary.mark, undefined)
@@ -211,12 +211,48 @@ test('lossless labels stay with the confirmed tracks, even when the spatial logo
       { id: 6, codec: 'FLAC', channels: 2, lossless: true, commentary: true },
     ],
   })
-  assert.deepEqual(groups.map(g => g.map(t => t.id)), [[0, 2], [1, 3], [4], [5]])
+  assert.deepEqual(groups.map(g => g.map(t => t.id)), [[0, 2], [1], [3], [4], [5]])
   assert.deepEqual(groups.map(([t]) => [t.mark, t.lossless]), [
-    ['dtsx', true], ['dtsx', false], ['thdatmos', true], ['ddpatmos', false],
+    ['dtsx', true], ['dtsx', false], ['dtsx', false], ['thdatmos', true], ['ddpatmos', false],
   ])
   assert.equal(comments[0].lossless, true)
   assert.equal(groupAudio({ audio: ['TrueHD Atmos 7.1'], lossless_surround: true }).primary.lossless, false)
+})
+
+test('one edition prioritizes default FLAC, retaining both titles, alternate audio and score', () => {
+  const mono = { codec: 'FLAC', lossless: true, channels: 1, language: 'eng', bitrate: 480000 }
+  const version = {
+    resolution: '4K', effect: 'hdr', sound: 'atmos', carrier: 'thd',
+    audio_tracks: [
+      { ...mono, id: 0, title: 'Unrestored Mono Mix', is_default: true },
+      { ...mono, id: 1, title: 'Restored Mono Mix' },
+      { id: 2, codec: 'TrueHD', spatial: 'Dolby Atmos', channels: 8, is_best: true, lossless: true },
+      { id: 3, codec: 'Dolby Digital', channels: 6, language: 'zxx', title: 'Isolated Score' },
+      { id: 4, codec: 'Dolby Digital', channels: 6, language: 'zxx' },
+    ],
+  }
+  const { groups } = groupAudio(version)
+  const languages = audioLanguages(groups[0])
+  assert.equal(languages.length, 1)
+  assert.equal(languages[0].name, '英语')
+  assert.equal(languages[0].preferred, true)
+  assert.deepEqual(languages[0].rows.map(t => t.title), ['Unrestored Mono Mix', 'Restored Mono Mix'])
+  assert.deepEqual(audioLanguages(groups[2]).map(g => g.name), ['独立配乐', '音轨 5'])
+  assert.equal(editionFormats(version).label, '4K UHD · HDR10 · FLAC')
+  version.audio_tracks[0].is_default = false
+  assert.equal(editionFormats(version).audio, 'thdatmos')
+  assert.equal(editionFormats({ ...version, inferred: ['audio'] }).audio, undefined)
+  assert.equal(editionFormats({ audio_tracks: [{ id: 0, codec: 'FLAC', commentary: true }] }), undefined)
+})
+
+test('published claims keep unknowns, compound ranges and independent soundtracks distinct', () => {
+  const marks = releaseFormats({ res: '1080p', hdr: 'DV / HDR10', audio: 'DD+ Atmos 5.1' })
+  assert.deepEqual(marks.picture.map(b => b.mark), ['fhd', 'vision', 'hdr'])
+  assert.equal(marks.audio, 'ddpatmos')
+  assert.equal(marks.channels, '5.1')
+  assert.equal(releaseFormats({ hdr: 'HDR' }).picture[0].text, 'HDR')
+  assert.equal(releaseFormats({ audio: 'TrueHD / Dolby Atmos' }).audio, undefined)
+  assert.equal(releaseFormats({ hdr: '未知', audio: '未标注' }), undefined)
 })
 
 test('lossless surround and 4K must be present on one version', () => {

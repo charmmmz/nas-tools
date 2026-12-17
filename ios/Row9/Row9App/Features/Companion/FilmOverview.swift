@@ -13,22 +13,29 @@ struct FilmOverview: View {
     @State private var showCast = false
     @State private var selectedPerson: FilmographySheet.Person?
 
+    @State private var failedPortraits = Set<String>()
+
     private var people: [FilmCatalog.Credit] {
-        var seen = Set<String>()
-        let portraits = (catalog?.people ?? []).filter { seen.insert($0.identity).inserted }
-        if !portraits.isEmpty { return portraits }
-        let creators = (catalog?.directors ?? []).map {
-            FilmCatalog.Credit(id: "name:" + $0, name: $0, role: "creator", image: nil, character: nil)
-        }
-        var actors = (detail?.actors ?? []).map {
-            FilmCatalog.Credit(id: $0.id, name: $0.name, role: "actor", image: $0.imagePath, character: $0.role)
-        }
-        if actors.isEmpty {
-            actors = (catalog?.cast ?? []).map {
-                FilmCatalog.Credit(id: "name:" + $0, name: $0, role: "actor", image: nil, character: nil)
+        let entries = catalog?.people ?? []
+        let actors = detail?.actors ?? []
+        let directors = HomeDetailCredit.credits(for: detail?.crews ?? [])
+            .filter { $0.jobs.contains("导演") || $0.jobs.contains("创剧人") }.map(\.person)
+        func credits(_ role: String, names: [String]) -> [FilmCatalog.Credit] {
+            let matches = entries.filter { $0.role == role }
+            var seen = Set<String>()
+            return (names + matches.map(\.name)).compactMap { name in
+                guard !name.isEmpty, seen.insert(name).inserted else { return nil }
+                let credit = matches.first { $0.name == name }
+                let actor = role == "actor" ? actors.first { $0.name == name } : nil
+                return FilmCatalog.Credit(id: credit?.id ?? actor?.id ?? "name:" + name, name: name, role: role,
+                                          image: credit?.image?.filmText ?? actor?.imagePath,
+                                          character: credit?.character?.filmText ?? actor?.role)
             }
         }
-        return (creators + actors).filter { seen.insert($0.identity).inserted }
+        let people = credits("creator", names: (catalog?.directors ?? []) + directors)
+            + credits("actor", names: (catalog?.cast ?? []) + actors.map(\.name))
+        var identities = Set<String>()
+        return people.filter { identities.insert($0.identity).inserted }
     }
 
     private var facts: [HomeMediaFact] {
@@ -151,9 +158,10 @@ struct FilmOverview: View {
     private func portrait(_ person: FilmCatalog.Credit) -> some View {
         VStack(spacing: 5) {
             Group {
-                if let image = person.image {
+                if let image = person.image?.filmText, !failedPortraits.contains(image) {
                     HomeAuthenticatedRemoteImage(
-                        path: image, baseURL: session.api.baseURL, api: session.api, imageAlignment: .top)
+                        path: image, baseURL: session.api.baseURL, api: session.api,
+                        onPrimaryFailure: { failedPortraits.insert(image) }, imageAlignment: .top)
                 } else {
                     Cinema.surface.overlay { Text(String(person.name.prefix(1))).font(.title2) }
                 }

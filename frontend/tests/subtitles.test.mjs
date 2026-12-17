@@ -31,6 +31,8 @@ test('language summaries ignore storage, merge formats and preserve accessibilit
   const result = groupCaptions(tracks)
   assert.equal(result.summary, '简中 · 繁中 · 英语')
   assert.deepEqual(result.main[0].details, ['SRT / ASS'])
+  assert.deepEqual(result.main[0].tracks.map(track => track.external), [true, false, true])
+  assert.equal(result.comments[0].tracks.length, 1)
   assert.deepEqual(result.main[2].details, ['PGS', '听障 · PGS', '强制 · PGS'])
   assert.equal(result.other[0].name, '法语')
   assert.deepEqual(result.comments[0].details, ['PGS · 评论 1'])

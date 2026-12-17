@@ -342,7 +342,7 @@ private struct TonightResult: View {
         .buttonStyle(.plain)
         .onAppear { focused = true }
         .sheet(item: $details) { film in
-            HomeMediaDetailView(item: film, api: api, detailCache: $cache, imageBaseURL: api.baseURL,
+            HomeMediaDetailView(item: film, api: api, detailCache: $cache,
                                 selectedDetent: $detent)
                 .presentationDetents([.medium, .large], selection: $detent)
                 .presentationDragIndicator(.visible)

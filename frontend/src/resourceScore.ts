@@ -172,6 +172,7 @@ export function evaluate(row: Resource, pref: Preferences = defaults) {
     .filter((v) => v !== unknown)
     .join(' ')
   const short = group || row.site || '#' + row.id
+  const sourceLabel = [source, group].filter(v => v && v !== unknown).join(' · ') || short
   const title = [name, group].filter(Boolean).join(' · ') || release
   const summary = [res === '2160p' ? '4K' : res, source, hdr, specs.audio].filter((v) => v !== unknown)
   const primary = res === unknown && source === unknown ? release : summary.join(' · ')
@@ -181,6 +182,7 @@ export function evaluate(row: Resource, pref: Preferences = defaults) {
     id: row.id,
     group,
     short,
+    sourceLabel,
     title,
     primary,
     specs,

@@ -108,14 +108,14 @@ extension CompanionFilm {
         pending = nil
     }
 
-    init?(home: MediaDetailItem) {
-        guard home.tmdbID.wholeMatch(of: /(?:DB:)?[1-9][0-9]{0,15}/) != nil else { return nil }
+    init(home: MediaDetailItem) {
+        let identified = home.tmdbID.wholeMatch(of: /(?:DB:)?[1-9][0-9]{0,15}/) != nil
         type = ["TV", "SHOW"].contains(home.mediaType.uppercased()) ? "TV" : "MOV"
-        key = type + ":" + home.tmdbID
+        key = identified ? type + ":" + home.tmdbID : "home:" + home.id + ":" + home.title
         title = home.title
         role = nil
         year = home.year.map(FilmString.init)
-        tmdbid = FilmString(home.tmdbID)
+        tmdbid = identified ? FilmString(home.tmdbID) : nil
         rating = home.ratings.first { HomeRatingLogo.normalizedSource(for: $0.source) == "douban" }
         image = home.posterPath
         backdrop = home.backdropPath
@@ -245,7 +245,13 @@ struct FilmHoldings: Decodable {
             let lossless, is_default, is_best: Bool?
             var description: String {
                 let badges = [is_default == true ? "默认" : nil, is_best == true ? "最佳" : nil].compactMap { $0 }
-                return badges.isEmpty ? label : badges.joined(separator: " / ") + " · " + label
+                var parts = [badges.joined(separator: " / "), label].filter { !$0.isEmpty }
+                if lossless == true && !label.contains("无损") { parts.append("无损") }
+                if let bitrate, bitrate > 0, !label.lowercased().contains("bps") {
+                    parts.append(bitrate >= 1_000_000 ? String(format: "%.2f Mbps", Double(bitrate) / 1_000_000)
+                        : "\(bitrate / 1000) kbps")
+                }
+                return parts.joined(separator: " · ")
             }
         }
         let sound, carrier, effect: String?

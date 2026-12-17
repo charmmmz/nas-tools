@@ -2,7 +2,7 @@ import { computed, inject, provide, ref, reactive, watch, type InjectionKey } fr
 import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { allowed, request, type Download } from './api'
-import type { Mark } from './library'
+import { listFormats } from './library'
 import type { Activity, Stage } from './activity'
 
 export type Job = Download & {
@@ -88,19 +88,13 @@ export const description = (t: Job) =>
                   ? '上传中'
                   : '等待连接'
                 : '下载中'
-export function marks(t: Job) {
-  const name = [t.name, t.resolution].join(' ')
-  const badges: Mark[] = []
-  if (/\b(2160p|4k|uhd)\b/i.test(name)) badges.push('uhd')
-  if (/\b(DV|DoVi|Dolby[ .-]?Vision)\b/i.test(name)) badges.push('vision')
-  else if (/\bHDR10(?:plus|\+)/i.test(name)) badges.push('plus')
-  else if (/\bHDR10\b/i.test(name)) badges.push('hdr')
-  if (/truehd/i.test(name)) badges.push(/atmos/i.test(name) ? 'thdatmos' : 'thd')
-  else if (/DTS[ .:-]?X\b/i.test(name)) badges.push('dtsx')
-  else if (/DTS[ .-]?HD[ .-]?MA/i.test(name)) badges.push('ma')
-  else if (/atmos/i.test(name)) badges.push('atmos')
-  else if (/\b(DDP|EAC3)/i.test(name)) badges.push('ddp')
-  return badges
+// A download name can describe multiple streams. It cannot establish a default audio track.
+export function queueFormats(t: Job) {
+  const name = t.name || ''
+  const resolution = t.resolution || name.match(/\b(2160p|1080p|720p|576p|480p|4k|uhd)\b/i)?.[1]
+  const effect = /\b(DV|DoVi|Dolby[ .-]?Vision)\b/i.test(name) ? 'vision'
+    : /\bHDR10(?:plus|\+)/i.test(name) ? 'plus' : /\bHDR10\b/i.test(name) ? 'hdr' : undefined
+  return listFormats({ resolution: resolution?.toLowerCase() === 'uhd' ? '4K' : resolution, effect })
 }
 export const jobTitle = (job: Job) =>
   job.title ||

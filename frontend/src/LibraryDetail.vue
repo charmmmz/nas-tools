@@ -1,26 +1,22 @@
 <script setup lang="ts">
-import InlineReveal from './InlineReveal.vue'
-import ProviderMark from './ProviderMark.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
-  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   Ellipsis,
   Settings2,
-  FolderOpen,
-  FileVideo,
   ChevronsUpDown,
   X,
   RefreshCw,
 } from '@lucide/vue'
-import { allowed, facts, playLink, serverName, subtitle, title } from './api'
+import { allowed, facts, subtitle, title, type Film } from './api'
 import { useLibraryBackdrop } from './artwork'
 import { useFilmDetail } from './filmDetail'
 import {
-  badges,
+  listFormats,
+  editionFormats,
+  versionLabel,
   canIdentify,
-  editionText,
   matches,
   pick,
   seasonList,
@@ -29,8 +25,8 @@ import {
   type Edition,
   type Choice,
 } from './library'
-import LibraryStreams from './LibraryStreams.vue'
-import FormatMark from './FormatMark.vue'
+import LibraryVersionFiles from './LibraryVersionFiles.vue'
+import FilmListFormats from './FilmListFormats.vue'
 import Poster from './Poster.vue'
 import { showWatchLater } from './watchLater'
 import FilmActions from './FilmActions.vue'
@@ -51,7 +47,7 @@ const emit = defineEmits<{
   close: []
   subtitles: []
   more: [event: MouseEvent]
-  overview: []
+  overview: [film: Film]
   find: [season: number, episode: number]
   subscribe: [season: number]
   guide: []
@@ -101,7 +97,14 @@ const preview = computed(
       ? target
       : undefined),
 )
-const guide = computed(() => badges(preview.value, true))
+function showOverview() {
+  emit('overview', {
+    ...film.value,
+    ...(tv && { season: season.value, episode: 'S' + season.value + (episode.value ? 'E' + episode.value : '') }),
+    initialVersion: active.value ? { fileKey: active.value.file_key, index: index.value } : undefined,
+  })
+}
+const guide = computed(() => active.value ? editionFormats(active.value) : listFormats(preview.value))
 const { art, reject } = useLibraryBackdrop(props.item, catalog)
 const showPoster = computed(() => !art.value && !info.isLoading.value)
 function backdropFailed(event: Event) {
@@ -118,18 +121,6 @@ const meta = computed(() =>
       ].filter(Boolean)
     : facts(film.value).slice(0, 2),
 )
-const compareSpecs = computed(() => new Set(versions.value.map((v) => editionText(v) || v.codec)).size > 1)
-const versionLabel = (v: Edition, i: number) =>
-  [v.resolution, v.source].filter(Boolean).join(' ') || '版本 ' + (i + 1)
-const fileSummary = computed(() => {
-  const v = active.value
-  const source = versions.value.length === 1 ? v?.source : ''
-  const inferredSource = source && v?.inference_note === '片源'
-  return {
-    label: [inferredSource ? source + '（推断）' : source, v?.size].filter(Boolean).join(' · '),
-    note: inferredSource ? '' : v?.inference_note,
-  }
-})
 function selectVersion(i: number) {
   index.value = i
   expanded.value = false
@@ -228,7 +219,7 @@ watch(
       >
         <Settings2 v-if="mobile" /><X v-else />
       </button>
-      <button class="lib-title" aria-label="影片详情" @click="emit('overview')">
+      <button class="lib-title" aria-label="影片详情" @click="showOverview">
         <span v-if="showPoster" class="lib-mini"><Poster :src="film.image" /></span>
         <span
           ><em v-if="subtitle(film)">{{ subtitle(film) }}</em
@@ -238,14 +229,11 @@ watch(
       </button>
       <button
         class="lib-rail"
-        v-if="preview && (guide.length || preview.resolution || preview.effect)"
+        v-if="guide"
         @click="emit('guide')"
         aria-label="查看影音规格图例"
       >
-        <span v-if="preview.resolution && preview.resolution !== '4K'">{{ preview.resolution }}</span>
-        <FormatMark v-if="guide.includes('uhd')" name="uhd" />
-        <span v-if="preview.effect === 'sdr'">SDR</span>
-        <FormatMark v-for="mark in guide.filter((m) => m !== 'uhd')" :key="mark" :name="mark" />
+        <FilmListFormats :formats="guide" detail />
         <ChevronRight />
       </button>
     </div>
@@ -309,55 +297,18 @@ watch(
       <p v-else-if="!versions.length" class="lib-hint">
         {{ tv ? '本季暂无可核对的分集' : '暂无可核对的文件' }}
       </p>
-      <div v-if="active && versions.length > 1" class="lib-versions">
-        <button v-for="(v, i) in versions" :key="i" :aria-pressed="i === index" @click="selectVersion(i)">
-          <span class="lib-radio"></span>
-          <span
-            ><strong>{{ versionLabel(v, i) }}</strong
-            ><small v-if="compareSpecs && (editionText(v) || v.codec)">{{
-              editionText(v) || v.codec
-            }}</small></span
-          >
-          <small>{{ v.size }}</small>
-        </button>
-      </div>
-      <div v-if="managing && active" class="cc-file lib-flex">
-        <FileVideo />{{ active.file || '未提供文件名' }}
-      </div>
-      <template v-if="!managing">
-        <button
-          v-if="active"
-          class="lib-action lib-file-toggle inline-toggle"
-          :aria-expanded="files"
-          @click="files = !files"
-        >
-          <FolderOpen />{{ versions.length === 1 ? '版本与文件' : '查看文件'
-          }}<small>{{ fileSummary.label }}</small
-          ><ChevronDown />
-        </button>
-        <InlineReveal v-if="active" :open="files">
-          <div class="lib-path">
-            <strong>{{ active.file || '未提供本地文件名' }}</strong>
-            <small v-if="active.video_detail">{{ active.video_detail }}</small>
-            <small v-if="allowed('媒体整理') && active.folder">{{ active.folder }}</small>
-            <a
-              v-if="playLink({ ...film, media_server_url: active.url })"
-              :href="active.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              ><ProviderMark :name="serverName(film)" />在 {{ serverName(film) }} 中打开条目<ArrowUpRight
-            /></a>
-          </div>
-        </InlineReveal>
-        <LibraryStreams
-          v-if="active"
-          :key="targetKey + ':' + index"
-          :version="active"
-          :inference-note="fileSummary.note"
-          :can-manage="!!(subtitleMode && active.file_key)"
-          @subtitles="emit('subtitles')"
-        />
-      </template>
+      <LibraryVersionFiles
+        v-if="active"
+        v-model:files="files"
+        :versions="versions"
+        :index="index"
+        :film="film"
+        :target-key="targetKey"
+        :managing="managing"
+        :can-manage="!!(subtitleMode && active.file_key)"
+        @select="selectVersion"
+        @subtitles="emit('subtitles')"
+      />
     </div>
   </section>
   <LibrarySubtitles

@@ -87,6 +87,7 @@ export function useComparisonLibrary(item: Ref<Candidate | undefined>) {
       server: label,
       specs: file ? librarySpecs(file, label) : undefined,
       file: file?.file,
+      version: file,
       inferred: file?.inference_note,
       versions: versions.value,
       failed: library.isError.value,

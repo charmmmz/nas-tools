@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FilmListFormats from './FilmListFormats.vue'
+import { releaseFormats } from './library'
 import LoadingStatus from './LoadingStatus.vue'
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { ArrowRight, CirclePlus, CirclePause, Copy, CircleHelp, RefreshCw } from '@lucide/vue'
@@ -115,10 +117,11 @@ const blocked = computed(() =>
         @click="pick = c.id"
       >
         <span class="f-line f-spread"
-          ><strong>{{ c.title }}</strong
+          ><strong>{{ c.sourceLabel }}</strong
           ><span>{{ c.specs.size }}</span></span
         >
-        <small>{{ [c.specs.site, c.specs.hdr, c.specs.codec, c.specs.seeds + ' 做种'].join(' · ') }}</small>
+        <FilmListFormats :formats="releaseFormats(c.specs)" />
+        <small>{{ [c.specs.site, c.specs.codec, c.specs.seeds + ' 做种'].join(' · ') }}</small>
         <small>{{ c.row.torrent_name }}</small>
       </button>
     </div>

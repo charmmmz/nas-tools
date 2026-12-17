@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FilmListFormats from './FilmListFormats.vue'
+import { releaseFormats } from './library'
 import LoadingStatus from './LoadingStatus.vue'
 import InlineReveal from './InlineReveal.vue'
 import { computed, ref, watch, onMounted, onUnmounted, reactive } from 'vue'
@@ -174,7 +176,7 @@ function releaseParts(name: string) {
   return name.split(/(?<=\.)(?!\d(?:\.|-|$)|26[45](?:\.|-|$))/)
 }
 function metadata(c: Candidate) {
-  return [c.specs.codec, c.specs.hdr, c.specs.audio, c.specs.subs].filter((v) => v !== unknown).join(' · ')
+  return [c.specs.codec, c.specs.subs].filter((v) => v !== unknown).join(' · ')
 }
 
 const ids = ref<number[]>([])
@@ -531,15 +533,16 @@ function weight(n: Preferences['weight']) {
                     ><wbr v-if="i" />{{ part }}</template
                   ></span
                 >
-                <span data-title="specs">{{ c.primary }}</span>
+                <span data-title="specs">{{ c.specs.source !== unknown ? c.specs.source : c.group || c.short }}</span>
               </strong>
+              <FilmListFormats :formats="releaseFormats(c.specs)" />
               <span class="meta">
                 <b v-if="c.row.downloadvalue != null && c.row.downloadvalue < 1">{{
                   c.row.downloadvalue === 0 ? '免费' : Math.round(c.row.downloadvalue * 100) + '%'
                 }}</b>
                 <span data-title="release">{{ metadata(c) }}</span>
                 <span data-title="specs">{{
-                  [c.group, c.specs.codec, c.specs.subs].filter((v) => v && v !== unknown).join(' · ')
+                  [c.specs.source !== unknown && c.group, c.specs.codec, c.specs.subs].filter((v) => v && v !== unknown).join(' · ')
                 }}</span>
               </span>
               <span class="sub"
@@ -619,7 +622,7 @@ function weight(n: Preferences['weight']) {
       <template v-if="pending.target === active.target">
         <button v-for="c in picks" class="option" :key="c.id" @click="replace(c.id, pending)">
           <span
-            >{{ c.title }}<small>{{ c.specs.site }} · {{ c.specs.size }}</small></span
+            >{{ c.sourceLabel }}<FilmListFormats :formats="releaseFormats(c.specs)" /><small>{{ c.specs.site }} · {{ c.specs.size }}</small></span
           ><ChevronRight />
         </button>
       </template>
@@ -636,10 +639,9 @@ function weight(n: Preferences['weight']) {
         @click="replace(active.id, c)"
       >
         <span
-          >{{ c.title
-          }}<small
-            >{{ c.specs.site }} · {{ c.specs.hdr }} · {{ c.specs.audio }} · {{ c.specs.size }}</small
-          ></span
+          >{{ c.sourceLabel }}
+          <FilmListFormats :formats="releaseFormats(c.specs)" />
+          <small>{{ c.specs.site }} · {{ c.specs.size }}</small></span
         >
         <b>{{ c.grade }}</b
         ><ChevronRight />

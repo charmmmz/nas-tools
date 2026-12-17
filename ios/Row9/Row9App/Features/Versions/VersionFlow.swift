@@ -197,8 +197,8 @@ struct VersionFlow: View {
                 .foregroundStyle(active ? Cinema.accent : Cinema.quiet)
             VStack(alignment: .leading, spacing: 4) {
                 Text(x.group).font(.headline)
-                Text(filmLine(x.title, x.specs[.size])).font(.caption).foregroundStyle(Cinema.quiet)
-                Text(x.specs[.audio]).font(.caption).foregroundStyle(Cinema.quiet)
+                Text(filmLine(x.sourceLabel, x.specs[.size])).font(.caption).foregroundStyle(Cinema.quiet)
+                if !x.advertisedFormats.isEmpty { FilmListFormats(formats: x.advertisedFormats) }
             }
             Spacer(minLength: 0)
             Text(store.score(x).label).font(.headline).foregroundStyle(active ? Cinema.accent : Cinema.quiet)

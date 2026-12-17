@@ -69,12 +69,18 @@ function captionFormat(t: Caption) {
 }
 
 export function groupCaptions(tracks: Caption[] | null) {
+  const originals = new Map<string, Caption[]>()
   const groups = new Map<string, Map<string, Set<string>>>()
   const comments = new Map<string, Set<string>>()
   for (const t of tracks || []) {
     const name = shortLanguage(t)
     const format = captionFormat(t)
-    if (t.commentary || /commentary|评论字幕|讲评/i.test(t.label)) {
+    const commentary = t.commentary || /commentary|评论字幕|讲评/i.test(t.label)
+    const key = (commentary ? 'comment:' : 'main:') + name
+    const rows = originals.get(key) ?? []
+    rows.push(t)
+    originals.set(key, rows)
+    if (commentary) {
       const entries = comments.get(name) || new Set<string>()
       const number = t.label.match(/commentary\s*#?(\d+)/i)?.[1]
       entries.add([format, number && '评论 ' + number].filter(Boolean).join(' · '))
@@ -95,6 +101,7 @@ export function groupCaptions(tracks: Caption[] | null) {
   }
   const describe = (name: string) => ({
     name,
+    tracks: originals.get('main:' + name)!,
     details: [...groups.get(name)!]
       .sort(([a], [b]) => a.length - b.length)
       .map(([kind, formats]) => [kind, [...formats].join(' / ')].filter(Boolean).join(' · '))
@@ -108,7 +115,7 @@ export function groupCaptions(tracks: Caption[] | null) {
       (comments.size ? '评论字幕' : tracks ? '未发现字幕' : '暂无信息'),
     main: main.map(describe),
     other: other.map(describe),
-    comments: [...comments].map(([name, entries]) => ({ name, details: [...entries].filter(Boolean) })),
+    comments: [...comments].map(([name, entries]) => ({ name, tracks: originals.get('comment:' + name)!, details: [...entries].filter(Boolean) })),
   }
 }
 

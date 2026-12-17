@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FilmListFormats from './FilmListFormats.vue'
+import { releaseFormats, editionFormats } from './library'
 import LoadingStatus from './LoadingStatus.vue'
 import { computed, ref } from 'vue'
 import {
@@ -117,8 +119,8 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
         <h2>{{ heading }}</h2>
         <div class="dc-facts">{{ [review?.year || year, item.row.episode].filter(Boolean).join(' · ') }}</div>
         <div class="dc-film-data">
-          <div class="dc-film-line">{{ item.title }}</div>
-          <div class="dc-spec">{{ item.specs.hdr }}　·　{{ item.specs.audio }}</div>
+          <div class="dc-film-line">{{ item.sourceLabel }}</div>
+          <div class="dc-spec"><FilmListFormats :formats="releaseFormats(item.specs)" detail /></div>
           <div class="dc-meta">
             <span><RadioTower />{{ item.specs.site }}</span
             ><span><ArrowUpFromLine />{{ item.specs.seeds }} 做种</span>
@@ -289,20 +291,17 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
             <div v-if="method === 'link'" class="dc-pair">
               <div class="dc-ver">
                 <div class="dc-status"><CircleCheck />保留</div>
-                <b>{{
-                  shelf.specs ? shelf.specs.res + ' · ' + shelf.specs.source : shelf.status || '已有版本'
-                }}</b>
-                <small>{{
-                  shelf.specs ? [shelf.specs.audio, shelf.specs.size].join(' · ') : '不覆盖已有文件'
-                }}</small>
+                <b>{{ shelf.specs?.source || shelf.status || '已有版本' }}</b>
+                <FilmListFormats v-if="shelf.version" :formats="editionFormats(shelf.version)" />
+                <small>{{ shelf.specs?.size || '不覆盖已有文件' }}</small>
+                <small v-if="shelf.inferred">推断项 · {{ shelf.inferred }}</small>
                 <small v-if="shelf.versions.length > 1">共 {{ shelf.versions.length }} 个版本</small>
               </div>
               <div class="dc-ver adding">
                 <div class="dc-status"><CirclePlus />新增</div>
-                <b>{{ item.title.split(' · ')[0] }}</b>
-                <small
-                  >{{ item.specs.audio }}<span class="dc-amount"> · {{ item.specs.size }}</span></small
-                >
+                <b>{{ item.specs.source }}</b>
+                <FilmListFormats :formats="releaseFormats(item.specs)" />
+                <small class="dc-amount">{{ item.specs.size }}</small>
               </div>
             </div>
             <div v-else class="dc-hint"><CircleCheck />仅保留下载文件，不改动片库</div>

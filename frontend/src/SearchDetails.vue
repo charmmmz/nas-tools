@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FilmListFormats from './FilmListFormats.vue'
+import { listFormats } from './library'
 import { computed } from 'vue'
 import { useSubscriptionChange } from './filmDetail'
 import {
@@ -34,10 +36,11 @@ const props = defineProps<{
 defineEmits<{ control: [task: Download]; details: [film: SearchFilm] }>()
 const { saving, error, change: submit } = useSubscriptionChange()
 const season = computed(() => (props.film.type === 'TV' ? props.film.season || 1 : undefined))
+const formats = computed(() => props.film.type === 'MOV' ? listFormats(props.specs ?? props.film) : undefined)
 const version = computed(() => {
   const stock = collection(props.film, props.specs?.resolution)
   if (props.film.type === 'TV') return stock ? stock + ' 集' : '已入库'
-  return [stock || '画质未知', props.specs?.codec, props.specs?.size].filter(Boolean).join(' · ')
+  return [!formats.value && (stock || '画质未知'), props.specs?.codec, props.specs?.size].filter(Boolean).join(' · ')
 })
 function subscriptionName(sub?: FilmSubscription) {
   const n = sub ? Number(sub.season?.slice(1)) : season.value
@@ -54,7 +57,7 @@ function change(sub?: FilmSubscription) {
     <div class="fact" v-if="film.local !== undefined">
       <CircleCheck v-if="film.local" class="collected" aria-label="已入库" /><LibraryBig v-else />
       <span v-if="film.local">
-        {{ version }}
+        <FilmListFormats :formats="formats" />{{ version }}
         <small>{{ serverName(film) }}</small>
       </span>
       <span v-else>未入库</span>
