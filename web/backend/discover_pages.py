@@ -408,7 +408,7 @@ def register(ui, access):
             return {"msg": "暂时无法读取该来源"}, 503
 
     @ui.get("/api/web/discover/people/<pid>")
-    @access("探索")
+    @access("探索", mobile="discover/people/<pid>")
     def discovery_people(pid):
         page = _number("page", 1)
         kind = request.args.get("kind", "MOV")

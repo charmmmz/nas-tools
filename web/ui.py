@@ -545,7 +545,8 @@ def companion_capabilities():
     if not account_key():
         return {"msg": "请使用个人账号登录"}, 401
     return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
-            "unifiedSearch": True, "streamSpecs": True, "searchTasks": True, "favorites": True}
+            "unifiedSearch": True, "streamSpecs": True, "searchTasks": True, "favorites": True,
+            "filmography": True}
 
 
 @ui.get("/api/v1/mobile/companion/locations")

@@ -131,6 +131,41 @@ class CompanionTest(TestCase):
         usage.assert_called_once_with("/vol/local")
         self.assertEqual(result["locations"], [{"path": "/missing", "free": None}, {"path": "/qb", "free": 500}])
 
+    @patch("web.backend.discover_pages.Media")
+    def test_filmography_requires_personal_explore_access_and_pages_by_kind(self, media):
+        url = self.prefix + "discover/people/45"
+        self.assertTrue(self.client.get(self.prefix + "capabilities", headers=self.headers).json["filmography"])
+        self.assertEqual(self.client.get(url, headers=self.headers).status_code, 403)
+        self.user.pris = "探索"
+        for token in ("", "shared"):
+            self.assertNotIn("items", self.client.get(url, headers={"Authorization": token}).json)
+        for path in ("0", "name", "45?kind=all", "45?page=0", "45?page=501"):
+            self.assertEqual(self.client.get(self.prefix + "discover/people/" + path,
+                                             headers=self.headers).status_code, 400)
+        media.assert_not_called()
+        credits = media.return_value.person.combined_credits
+        credits.return_value = {
+            "cast": [{"id": i, "title": f"Movie {i}", "media_type": "movie", "character": "Lead",
+                      "release_date": f"{2000+i}-01-01"} for i in range(1, 21)] + [
+                {"id": 20, "name": "Show", "media_type": "tv", "character": "Guest", "first_air_date": "2024-01-01"},
+            ],
+            "crew": [{"id": 20, "title": "Movie 20", "media_type": "movie", "job": "Producer"},
+                     {"id": 21, "title": "Earlier", "media_type": "movie", "job": "Director", "release_date": "1995"}],
+        }
+        movies = self.client.get(url + "?kind=MOV&page=1", headers=self.headers).json
+        self.assertEqual(len(movies["items"]), 20)
+        self.assertTrue(movies["more"])
+        self.assertEqual(movies["items"][0]["role"], "Lead")
+        self.assertEqual(movies["items"][0]["key"], "MOV:20")
+        last = self.client.get(url + "?kind=MOV&page=2", headers=self.headers).json
+        self.assertFalse(last["more"])
+        self.assertEqual([(f["key"], f["role"]) for f in last["items"]], [("MOV:21", "Director")])
+        tv = self.client.get(url + "?kind=TV", headers=self.headers).json
+        self.assertEqual([(f["key"], f["year"], f["role"]) for f in tv["items"]], [("TV:20", "2024", "Guest")])
+        credits.assert_called_with(person_id="45")
+        credits.side_effect = TimeoutError
+        self.assertEqual(self.client.get(url, headers=self.headers).status_code, 503)
+
     def test_capabilities_and_location_access_ignore_cookies(self):
         capabilities = self.client.get(self.prefix + "capabilities", headers=self.headers)
         self.assertEqual(capabilities.json["permissions"], sorted(self.user.pris.split(",")))

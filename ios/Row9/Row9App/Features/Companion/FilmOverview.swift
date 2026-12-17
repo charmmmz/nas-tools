@@ -11,20 +11,21 @@ struct FilmOverview: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showFacts = false
     @State private var showCast = false
+    @State private var selectedPerson: FilmographySheet.Person?
 
     private var people: [FilmCatalog.Credit] {
         var seen = Set<String>()
         let portraits = (catalog?.people ?? []).filter { seen.insert($0.identity).inserted }
         if !portraits.isEmpty { return portraits }
         let creators = (catalog?.directors ?? []).map {
-            FilmCatalog.Credit(id: $0, name: $0, role: "creator", image: nil, character: nil)
+            FilmCatalog.Credit(id: "name:" + $0, name: $0, role: "creator", image: nil, character: nil)
         }
         var actors = (detail?.actors ?? []).map {
             FilmCatalog.Credit(id: $0.id, name: $0.name, role: "actor", image: $0.imagePath, character: $0.role)
         }
         if actors.isEmpty {
             actors = (catalog?.cast ?? []).map {
-                FilmCatalog.Credit(id: $0, name: $0, role: "actor", image: nil, character: nil)
+                FilmCatalog.Credit(id: "name:" + $0, name: $0, role: "actor", image: nil, character: nil)
             }
         }
         return (creators + actors).filter { seen.insert($0.identity).inserted }
@@ -109,6 +110,9 @@ struct FilmOverview: View {
             }
         }
         .padding(.top, 12)
+        .sheet(item: $selectedPerson) { person in
+            FilmographySheet(session: session, person: person, isTV: film.isTV)
+        }
     }
 
     private func heading(_ title: String, toggle: Binding<Bool>?, label: String) -> some View {
@@ -128,20 +132,35 @@ struct FilmOverview: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
                                  count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
             ForEach(items, id: \.identity) { person in
-                VStack(spacing: 5) {
-                    Group {
-                        if let image = person.image {
-                            HomeAuthenticatedRemoteImage(
-                                path: image, baseURL: session.api.baseURL, api: session.api, imageAlignment: .top)
-                        } else {
-                            Cinema.surface.overlay { Text(String(person.name.prefix(1))).font(.title2) }
-                        }
-                    }.frame(width: 58, height: 58).clipShape(Circle()).accessibilityHidden(true)
-                    Text(person.name).font(.caption.weight(.medium)).lineLimit(2)
-                    Text(person.role == "creator" ? (film.isTV ? "主创" : "导演") : person.character ?? "主演")
-                        .font(.caption2).foregroundStyle(Cinema.quiet).lineLimit(2)
-                }.multilineTextAlignment(.center).accessibilityElement(children: .combine)
+                if session.canBrowsePeople, film.mediaID != nil, let id = person.personID {
+                    Button {
+                        selectedPerson = .init(id: id, name: person.name)
+                    } label: {
+                        portrait(person).frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("查看电影和剧集作品")
+                    .accessibilityIdentifier("credit." + person.identity)
+                } else {
+                    portrait(person)
+                }
             }
         }
+    }
+
+    private func portrait(_ person: FilmCatalog.Credit) -> some View {
+        VStack(spacing: 5) {
+            Group {
+                if let image = person.image {
+                    HomeAuthenticatedRemoteImage(
+                        path: image, baseURL: session.api.baseURL, api: session.api, imageAlignment: .top)
+                } else {
+                    Cinema.surface.overlay { Text(String(person.name.prefix(1))).font(.title2) }
+                }
+            }.frame(width: 58, height: 58).clipShape(Circle()).accessibilityHidden(true)
+            Text(person.name).font(.caption.weight(.medium)).lineLimit(2)
+            Text(person.role == "creator" ? (film.isTV ? "主创" : "导演") : person.character ?? "主演")
+                .font(.caption2).foregroundStyle(Cinema.quiet).lineLimit(2)
+        }.multilineTextAlignment(.center).accessibilityElement(children: .combine)
     }
 }

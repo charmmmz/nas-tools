@@ -27,6 +27,7 @@ struct CompanionFilm: Decodable, Identifiable {
     let key: String
     let title: String
     let type: String
+    let role: String?
     let original_title, image, backdrop, media_server_url, item_id, media_server: String?
     let resolution, effect: String?
     let sound, carrier, default_audio, best_audio: String?
@@ -84,6 +85,7 @@ extension CompanionFilm {
         type = ["TV", "SHOW"].contains(home.mediaType.uppercased()) ? "TV" : "MOV"
         key = type + ":" + home.tmdbID
         title = home.title
+        role = nil
         year = home.year.map(FilmString.init)
         tmdbid = FilmString(home.tmdbID)
         rating = home.ratings.first { HomeRatingLogo.normalizedSource(for: $0.source) == "douban" }
@@ -151,6 +153,10 @@ struct FilmCatalog: Decodable {
         let id, name, role: String
         let image, character: String?
         var identity: String { role + ":" + id }
+        var personID: Int? {
+            guard id.wholeMatch(of: /[1-9][0-9]{0,12}/) != nil else { return nil }
+            return Int(id)
+        }
     }
     let people: [Credit]?
     let related: [CompanionFilm]?
@@ -343,7 +349,7 @@ extension CompanionFilm {
         else { return nil }
         let season = kind == "TV" ? task.episode?.uppercased().firstMatch(of: /^S([0-9]{1,3})(?:\s*E|$)/) : nil
         self.init(
-            key: "\(kind):\(id.value)", title: task.title, type: kind,
+            key: "\(kind):\(id.value)", title: task.title, type: kind, role: nil,
             original_title: task.original_title, image: task.image, backdrop: task.backdrop,
             media_server_url: nil, item_id: nil, media_server: nil, resolution: nil, effect: nil,
             sound: nil, carrier: nil, default_audio: nil, best_audio: nil, enhanced: nil, spec_episode: nil,
@@ -371,6 +377,8 @@ final class CompanionSession {
     let favorites = FilmFavorites()
     private(set) var supportsFavorites = false
     var canFavorite: Bool { supportsFavorites && can("探索") }
+    private var supportsFilmography = false
+    var canBrowsePeople: Bool { supportsFilmography && can("探索") }
     let resourceSearches = ResourceSearches()
     private(set) var permissions: Set<String>?
     private(set) var legacy = false
@@ -389,6 +397,7 @@ final class CompanionSession {
     func connect() async {
         struct Access: Decodable {
             let favorites: Bool?
+            let filmography: Bool?
             let permissions: Set<String>
             let resourceReview: Bool?
             let searchTasks: Bool?
@@ -400,6 +409,7 @@ final class CompanionSession {
             try Task.checkCancellation()
             permissions = access.permissions
             supportsFavorites = access.favorites == true
+            supportsFilmography = access.filmography == true
             resourceReview = access.resourceReview == true
             searchTasks = access.searchTasks == true
             unifiedSearch = access.unifiedSearch == true
@@ -410,6 +420,7 @@ final class CompanionSession {
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
             supportsFavorites = false
+            supportsFilmography = false
             resourceReview = false
             searchTasks = false
             unifiedSearch = false
