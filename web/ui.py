@@ -508,7 +508,8 @@ def confirm_download(operation):
         check = Confirmation(Downloader(), owner, ORGANIZE in rights, data)
         if request.endpoint == "ui.companion_confirm_download":
             # Scope the review to this personal session, independent of browser cookies.
-            salt = "mobile-download:" + hashlib.sha256(request.headers["Authorization"].encode()).hexdigest()
+            scope = getattr(user, "mobile_session_id", None) or request.headers["Authorization"]
+            salt = "mobile-download:" + hashlib.sha256(scope.encode()).hexdigest()
         else:
             salt = "download:" + session["_ui_csrf"]
         signer = URLSafeTimedSerializer(current_app.secret_key, salt=salt)

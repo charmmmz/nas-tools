@@ -57,13 +57,18 @@ def encode_ws_message(message):
     return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
 
-def is_websocket_authorized():
-    from web.security import extract_authorization_value, is_api_key_authorized, token_user
+def _socket_token():
+    from web.security import extract_authorization_value
+    return extract_authorization_value(request.headers.get("Authorization") or request.args.get("token"))
 
-    token = request.headers.get("Authorization", default=None) or request.args.get("token", default=None)
+
+def is_websocket_authorized():
+    from web.security import is_api_key_authorized, token_user
+
+    token = _socket_token()
     if is_api_key_authorized(token):
         return True
-    return token_user(extract_authorization_value(token)) is not None
+    return token_user(token) is not None
 
 
 def register_mobile_websocket(app):
@@ -78,22 +83,24 @@ def register_mobile_websocket(app):
 if sock:
     @sock.route(DOWNLOADS_WS_PATH)
     def mobile_downloads_ws(ws):
-        if not is_websocket_authorized():
-            ws.send(encode_ws_message({
-                "type": "error",
-                "code": 403,
-                "message": "安全认证未通过，请检查Token"
-            }))
-            ws.close()
-            return
-
         interval = parse_downloads_ws_interval(request.args.get("interval"))
         last_snapshot = None
         last_sent_at = 0
+        check_at = 0
 
         while True:
             try:
                 now = time.monotonic()
+                if now >= check_at:
+                    if not is_websocket_authorized():
+                        ws.send(encode_ws_message({
+                            "type": "error", "code": 403, "error": "invalid_session",
+                            "message": "安全认证未通过，请检查Token"
+                        }))
+                        ws.close()
+                        return
+                    # Recheck rotating access tokens without extending legacy sessions.
+                    check_at = now + HEARTBEAT_INTERVAL if _socket_token().startswith("r9a.") else float("inf")
                 snapshot = encode_ws_message(build_downloads_snapshot())
                 if snapshot != last_snapshot:
                     ws.send(snapshot)

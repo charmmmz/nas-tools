@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.db.main_db import MainDb
 from app.db.models import ApiSession
 from config import Config
+from web import mobile_sessions
 
 
 SESSION_TTL = 4 * 3600
@@ -151,6 +152,8 @@ def start_session(user):
 
 
 def end_session(user, token):
+    if token.startswith("r9a."):
+        return mobile_sessions.revoke_access(user, token)
     with MainDb().session.get_bind().begin() as conn:
         conn.execute(ApiSession.__table__.delete().where(ApiSession.DIGEST == _session_digest(user, token)))
 
@@ -160,6 +163,10 @@ def token_user(token):
     from web.backend.user import User
 
     if not token:
+        return None
+    if token.startswith("r9a."):
+        return mobile_sessions.access_user(token)
+    if token.startswith("r9r."):
         return None
     _, payload = __decode_auth_token(token)
     if not payload.get('account') or not payload.get('username'):

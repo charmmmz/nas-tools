@@ -11,6 +11,7 @@ from app.rsschecker import RssChecker
 from app.sites import Sites
 from app.viewing_profiles import ViewingProfiles
 from config import Config
+from web import mobile_sessions
 from web.action import WebAction
 from web.backend.user import User
 from web.security import require_auth, login_required, start_session, end_session, extract_authorization_value, \
@@ -91,6 +92,8 @@ class UserLogin(Resource):
     parser = reqparse.RequestParser()
     parser.add_argument('username', type=str, help='用户名', location='form', required=True)
     parser.add_argument('password', type=str, help='密码', location='form', required=True)
+    parser.add_argument('remember', type=str, choices=('0', '1'), location='form',
+                        help='移动端自动续期，省略时兼容旧客户端')
 
     @user.doc(parser=parser)
     def post(self):
@@ -108,20 +111,46 @@ class UserLogin(Resource):
         # 校验密码
         if not user_info.verify_password(password):
             return {"code": 1, "success": False, "message": "用户名或密码错误"}
-        token = start_session(user_info)
+        remember = args.get("remember")
+        if remember is None:
+            tokens = {"token": start_session(user_info),
+                      "apikey": Config().get_config("security").get("api_key") if user_info.id == 0 else ""}
+        else:
+            tokens = mobile_sessions.issue(user_info, remember == "1")
+            tokens["apikey"] = ""
         return {
             "code": 0,
             "success": True,
             "data": {
-                "token": token,
-                "apikey": Config().get_config("security").get("api_key") if user_info.id == 0 else "",
+                **tokens,
                 "userinfo": {
                     "userid": user_info.id,
                     "username": user_info.username,
                     "userpris": str(user_info.pris).split(",")
                 }
             }
-        }
+        }, 200, {"Cache-Control": "no-store"}
+
+
+@user.route('/refresh')
+class UserRefresh(Resource):
+    @staticmethod
+    def post():
+        token = extract_authorization_value(request.headers.get("Authorization"))
+        tokens = mobile_sessions.exchange(token, request.form.get("request_id", ""))
+        headers = {"Cache-Control": "no-store"}
+        if not tokens:
+            return {"code": 401, "success": False, "error": "invalid_session"}, 401, headers
+        return {"code": 0, "success": True, "data": tokens}, 200, headers
+
+
+@user.route('/revoke')
+class UserRevoke(Resource):
+    @staticmethod
+    def post():
+        token = extract_authorization_value(request.headers.get("Authorization"))
+        mobile_sessions.exchange(token, request.form.get("request_id", ""), revoke=True)
+        return {"code": 0, "success": True}
 
 
 @user.route('/info')

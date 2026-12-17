@@ -9,13 +9,29 @@ struct LoginResponse: Decodable, Equatable {
 
 struct LoginSession: Decodable, Equatable {
     let token: String
+    let refreshToken: String?
+    let expiresIn: Int?
     let apiKey: String
     let user: NastoolUser
 
     enum CodingKeys: String, CodingKey {
         case token
+        case refreshToken = "refresh_token"
+        case expiresIn = "expires_in"
         case apiKey = "apikey"
         case user = "userinfo"
+    }
+}
+
+struct RenewedTokens: Decodable, Sendable {
+    let token: String
+    let refreshToken: String
+    let expiresIn: Int
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case refreshToken = "refresh_token"
+        case expiresIn = "expires_in"
     }
 }
 

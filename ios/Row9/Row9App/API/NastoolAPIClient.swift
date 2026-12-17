@@ -6,13 +6,17 @@ private let mobileDownloadDebugLogger = Logger(
     category: "MobileDownloadDebug"
 )
 
+enum SessionRenewalError: Error { case revoked }
+
 final class NastoolAPIClient: @unchecked Sendable {
+    typealias TokenProvider = @MainActor @Sendable (_ rejected: String?) async throws -> String
     let baseURL: URL
 
     private let session: URLSession
     private let token: String?
     private let fallbackToken: String?
     private let decoder: JSONDecoder
+    private let tokenProvider: TokenProvider?
     private let onSessionExpired: @MainActor @Sendable () -> Void
 
     init(
@@ -21,6 +25,7 @@ final class NastoolAPIClient: @unchecked Sendable {
         token: String? = nil,
         fallbackToken: String? = nil,
         decoder: JSONDecoder = JSONDecoder(),
+        tokenProvider: TokenProvider? = nil,
         onSessionExpired: @escaping @MainActor @Sendable () -> Void = {}
     ) {
         self.baseURL = baseURL
@@ -28,6 +33,7 @@ final class NastoolAPIClient: @unchecked Sendable {
         self.token = token
         self.fallbackToken = fallbackToken
         self.decoder = decoder
+        self.tokenProvider = tokenProvider
         self.onSessionExpired = onSessionExpired
     }
 
@@ -148,7 +154,7 @@ final class NastoolAPIClient: @unchecked Sendable {
                 || path.hasPrefix("/api/v1/search/")
                 || path == "/api/v1/subscribe/movie/date" || path == "/api/v1/subscribe/tv/date"
                 || path == "/api/v1/download/search" || path == "/api/v1/mobile/viewing"
-            guard includeAuth, !personal, case .authorizationFailure = error, let fallbackAuthorization else {
+            guard includeAuth, tokenProvider == nil, !personal, case .authorizationFailure = error, let fallbackAuthorization else {
                 throw error
             }
             let fallbackRequest = try makeFormRequest(
@@ -168,18 +174,33 @@ final class NastoolAPIClient: @unchecked Sendable {
         request: URLRequest,
         acceptSuccessfulCommandBodyOnHTTPError: Bool = false
     ) async throws -> Response {
-        let (data, response) = try await session.data(for: request, delegate: Row9RedirectPolicy.shared)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NastoolAPIError.invalidResponse
+        var request = request
+        let provider = request.value(forHTTPHeaderField: "Authorization") == nil ? nil : tokenProvider
+        if let provider {
+            request.setValue(try await provider(nil), forHTTPHeaderField: "Authorization")
+        }
+        var (data, httpResponse) = try await send(request)
+        var status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data)
+        let path = request.url?.path ?? ""
+        let personal = path.contains("/mobile/companion/") || path.hasSuffix("/api/v1/search/films")
+        if let provider, let rejected = request.value(forHTTPHeaderField: "Authorization") {
+            // Only replay writes on an explicit pre-dispatch session rejection.
+            // A proxy error, timeout or a permission denial must never repeat a command.
+            let invalid = [200, 401, 403].contains(httpResponse.statusCode) && status?.isInvalidSession == true
+            if invalid || (httpResponse.statusCode == 401 && request.httpMethod == "GET" && personal) {
+                request.setValue(try await provider(rejected), forHTTPHeaderField: "Authorization")
+                (data, httpResponse) = try await send(request)
+                status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data)
+            }
         }
         logDownloadSearchResponseIfNeeded(
             request: request,
             statusCode: httpResponse.statusCode,
             data: data
         )
-        let personal = request.url?.path.contains("/mobile/companion/") == true
         guard (200..<300).contains(httpResponse.statusCode) else {
             if personal, httpResponse.statusCode == 401 {
+                if provider != nil { throw NastoolAPIError.httpStatus(401) }
                 await onSessionExpired()
                 throw NastoolAPIError.authorizationFailure("登录已失效，请重新登录。")
             }
@@ -206,12 +227,11 @@ final class NastoolAPIClient: @unchecked Sendable {
             }
             throw NastoolAPIError.httpStatus(httpResponse.statusCode)
         }
-        if let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
-           status.isFailure {
+        if let status, status.isFailure {
             if status.isAuthorizationFailure {
                 // Older servers return HTTP 200 and a 403 envelope for an unknown session.
-                if personal && (status.code == 401 || status.error == "invalid_session" ||
-                                status.message == "安全认证未通过，请检查Token") {
+                if provider == nil && (status.error == "invalid_session" ||
+                    (personal && (status.code == 401 || status.message == "安全认证未通过，请检查Token"))) {
                     await onSessionExpired()
                 }
                 throw NastoolAPIError.authorizationFailure(status.displayMessage)
@@ -219,6 +239,13 @@ final class NastoolAPIClient: @unchecked Sendable {
             throw NastoolAPIError.serverMessage(status.displayMessage)
         }
         return try decoder.decode(Response.self, from: data)
+    }
+
+    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try Task.checkCancellation()
+        let (data, response) = try await session.data(for: request, delegate: Row9RedirectPolicy.shared)
+        guard let http = response as? HTTPURLResponse else { throw NastoolAPIError.invalidResponse }
+        return (data, http)
     }
 
     private func logDownloadSearchResponseIfNeeded(request: URLRequest, statusCode: Int, data: Data) {
@@ -253,19 +280,45 @@ final class NastoolAPIClient: @unchecked Sendable {
         mobileDownloadDebugLogger.info("\(message, privacy: .public)")
     }
 
-    func revokeSession() async throws {
-        var request = try makeFormRequest(path: "/api/v1/system/logout")
-        request.httpShouldHandleCookies = false
-        request.timeoutInterval = 10
-        let _: NastoolCommandResponse = try await perform(request: request)
+    private func renewalRequest(_ renewal: SessionRenewal, path: String) throws -> URLRequest {
+        try makeFormRequest(path: path, fields: ["request_id": renewal.requestID],
+                            includeAuth: true, authorization: "Bearer " + renewal.refreshToken)
     }
 
-    func login(username: String, password: String) async throws -> LoginResponse {
+    func renewSession(_ renewal: SessionRenewal) async throws -> RenewedTokens {
+        struct Reply: Decodable { let code: Int; let success: Bool; let data: RenewedTokens }
+        var request = try renewalRequest(renewal, path: "/api/v1/user/refresh")
+        request.timeoutInterval = 15
+        let (data, response) = try await send(request)
+        if [200, 401, 403].contains(response.statusCode),
+           let status = try? decoder.decode(NastoolEnvelopeStatus.self, from: data),
+           status.isInvalidSession {
+            throw SessionRenewalError.revoked
+        }
+        guard response.statusCode == 200 else { throw NastoolAPIError.httpStatus(response.statusCode) }
+        let reply = try decoder.decode(Reply.self, from: data)
+        guard reply.code == 0, reply.success, !reply.data.token.isEmpty, !reply.data.refreshToken.isEmpty,
+              reply.data.expiresIn >= 0 else { throw NastoolAPIError.invalidResponse }
+        return reply.data
+    }
+
+    func revokeSession(_ renewal: SessionRenewal? = nil) async throws {
+        var request = try renewal.map { try renewalRequest($0, path: "/api/v1/user/revoke") }
+            ?? makeFormRequest(path: "/api/v1/system/logout")
+        request.timeoutInterval = 10
+        let (data, response) = try await send(request)
+        guard response.statusCode == 200 else { throw NastoolAPIError.httpStatus(response.statusCode) }
+        let result = try decoder.decode(NastoolCommandResponse.self, from: data)
+        guard result.isSuccess else { throw NastoolAPIError.invalidResponse }
+    }
+
+    func login(username: String, password: String, remember: Bool? = nil) async throws -> LoginResponse {
         try await postForm(
             path: "/api/v1/user/login",
             fields: [
                 "username": username,
-                "password": password
+                "password": password,
+                "remember": remember.map { $0 ? "1" : "0" }
             ],
             includeAuth: false
         )
@@ -281,51 +334,53 @@ final class NastoolAPIClient: @unchecked Sendable {
 
     func downloadSnapshots() -> AsyncThrowingStream<[DownloadTask], Error> {
         AsyncThrowingStream { continuation in
-            let request: URLRequest
-            do {
-                request = try makeWebSocketRequest(path: "/api/v1/mobile/downloads/ws")
-            } catch {
-                continuation.finish(throwing: error)
-                return
-            }
-
-            let socket = session.webSocketTask(with: request)
-            let receiveTask = Task { [decoder] in
+            let receiveTask = Task {
                 do {
+                    var request = try makeWebSocketRequest(path: "/api/v1/mobile/downloads/ws")
+                    if let tokenProvider {
+                        request.setValue(try await tokenProvider(nil), forHTTPHeaderField: "Authorization")
+                    }
+                    var retrying = false
                     while !Task.isCancelled {
-                        let message = try await socket.receive()
-                        let data: Data
-                        switch message {
-                        case .data(let messageData):
-                            data = messageData
-                        case .string(let messageString):
-                            data = Data(messageString.utf8)
-                        @unknown default:
-                            continue
+                        let socket = session.webSocketTask(with: request)
+                        defer { socket.cancel(with: .goingAway, reason: nil) }
+                        socket.resume()
+                        do {
+                            try await withTaskCancellationHandler {
+                                while !Task.isCancelled {
+                                    let data: Data
+                                    switch try await socket.receive() {
+                                    case .data(let bytes): data = bytes
+                                    case .string(let message): data = Data(message.utf8)
+                                    @unknown default: continue
+                                    }
+                                    let envelope = try decoder.decode(WebSocketEventEnvelope.self, from: data)
+                                    if envelope.error == "invalid_session" { throw SessionRenewalError.revoked }
+                                    guard envelope.type == "downloads.snapshot" else { continue }
+                                    let event = try decoder.decode(DownloadSnapshotEvent.self, from: data)
+                                    continuation.yield(event.data.result)
+                                    retrying = false
+                                }
+                            } onCancel: {
+                                socket.cancel(with: .goingAway, reason: nil)
+                            }
+                        } catch SessionRenewalError.revoked {
+                            guard let tokenProvider else {
+                                await onSessionExpired()
+                                throw NastoolAPIError.authorizationFailure("登录已失效，请重新登录。")
+                            }
+                            guard !retrying else { throw NastoolAPIError.httpStatus(401) }
+                            retrying = true
+                            let next = try await tokenProvider(request.value(forHTTPHeaderField: "Authorization"))
+                            request.setValue(next, forHTTPHeaderField: "Authorization")
                         }
-
-                        let envelope = try decoder.decode(WebSocketEventEnvelope.self, from: data)
-                        guard envelope.type == "downloads.snapshot" else {
-                            continue
-                        }
-                        let event = try decoder.decode(DownloadSnapshotEvent.self, from: data)
-                        continuation.yield(event.data.result)
                     }
                     continuation.finish()
                 } catch {
-                    if Task.isCancelled {
-                        continuation.finish()
-                    } else {
-                        continuation.finish(throwing: error)
-                    }
+                    continuation.finish(throwing: Task.isCancelled ? nil : error)
                 }
             }
-
-            socket.resume()
-            continuation.onTermination = { @Sendable _ in
-                receiveTask.cancel()
-                socket.cancel(with: .goingAway, reason: nil)
-            }
+            continuation.onTermination = { @Sendable _ in receiveTask.cancel() }
         }
     }
 
@@ -399,6 +454,14 @@ final class NastoolAPIClient: @unchecked Sendable {
 
     func fetchAuthenticatedImage(from url: URL) async throws -> Data {
         let sendsAuthorization = isSameOriginAsBaseURL(url)
+        if sendsAuthorization, let tokenProvider {
+            let current = try await tokenProvider(nil)
+            do {
+                return try await performImageRequest(url: url, authorization: current)
+            } catch SessionRenewalError.revoked {
+                return try await performImageRequest(url: url, authorization: try await tokenProvider(current))
+            }
+        }
         do {
             return try await performImageRequest(
                 url: url,
@@ -693,7 +756,8 @@ final class NastoolAPIClient: @unchecked Sendable {
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
 
-        let (data, response) = try await session.data(for: request)
+        request.httpShouldHandleCookies = false
+        let (data, response) = try await session.data(for: request, delegate: authorization == nil ? nil : Row9RedirectPolicy.shared)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NastoolAPIError.invalidResponse
         }
@@ -707,6 +771,9 @@ final class NastoolAPIClient: @unchecked Sendable {
             NastoolEnvelopeStatus.self,
             from: data
         ), status.isAuthorizationFailure {
+            if authorization != nil, tokenProvider != nil, status.error == "invalid_session" {
+                throw SessionRenewalError.revoked
+            }
             throw NastoolAPIError.authorizationFailure(status.displayMessage)
         }
         guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
@@ -759,6 +826,7 @@ final class NastoolAPIClient: @unchecked Sendable {
 
 private struct WebSocketEventEnvelope: Decodable {
     let type: String
+    let error: String?
 }
 
 private struct NastoolEnvelopeStatus: Decodable {
@@ -775,6 +843,10 @@ private struct NastoolEnvelopeStatus: Decodable {
 
     var isAuthorizationFailure: Bool {
         code == 401 || code == 403
+    }
+
+    var isInvalidSession: Bool {
+        isAuthorizationFailure && error == "invalid_session"
     }
 
     var displayMessage: String {

@@ -543,10 +543,8 @@ struct SettingsView: View {
             Button("退出登录", role: .destructive) { confirmLogout = true }
                 .confirmationDialog("退出当前账号？", isPresented: $confirmLogout, titleVisibility: .visible) {
                     Button("退出登录", role: .destructive) {
-                        let api = sessionStore.apiClient
                         do {
                             try sessionStore.logout()
-                            Task { try? await api?.revokeSession() }
                         } catch { accountError = error.localizedDescription }
                     }
                     Button("取消", role: .cancel) {}

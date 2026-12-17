@@ -106,6 +106,7 @@ struct LoginView: View {
             if let hint = sessionStore.loginHint, step == .choose {
                 step = .login(hint.serverURL)
                 username = hint.username
+                remember = hint.remember
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -333,7 +334,7 @@ struct LoginView: View {
                 .font(.subheadline).tint(Cinema.vermilion)
             primaryButton("登录", enabled: canSubmit, action: signIn).accessibilityIdentifier("Sign In")
             if field == nil {
-                Text(remember ? "登录凭证保存在本机钥匙串中。" : "仅记住服务器和用户名，下次需要重新登录。")
+                Text(remember ? "凭证存入本机钥匙串，连接支持的服务器时自动续期。" : "仅记住服务器和用户名，下次需要重新登录。")
                     .foregroundStyle(Cinema.quiet).multilineTextAlignment(.center).font(.footnote)
             }
         }

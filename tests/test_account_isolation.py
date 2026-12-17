@@ -2,7 +2,9 @@
 import json
 import sqlite3
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -11,12 +13,12 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 from werkzeug.security import generate_password_hash
 
 from app.db import ensure_account_schema
-from app.db.models import ApiSession, Base, SEARCHRESULTINFO
+from app.db.models import ApiSession, Base, MobileSession, SEARCHRESULTINFO
 from app.helper import DbHelper
 from app.helper.progress_helper import ProgressHelper, search_progress_for
 from app.media.for_you import ForYouService, ForYouStore
 from app.mobile_push_store import MobilePushStore
-from app.search_result_scope import ensure_search_result_scope_schema, start_search_task
+from app.search_result_scope import ensure_search_result_scope_schema, finish_search_task, start_search_task
 from app.utils.types import MediaServerType
 from app.viewing_profiles import ViewingProfiles
 from config import Config
@@ -160,6 +162,122 @@ class AccountIsolation(TestCase):
             self.assertEqual(self.capabilities(token).json["code"], 403)
             self.token("viewer")
             self.assertEqual(self.sessions.query(ApiSession).count(), 1)
+
+    def device_login(self, remember=True, username="viewer"):
+        result = App.test_client().post("/api/v1/user/login", data={
+            "username": username, "password": "demo", "remember": "1" if remember else "0"})
+        self.assertTrue(result.cache_control.no_store)
+        self.assertEqual(result.json["data"]["apikey"], "")
+        return result.json["data"]
+
+    def exchange(self, refresh, attempt="1" * 32, action="refresh"):
+        return App.test_client().post("/api/v1/user/" + action, data={"request_id": attempt},
+                                      headers={"Authorization": "Bearer " + refresh})
+
+    def test_device_access_expires_even_when_used_and_only_opt_in_can_refresh(self):
+        with patch("web.mobile_sessions.time") as clock:
+            clock.time.return_value = 100
+            short = self.device_login(False, "admin")
+            saved = self.device_login()
+            self.assertNotIn("refresh_token", short)
+            self.assertEqual(saved["expires_in"], 7200)
+            self.assertEqual(self.capabilities(saved["refresh_token"]).json["error"], "invalid_session")
+            for invalid in (short["token"], saved["token"], self.shared, self.token("viewer")):
+                self.assertEqual(self.exchange(invalid).status_code, 401)
+            clock.time.return_value += 7199
+            for login in (short, saved):
+                self.assertIn("permissions", self.capabilities(login["token"]).json)
+            clock.time.return_value += 1
+            for login in (short, saved):
+                self.assertEqual(self.capabilities(login["token"]).json["error"], "invalid_session")
+            self.sessions.remove()
+            self.engine.dispose()
+            clock.time.return_value += 86400
+            result = self.exchange(saved["refresh_token"])
+            self.assertTrue(result.cache_control.no_store)
+            self.assertIn("permissions", self.capabilities(result.json["data"]["token"]).json)
+
+    def test_rotation_recovers_lost_reply_without_reusing_old_grant_or_extending_retry(self):
+        with patch("web.mobile_sessions.time") as clock:
+            clock.time.return_value = 100
+            login = self.device_login()
+            old = login["refresh_token"]
+            self.assertEqual(self.exchange(old, "").status_code, 401)
+            clock.time.return_value += 89 * 86400
+            new = self.exchange(old).json["data"]
+            self.assertNotEqual(new["refresh_token"], old)
+            self.assertEqual(self.capabilities(login["token"]).json["error"], "invalid_session")
+            self.assertEqual(self.exchange(old, "2" * 32).status_code, 401)
+            self.sessions.remove()
+            self.engine.dispose()
+            clock.time.return_value += 60
+            self.assertEqual(self.exchange(old).json["data"], dict(new, expires_in=7140))
+            row = self.sessions.query(MobileSession).one()
+            for secret in (old, new["token"], new["refresh_token"]):
+                self.assertNotIn(secret.split(".")[-1], str(vars(row)))
+            clock.time.return_value += 90 * 86400 - 60
+            self.assertEqual(self.exchange(new["refresh_token"]).status_code, 401)
+            self.assertEqual(self.exchange(old).status_code, 401)
+
+    def test_simultaneous_device_rotations_cannot_create_two_successors(self):
+        from web import mobile_sessions
+
+        refresh = self.device_login()["refresh_token"]
+        barrier = Barrier(2)
+
+        def exchange(attempt):
+            try:
+                barrier.wait(timeout=5)
+                return mobile_sessions.exchange(refresh, attempt)
+            finally:
+                self.sessions.remove()
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            replies = list(workers.map(exchange, ["a" * 32, "b" * 32]))
+        self.assertEqual(replies.count(None), 1)
+        active = next(pair for pair in replies if pair)
+        self.assertIn("permissions", self.capabilities(active["token"]).json)
+        self.assertEqual(self.sessions.query(MobileSession).count(), 1)
+
+    def test_open_download_stream_stops_after_session_revocation(self):
+        from inspect import unwrap
+        from web import mobile_sessions, mobile_ws
+
+        if not mobile_ws.sock:
+            self.skipTest("Flask-Sock unavailable")
+        rule = next(r for r in App.url_map.iter_rules() if r.rule == mobile_ws.DOWNLOADS_WS_PATH)
+        stream = unwrap(App.view_functions[rule.endpoint])
+        device = self.device_login()
+        socket = Mock()
+        with App.test_request_context(rule.rule, headers={"Authorization": device["token"]}), \
+                patch("web.mobile_ws.time") as clock, \
+                patch("web.mobile_ws.build_downloads_snapshot", return_value={"type": "downloads.snapshot"}) as snapshot:
+            clock.monotonic.side_effect = (1, 1 + mobile_ws.HEARTBEAT_INTERVAL)
+            clock.sleep.side_effect = lambda _: mobile_sessions.exchange(device["refresh_token"], "a" * 32, revoke=True)
+            stream(socket)
+        snapshot.assert_called_once()
+        socket.close.assert_called_once()
+        self.assertEqual(json.loads(socket.send.call_args.args[0])["error"], "invalid_session")
+
+    def test_revoke_and_credential_changes_invalidate_only_the_matching_device(self):
+        first = self.device_login()
+        second = self.device_login()
+        renewed = self.exchange(first["refresh_token"]).json["data"]
+        self.assertEqual(self.capabilities(first["token"]).json["error"], "invalid_session")
+        self.assertIn("permissions", self.capabilities(renewed["token"]).json)
+        self.exchange(first["refresh_token"], action="revoke")
+        self.assertEqual(self.capabilities(renewed["token"]).json["error"], "invalid_session")
+        self.assertEqual(self.exchange(renewed["refresh_token"]).status_code, 401)
+        self.assertEqual(self.exchange(first["refresh_token"]).status_code, 401)
+        self.assertEqual(self.mobile("system/logout", second["token"])["code"], 0)
+        self.assertEqual(self.exchange(second["refresh_token"]).status_code, 401)
+        admin = self.device_login(username="admin")
+        with patch.dict(self.config["security"], api_key="different-key"):
+            self.assertEqual(self.exchange(admin["refresh_token"]).status_code, 401)
+            self.assertEqual(self.capabilities(admin["token"]).json["error"], "invalid_session")
+        self.config["app"]["login_password"] = "{HASH}" + generate_password_hash("changed")
+        self.assertEqual(self.exchange(admin["refresh_token"]).status_code, 401)
+        self.assertEqual(self.capabilities(admin["token"]).json["error"], "invalid_session")
 
     def test_missing_registration_or_changed_credentials_cannot_restore_session(self):
         from web.security import generate_access_token
@@ -456,6 +574,7 @@ class AccountIsolation(TestCase):
         self.assertEqual(self.classic(self.admin, "refresh_process", type="search")["text"], "sample search")
         self.assertNotIn("sample search", str(self.classic(self.viewer, "refresh_process", type="search")))
         start_search_task("private", "sample", owner=self.a.account_key)
+        self.addCleanup(finish_search_task, "private", owner=self.a.account_key)
         self.assertEqual(self.classic(self.admin, "search_state", search_id="private")["code"], 0)
         self.assertNotEqual(self.classic(self.viewer, "search_state", search_id="private")["code"], 0)
         row = SEARCHRESULTINFO(OWNER_KEY=self.a.account_key, SEARCH_ID="private", TITLE="sample")

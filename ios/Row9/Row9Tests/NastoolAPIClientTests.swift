@@ -1859,3 +1859,174 @@ private func requestBodyData(from request: URLRequest) throws -> Data {
     }
     return data
 }
+
+@MainActor
+extension NastoolAPIClientTests {
+    private func renewalClient(_ vault: CredentialStore) -> SessionStore {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        return SessionStore(credentialStore: vault, session: URLSession(configuration: config))
+    }
+
+    private func savedDevice(expiry: Date = .distantPast) throws -> StoredCredentials {
+        StoredCredentials(serverURL: try XCTUnwrap(URL(string: "https://media.example/row9")),
+                          token: "original", apiKey: "", username: "me",
+                          renewal: SessionRenewal(refreshToken: "secret", accessExpiresAt: expiry))
+    }
+
+    func testRememberedLoginRotatesOnceForAllClientsAndSurvivesKeychainRestore() async throws {
+        let vault = KeychainStore(service: "row9.test." + UUID().uuidString)
+        defer { try? vault.delete(); MockURLProtocol.requestHandler = nil }
+        let url = try savedDevice().serverURL
+        let login = renewalClient(vault)
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertEqual(request.url?.path, "/row9/api/v1/user/login")
+            XCTAssertEqual(String(decoding: try requestBodyData(from: request), as: UTF8.self),
+                           "password=demo&remember=1&username=me")
+            return try authReply(request, 200, """
+            {"code":0,"success":true,"data":{"token":"original","refresh_token":"secret","expires_in":10,
+            "apikey":"","userinfo":{"username":"me","userid":1}}}
+            """)
+        }
+        await login.login(serverURL: url, username: "me", password: "demo", remember: true)
+        let previous = try XCTUnwrap(vault.read().active?.renewal)
+        let restored = renewalClient(vault)
+        try restored.restore()
+        let before = restored.workspaceID
+        let first = try XCTUnwrap(restored.apiClient)
+        let second = try XCTUnwrap(restored.apiClient)
+        let rotated = expectation(description: "One rotation for the whole workspace")
+        rotated.assertForOverFulfill = true
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/row9/api/v1/user/refresh" {
+                rotated.fulfill()
+                XCTAssertFalse(request.httpShouldHandleCookies)
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+                XCTAssertEqual(String(decoding: try requestBodyData(from: request), as: UTF8.self),
+                               "request_id=" + previous.requestID)
+                return try authReply(request, 200, renewedBody)
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "next")
+            return try authReply(request, 200, #"{"code":0,"success":true}"#)
+        }
+        async let a: NastoolCommandResponse = first.companion("capabilities")
+        async let b: NastoolCommandResponse = second.postForm(path: "/api/v1/mobile/settings")
+        _ = try await (a, b)
+        let _: NastoolCommandResponse = try await first.companion("capabilities")
+        await fulfillment(of: [rotated], timeout: 2)
+        XCTAssertEqual(before, restored.workspaceID)
+        let reopened = renewalClient(vault)
+        try reopened.restore()
+        XCTAssertEqual(reopened.credentials?.token, "next")
+        XCTAssertEqual(reopened.credentials?.renewal?.refreshToken, "rotated")
+        XCTAssertNotEqual(reopened.credentials?.renewal?.requestID, previous.requestID)
+        let _: NastoolCommandResponse = try await XCTUnwrap(reopened.apiClient).companion("capabilities")
+    }
+
+    func testNoRememberNeverPersistsOrExchangesSecrets() async throws {
+        let vault = VolatileCredentialStore()
+        defer { MockURLProtocol.requestHandler = nil }
+        let store = renewalClient(vault)
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/row9/api/v1/user/login")
+            XCTAssertEqual(String(decoding: try requestBodyData(from: request), as: UTF8.self),
+                           "password=demo&remember=0&username=me")
+            return try authReply(request, 200, """
+            {"code":0,"success":true,"data":{"token":"short","refresh_token":"ignored","expires_in":10,
+            "apikey":"","userinfo":{"username":"me","userid":1}}}
+            """)
+        }
+        await store.login(serverURL: try savedDevice().serverURL, username: "me", password: "demo", remember: false)
+        XCTAssertEqual(store.credentials?.token, "short")
+        XCTAssertNil(store.credentials?.renewal)
+        XCTAssertNil(try vault.load())
+        XCTAssertFalse(try XCTUnwrap(vault.read().servers.first).remembered)
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "short")
+            return try authReply(request, 200, invalidSessionBody)
+        }
+        do {
+            let _: NastoolCommandResponse = try await XCTUnwrap(store.apiClient).postForm(path: "/api/v1/mobile/viewing")
+            XCTFail("Expected expiry")
+        } catch NastoolAPIError.authorizationFailure { }
+        XCTAssertFalse(store.isAuthenticated)
+    }
+
+    func testRenewalPreservesSecretsOnNetworkAndProxyErrorsUntilConfirmedRevocation() async throws {
+        let vault = VolatileCredentialStore()
+        let initial = try savedDevice()
+        try vault.save(initial)
+        defer { MockURLProtocol.requestHandler = nil }
+        for (code, body) in [(0, ""), (503, invalidSessionBody), (401, "proxy"), (200, "{}"), (401, invalidSessionBody)] {
+            let store = renewalClient(vault)
+            try store.restore()
+            MockURLProtocol.requestHandler = { request in
+                XCTAssertEqual(request.url?.path, "/row9/api/v1/user/refresh")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+                XCTAssertEqual(String(decoding: try requestBodyData(from: request), as: UTF8.self),
+                               "request_id=" + (initial.renewal?.requestID ?? ""))
+                if code == 0 { throw URLError(.notConnectedToInternet) }
+                return try authReply(request, code, body)
+            }
+            do {
+                let _: NastoolCommandResponse = try await XCTUnwrap(store.apiClient).companion("capabilities")
+                XCTFail("Expected renewal to fail")
+            } catch { }
+            if code == 401 && body == invalidSessionBody {
+                XCTAssertFalse(store.isAuthenticated)
+                XCTAssertNil(try vault.load())
+                XCTAssertEqual(store.loginHint?.username, "me")
+            } else {
+                XCTAssertEqual(try vault.load(), initial)
+                XCTAssertEqual(store.credentials, initial)
+            }
+        }
+    }
+
+    func testOnlyExplicitSessionRejectionReplaysWriteOnceAndLogoutUsesRotatedGrant() async throws {
+        let vault = VolatileCredentialStore()
+        try vault.save(savedDevice(expiry: .distantFuture))
+        let store = renewalClient(vault)
+        try store.restore()
+        let api = try XCTUnwrap(store.apiClient)
+        defer { MockURLProtocol.requestHandler = nil }
+        var paths = [String]()
+        MockURLProtocol.requestHandler = { request in
+            let path = try XCTUnwrap(request.url?.lastPathComponent)
+            paths.append(path)
+            switch path {
+            case "refresh": return try authReply(request, 200, renewedBody)
+            case "forbidden": return try authReply(request, 403, #"{"msg":"没有权限"}"#)
+            case "submit": return try authReply(request, 503, invalidSessionBody)
+            default: return try authReply(request, 200, invalidSessionBody)
+            }
+        }
+        for path in ["forbidden", "downloads/confirm/submit", "write"] {
+            do {
+                let _: NastoolCommandResponse = try await api.companion(path, body: ["id": 1])
+                XCTFail("Expected request rejection")
+            } catch { }
+        }
+        XCTAssertEqual(paths, ["forbidden", "submit", "write", "refresh", "write"])
+        XCTAssertEqual(store.credentials?.token, "next")
+        let revoked = expectation(description: "Revocation uses refresh grant even after access timeout")
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/row9/api/v1/user/revoke")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer rotated")
+            revoked.fulfill()
+            return try authReply(request, 200, #"{"code":0,"success":true}"#)
+        }
+        try store.logout()
+        XCTAssertNil(try vault.load())
+        await fulfillment(of: [revoked], timeout: 2)
+    }
+}
+
+private let renewedBody = #"{"code":0,"success":true,"data":{"token":"next","refresh_token":"rotated","expires_in":7200}}"#
+private let invalidSessionBody = #"{"code":403,"success":false,"error":"invalid_session"}"#
+
+private func authReply(_ request: URLRequest, _ code: Int, _ body: String) throws -> (HTTPURLResponse, Data) {
+    let url = try XCTUnwrap(request.url)
+    return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)), Data(body.utf8))
+}

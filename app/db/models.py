@@ -77,6 +77,17 @@ class ApiSession(Base):
     EXPIRES_AT = Column(Integer, nullable=False, index=True)
 
 
+class MobileSession(Base):
+    __tablename__ = 'MOBILE_SESSIONS'
+
+    ID = Column(Text, primary_key=True)
+    USERNAME = Column(Text, nullable=False)
+    ACCESS_DIGEST = Column(Text, nullable=False)
+    ACCESS_EXPIRES_AT = Column(Integer, nullable=False)
+    REFRESH_DIGEST = Column(Text)
+    EXPIRES_AT = Column(Integer, nullable=False, index=True)
+
+
 class CONFIGUSERS(Base):
     __tablename__ = 'CONFIG_USERS'
 

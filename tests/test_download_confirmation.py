@@ -154,6 +154,27 @@ class ConfirmationTest(TestCase):
         self.user.pris = "资源搜索"
         self.assertEqual(send("preview", self.base).status_code, 403)
 
+    def test_mobile_ticket_follows_rotation_but_not_another_device(self):
+        from web import mobile_sessions
+
+        self.user.password_hash = "test-password-hash"
+        self.mock("web.mobile_sessions.User").return_value.get_user.return_value = self.user
+        first = mobile_sessions.issue(self.user, True)
+        other = mobile_sessions.issue(self.user, True)
+        mobile = App.test_client()
+
+        def send(operation, payload, credentials):
+            return mobile.post("/api/v1/mobile/companion/downloads/confirm/" + operation,
+                               json=payload, headers={"Authorization": credentials["token"]})
+
+        preview = send("preview", self.base, first).json
+        payload = dict(self.base, **{k: preview[k] for k in ("ticket", "disk", "setting", "method", "rename")})
+        rotated = mobile_sessions.exchange(first["refresh_token"], "1" * 32)
+        self.assertEqual(send("submit", payload, other).status_code, 409)
+        self.client.add_torrent.assert_not_called()
+        self.assertEqual(send("submit", payload, rotated).status_code, 200)
+        self.client.add_torrent.assert_called_once()
+
     def test_mobile_review_uses_web_preferences_and_scoped_results(self):
         self.mock("web.security.token_user", return_value=self.user)
         client = App.test_client()

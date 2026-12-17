@@ -3,15 +3,21 @@ import XCTest
 
 @MainActor
 final class SessionStoreTests: XCTestCase {
+    private func sessionForLogout() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OfflineLogout.self]
+        return URLSession(configuration: config)
+    }
+
     func testDeviceKeychainPersistsAndClearsOnlyChosenLogin() async throws {
         let vault = KeychainStore(service: "row9.test.\(UUID().uuidString)")
         defer { try? vault.delete() }
         let url = try XCTUnwrap(ServerAddress.parse("https://home.example:8443"))
-        let sessions = SessionStore(credentialStore: vault) { _, _, _ in
+        let sessions = SessionStore(credentialStore: vault) { _, _, _, _ in
             try Self.makeLoginResponse(token: "test-token", apiKey: "")
         }
         await sessions.login(serverURL: url, username: "admin", password: "test")
-        let restored = SessionStore(credentialStore: vault)
+        let restored = SessionStore(credentialStore: vault, session: sessionForLogout())
         try restored.restore()
         XCTAssertEqual(restored.credentials?.token, "test-token")
         try restored.logout()
@@ -25,7 +31,7 @@ final class SessionStoreTests: XCTestCase {
         let first = try XCTUnwrap(ServerAddress.parse("first.example"))
         let second = try XCTUnwrap(ServerAddress.parse("second.example"))
         let store = TestCredentialStore()
-        let sessions = SessionStore(credentialStore: store) { url, _, _ in
+        let sessions = SessionStore(credentialStore: store, session: sessionForLogout()) { url, _, _, _ in
             try Self.makeLoginResponse(token: url == first ? "first-token" : "second-token", apiKey: "")
         }
         await sessions.login(serverURL: first, username: "admin", password: "input", name: "书房")
@@ -56,7 +62,7 @@ final class SessionStoreTests: XCTestCase {
     func testSessionWithoutRememberingPersistsOnlyServerAndAccount() async throws {
         let url = try XCTUnwrap(ServerAddress.parse("https://nas.example/"))
         let store = TestCredentialStore()
-        let sessions = SessionStore(credentialStore: store) { _, _, _ in
+        let sessions = SessionStore(credentialStore: store) { _, _, _, _ in
             try Self.makeLoginResponse(token: "personal-token", apiKey: "shared-token")
         }
         await sessions.login(serverURL: url, username: "admin", password: "input-password", remember: false)
@@ -109,7 +115,7 @@ final class SessionStoreTests: XCTestCase {
         let store = TestCredentialStore()
         let url = try XCTUnwrap(URL(string: "https://nas.example.com"))
         try store.save(StoredCredentials(serverURL: url, token: "old", apiKey: "shared", username: "admin"))
-        let sessions = SessionStore(credentialStore: store) { _, _, _ in
+        let sessions = SessionStore(credentialStore: store) { _, _, _, _ in
             try Self.makeLoginResponse(token: "new", apiKey: "")
         }
         try sessions.restore()
@@ -167,7 +173,7 @@ final class SessionStoreTests: XCTestCase {
         let credentialStore = TestCredentialStore()
         let sessionStore = SessionStore(
             credentialStore: credentialStore,
-            loginHandler: { _, _, _ in
+            loginHandler: { _, _, _, _ in
                 try Self.makeLoginResponse(token: "jwt-token", apiKey: "api-key")
             }
         )
@@ -212,7 +218,7 @@ final class SessionStoreTests: XCTestCase {
         )
         let credentialStore = TestCredentialStore()
         try credentialStore.save(credentials)
-        let sessionStore = SessionStore(credentialStore: credentialStore)
+        let sessionStore = SessionStore(credentialStore: credentialStore, session: sessionForLogout())
         try sessionStore.restore()
 
         try sessionStore.logout()
@@ -224,3 +230,10 @@ final class SessionStoreTests: XCTestCase {
 }
 
 private typealias TestCredentialStore = VolatileCredentialStore
+
+private final class OfflineLogout: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}

@@ -3,21 +3,20 @@ import SwiftUI
 @main
 struct Row9App: App {
     @State private var sessionStore = SessionStoreFactory.make()
+    @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(MobilePushAppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup {
             AppRootView()
                 .environment(sessionStore)
-                .task {
-                    try? sessionStore.restore()
-                    await configurePushRegistration()
+                .onAppear { try? sessionStore.restore() }
+                .onChange(of: scenePhase) { _, phase in
+                    // A background launch before the first unlock can temporarily
+                    // prevent Keychain access. Retry when the device becomes active.
+                    if phase == .active { try? sessionStore.restore() }
                 }
-                .onChange(of: sessionStore.isAuthenticated) { _, _ in
-                    Task {
-                        await configurePushRegistration()
-                    }
-                }
+                .task(id: sessionStore.isAuthenticated) { await configurePushRegistration() }
         }
         .commands { WorkspaceCommands() }
     }
