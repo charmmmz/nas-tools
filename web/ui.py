@@ -35,12 +35,13 @@ from config import Config
 from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow, subscriptions, resource_actions, web_home, studio, douban_wish
-from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management
+from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management, watch_later
 from web.backend.library import search_shelf, shelf
 from app.media.ratings import fetch_douban_ratings, fetch_external_ratings
 from web.backend.film_detail import catalog, holdings
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
 from app.viewing_profiles import ViewingProfiles
+from app.watch_later import REVOKE_PENDING, revoke_stale
 from web.security import account_key, is_admin, login_required as token_required, request_user
 from web.backend.companion import download_locations, enrich_results, shelf_spec
 from web.backend.download_confirmation import Confirmation, ReviewError, status as download_status
@@ -189,6 +190,7 @@ def result(payload, *keys):
 
 
 discover_pages.register(ui, access)
+watch_later.register(ui, access)
 resource_actions.register(ui, access, permissions)
 web_home.register(ui, access, permissions)
 studio.register(ui, access)
@@ -235,7 +237,10 @@ def viewing():
             profiles.set_enabled(owner, request.json.get("enabled"))
         except ValueError as error:
             return {"msg": str(error)}, 400
-    return profiles.resolve(owner, show_name=True).public()
+    result = profiles.resolve(owner, show_name=True).public()
+    if request.method == "POST" and not revoke_stale(profiles, target=owner):
+        result["warning"] = REVOKE_PENDING
+    return result
 
 
 @ui.post("/api/web/viewing/assign")
@@ -255,6 +260,8 @@ def assign_viewing():
         profiles.assign(target, request.json.get("media_user"))
     except ValueError as error:
         return {"msg": str(error)}, 409
+    if not revoke_stale(profiles, target=target):
+        return {"saved": True, "warning": REVOKE_PENDING}
     return {"saved": True}
 
 
@@ -548,7 +555,7 @@ def companion_capabilities():
         return {"msg": "请使用个人账号登录"}, 401
     return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
             "unifiedSearch": True, "streamSpecs": True, "searchTasks": True, "favorites": True,
-            "filmography": True}
+            "filmography": True, "watchLater": ViewingProfiles().kind == "jellyfin"}
 
 
 @ui.get("/api/v1/mobile/companion/locations")

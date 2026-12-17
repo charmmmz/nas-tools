@@ -71,6 +71,7 @@ final class FilmFavorites {
 struct FavoriteHeart: View {
     let session: CompanionSession
     let film: CompanionFilm
+    var stacked = false
     @Environment(\.scenePhase) private var phase
     private var store: FilmFavorites { session.favorites }
 
@@ -82,13 +83,18 @@ struct FavoriteHeart: View {
                 else { await store.toggle(film, api: session.api) }
             }
         } label: {
-            Image(systemName: store.error != nil ? "arrow.clockwise" : selected ? "heart.fill" : "heart")
-                .font(.system(size: 18))
-                .foregroundStyle(selected ? Cinema.favorite : Cinema.quiet)
-                .frame(width: FilmActionMetrics.height, height: FilmActionMetrics.height)
-                .overlay { Circle().strokeBorder(Cinema.line, lineWidth: 1) }
-                .frame(width: FilmActionMetrics.target, height: FilmActionMetrics.target)
-                .contentShape(Rectangle())
+            let symbol = store.error != nil ? "arrow.clockwise" : selected ? "heart.fill" : "heart"
+            if stacked {
+                FilmControlLabel(title: selected ? "已收藏" : "收藏", symbol: symbol, selected: selected)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: 18))
+                    .foregroundStyle(selected ? Cinema.favorite : Cinema.quiet)
+                    .frame(width: FilmActionMetrics.height, height: FilmActionMetrics.height)
+                    .overlay { Circle().strokeBorder(Cinema.line, lineWidth: 1) }
+                    .frame(width: FilmActionMetrics.target, height: FilmActionMetrics.target)
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .disabled(store.loading || store.saving || (!store.ready && store.error == nil))

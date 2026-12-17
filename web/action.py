@@ -1886,6 +1886,8 @@ class WebAction:
             ret = self.dbhelper.insert_user(name, password, pris)
         else:
             ret = self.dbhelper.delete_user(name)
+            from app.watch_later import revoke_stale
+            revoke_stale()
 
         if ret == 1 or ret:
             return {"code": 0, "success": False}

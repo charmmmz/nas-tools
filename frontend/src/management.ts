@@ -2,6 +2,7 @@ import { Activity, Download, Globe, LibraryBig, User } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { allowed, request, session } from './api'
+import { reloadViewing, takeViewingWarning } from './viewingNotices'
 
 export const tabs = {
   overview: '概览',
@@ -173,6 +174,10 @@ export function useManagement(section: string, query = ref(''), pause = ref(fals
     result = ref<Reply>(),
     failure = ref(''),
     confirm = ref<Action>()
+  if (section === 'users') {
+    const warning = takeViewingWarning()
+    if (warning) result.value = { message: warning }
+  }
   async function run(task: Action | undefined = confirm.value) {
     if (!task || pending.value) return
     pending.value = true
@@ -182,9 +187,9 @@ export function useManagement(section: string, query = ref(''), pause = ref(fals
     try {
       const body = { ...task.body, action: task.action, confirm: true }
       if (task.action === 'assign') {
-        await request('viewing/assign', undefined, task.body)
-        result.value = { message: '已更新观看账号' }
-        if (task.body?.account === rows.value[0]?.id) window.location.reload()
+        const { warning } = await request<{ warning?: string }>('viewing/assign', undefined, task.body)
+        result.value = { message: ['已更新观看账号', warning].filter(Boolean).join('。') }
+        if (task.body?.account === rows.value[0]?.id) reloadViewing(warning)
       } else if (task.action === 'download') {
         await downloadBackup(body)
         result.value = { message: '已交给浏览器下载，请妥善保管备份。' }

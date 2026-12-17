@@ -91,6 +91,8 @@ export type Version = Specs & {
 }
 export type Holdings = {
   server: string
+  media_server?: string
+  item_id?: string
   local: boolean
   complete: boolean
   versions: Version[]
@@ -161,7 +163,8 @@ export function useFilmDetail(seed: Film, season: Ref<number>) {
       runtime_minutes: seed.runtime_minutes || meta?.runtime_minutes,
       genres: seed.genres?.length ? seed.genres : meta?.genres,
       local: stock?.local ?? seed.local,
-      media_server: stock?.server || seed.media_server,
+      item_id: stock?.item_id ?? seed.item_id,
+      media_server: stock?.media_server || stock?.server || seed.media_server,
       media_server_url: stock ? stock.url : seed.media_server_url,
     }
   })

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Ellipsis,
+  Settings2,
   FolderOpen,
   FileVideo,
   ChevronsUpDown,
@@ -31,7 +32,7 @@ import {
 import LibraryStreams from './LibraryStreams.vue'
 import FormatMark from './FormatMark.vue'
 import Poster from './Poster.vue'
-import DiscoveryActions from './DiscoveryActions.vue'
+import { showWatchLater } from './watchLater'
 import FilmActions from './FilmActions.vue'
 
 const LibrarySubtitles = defineAsyncComponent(() => import('./LibrarySubtitles.vue'))
@@ -62,6 +63,7 @@ const target = props.start || pick(props.item, props.filters)
 const season = ref(props.part?.season || target?.season || 1),
   episode = ref(props.part?.episode || target?.episode || 0)
 const { film, library, info, currentSub, canFollow, subs } = useFilmDetail(props.item, season)
+const actions = ref<InstanceType<typeof FilmActions>>()
 const stock = library.data
 const catalog = info.data
 const seasons = computed(() =>
@@ -211,12 +213,20 @@ watch(
       <img v-if="art" :key="art" class="lib-scenery" :src="art" alt="" @error="backdropFailed" />
       <div v-else-if="showPoster" class="lib-scenery"><Poster :src="film.image" /></div>
       <button
+        v-if="!managing && showWatchLater(film)"
+        class="lib-icon lib-exit watch-once"
+        aria-label="本次待播方式"
+        title="本次待播方式"
+        aria-haspopup="dialog"
+        @click="actions?.openOnce()"
+      ><Ellipsis /></button>
+      <button
         v-if="!managing"
         class="lib-icon lib-exit"
         :aria-label="mobile ? '更多操作' : '收起详情'"
         @click="mobile ? emit('more', $event) : emit('close')"
       >
-        <Ellipsis v-if="mobile" /><X v-else />
+        <Settings2 v-if="mobile" /><X v-else />
       </button>
       <button class="lib-title" aria-label="影片详情" @click="emit('overview')">
         <span v-if="showPoster" class="lib-mini"><Poster :src="film.image" /></span>
@@ -244,6 +254,21 @@ watch(
       class="lib-inside"
       :class="{ 'lib-single': !tv && !managing && versions.length === 1 }"
     >
+      <FilmActions
+        v-if="!managing"
+        ref="actions"
+        :season="tv ? season : undefined"
+        :number="tv ? episode : undefined"
+        :film="film"
+        :can-search="canSearch"
+        :can-follow="canFollow && (!!currentSub || canSearch)"
+        :subscribed="!!currentSub"
+        :subscription-error="!!subs.error.value"
+        :episode="tv && !!episode"
+        :busy="busy"
+        @find="emit('find', tv ? season : 0, tv ? episode : 0)"
+        @subscribe="emit('subscribe', tv ? season : 0)"
+      />
       <div v-if="tv || versions.length > 1 || !active" class="lib-flex lib-subhead">
         <template v-if="tv">
           <label
@@ -331,18 +356,6 @@ watch(
           :inference-note="fileSummary.note"
           :can-manage="!!(subtitleMode && active.file_key)"
           @subtitles="emit('subtitles')"
-        />
-        <DiscoveryActions v-if="allowed('探索') && film.media_server === 'jellyfin'" :film="film" library-only />
-        <FilmActions
-          :film="film"
-          :can-search="canSearch"
-          :can-follow="canFollow && (!!currentSub || canSearch)"
-          :subscribed="!!currentSub"
-          :subscription-error="!!subs.error.value"
-          :episode="tv && !!episode"
-          :busy="busy"
-          @find="emit('find', tv ? season : 0, tv ? episode : 0)"
-          @subscribe="emit('subscribe', tv ? season : 0)"
         />
       </template>
     </div>

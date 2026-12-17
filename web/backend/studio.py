@@ -579,6 +579,10 @@ def edit_account(db, card, body):
     patch = changes(card["fields"], body)
     if "rights" not in patch:
         raise ManagementError("请核对权限")
+    required = {"探索", "我的媒体库"}
+    if required.issubset((user.PRIS or "").split(",")) and not required.issubset(patch["rights"]):
+        from app.watch_later import retire_binding
+        retire_binding(db, key)
     user.PRIS = ",".join(patch["rights"])
     return "权限已更新"
 
@@ -708,6 +712,10 @@ def transact(section, body):
                 return msg
     if _Session.registry.has():
         _Session.remove()
+    if section == "users":
+        from app.watch_later import REVOKE_PENDING, revoke_stale
+        if not revoke_stale():
+            msg += " " + REVOKE_PENDING
     if section in MODELS:
         try:
             reload_service(section)

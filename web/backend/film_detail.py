@@ -206,7 +206,13 @@ def holdings(kind, mid, item_id, season, expose_paths, types):
         raise RuntimeError("未配置媒体服务器")
     matches = MediaDb().film_rows(server.value, types, tmdbid=mid if mid.isdigit() else None, item_id=item_id)
     matches.sort(key=lambda r: r.ITEM_ID != item_id)
-    result = {"server": server.value.lower(), "versions": [], "episodes": {}, "local": bool(matches),
+    ids = {r.ITEM_ID for r in matches if re.fullmatch(r"[a-zA-Z0-9-]{1,128}", r.ITEM_ID or "")}
+    # Never redirect an action for a removed edition to another copy with the same TMDB ID.
+    selected = item_id if item_id in ids else ""
+    if not item_id and len(ids) == 1:
+        selected = next(iter(ids))
+    result = {"server": server.value.lower(), "media_server": server.value.lower(), "item_id": selected,
+              "versions": [], "episodes": {}, "local": bool(matches),
               "url": "", "complete": bool(matches) and server.value in ("Emby", "Jellyfin")}
     # The synchronized database can contain several copies in different libraries.
     for row in matches:

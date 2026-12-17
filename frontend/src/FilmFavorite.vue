@@ -42,6 +42,7 @@ async function activate(event: MouseEvent) {
       <RefreshCw v-if="unavailable" />
       <Heart v-else :fill="favorite ? 'currentColor' : 'none'" />
     </span>
+    {{ unavailable ? '重试' : favorite ? '已收藏' : '收藏' }}
   </button>
   <span v-if="message || unavailable" class="fd-warning" role="alert">{{ message || unavailable }}</span>
 </template>

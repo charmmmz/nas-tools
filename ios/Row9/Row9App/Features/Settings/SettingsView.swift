@@ -582,12 +582,14 @@ struct SettingsView: View {
                 let name: String
                 let bound: Bool
                 let enabled: Bool
+                let warning: String?
             }
             let data: Profile
         }
 
         let api: NastoolAPIClient
         @Environment(SessionStore.self) private var session
+        @Environment(CompanionSession.self) private var companion: CompanionSession?
         @State private var profile: Response.Profile?
         @State private var busy = false
         @State private var failure: String?
@@ -608,6 +610,14 @@ struct SettingsView: View {
                                 get: { profile.enabled },
                                 set: { value in Task { await update(value) } }
                             )).disabled(busy || (!profile.enabled && profile.name.isEmpty)).settingsRow()
+                            if let companion, companion.canWatchLater, profile.server.lowercased() == "jellyfin" {
+                                if profile.enabled {
+                                    WatchPreferences(store: companion.watchLater).disabled(busy)
+                                } else {
+                                    Text("启用观看历史后可设置待播方式。")
+                                        .font(.footnote).foregroundStyle(Cinema.quiet).padding(.top, 12)
+                                }
+                            }
                         } else {
                             Text("由管理员在用户管理中分配观看账号。").foregroundStyle(Cinema.quiet).padding(.top, 8)
                         }
@@ -625,6 +635,7 @@ struct SettingsView: View {
 
         private func update(_ enabled: Bool? = nil) async {
             guard !busy else { return }
+            let workspace = session.workspaceID
             busy = true
             failure = nil
             defer { busy = false }
@@ -633,8 +644,12 @@ struct SettingsView: View {
                     path: "/api/v1/mobile/viewing",
                     fields: enabled.map { ["enabled": $0 ? "1" : "0"] } ?? [:]
                 )
+                guard session.workspaceID == workspace else { return }
                 profile = response.data
-                if enabled != nil { session.refreshWorkspace() }
+                if enabled != nil {
+                    session.viewingWarning = response.data.warning?.filmText
+                    session.refreshWorkspace()
+                }
             } catch {
                 failure = "无法读取个人设置，请检查连接或重新登录。"
             }

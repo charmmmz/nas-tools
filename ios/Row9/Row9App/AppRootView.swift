@@ -53,6 +53,12 @@ struct AppRootView: View {
         }
         .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
         .tint(Cinema.accent)
+        .alert("跨端待播", isPresented: Binding(
+            get: { sessionStore.viewingWarning != nil },
+            set: { if !$0 { sessionStore.viewingWarning = nil } }
+        )) {
+            Button("知道了", role: .cancel) {}
+        } message: { Text(sessionStore.viewingWarning ?? "") }
     }
 
     private struct ViewingStatus: Decodable {
@@ -84,6 +90,7 @@ private struct CinemaWorkspace: View {
             .background(Cinema.paper.ignoresSafeArea())
             .sheet(isPresented: $settings) {
                 SettingsView()
+                    .environment(companion)
                     .presentationDragIndicator(.visible)
                     .presentationBackground(Cinema.paper)
             }
@@ -139,6 +146,14 @@ private struct CinemaWorkspace: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if tab == .home {
                             TonightButton(store: recommendations, api: api)
+                            if companion.canWatchLater {
+                                NavigationLink {
+                                    WatchLaterPage(session: companion)
+                                } label: {
+                                    Label("我的待播", systemImage: "text.badge.plus")
+                                }
+                                .accessibilityIdentifier("home.watchLater")
+                            }
                             if companion.canFavorite {
                                 NavigationLink {
                                     FavoritesPage(session: companion)

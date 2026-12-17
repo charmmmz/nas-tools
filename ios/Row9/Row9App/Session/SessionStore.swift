@@ -70,7 +70,14 @@ final class SessionStore {
     private let loginHandler: (URL, String, String, Bool) async throws -> LoginResponse
     @ObservationIgnored private var renewalTask: Task<String, Error>?
 
-    private(set) var credentials: StoredCredentials?
+    private(set) var credentials: StoredCredentials? {
+        didSet {
+            if oldValue?.serverURL != credentials?.serverURL || oldValue?.username != credentials?.username {
+                viewingWarning = nil
+            }
+        }
+    }
+    var viewingWarning: String?
     private var archive = SessionArchive()
     var servers: [SavedServer] { archive.servers }
     private var restored = false

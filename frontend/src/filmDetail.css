@@ -174,18 +174,14 @@ dialog.drawer:has(.detail-wide) {
   height: 16px;
 }
 .fd-actions .film-actions {
-  flex: 1 0 266px;
+  flex: 1 0 100%;
   max-width: 100%;
 }
 .fd-layout:not(.fd-split) .film-actions {
   --action-ink: #f7f6f1;
-  --action-muted: #f7f6f1d9;
   --action-tint: #f7f6f11f;
-  --heart-fill: #e1aa97;
-  --heart-border: #f7f6f14d;
-}
-.fd-layout:not(.fd-split) .film-find span {
-  backdrop-filter: blur(14px);
+  --action-active: #ffaf89;
+  --action-line: #f7f6f14d;
 }
 .film-detail .fd-inset {
   container: detailbody/inline-size;

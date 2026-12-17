@@ -29,7 +29,7 @@ struct HomeMediaDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if let companion, companion.supportsFavorites, let seed = CompanionFilm(home: item) {
+        if let companion, companion.supportsFavorites || companion.canWatchLater, let seed = CompanionFilm(home: item) {
             FilmSummary(session: companion, film: seed, detent: $selectedDetent, home: displayItem, detail: detail) {
                 dismiss()
             }

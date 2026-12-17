@@ -9,6 +9,7 @@ import {
   lineupView,
   moved,
   withEpisodes,
+  withPending,
 } from '../src/discoverModel.ts'
 
 const film = (id) => ({ key: 'local:' + id, tmdbid: id, local: true, title: 'Film ' + id, genres: ['Drama'] })
@@ -38,8 +39,19 @@ test('personal queue shows no artificial progress and gives real playback priori
   assert.deepEqual(homeRows([], preferences)[0].items, queue)
   const playing = { ...film(2), item_id: 'b', progress_percent: 12 }
   const rows = homeRows([section('continue', [playing])], preferences)
-  assert.deepEqual(rows[0].items, [queue[0], playing])
+  assert.deepEqual(rows[0].items, [playing, queue[0]])
   assert.equal(queue[0].progress_percent, undefined)
+})
+test('resume keeps real plays first and interleaves distinct pending episodes once', () => {
+  const show = { ...film(1), type: 'TV', item_id: 'series' }
+  const playing = [{ ...show, key: 'local:ep1', episode: 'S02E01' }, film(2), film(3), film(4)]
+  const episode = { ...show, key: 'local:ep2', episode: 'S02E02' }
+  const version = { ...film(2), item_id: 'other', key: 'local:other' }
+  const queue = [playing[0], episode, episode, version, film(6)]
+  assert.deepEqual(withPending(playing, queue), [
+    playing[0], episode, playing[1], playing[2], version, playing[3], queue[4],
+  ])
+  assert.deepEqual(withPending([], queue), [playing[0], episode, version, queue[4]])
 })
 test('episode removal is per episode while saving keeps the series identity', () => {
   const show = {

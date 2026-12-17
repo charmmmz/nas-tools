@@ -3,6 +3,7 @@ import LoadingStatus from './LoadingStatus.vue'
 import InlineReveal from './InlineReveal.vue'
 import ProviderMark from './ProviderMark.vue'
 import FilmActions from './FilmActions.vue'
+import { showWatchLater } from './watchLater'
 import FilmRatings from './FilmRatings.vue'
 import FormatMark from './FormatMark.vue'
 import { badges, type Edition } from './library'
@@ -19,6 +20,7 @@ import {
   ChevronRight,
   CircleCheck,
   CircleDashed,
+  Ellipsis,
   FolderOpen,
   ListFilter,
   Maximize2,
@@ -83,6 +85,7 @@ const tv = props.seed.type === 'TV'
 const tag = props.seed.episode?.match(/^S(\d{1,3})(?:\s*E(\d{1,4}))?$/i)
 const season = ref(seasonNumber(tag?.[1] || props.seed.season) || 1)
 const selected = ref(Number(tag?.[2]) || 0)
+const actions = ref<InstanceType<typeof FilmActions>>()
 const onlyMissing = ref(false)
 const { key, id, numeric, valid, film, info, library, subs, canLoad, canFollow, subscriptions, currentSub } =
   useFilmDetail(props.seed, season)
@@ -321,6 +324,8 @@ function finishSwipe(e: TouchEvent) {
       >
         <ChevronDown v-if="mobile && expanded" /><Minimize2 v-else-if="expanded" /><Maximize2 v-else />
       </button>
+      <button v-if="showWatchLater(film)" class="fd-icon" aria-label="本次待播方式" title="本次待播方式"
+        aria-haspopup="dialog" @click="actions?.openOnce()"><Ellipsis /></button>
       <button class="fd-icon fd-exit close" aria-label="关闭影片详情" @click="emit('close')"><X /></button>
     </div>
     <section
@@ -372,6 +377,9 @@ function finishSwipe(e: TouchEvent) {
             <Play v-else />{{ tv ? server : version || server }}</a
           >
           <FilmActions
+            ref="actions"
+            :season="tv ? season : undefined"
+            :number="tv ? selected : undefined"
             :film="film"
             :can-search="canSearch"
             :can-follow="canFollow"
@@ -496,7 +504,7 @@ function finishSwipe(e: TouchEvent) {
               全部 {{ editions.length }} 个版本<ChevronRight />
             </button>
           </section>
-          <DiscoveryActions v-if="allowed('探索')" :film="film" />
+          <DiscoveryActions v-if="allowed('探索') && film.media_server === 'emby'" :film="film" />
           <div v-if="film.overview || valid" class="fd-section-head">
             <h3 class="fd-heading">简介</h3>
             <button v-if="valid" class="inline-toggle" :aria-expanded="fullInfo" @click="fullInfo = !fullInfo">

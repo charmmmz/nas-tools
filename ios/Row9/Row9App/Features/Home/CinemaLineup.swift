@@ -146,14 +146,16 @@ struct CinemaLineup: View {
             if let url = active.playbackLink {
                 Link(destination: url) { MediaServerBrandLabel(mediaServer: active.mediaServer) }
             }
-            Button("加入继续观看", systemImage: "text.badge.plus") {
-                Task {
-                    store.select(active)
-                    guard store.currentCard?.item.key == active.key else { return }
-                    await store.addCurrentToContinueWatching()
+            if active.mediaServer?.lowercased() == "emby" {
+                Button("加入继续观看", systemImage: "text.badge.plus") {
+                    Task {
+                        store.select(active)
+                        guard store.currentCard?.item.key == active.key else { return }
+                        await store.addCurrentToContinueWatching()
+                    }
                 }
+                .disabled(store.isInContinueWatching(active))
             }
-            .disabled(store.isInContinueWatching(active))
             Button("不感兴趣", systemImage: "hand.thumbsdown") {
                 Task {
                     store.select(active)

@@ -1326,7 +1326,12 @@ class MobileViewing(ClientResource):
             except ValueError as error:
                 return {"code": 1, "success": False, "message": str(error)}
         viewer = profiles.resolve(owner, show_name=True)
-        return {"code": 0, "success": True, "data": {**viewer.public(), "version": viewer.scope}}
+        data = {**viewer.public(), "version": viewer.scope}
+        if "enabled" in request.form:
+            from app.watch_later import REVOKE_PENDING, revoke_stale
+            if not revoke_stale(profiles, target=owner):
+                data["warning"] = REVOKE_PENDING
+        return {"code": 0, "success": True, "data": data}
 
 
 @mobile.route('/home/featured')

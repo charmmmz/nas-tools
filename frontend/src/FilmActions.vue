@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { Bell, Search } from '@lucide/vue'
+import { ref } from 'vue'
 import { allowed, type Film } from './api'
 import FilmFavorite from './FilmFavorite.vue'
+import WatchLaterButton from './WatchLaterButton.vue'
+import { showWatchLater } from './watchLater'
 
 defineProps<{
   film: Film
@@ -10,9 +13,13 @@ defineProps<{
   subscribed: boolean
   busy: boolean
   episode?: boolean
+  season?: number
+  number?: number
   subscriptionError?: boolean
 }>()
 defineEmits<{ find: []; subscribe: [] }>()
+const watcher = ref<InstanceType<typeof WatchLaterButton>>()
+defineExpose({ openOnce: () => watcher.value?.openOnce() })
 </script>
 
 <template>
@@ -25,14 +32,22 @@ defineEmits<{ find: []; subscribe: [] }>()
       :title="episode ? '查找本集' : film.type === 'TV' ? '查找本季' : '查找版本'"
       @click="$emit('find')"
     >
-      <span><Search aria-hidden="true" />{{ busy ? '提交中…' : episode ? '查找本集' : '查找资源' }}</span>
+      <Search aria-hidden="true" />{{ busy ? '提交中…' : episode ? '查找本集' : '查找资源' }}
     </button>
     <button
       v-if="canFollow"
       type="button"
       class="film-bell"
       :class="{ subscribed }"
-      :title="subscribed ? '管理订阅' : subscriptionError ? '核对订阅状态' : film.type === 'TV' ? '订阅本季' : '添加订阅'"
+      :title="
+        subscribed
+          ? '管理订阅'
+          : subscriptionError
+            ? '核对订阅状态'
+            : film.type === 'TV'
+              ? '订阅本季'
+              : '添加订阅'
+      "
       :aria-label="subscribed ? '管理订阅' : subscriptionError ? '核对订阅状态' : '添加订阅'"
       :aria-pressed="subscriptionError && !subscribed ? undefined : subscribed"
       @click="$emit('subscribe')"
@@ -40,6 +55,13 @@ defineEmits<{ find: []; subscribe: [] }>()
       <Bell aria-hidden="true" :fill="subscribed ? 'currentColor' : 'none'" />
       {{ subscribed ? '已订阅' : subscriptionError ? '待核对' : '订阅' }}
     </button>
+    <WatchLaterButton
+      v-if="showWatchLater(film)"
+      ref="watcher"
+      :film="film"
+      :season="season"
+      :number="number"
+    />
     <FilmFavorite v-if="allowed('探索')" :film="film" />
   </div>
 </template>
@@ -47,92 +69,68 @@ defineEmits<{ find: []; subscribe: [] }>()
 <style>
 .film-actions {
   --action-ink: var(--ink);
-  --action-muted: var(--quiet);
   --action-tint: var(--wash);
-  --heart-fill: light-dark(#955f51, #d09b88);
-  --heart-border: var(--line);
+  --action-active: var(--signal);
+  --action-line: var(--line);
   display: flex;
+  position: relative;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0 16px;
+  gap: 0 5px;
 }
-:where(:root[data-preset='0']) .film-actions {
-  --action-muted: light-dark(#65645d, #b3b2aa);
-  --heart-border: light-dark(#deddd4, #3c3c37);
-}
-.film-actions:not(:has(button)) {
+.film-actions:not(:has(> button)) {
   display: none;
 }
 .film-actions > button {
-  color: var(--action-muted);
-  flex: none;
-  min-height: 46px;
-  min-width: 44px;
-  gap: 7px;
-  border-radius: 24px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.2;
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  color: var(--action-ink);
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(11.5px, 3.7cqw, 13px);
+  font-weight: 520;
+  letter-spacing: 0.015em;
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 11px;
+  min-height: 68px;
+  min-width: 0;
 }
-.film-actions > button svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.85;
+.film-actions > button:not(:first-of-type):before {
+  content: '';
+  position: absolute;
+  height: 46%;
+  width: 1px;
+  background: var(--action-line);
+  left: -3px;
+  top: 27%;
 }
-.film-actions .film-find span,
+.film-actions > button svg.lucide {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.65;
+}
 .film-actions .fd-favorite span {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 36px;
-  border-radius: 24px;
-  transition: background-color 160ms;
 }
-.film-actions .film-find span {
-  padding-inline: 15px;
-  background: var(--action-tint);
-  color: var(--action-ink);
+.film-actions > button[aria-pressed='true'] {
+  color: var(--action-active);
 }
-.film-actions .film-bell.subscribed {
-  color: var(--action-ink);
-}
-.film-actions .fd-favorite {
-  margin-inline-start: auto;
-  width: 46px;
-}
-.film-actions .fd-favorite span {
-  width: 36px;
-  border: 1px solid var(--heart-border);
-}
-.film-actions .fd-favorite svg {
-  width: 18px;
-  height: 18px;
-}
-.film-actions .fd-favorite[aria-pressed='true'] span {
-  color: var(--heart-fill);
+.film-actions .film-bell.subscribed svg {
+  fill: color-mix(in srgb, currentColor 18%, transparent);
 }
 .film-actions .fd-warning {
   flex-basis: 100%;
+  order: 1;
   font-size: 13px;
   color: var(--action-ink);
 }
-@container (max-width: 350px) {
-  .film-actions {
-    column-gap: 10px;
-  }
-  .film-actions .film-find span {
-    padding-inline: 10px;
-  }
-}
 @media (hover: hover) {
   .film-actions > button:not(:disabled):hover {
-    color: var(--action-ink);
-  }
-  .film-actions .film-find:not(:disabled):hover span {
-    background: color-mix(in srgb, var(--action-ink) 6%, var(--action-tint));
-  }
-  .film-actions .fd-favorite:not(:disabled):hover span {
     background: var(--action-tint);
   }
 }

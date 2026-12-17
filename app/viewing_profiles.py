@@ -36,9 +36,12 @@ class ViewingProfiles:
         self.engine = engine or _Engine
         config = Config()
         self.kind = str((config.get_config("media") or {}).get("media_server") or "emby").lower()
-        connection = config.get_config(self.kind) or {}
+        self.server = self.server_key(self.kind, config.get_config(self.kind) or {})
+
+    @staticmethod
+    def server_key(kind, connection):
         host = str(connection.get("host") or "").strip().rstrip("/")
-        self.server = _digest(self.kind, host, str(connection.get("api_key") or ""))
+        return _digest(kind, host, str(connection.get("api_key") or ""))
 
     def users(self):
         if self.kind not in ("jellyfin", "emby"):
@@ -60,10 +63,10 @@ class ViewingProfiles:
         if not account:
             return ""
         with Session(self.engine) as db:
-            revision = db.query(ViewingProfile.REVISION).filter_by(
-                ACCOUNT=account, SERVER=self.server
-            ).scalar()
-        return _digest(self.server, account, revision or "unbound")
+            return self.row_revision(account, db.get(ViewingProfile, (account, self.server)))
+
+    def row_revision(self, account, row):
+        return _digest(self.server, account, row.REVISION if row else "unbound")
 
     def resolve(self, account, *, show_name=False):
         with Session(self.engine) as db:

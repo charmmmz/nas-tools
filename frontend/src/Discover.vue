@@ -16,6 +16,9 @@ import {
 import { homeRows, lineupView, progressItems, withEpisodes } from './discoverModel'
 import DiscoverLineup from './DiscoverLineup.vue'
 import { useDiscoverySettings } from './discoverySettings'
+import { useWatchLater } from './watchLater'
+import { asFilm, modes, type WatchEntry } from './watchLaterModel'
+import WatchLaterDialog from './WatchLaterDialog.vue'
 import DiscoveryCustomize from './DiscoveryCustomize.vue'
 import DiscoverBrowse from './DiscoverBrowse.vue'
 import Poster from './Poster.vue'
@@ -53,14 +56,46 @@ const { data, isPending, error, refetch, isFetching } = useQuery({
   queryFn: ({ signal }) => request<Discovery>('discover', signal),
   enabled: computed(() => home.value || custom.value),
 })
-const wantsEpisodes = computed(
-  () =>
-    !!data.value?.personalized &&
-    !!settings.value?.revision &&
+const wantsContinue = computed(
+  () => !!settings.value?.revision &&
     (custom.value ||
       (home.value &&
         (mode.value === 'continue' || (!mode.value && !layout.value.hidden.includes('continue'))))),
 )
+const wantsEpisodes = computed(() => wantsContinue.value && !!data.value?.personalized)
+const {
+  state: watchState,
+  busy: changingWatch,
+  loading: readingWatch,
+  readError: watchError,
+  refresh: retryWatch,
+} = useWatchLater(wantsContinue)
+const managing = ref<{ entry: WatchEntry; film: Film; revision: string }>()
+const watchNotice = ref('')
+const queue = computed(() => {
+  const prefs = settings.value
+  const state = watchState.value
+  if (!prefs || !state?.enabled || state.revision !== prefs.revision) return []
+  const local = new Map(prefs.queue?.map((film) => [film.item_id, film]))
+  return state.items.map((entry) => ({
+    entry,
+    film: asFilm(entry, local.get(entry.series_id || entry.item_id)),
+    revision: state.revision,
+  }))
+})
+const destinations = computed(() => new Map(queue.value.map(({ film, entry }) => [film, modes[entry.mode]])))
+const presentation = computed(() => settings.value && {
+  ...settings.value,
+  queue: queue.value.map(({ film }) => film),
+})
+function watchChanged(message: string) {
+  managing.value = undefined
+  watchNotice.value = message
+}
+watch([mode, () => settings.value?.revision], () => {
+  managing.value = undefined
+  watchNotice.value = ''
+})
 const episodes = useQuery({
   enabled: wantsEpisodes,
   queryKey: computed(() => ['discover-episodes', settings.value?.revision] as const),
@@ -77,12 +112,11 @@ const sections = computed(() =>
   ),
 )
 const main = computed(() => sections.value.find((s) => s.id === 'top_picks'))
-const shelves = computed(() => fullLineup.value ? [] : homeRows(sections.value, settings.value))
+const shelves = computed(() => fullLineup.value ? [] : homeRows(sections.value, presentation.value))
 const available = computed(() =>
-  homeRows(sections.value, settings.value && { ...settings.value, layout: { ...layout.value, hidden: [] } }),
+  homeRows(sections.value, presentation.value && { ...presentation.value, layout: { ...layout.value, hidden: [] } }),
 )
 const activeList = computed(() => available.value.find((s) => s.id === mode.value))
-const queue = computed(() => settings.value?.queue || [])
 const listItems = computed(() =>
   mode.value === 'continue'
     ? progressItems(sections.value.find((s) => s.id === 'continue')?.items || [], settings.value)
@@ -108,7 +142,8 @@ const detailFor = (f: Film, id: string) =>
   emit('details', f, ['saved', 'browse', 'continue'].includes(id) ? '' : id)
 const closeList = () => router.replace({ path: '/discover' })
 function remaining(film: Film) {
-  if (queue.value.includes(film)) return '个人清单 · 手动加入'
+  const destination = destinations.value.get(film)
+  if (destination) return [film.episode, destination].filter(Boolean).join(' · ')
   if (film.episode) return film.episode
   const minutes =
     film.runtime_minutes && film.progress_percent
@@ -160,22 +195,34 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         从片库推荐中选取至少三部同类型影片，每周轮换。{{ activeList?.subtitle }}
       </p>
       <template v-if="mode === 'continue'">
+        <p v-if="prefError" class="error" role="alert">
+          {{ prefError.message }} <button class="link" @click="retry()">重试</button>
+        </p>
+        <p v-else-if="watchError" class="error" role="alert">
+          {{ watchError.message }} <button class="link" @click="retryWatch">重试</button>
+        </p>
+        <p v-else-if="watchState?.enabled && watchState.mode === 'plugin' && !watchState.available" class="db-note">
+          {{ watchState.reason || '跨端待播暂不可用。' }} <button class="link" @click="retryWatch">重试</button>
+        </p>
+        <p v-if="watchNotice" class="db-note" role="status">{{ watchNotice }}</p>
         <template v-if="queue.length">
-          <h2>个人清单</h2>
-          <p class="db-note">从片库手动加入。移出清单不会改变 Jellyfin 观看记录。</p>
-          <div class="db-listing" v-for="f in queue" :key="'queue:' + f.key">
-            <button @click="detailFor(f, 'continue')">
-              <Poster :src="f.image" /><span
-                >{{ title(f)
+          <h2>待播</h2>
+          <p class="db-note">手动加入的影片和剧集。移出待播不会改变播放进度。</p>
+          <div class="db-listing" v-for="record in queue" :key="record.entry.mode + record.entry.entry_id">
+            <button @click="detailFor(record.film, 'continue')">
+              <Poster :src="record.film.image" /><span
+                >{{ title(record.film)
                 }}<small>{{
-                  [f.year, f.type === 'TV' ? '剧集' : '电影'].filter(Boolean).join(' · ')
+                  [record.film.year, remaining(record.film)].filter(Boolean).join(' · ')
                 }}</small></span
               ><ChevronRight />
             </button>
-            <button class="link" :disabled="busy" @click="change('dequeue', { key: f.key })">移出清单</button>
+            <button class="link" :disabled="changingWatch" aria-haspopup="dialog" @click="managing = record">管理待播</button>
           </div>
           <h2>播放记录</h2>
         </template>
+        <WatchLaterDialog v-if="managing" v-bind="managing" start="manage"
+          @close="managing = undefined" @done="watchChanged" />
         <p class="db-note">仅显示绑定账号的续播记录。移除后保留播放进度，下次进度变化时重新显示。</p>
         <p
           v-if="queue.length && !listItems.length && !isFetching && !episodes.isFetching.value"
@@ -216,7 +263,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
       <Notice
         :loading-label="mode === 'saved' ? '正在加载收藏' : mode === 'continue' ? '正在加载继续观看' : '正在获取片单'"
         v-if="!activeList && !(mode === 'saved' && settings?.favorites_error)"
-        :busy="isFetching || (mode === 'saved' && refreshing) || (mode === 'continue' && episodes.isFetching.value)"
+        :busy="isFetching || (mode === 'saved' && refreshing) || (mode === 'continue' && (episodes.isFetching.value || readingWatch))"
         :error="mode === 'saved' ? prefError : error"
         :empty="mode === 'saved' ? '暂无收藏' : '暂无内容'"
         @retry="

@@ -1,14 +1,34 @@
 <script setup lang="ts">
 import LoadingStatus from './LoadingStatus.vue'
 import ProviderMark from './ProviderMark.vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ChevronRight } from '@lucide/vue'
 import { request, session } from './api'
+import { canUseWatchLater, useWatchLater } from './watchLater'
+import { modes } from './watchLaterModel'
+import WatchLaterDialog from './WatchLaterDialog.vue'
+import { reloadViewing, takeViewingWarning } from './viewingNotices'
 
-type Profile = { name: string; server: string; bound: boolean; enabled: boolean }
+type Profile = { name: string; server: string; bound: boolean; enabled: boolean; warning?: string }
 const profile = ref<Profile>()
 const error = ref('')
 const pending = ref(false)
+const warning = takeViewingWarning()
+const jellyfin = computed(
+  () =>
+    canUseWatchLater && profile.value?.server === 'jellyfin' && profile.value.bound && profile.value.enabled,
+)
+const { state, readError, refresh, loading } = useWatchLater(jellyfin)
+const editing = ref('')
+const status = ref('')
+function edit() {
+  if (state.value?.enabled) editing.value = state.value.revision
+  status.value = ''
+}
+function saved(message: string) {
+  editing.value = ''
+  status.value = message
+}
 async function update(enabled?: boolean) {
   if (pending.value) return
   pending.value = true
@@ -20,7 +40,7 @@ async function update(enabled?: boolean) {
       enabled === undefined ? undefined : { enabled },
     )
     // Drop all cached film details, previous feedback tokens and user-specific queries.
-    if (enabled !== undefined) window.location.reload()
+    if (enabled !== undefined) reloadViewing(profile.value.warning)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '暂时无法读取观看设置'
   } finally {
@@ -48,6 +68,32 @@ onMounted(() => update())
     >
       使用我的观看历史<span class="switch"></span>
     </button>
+    <template v-if="jellyfin">
+      <button
+        class="r9-entry"
+        type="button"
+        aria-haspopup="dialog"
+        :disabled="!state?.enabled || pending"
+        @click="edit"
+      >
+        待播方式
+        <small>{{ state?.enabled ? modes[state.mode] : loading ? '读取中…' : '暂不可用' }}</small>
+        <ChevronRight />
+      </button>
+      <p v-if="readError" role="alert">{{ readError.message }} <button @click="refresh">重试</button></p>
+      <p v-else-if="state && (!state.enabled || (state.mode === 'plugin' && !state.available))">
+        {{ state.reason || '跨端待播暂不可用。' }} <button @click="refresh">重试</button>
+      </p>
+      <p v-if="status" role="status">{{ status }}</p>
+      <WatchLaterDialog
+        v-if="editing"
+        start="preference"
+        :revision="editing"
+        @close="editing = ''"
+        @done="saved"
+      />
+    </template>
+    <p v-if="warning" role="alert">{{ warning }}</p>
     <RouterLink v-if="profile && session.admin" to="/manage?item=users" class="r9-entry"
       >分配账号 <ChevronRight
     /></RouterLink>

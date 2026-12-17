@@ -112,6 +112,29 @@ export function progressItems(items: Film[], settings?: DiscoverySettings) {
   )
 }
 
+// Keep the latest real play first. Insert the first pending title after it,
+// then one more for every two real plays, without merging distinct episodes.
+export function withPending(playing: Film[], queue: Film[]) {
+  const identity = (film: Film) => {
+    if (!film.item_id) return film.key
+    return [film.type || 'MOV', film.item_id, film.episode || ''].join(':')
+  }
+  const seen = new Set(playing.map(identity))
+  const pending = queue.filter((film) => {
+    const key = identity(film)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const items: Film[] = []
+  let next = 0
+  playing.forEach((film, i) => {
+    items.push(film)
+    if (i % 2 === 0 && next < pending.length) items.push(pending[next++])
+  })
+  return items.concat(pending.slice(next))
+}
+
 export function homeRows(sections: Section[], settings?: DiscoverySettings, now = new Date()) {
   const layout = settings?.layout || baseLayout()
   const indexed = new Map(sections.map((s) => [s.id, s]))
@@ -127,14 +150,11 @@ export function homeRows(sections: Section[], settings?: DiscoverySettings, now 
   const resume = indexed.get('continue')
   if (resume || settings?.queue?.length) {
     const playing = progressItems(resume?.items || [], settings)
-    const queued = (settings?.queue || []).filter(
-      (f) => !playing.some((p) => p.item_id === f.item_id || bookmarkKey(p) === bookmarkKey(f)),
-    )
     indexed.set('continue', {
       id: 'continue',
       title: shelfNames.continue,
       subtitle: '',
-      items: [...queued, ...playing],
+      items: withPending(playing, settings?.queue || []),
     })
   }
   return layout.order

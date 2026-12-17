@@ -80,6 +80,34 @@ struct CompanionFilm: Decodable, Identifiable {
 }
 
 extension CompanionFilm {
+    init(watchEntry entry: WatchEntry) {
+        type = entry.type
+        key = "local:" + entry.libraryID
+        title = entry.title
+        year = entry.year.map(FilmString.init)
+        tmdbid = entry.tmdbid.map(FilmString.init)
+        image = entry.image
+        item_id = entry.libraryID
+        media_server = "jellyfin"
+        season = entry.season.map { FilmString(String($0)) }
+        local = true
+        role = nil
+        original_title = nil
+        backdrop = nil
+        media_server_url = nil
+        resolution = nil
+        effect = nil
+        sound = nil
+        carrier = nil
+        default_audio = nil
+        best_audio = nil
+        enhanced = nil
+        spec_episode = nil
+        subscriptions = nil
+        task = nil
+        pending = nil
+    }
+
     init?(home: MediaDetailItem) {
         guard home.tmdbID.wholeMatch(of: /(?:DB:)?[1-9][0-9]{0,15}/) != nil else { return nil }
         type = ["TV", "SHOW"].contains(home.mediaType.uppercased()) ? "TV" : "MOV"
@@ -244,6 +272,7 @@ struct FilmHoldings: Decodable {
         }
     }
     let local, complete: Bool
+    let item_id, media_server: String?
     let server: String?
     let url: String?
     let versions: [Version]
@@ -374,6 +403,8 @@ struct CompanionReply: Decodable {
 @MainActor @Observable
 final class CompanionSession {
     let api: NastoolAPIClient
+    let watchLater: WatchLaterStore
+    private(set) var canWatchLater = false
     let favorites = FilmFavorites()
     private(set) var supportsFavorites = false
     var canFavorite: Bool { supportsFavorites && can("探索") }
@@ -392,11 +423,15 @@ final class CompanionSession {
     private(set) var changes = 0
     var hasInbox: Bool { permissions?.isDisjoint(with: ["下载管理", "媒体整理", "订阅管理"]) == false }
     func can(_ operation: String) -> Bool { permissions?.contains(operation) == true }
-    init(api: NastoolAPIClient) { self.api = api }
+    init(api: NastoolAPIClient) {
+        self.api = api
+        watchLater = WatchLaterStore(api: api)
+    }
 
     func connect() async {
         struct Access: Decodable {
             let favorites: Bool?
+            let watchLater: Bool?
             let filmography: Bool?
             let permissions: Set<String>
             let resourceReview: Bool?
@@ -408,6 +443,8 @@ final class CompanionSession {
             let access: Access = try await api.companion("capabilities")
             try Task.checkCancellation()
             permissions = access.permissions
+            canWatchLater = access.watchLater == true && can("探索") && can("我的媒体库")
+            watchLater.setAccess(canWatchLater)
             supportsFavorites = access.favorites == true
             supportsFilmography = access.filmography == true
             resourceReview = access.resourceReview == true
@@ -419,6 +456,8 @@ final class CompanionSession {
             if !hasInbox { unread = 0 }
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
+            canWatchLater = false
+            watchLater.setAccess(false)
             supportsFavorites = false
             supportsFilmography = false
             resourceReview = false
@@ -430,6 +469,8 @@ final class CompanionSession {
             connectionError = nil
         } catch {
             guard !Task.isCancelled else { return }
+            canWatchLater = false
+            watchLater.setAccess(false)
             connectionError = error.localizedDescription
             if case NastoolAPIError.authorizationFailure = error {
                 permissions = nil
