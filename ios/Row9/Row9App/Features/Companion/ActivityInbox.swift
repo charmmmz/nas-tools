@@ -23,150 +23,351 @@ extension InboxItem {
 struct ActivityInbox: View {
     let session: CompanionSession
     let review: ReviewInbox
+    @State private var queue = ActivityQueue()
+    @State private var section = InboxSection.recent
     @State private var page: InboxPage?
     @State private var items: [InboxItem] = []
-    @State private var selected: Int?
+    @State private var selected: InboxEntry.ID?
     @State private var selectedByCover = false
     @State private var filter = "all"
     @State private var term = ""
     @State private var find = false
-    @State private var tools = false
     @State private var undo: String?
     @State private var error: String?
     @State private var loading: CinemaListLoad?
-    private var busy: Bool { loading != nil }
     @State private var updating = false
     @State private var requestID = UUID()
+    @State private var issues = 0
     @Environment(\.scenePhase) private var phase
 
+    private var downloads: Bool { session.can("下载管理") }
+    private var organize: Bool { session.can("媒体整理") }
+    private var query: [String] {
+        [section == .recent ? filter : section == .downloads ? "completed" : "issues", term]
+    }
+    private var files: [ReviewFile] {
+        guard organize else { return [] }
+        return review.files.filter { term.isEmpty || $0.path.localizedCaseInsensitiveContains(term) }
+    }
+    private var issueCount: Int {
+        issues + (organize ? review.files.count : 0) + (downloads ? queue.extraIssues.count : 0)
+    }
+    private var transfers: [QueueTransfer] {
+        guard downloads, section != .recent else { return [] }
+        return (section == .downloads ? queue.entries : queue.extraIssues).filter { $0.matches(term) }
+    }
+    private var entries: [InboxEntry] {
+        let jobs = transfers.map(InboxEntry.transfer)
+        let records = items.map(InboxEntry.record)
+        return jobs + records + (section == .issues ? files.map(InboxEntry.file) : [])
+    }
+
     var body: some View {
-        CompanionColumns(items: items, selected: $selected) { current in
+        CompanionColumns(items: entries, selected: $selected, compactSheet: true) { current in
             VStack(spacing: 0) {
-                CompanionHeader(title: "动态") {
-                    Button {
-                        Task { await markAll() }
-                    } label: {
-                        Label(
-                            undo == nil ? "全部已读" : "撤销已读",
-                            systemImage: undo == nil ? "checkmark.circle" : "arrow.uturn.backward"
-                        )
-                        .font(.footnote).frame(minHeight: 44)
-                    }.disabled(updating || (undo == nil && (page?.unread ?? 0) == 0))
-                    Button {
-                        find.toggle()
-                        term = ""
-                    } label: {
-                        Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("搜索动态")
-                    if session.can("下载管理") || session.can("媒体整理") {
-                        Button {
-                            tools = true
-                        } label: {
-                            Image(systemName: "tray.2").frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("任务与文件")
-                    }
-                }
-                if find { CompanionField(text: $term, placeholder: "片名、年份或集数") }
-                FilmFilters(
-                    entries: [
-                        ("all", "全部"), ("unread", "未读" + count(session.unread)), ("active", "进行中"),
-                        ("issues", "待处理" + count(page?.issues ?? 0)),
-                    ], selection: $filter)
+                header
+                sections
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let error, !busy { Text(error).font(.footnote).foregroundStyle(Cinema.accent).padding() }
-                        if items.isEmpty {
-                            if loading == .initial {
-                                CinemaLoading("正在加载动态").frame(maxWidth: .infinity).padding()
-                            } else if !busy || (page != nil && error == nil) {
-                                ContentUnavailableView(error == nil ? "暂无相关动态" : "暂时无法读取动态", systemImage: "tray")
-                                if error != nil { Button("重试") { Task { await load() } }.padding() }
-                            }
-                        }
-                        let labels = days
-                        ForEach(items) { item in
-                            let day = labels[item.id]
-                            VStack(alignment: .leading, spacing: 0) {
-                                if let day {
-                                    Text(day).font(.footnote).foregroundStyle(Cinema.quiet)
-                                        .padding(.top, 14).padding(.bottom, 5).padding(.leading, 14)
-                                }
-                                Button {
-                                    selectedByCover = false
-                                    selected = item.id
-                                } label: {
-                                    ActivityRow(item: item, api: session.api, selected: current == item.id)
-                                }.buttonStyle(.plain).accessibilityIdentifier("activity.\(item.id)")
-                            }
-                        }
-                        if loading == .more {
-                            CinemaLoading("正在加载更多").frame(maxWidth: .infinity).padding()
-                        } else if page?.more == true {
-                            Button("载入更多") { Task { await load(next: true) } }.padding().disabled(busy)
-                        }
-                    }.padding(.horizontal, 6)
+                        if section == .recent { recentFilter }
+                        if section != .recent && downloads { queueRows(current) }
+                        records(current)
+                        if section == .issues && organize { fileRows(current) }
+                        feedback
+                    }.padding(.horizontal, 6).padding(.bottom, 16)
                 }
+                .id(section)
                 .scrollDismissesKeyboard(.interactively)
-                .refreshable { await load(pulled: true) }
+                .refreshable { await refresh(pulled: true) }
             }
-        } detail: { item, wide in
-            TaskRecord(
-                session: session, initial: item, backTitle: wide ? nil : "动态",
-                opened: selected == item.id && !selectedByCover,
-                onOpenFilm: {
-                    // Pin the automatic preview during refresh without marking it read.
-                    if selected != item.id {
-                        selectedByCover = true
-                        selected = item.id
-                    }
-                }
-            ) { selected = nil }
+        } detail: { entry, wide in
+            detail(entry, wide: wide)
+                .presentationBackground(Cinema.paper)
+                .presentationDragIndicator(.visible)
+                .presentationDetents([.large])
         }
-        .task(id: [filter, term]) {
-            selected = nil
-            selectedByCover = false
+        .task(id: query + [String(session.activityTools)]) {
             page = nil
             items = []
+            error = nil
             requestID = UUID()
             loading = .initial
             if !term.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await load() }
         }
-        .onChange(of: session.revision) { Task { await load(keep: true) } }
-        .onChange(of: session.changes) { Task { await load(keep: true) } }
-        .onChange(of: selected) { old, new in
-            if old != nil && new == nil { Task { await load() } }
-        }
-        .task(id: phase) {
-            while phase == .active && !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(12)) } catch { return }
-                if !busy && !updating && !tools && selected == nil && (items.count <= 50) { await load() }
+        .task(id: [phase == .active, downloads, organize, session.activityTools, section == .downloads, section == .issues]) {
+            guard phase == .active else { return }
+            if !downloads {
+                queue.clear()
+                if section == .downloads { switchTo(.recent) }
+            }
+            await refreshTools()
+            var ticks = 0
+            while !Task.isCancelled {
+                let interval = section == .downloads ? 4 : 15
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                ticks += interval
+                if downloads && !queue.fetching && queue.busy.isEmpty { await queue.refresh(session) }
+                if ticks >= 15 {
+                    ticks = 0
+                    if organize && !review.loading { await loadFiles() }
+                    if loading == nil && !updating && (selected == nil || section == .downloads) && items.count <= 50 {
+                        await load()
+                    }
+                }
             }
         }
-        .sheet(isPresented: $tools) {
-            DownloadsTools(api: session.api, review: review)
+        .onChange(of: session.revision) { Task { await load(keep: true) } }
+        .onChange(of: session.changes) {
+            Task {
+                await load(keep: section == .recent)
+                if organize && section == .issues { await loadFiles() }
+            }
+        }
+        .onChange(of: selected) { old, new in
+            if case .record = old, new == nil { Task { await load() } }
+        }
+        .onChange(of: queue.entries.map(\.id)) { old, new in
+            if case .transfer(let id) = selected, !new.contains(id) { selected = nil }
+            // Only the server can say whether a vanished transfer actually finished.
+            if section == .downloads, !Set(old).isSubset(of: new), loading == nil {
+                Task { await load(keep: true) }
+            }
         }
     }
 
-    private var days: [Int: String] {
-        let cal = Calendar.current
-        var previous: Date?
-        var result: [Int: String] = [:]
-        for item in items {
-            let date = cal.startOfDay(for: item.date)
-            if date != previous {
-                result[item.id] =
-                    cal.isDateInToday(date)
-                    ? "今天" : cal.isDateInYesterday(date) ? "昨天" : date.formatted(.dateTime.month().day())
+    @ViewBuilder private func detail(_ entry: InboxEntry, wide: Bool) -> some View {
+        switch entry {
+        case .record(let item):
+            let linked = downloads ? queue.entries.first { $0.info?.activity == item.id } : nil
+            TaskRecord(
+                session: session, initial: item, backTitle: nil, showsClose: !wide,
+                opened: !wide || (selected == entry.id && !selectedByCover),
+                onOpenFilm: {
+                    if selected != entry.id {
+                        selectedByCover = true
+                        selected = entry.id
+                    }
+                },
+                showTransfer: linked.map { job in { switchTo(.downloads, job: job) } }
+            ) { selected = nil }
+        case .transfer(let task):
+            if downloads {
+                TransferDetail(session: session, queue: queue, id: task.id, wide: wide) { selected = nil }
             }
-            previous = date
+        case .file(let file):
+            if organize { ReviewFileSheet(file: file, baseURL: session.api.baseURL, embedded: wide) }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            CompanionHeader(title: "动态") {
+                if section == .recent, undo != nil || (page?.unread ?? 0) > 0 {
+                    Button { Task { await markAll() } } label: {
+                        Image(systemName: undo == nil ? "checkmark.circle" : "arrow.uturn.backward")
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel(undo == nil ? "全部已读" : "撤销已读")
+                        .disabled(updating || page == nil)
+                }
+                Button {
+                    find.toggle()
+                    term = ""
+                } label: {
+                    Image(systemName: find ? "xmark" : "magnifyingglass")
+                        .frame(width: 36, height: 36).background(Cinema.wash, in: Circle())
+                        .frame(width: 44, height: 44)
+                }.accessibilityLabel(find ? "取消搜索" : "搜索动态")
+            }
+            if find {
+                CompanionField(text: $term, placeholder: section == .issues ? "片名或文件名" : "片名、年份或集数",
+                               autofocus: true)
+            }
+        }
+        .onChange(of: term) {
+            if find { selected = nil }
+        }
+    }
+
+    private var sections: some View {
+        Picker("动态栏目", selection: Binding(get: { section }, set: { switchTo($0) })) {
+            ForEach(InboxSection.available(downloads: downloads), id: \.self) { value in
+                let count = value == .issues ? issueCount : value == .downloads ? queue.entries.count : 0
+                let suffix = value == .recent && session.unread > 0 ? " •" : (count > 0 ? " \(count)" : "")
+                Text(value.rawValue + suffix).tag(value)
+                    .accessibilityIdentifier("activity.section.\(value)")
+            }
+        }.pickerStyle(.segmented).padding(.horizontal, 18).padding(.vertical, 7)
+    }
+
+    private func switchTo(_ value: InboxSection, job: QueueTransfer? = nil) {
+        guard section != value || job != nil else { return }
+        selected = job.map { .transfer($0.id) }
+        selectedByCover = false
+        section = value
+        items = []
+        page = nil
+        find = false
+        term = ""
+    }
+
+    private var recentFilter: some View {
+        HStack {
+            if let first = items.first { Text(day(first)).font(Cinema.heading(20)) }
+            Spacer()
+            Menu {
+                Picker("筛选动态", selection: $filter) {
+                    Text("全部记录").tag("all")
+                    Text("仅看未读").tag("unread")
+                    Text("进行中").tag("active")
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(filter == "unread" ? "仅看未读" : filter == "active" ? "进行中" : "全部记录")
+                    Image(systemName: "chevron.down").font(.caption2)
+                }.font(.subheadline).foregroundStyle(Cinema.quiet).frame(minHeight: 44)
+            }
+        }.padding(.horizontal, 14).padding(.top, 6)
+            .onChange(of: filter) { selected = nil }
+    }
+
+    private func day(_ item: InboxItem) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(item.date) { return "今天" }
+        if cal.isDateInYesterday(item.date) { return "昨天" }
+        return item.date.formatted(.dateTime.month().day())
+    }
+
+    private func heading(_ name: String) -> some View {
+        Text(name).font(Cinema.heading(21)).accessibilityAddTraits(.isHeader)
+            .padding(.leading, 14).padding(.top, 17).padding(.bottom, 5)
+    }
+
+    @ViewBuilder private func queueRows(_ current: InboxEntry.ID?) -> some View {
+        let jobs = transfers
+        if section == .downloads {
+            HStack(alignment: .firstTextBaseline) {
+                heading("下载队列")
+                Spacer()
+                if queue.totalSpeed > 0 && term.isEmpty {
+                    Label(QueueTransfer.speed(queue.totalSpeed), systemImage: "arrow.down")
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(Color.blue).padding(.trailing, 14)
+                }
+            }
+        } else if !jobs.isEmpty { heading("下载异常") }
+        if let message = queue.error, !queue.fetching {
+            retry(message) { await queue.refresh(session) }
+        } else if jobs.isEmpty && section == .downloads && queue.loaded && term.isEmpty && !items.isEmpty {
+            Text("暂无下载任务").font(.subheadline).foregroundStyle(Cinema.quiet).padding()
+        }
+        ForEach(jobs) { job in
+            TransferRow(job: job, session: session, queue: queue, selected: current == .transfer(job.id)) {
+                selected = .transfer(job.id)
+            }
+            .overlay(alignment: .top) {
+                if job.id != jobs.first?.id && current != .transfer(job.id) {
+                    Divider().padding(.leading, 77).padding(.trailing, 14)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func records(_ current: InboxEntry.ID?) -> some View {
+        if section == .downloads && !items.isEmpty { heading("最近完成") }
+        if section == .issues && !items.isEmpty { heading("待核对任务") }
+        let days = dayChanges
+        ForEach(items) { item in
+            VStack(alignment: .leading, spacing: 0) {
+                if let date = days[item.id] { heading(date) }
+                HStack(spacing: 0) {
+                    Button {
+                        selectedByCover = false
+                        selected = .record(item.id)
+                    } label: {
+                        ActivityRow(item: item, api: session.api, selected: current == .record(item.id),
+                                    completed: section == .downloads)
+                    }.buttonStyle(.plain).accessibilityIdentifier("activity.\(item.id)")
+                    if section == .issues, downloads,
+                       let job = queue.entries.first(where: { $0.info?.activity == item.id && $0.action == "retry" }) {
+                        Button("重试") { Task { await queue.perform(job, session: session) } }
+                            .frame(minWidth: 44, minHeight: 44).font(.subheadline)
+                            .disabled(queue.busy.contains(job.id))
+                            .accessibilityLabel("重试下载，" + item.title)
+                    }
+                }
+            }
+        }
+        if let error, loading == nil { retry(error) { await load() } }
+        if loading == .more {
+            CinemaLoading("正在加载更多").frame(maxWidth: .infinity).padding()
+        } else if page?.more == true && section != .downloads {
+            Button("载入更多") { Task { await load(next: true) } }.padding().disabled(loading != nil)
+        }
+    }
+
+    private var dayChanges: [Int: String] {
+        guard section == .recent else { return [:] }
+        var result: [Int: String] = [:]
+        for (last, item) in zip(items, items.dropFirst()) where !Calendar.current.isDate(last.date, inSameDayAs: item.date) {
+            result[item.id] = day(item)
         }
         return result
     }
 
-    private func count(_ number: Int) -> String { number > 0 ? " \(number)" : "" }
+    @ViewBuilder private func fileRows(_ current: InboxEntry.ID?) -> some View {
+        if !files.isEmpty { heading("待确认文件") }
+        if let message = review.error, !review.loading { retry(message) { await loadFiles() } }
+        ForEach(files) { file in
+            Button { selected = .file(file.id) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text.magnifyingglass").foregroundStyle(Cinema.accent)
+                    Text(file.filename).font(.subheadline.weight(.medium)).lineLimit(3)
+                    Spacer()
+                    Text("核对").font(.footnote).foregroundStyle(Cinema.accent)
+                }.padding(14).contentShape(Rectangle())
+                    .background(current == .file(file.id) ? Cinema.wash : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var feedback: some View {
+        let showQueue = section != .recent && downloads
+        let showFiles = section == .issues && organize
+        let failed = error != nil || (showQueue && queue.error != nil) || (showFiles && review.error != nil)
+        if entries.isEmpty && !failed {
+            if loading == .initial || (showQueue && !queue.loaded) || (showFiles && review.loading) {
+                CinemaLoading(section == .downloads ? "正在读取下载队列" : "正在加载动态")
+                    .frame(maxWidth: .infinity).padding()
+            } else if loading == nil {
+                let empty = section == .issues ? "没有待处理事项" : section == .downloads ? "暂无下载任务" : "暂无相关动态"
+                ContentUnavailableView(term.isEmpty ? empty : "没有匹配的结果", systemImage: "tray")
+            }
+        }
+    }
+
+    private func retry(_ text: String, work: @escaping @MainActor () async -> Void) -> some View {
+        HStack {
+            Text(text).font(.footnote).foregroundStyle(Cinema.accent)
+            Spacer()
+            Button("重试") { Task { await work() } }.font(.subheadline)
+        }.padding()
+    }
+
+    private func loadFiles() async {
+        if organize { await review.load(personal: session.activityTools ? session.api : nil) }
+    }
+
+    private func refreshTools() async {
+        async let transfers: Void = queue.refresh(session)
+        async let files: Void = loadFiles()
+        _ = await (transfers, files)
+    }
+
+    private func refresh(pulled: Bool) async {
+        async let tools: Void = refreshTools()
+        await load(pulled: pulled)
+        await tools
+    }
 
     private func markAll() async {
         guard let page, !updating else { return }
@@ -182,23 +383,25 @@ struct ActivityInbox: View {
     private func load(next: Bool = false, keep: Bool = false, pulled: Bool = false) async {
         let id = UUID()
         requestID = id
-        let key = [filter, term]
-        var fields = ["tab": filter, "q": term]
+        let key = query
+        var fields = ["tab": key[0], "q": term]
         if next, let last = items.last { fields["before"] = String(last.revision) }
         loading = CinemaListLoad(next: next, refreshing: pulled || page != nil)
         defer { if requestID == id { loading = nil } }
+        if section == .downloads && (!session.activityTools || !downloads) { return }
         do {
             let result: InboxPage = try await session.api.companion("activity", query: fields)
-            guard !Task.isCancelled, requestID == id, key == [filter, term] else { return }
+            guard !Task.isCancelled, requestID == id, key == query else { return }
             var updated = next ? items : []
             var keys = Set(updated.map(\.id))
             updated.append(contentsOf: result.items.filter { keys.insert($0.id).inserted })
-            if keep, let selected, !keys.contains(selected), let item = items.first(where: { $0.id == selected })
-            {
+            if keep, case .record(let recordID) = selected, !keys.contains(recordID),
+                let item = items.first(where: { $0.id == recordID }) {
                 updated.insert(item, at: 0)
             }
             items = updated
             page = result
+            issues = result.issues
             session.observe(result)
             error = nil
         } catch {
@@ -207,15 +410,35 @@ struct ActivityInbox: View {
     }
 }
 
+struct ActivityPoster: View {
+    let api: NastoolAPIClient
+    let path: String?
+    let width: CGFloat
+
+    var body: some View {
+        Group {
+            if let image = path?.filmText {
+                HomeAuthenticatedRemoteImage(path: image, baseURL: api.baseURL, api: api)
+            } else {
+                ZStack {
+                    Cinema.wash
+                    Image(systemName: "film").font(.body).foregroundStyle(Cinema.quiet)
+                }
+            }
+        }
+        .frame(width: width, height: width * 1.5)
+        .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+    }
+}
+
 private struct ActivityRow: View {
     let item: InboxItem
     let api: NastoolAPIClient
     let selected: Bool
+    let completed: Bool
     var body: some View {
         HStack(spacing: 10) {
-            HomeAuthenticatedRemoteImage(path: item.image, baseURL: api.baseURL, api: api)
-                .frame(width: 36, height: 54).clipShape(RoundedRectangle(cornerRadius: 5)).accessibilityHidden(
-                    true)
+            ActivityPoster(api: api, path: item.image, width: 42)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(item.title).font(.body.weight(.semibold)).lineLimit(2)
@@ -237,8 +460,13 @@ private struct ActivityRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Text(item.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
-                .font(.caption.monospacedDigit()).foregroundStyle(Cinema.quiet)
+            Group {
+                if completed && !Calendar.current.isDateInToday(item.date) {
+                    Text(item.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+                } else {
+                    Text(item.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+                }
+            }.font(.caption.monospacedDigit()).foregroundStyle(Cinema.quiet)
             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Cinema.quiet)
         }.padding(.vertical, 10).padding(.horizontal, 14)
             .background(selected ? Cinema.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12))
@@ -255,18 +483,5 @@ private struct ActivityRow: View {
             Text(filmLine(InboxItem.label(item.state), item.torrentChoices != nil ? "下载识别" : item.shared == true ? "共享订阅" : nil))
                 .font(.caption).foregroundStyle(Cinema.quiet)
         }
-    }
-}
-
-struct DownloadsTools: View {
-    let api: NastoolAPIClient
-    let review: ReviewInbox
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            DownloadsView(api: api, imageBaseURL: api.baseURL, inbox: review)
-                .navigationTitle("任务与文件").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-        }.task { await review.load() }
     }
 }

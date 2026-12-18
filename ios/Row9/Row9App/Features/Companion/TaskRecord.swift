@@ -4,9 +4,11 @@ struct TaskRecord: View {
     let session: CompanionSession
     let initial: InboxItem
     let backTitle: String?
+    var showsClose = false
     var opened = true
     var parentFilm: CompanionFilm?
     var onOpenFilm: (() -> Void)?
+    var showTransfer: (() -> Void)?
     let close: () -> Void
     @State private var presentedFilm: CompanionFilm?
     @State private var update: InboxItem?
@@ -26,6 +28,13 @@ struct TaskRecord: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     if let backTitle { FilmBack(title: backTitle, action: close) }
+                    if showsClose {
+                        Button(action: close) {
+                            Image(systemName: "xmark")
+                                .frame(width: 32, height: 32).background(Cinema.wash, in: Circle())
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("关闭任务详情")
+                    }
                     Spacer()
                     Button {
                         Task { await mark(!item.unread) }
@@ -33,9 +42,20 @@ struct TaskRecord: View {
                         Image(systemName: item.unread ? "envelope.open" : "envelope")
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel(item.unread ? "标为已读" : "标为未读").disabled(busy)
-                }.foregroundStyle(Cinema.quiet)
+                }.foregroundStyle(Cinema.quiet).padding(.top, showsClose ? 16 : 0)
                 cover
                 headline
+                if let showTransfer {
+                    Button("查看下载队列", systemImage: "arrow.down.circle", action: showTransfer)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Cinema.accent)
+                        .frame(minHeight: 44)
+                }
+                if session.activityTools, session.can("媒体整理"), let mode = item.review,
+                    mode == "conflict" || (mode == "identify" && session.can("资源搜索")) {
+                    ActivityFileReview(session: session, item: item, conflict: mode == "conflict") {
+                        await refresh()
+                    }.id(item.revision)
+                }
                 if let choices = item.torrentChoices, session.can("下载管理") {
                     TorrentConfirmation(choices: choices, initialType: item.type) { [snapshot = item] kind, mid in
                         await identify(snapshot, kind: kind, mid: mid)
@@ -47,7 +67,7 @@ struct TaskRecord: View {
                     Text(message).font(.footnote).foregroundStyle(Cinema.accent).padding(.bottom, 8)
                 }
                 Divider()
-                if files { fileDetails } else { timeline }
+                if files { fileDetails } else { ActivityTimeline(item: item) }
             }.padding(.horizontal, 20).padding(.bottom, 20)
         }
         .refreshable { await refresh() }
@@ -129,7 +149,8 @@ struct TaskRecord: View {
             }
             Spacer(minLength: 0)
             Group {
-                if let action = item.action, session.can(action.permission) {
+                if let action = item.action, session.can(action.permission),
+                   !(action.code == "keep" && session.activityTools && item.review == "conflict") {
                     Button(submitted == item.revision ? "已提交" : action.name) {
                         let snapshot = item
                         if action.code == "keep" {
@@ -159,58 +180,6 @@ struct TaskRecord: View {
         }.font(.subheadline).padding(.vertical)
     }
 
-    private struct Step: Identifiable {
-        let id: String
-        let value: InboxItem.Event
-        let last: Bool
-    }
-    private var steps: [Step] {
-        var occurrences = [String: Int]()
-        return item.timeline.reversed().enumerated().map { index, event in
-            let key = "\(event.time)-\(event.kind)"
-            let occurrence = occurrences[key, default: 0]
-            occurrences[key] = occurrence + 1
-            return Step(id: "\(key)-\(occurrence)", value: event, last: index == 0)
-        }.reversed()
-    }
-    private var timeline: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("任务记录").font(.headline)
-                Spacer()
-                Text(item.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
-                    .font(.caption).foregroundStyle(Cinema.quiet)
-            }.padding(.vertical, 16)
-            ForEach(steps) { step in
-                let event = step.value
-                HStack(alignment: .top, spacing: 12) {
-                    StageMark(state: event.kind).frame(height: 21)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(
-                            event.kind == "running" && event.kind != item.state
-                                ? "开始下载" : InboxItem.label(event.kind)
-                        )
-                        .font(.subheadline)
-                        if let detail = event.detail?.filmText {
-                            Text(detail).font(.caption).foregroundStyle(Cinema.quiet)
-                        }
-                    }
-                    Spacer()
-                    Text(
-                        Date(timeIntervalSince1970: event.time),
-                        format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()
-                    )
-                    .font(.caption.monospacedDigit()).foregroundStyle(Cinema.quiet)
-                }
-                .padding(.bottom, 14).frame(minHeight: 52, alignment: .top)
-                .background(alignment: .leading) {
-                    if !step.last {
-                        Rectangle().fill(Cinema.line).frame(width: 1).padding(.leading, 8).padding(.top, 22)
-                    }
-                }
-            }
-        }
-    }
 
     private static func bytes(_ count: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
@@ -274,6 +243,62 @@ struct TaskRecord: View {
         } catch {
             await refresh()
             message = error.localizedDescription
+        }
+    }
+}
+
+struct ActivityTimeline: View {
+    let item: InboxItem
+    private struct Step: Identifiable {
+        let id: String
+        let value: InboxItem.Event
+        let last: Bool
+    }
+    private var steps: [Step] {
+        var occurrences = [String: Int]()
+        return item.timeline.reversed().enumerated().map { index, event in
+            let key = "\(event.time)-\(event.kind)"
+            let occurrence = occurrences[key, default: 0]
+            occurrences[key] = occurrence + 1
+            return Step(id: "\(key)-\(occurrence)", value: event, last: index == 0)
+        }.reversed()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("任务记录").font(.headline)
+                Spacer()
+                Text(item.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+                    .font(.caption).foregroundStyle(Cinema.quiet)
+            }.padding(.vertical, 16)
+            ForEach(steps) { step in
+                let event = step.value
+                HStack(alignment: .top, spacing: 12) {
+                    StageMark(state: event.kind).frame(height: 21)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            event.kind == "running" && event.kind != item.state
+                                ? "开始下载" : InboxItem.label(event.kind)
+                        )
+                        .font(.subheadline)
+                        if let detail = event.detail?.filmText {
+                            Text(detail).font(.caption).foregroundStyle(Cinema.quiet)
+                        }
+                    }
+                    Spacer()
+                    Text(
+                        Date(timeIntervalSince1970: event.time),
+                        format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()
+                    )
+                    .font(.caption.monospacedDigit()).foregroundStyle(Cinema.quiet)
+                }
+                .padding(.bottom, 14).frame(minHeight: 52, alignment: .top)
+                .background(alignment: .leading) {
+                    if !step.last {
+                        Rectangle().fill(Cinema.line).frame(width: 1).padding(.leading, 8).padding(.top, 22)
+                    }
+                }
+            }
         }
     }
 }

@@ -49,20 +49,29 @@ final class ReviewInbox {
         self.username = username
     }
 
-    func load() async {
-        guard !loading else { return }
+    private var generation = 0
+
+    func load(personal: NastoolAPIClient? = nil) async {
+        generation += 1
+        let request = generation
         loading = true
-        defer { loading = false }
+        defer { if generation == request { loading = false } }
         do {
-            let response = try await api.fetchPendingFiles(username: username)
-            guard response.code == 0, let data = response.data else {
-                throw NastoolAPIError.serverMessage(response.message ?? "未能读取待确认记录")
+            let data: ReviewResponse.Payload
+            if let personal {
+                data = try await personal.companion("activity/unmatched")
+            } else {
+                let response = try await api.fetchPendingFiles(username: username)
+                guard response.code == 0, let result = response.data else {
+                    throw NastoolAPIError.serverMessage(response.message ?? "未能读取待确认记录")
+                }
+                data = result
             }
+            guard !Task.isCancelled, generation == request else { return }
             files = data.items
             error = nil
         } catch {
-            if !Task.isCancelled {
-                files = []
+            if !Task.isCancelled, generation == request {
                 self.error = error.localizedDescription
             }
         }
@@ -72,6 +81,7 @@ final class ReviewInbox {
 struct ReviewFileSheet: View {
     let file: ReviewFile
     let baseURL: URL?
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -79,7 +89,7 @@ struct ReviewFileSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     SectionHeading(title: "核对文件", eyebrow: "待确认", detail: file.syncMode ?? "")
-                    Button("完成") { dismiss() }
+                    if !embedded { Button("完成") { dismiss() } }
                 }
                 ForEach([("来源", file.path), ("目标目录", file.to?.nilIfEmpty ?? "由整理规则决定")], id: \.0) { label, path in
                     Text(label).foregroundStyle(Cinema.quiet)

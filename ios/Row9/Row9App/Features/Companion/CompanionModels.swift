@@ -324,6 +324,7 @@ struct InboxItem: Decodable, Identifiable {
         var id: String { type + ":" + tmdbid }
     }
     var torrentChoices: [TorrentChoice]?
+    let review: String?
     struct Formats: Decodable {
         let resolution, effect, sound, carrier: String?
         let enhanced: Bool?
@@ -383,6 +384,9 @@ struct InboxItem: Decodable, Identifiable {
         case "awaiting": "等待开始"
         case "complete": "下载完成"
         case "sorted": "整理完成"
+        case "copying": "正在复制"
+        case "skipped": "已跳过"
+        case "removed": "已移除"
         case "ready": "已入库"
         case "missing": "未找到任务"
         case "unlinked": "下载待核对"
@@ -455,6 +459,7 @@ final class CompanionSession {
     private(set) var unifiedSearch = false
     private(set) var streamSpecs = false
     private(set) var subscriptionSettings = false
+    private(set) var activityTools = false
     private(set) var connectionError: String?
     private(set) var unread = 0
     private(set) var revision = 0
@@ -478,11 +483,13 @@ final class CompanionSession {
             let unifiedSearch: Bool?
             let streamSpecs: Bool?
             let subscriptionSettings: Bool?
+            let activityTools: Bool?
         }
         do {
             let access: Access = try await api.companion("capabilities")
             try Task.checkCancellation()
             permissions = access.permissions
+            activityTools = access.activityTools == true
             canWatchLater = access.watchLater == true && can("探索") && can("我的媒体库")
             watchLater.setAccess(canWatchLater)
             supportsFavorites = access.favorites == true
@@ -498,6 +505,7 @@ final class CompanionSession {
             if !hasInbox { unread = 0 }
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
+            activityTools = false
             canWatchLater = false
             watchLater.setAccess(false)
             supportsFavorites = false

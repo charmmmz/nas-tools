@@ -110,6 +110,9 @@ def normalize(kind, t):
         eta=t.get("eta"),
         finished=t.get("completion_on" if qb else "doneDate"),
         identity=fingerprint(kind.value, digest, added, t.get("name"), directory),
+        # Transmission's mobile push monitor keys progress by the numeric RPC id.
+        # All management commands must still use the verified digest and fingerprint.
+        _tracking_id=str(t.get("id") if not qb and t.get("id") is not None else digest),
         _dir=directory,
     )
 
@@ -195,9 +198,12 @@ def associations(store, owner, admin, kind, rows, include_media):
     return result
 
 
-def queue(dl, name, owner, admin, include_media=False):
+def queue(dl, name, owner, admin, include_media=False, *, transfers_only=False):
     kind, client = choose(dl, name)
     rows = read_client(dl, kind, client)
+    if transfers_only:
+        # Avoid transferring or enriching a NAS's entire seeding list on each mobile refresh.
+        rows = [dict(row, trackingID=row.get("_tracking_id", row["id"])) for row in rows if not row["complete"]]
     links = (
         associations(ActivityLog(), owner, admin, kind, rows, include_media)
         if rows and kind in LABELS

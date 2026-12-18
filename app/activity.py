@@ -315,6 +315,10 @@ class ActivityLog:
                 tasks = tasks.filter(Task.state.in_(WORKING))
             elif tab == "issues":
                 tasks = tasks.filter(Task.state.in_(ISSUES))
+            elif tab == "completed":
+                # Submission history and a task disappearing from a queue are not completion signals.
+                tasks = tasks.filter(Task.client.isnot(None), Task.client != "",
+                                     Task.state.in_(("complete", "sorted", "ready", "copying")))
             if before:
                 tasks = tasks.filter(Task.latest < before)
             if query:

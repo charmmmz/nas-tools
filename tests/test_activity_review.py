@@ -101,6 +101,24 @@ class ReviewTest(ReviewFixture):
         self.begin()
         return self.call("preview", tmdbid="42")
 
+    def test_mobile_file_review_is_scoped_and_not_listed_twice(self):
+        self.begin()
+        self.mock("web.security.token_user").return_value = self.user
+        self.mock("web.ui.WebAction").return_value.get_unknown_list.return_value = {
+            "items": [{"id": 1}, {"id": 2}]}
+        headers = {"Authorization": "personal"}
+        url = "/api/v1/mobile/companion/activity/"
+        self.assertEqual(self.client.get(url+"unmatched", headers=headers).json["items"], [{"id": 2}])
+        preview = self.client.post(url+"review/preview", headers=headers, json=dict(self.keys, tmdbid="42"))
+        self.assertEqual(preview.status_code, 200, preview.text)
+        fields = dict(self.keys, ticket=preview.json["ticket"], method="link", subtitles=True, decision="import")
+        other = self.client.post(url+"review/commit", headers={"Authorization": "other"}, json=fields)
+        self.assertEqual(other.status_code, 409)
+        self.assertFalse(self.target.exists())
+        result = self.client.post(url+"review/commit", headers=headers, json=fields)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertTrue(self.source.samefile(self.target))
+
     def submit(self, plan, expected=200, decision="import", method="link", include=True):
         return self.call("commit", expected, decision=decision, ticket=plan["ticket"], method=method, subtitles=include)
 

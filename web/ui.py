@@ -556,7 +556,7 @@ def companion_capabilities():
         return {"msg": "请使用个人账号登录"}, 401
     return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
             "unifiedSearch": True, "streamSpecs": True, "searchTasks": True, "favorites": True,
-            "filmography": True, "personProfile": True, "subscriptionSettings": True,
+            "filmography": True, "personProfile": True, "subscriptionSettings": True, "activityTools": True,
             "watchLater": ViewingProfiles().kind == "jellyfin"}
 
 
@@ -1010,13 +1010,16 @@ def activity():
         return {"msg": "无效的影片编号"}, 400
     if item is not None and not re.fullmatch("[1-9][0-9]{0,17}", item):
         return {"msg": "无效的动态编号"}, 400
-    if tab not in ("all", "active", "issues", "unread") or (
+    if tab not in ("all", "active", "issues", "unread", "completed") or (
         before is not None and not re.fullmatch("[1-9][0-9]{0,17}", before)
     ):
         return {"msg": "无效的动态筛选条件"}, 400
     rights = permissions(request_user())
+    if tab == "completed" and DOWNLOAD not in rights:
+        return {"msg": "没有下载管理权限"}, 403
     return ActivityLog().inbox(
         account_key(), is_admin(), tab=tab, before=int(before) if before else None,
+        limit=8 if tab == "completed" else 50,
         query=request.args.get("q", "").strip()[:120], count_only=request.args.get("count") == "1",
         files=ORGANIZE in rights, item_id=int(item) if item else None, downloads=DOWNLOAD in rights,
         plans=DOWNLOAD in rights and bool(film or item), library=LIBRARY in rights,
@@ -1138,16 +1141,25 @@ def identify_torrent():
         return {"msg": "无法核对下载器或影片资料，请检查编号后重试"}, 503
 
 
+def _personal_signer(purpose, owner):
+    scope = getattr(request_user(), "mobile_session_id", None) or request.headers["Authorization"]
+    digest = hashlib.sha256(scope.encode()).hexdigest()
+    return URLSafeTimedSerializer(current_app.secret_key, salt=f"mobile-{purpose}:{owner}:{digest}")
+
+
 @ui.post("/api/web/activity/review/<operation>")
-@access(ORGANIZE)
+@access(ORGANIZE, mobile="activity/review/<operation>", mobile_methods=("POST",))
 def review_activity(operation):
     owner = account_key()
     if not owner:
         return {"msg": "请使用个人账号登录"}, 401
-    signer = URLSafeTimedSerializer(current_app.secret_key, salt=f"activity-review:{owner}:{session['_ui_csrf']}")
+    if request.endpoint == "ui.companion_review_activity":
+        signer = _personal_signer("activity-review", owner)
+    else:
+        signer = URLSafeTimedSerializer(current_app.secret_key, salt=f"activity-review:{owner}:{session['_ui_csrf']}")
     try:
         return activity_review.handle(ActivityLog(), owner, is_admin(), signer, operation, request.json,
-                                      SEARCH in permissions(current_user))
+                                      SEARCH in permissions(request_user()))
     except ReviewError as exc:
         return {"msg": str(exc)}, exc.status
     except MoviePreviewError as exc:
@@ -1162,8 +1174,19 @@ def review_activity(operation):
 
 
 @ui.get("/api/web/unknown")
-@access(ORGANIZE)
+@access(ORGANIZE, mobile="activity/unmatched")
 def unknown():
+    if request.endpoint == "ui.companion_unknown":
+        # Linked files already have a scoped task, possibly on another page or account.
+        if not is_admin():
+            return {"items": []}
+        rows = WebAction().get_unknown_list()["items"]
+        if rows:
+            with Session(ActivityLog().engine) as db:
+                linked = {json.loads(media).get("_unknown") for (media,) in db.query(Task.media).filter(
+                    Task.state.in_(("identify", "conflict", "copying")))}
+            rows = [row for row in rows if row["id"] not in linked]
+        return {"items": rows}
     return result(WebAction().get_unknown_list(), "items")
 
 
@@ -1257,14 +1280,14 @@ def preview():
 
 
 @ui.get("/api/web/downloads/manager")
-@access(DOWNLOAD)
+@access(DOWNLOAD, mobile="downloads/manager")
 def download_manager_list():
     if not account_key():
         return {"msg": "请重新登录"}, 401
     try:
-        rights = permissions(current_user)
+        rights = permissions(request_user())
         return download_manager.queue(Downloader(), request.args.get("client"), account_key(), is_admin(),
-                                      SEARCH in rights)
+                                      SEARCH in rights, transfers_only=request.endpoint == "ui.companion_download_manager_list")
     except ReviewError as error:
         return {"msg": str(error)}, error.status
     except Exception as error:
@@ -1290,12 +1313,19 @@ def download_manager_history():
 
 
 @ui.post("/api/web/downloads/manager/<operation>")
-@access(DOWNLOAD)
+@access(DOWNLOAD, mobile="downloads/manager/<operation>", mobile_methods=("POST",))
 def download_manager_operation(operation):
     owner = account_key()
     if not owner:
         return {"msg": "请重新登录"}, 401
-    signer = URLSafeTimedSerializer(current_app.secret_key, salt="download-manager:" + session["_ui_csrf"])
+    if request.endpoint == "ui.companion_download_manager_operation":
+        if operation not in ("pause", "resume", "retry", "review-remove", "remove"):
+            return {"msg": "不支持此下载操作"}, 400
+        if operation in ("review-remove", "remove") and request.json.get("erase") is not False:
+            return {"msg": "移动端移除任务时必须保留文件"}, 400
+        signer = _personal_signer("download-manager", owner)
+    else:
+        signer = URLSafeTimedSerializer(current_app.secret_key, salt="download-manager:" + session["_ui_csrf"])
     try:
         if operation in ("choices", "review-add", "add"):
             return download_manager.add(Downloader(), owner, ORGANIZE in permissions(current_user),

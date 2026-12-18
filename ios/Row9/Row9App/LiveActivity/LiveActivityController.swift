@@ -308,12 +308,19 @@ final class LiveActivityController {
         return activity
     }
 
+    func isTracking(taskID: String) -> Bool {
+        existingActivity(for: taskID) != nil
+    }
+
     func end(taskID: String) async {
-        guard let activity = activitiesByDownloadID.removeValue(forKey: taskID) else {
+        guard let activity = existingActivity(for: taskID) else {
             return
         }
-
+        activitiesByDownloadID[taskID] = nil
         await activity.end(nil, dismissalPolicy: .immediate)
+        if let api = mobilePushAPI as? NastoolAPIClient {
+            _ = try? await api.endLiveActivity(deviceID: deviceIDProvider(), activityID: activity.id, reason: "user")
+        }
     }
 
     func registerForTest(task: DownloadTask, activityID: String, pushToken: Data) async -> LiveActivityTrackingResult {

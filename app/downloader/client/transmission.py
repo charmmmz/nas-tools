@@ -22,7 +22,7 @@ class Transmission(_IDownloadClient):
               "leftUntilDone", "rateDownload", "rateUpload", "recheckProgress", "rateDownload", "rateUpload",
               "peersGettingFromUs", "peersSendingToUs", "uploadRatio", "uploadedEver", "downloadedEver", "downloadDir",
               "error", "errorString", "doneDate", "queuePosition", "activityDate", "trackers",
-              "metadataPercentComplete"]
+              "metadataPercentComplete", "eta"]
     trc = None
     host = None
     port = None

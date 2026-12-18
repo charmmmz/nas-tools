@@ -3,6 +3,69 @@ import XCTest
 
 @MainActor
 final class DownloadsStoreTests: XCTestCase {
+    func testActivitySectionsRespectDownloadPermission() {
+        XCTAssertEqual(InboxSection.available(downloads: true), [.recent, .downloads, .issues])
+        XCTAssertEqual(InboxSection.available(downloads: false), [.recent, .issues])
+    }
+
+    func testTransferStatusAndTaskIdentity() throws {
+        let page = try JSONDecoder().decode(ActivityQueue.Snapshot.self, from: Data("""
+        {"items":[
+            {"id":"a","identity":"one","trackingID":"123","name":"release","title":"流人","episode":"S04E06",
+             "year":2024,"state":"Downloading","progress":34,"down":4800000,"eta":421,"size":3200000000},
+            {"id":"a","identity":"two","state":"Stoped","progress":0,"eta":8640000},
+            {"id":"b","name":"raw.mkv","state":"Metadata","identity":"three","noprogress":true},
+            {"id":"c","identity":"readonly","nomenu":true,"state":"Downloading","noprogress":true},
+            {"id":"d","identity":"check","state":"Checking","progress":105}
+        ]}
+        """.utf8))
+        let jobs = page.items
+        XCTAssertNotEqual(jobs[0].id, jobs[1].id)
+        XCTAssertEqual(jobs[0].title, "流人 · S04E06")
+        XCTAssertEqual(jobs[0].liveTask.id, "123")
+        XCTAssertTrue(jobs[0].matches("s04e06"))
+        XCTAssertTrue(jobs[0].matches("2024"))
+        XCTAssertEqual(jobs[0].action, "pause")
+        XCTAssertEqual(jobs[0].remaining, "8 分钟")
+        XCTAssertEqual(jobs[1].action, "resume")
+        XCTAssertNil(jobs[1].remaining)
+        XCTAssertEqual(jobs[1].progress, 0)
+        XCTAssertNil(jobs[2].progress)
+        XCTAssertEqual(jobs[2].liveTask.liveActivityTitle, "Row 9 下载")
+        XCTAssertNil(jobs[3].action)
+        XCTAssertNil(jobs[4].action)
+        XCTAssertEqual(jobs[4].progress, 100)
+    }
+
+    func testManagedQueueJoinsByActivityAndRemovesWithoutFiles() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ActivityTestProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://row.invalid")),
+            session: URLSession(configuration: config), token: "personal", fallbackToken: "shared")
+        let session = CompanionSession(api: api)
+        let queue = ActivityQueue()
+        await queue.refresh(session)
+        XCTAssertFalse(queue.loaded)
+        await session.connect()
+        XCTAssertTrue(session.activityTools)
+        await queue.refresh(session)
+        XCTAssertTrue(queue.loaded)
+        XCTAssertEqual(queue.totalSpeed, 4000)
+        XCTAssertEqual(queue.extraIssues.map(\.id), ["standalone"])
+        let retry = try XCTUnwrap(queue.extraIssues.first)
+        XCTAssertEqual(retry.action, "retry")
+        let linked = try XCTUnwrap(queue.entries.first(where: { $0.id == "linked" }))
+        XCTAssertNil(linked.action)
+        XCTAssertEqual(linked.info?.activity, 25)
+        let receipt = try await queue.removalTicket(retry, session: session)
+        XCTAssertEqual(receipt, "signed")
+        let success = await queue.perform(retry, session: session, ticket: receipt)
+        XCTAssertTrue(success)
+        queue.clear()
+        XCTAssertTrue(queue.entries.isEmpty)
+        XCTAssertFalse(queue.loaded)
+    }
+
     func testLoadDownloadsUpdatesState() async {
         let api = DownloadsAPISpy()
         api.tasks = [
@@ -103,6 +166,60 @@ final class DownloadsStoreTests: XCTestCase {
 
         XCTAssertEqual(store.errorMessage, "Downloader offline")
         XCTAssertFalse(store.isLoading)
+    }
+}
+
+private final class ActivityTestProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url else { return }
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+        XCTAssertTrue(url.path.hasPrefix("/api/v1/mobile/companion/"))
+        let json: String
+        switch url.lastPathComponent {
+        case "capabilities":
+            json = #"{"permissions":["下载管理"],"activityTools":true}"#
+        case "manager":
+            json = """
+            {"items":[
+                {"id":"a","identity":"standalone","client":"Transmission","state":"Error","retry":true},
+                {"id":"b","identity":"linked","state":"Error","retry":false,"activity":25,"issue":true},
+                {"id":"c","identity":"moving","state":"Downloading","down":4000},
+                {"id":"d","identity":"paused","state":"Stoped","down":222}
+            ]}
+            """
+        case "review-remove", "remove":
+            XCTAssertEqual(request.httpMethod, "POST")
+            var data = request.httpBody ?? Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 1024)
+                while stream.hasBytesAvailable {
+                    let n = stream.read(&buffer, maxLength: buffer.count)
+                    guard n > 0 else { break }
+                    data.append(contentsOf: buffer.prefix(n))
+                }
+            }
+            let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            XCTAssertEqual(body?["id"] as? String, "a")
+            XCTAssertEqual(body?["identity"] as? String, "standalone")
+            XCTAssertEqual(body?["client"] as? String, "Transmission")
+            XCTAssertEqual(body?["erase"] as? Bool, false)
+            if url.lastPathComponent == "remove" {
+                XCTAssertEqual(body?["ticket"] as? String, "signed")
+                json = #"{"submitted":true}"#
+            } else { json = #"{"ticket":"signed"}"# }
+        default:
+            XCTFail("Unexpected request \(url.path)")
+            json = "{}"
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
 

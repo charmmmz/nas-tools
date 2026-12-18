@@ -53,6 +53,58 @@ class QueueTest(ReviewFixture):
         self.assertEqual(t["progress"], 35)
         return {k: t[k] for k in ("id", "identity", "client")}
 
+    def test_mobile_queue_preserves_files_and_binds_remove_to_personal_session(self):
+        url = "/api/v1/mobile/companion/downloads/manager"
+        self.mock("web.security.token_user").return_value = self.user
+        headers = {"Authorization": "personal-1"}
+        self.client_api.get_torrents.return_value = ([self.row, dict(self.row, hash="b"*40, progress=1)], False)
+        response = self.client.get(url, headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        task, = response.json["items"]
+        self.assertEqual(task["id"], self.row["hash"])
+        self.assertNotIn(str(self.download), response.text)
+        body = {key: task[key] for key in ("identity", "client", "id")}
+
+        def send(operation, fields, token=headers):
+            return self.client.post(url + "/" + operation, json=fields, headers=token)
+
+        self.assertEqual(send("pause", body).status_code, 200)
+        self.assertEqual(send("add", self.source).status_code, 400)
+        self.assertEqual(send("review-remove", dict(body, erase=True)).status_code, 400)
+        body["erase"] = False
+        body["ticket"] = send("review-remove", body).json["ticket"]
+        self.assertEqual(send("remove", body, {"Authorization": "personal-2"}).status_code, 409)
+        self.assertEqual(send("remove", dict(body, erase=True)).status_code, 400)
+        self.client_api.delete_torrents.assert_not_called()
+        self.assertEqual(send("remove", body).status_code, 200)
+        self.client_api.delete_torrents.assert_called_once_with(ids=self.row["hash"], delete_file=False)
+        self.user.pris = "订阅管理"
+        self.assertEqual(self.client.get(url, headers=headers).status_code, 403)
+        self.assertEqual(send("pause", body).status_code, 403)
+
+    def test_recent_downloads_only_include_confirmed_personal_transfers(self):
+        self.mock("web.security.token_user").return_value = self.user
+        for kind, owner in [("submitted", self.user.account_key), ("complete", self.user.account_key),
+                            ("missing", self.user.account_key), ("ready", "someone-else")]:
+            rid = self.store.create(owner, {"title": kind, "subscription": False})
+            with self.store.writer() as db:
+                task = db.get(Task, rid)
+                task.client = QB.value
+                self.store.append(db, task, kind)
+        url = "/api/v1/mobile/companion/activity?tab=completed"
+        r = self.client.get(url, headers={"Authorization": "personal"})
+        self.assertEqual([item["title"] for item in r.json["items"]], ["complete"])
+
+    def test_mobile_tracking_and_command_ids_are_distinct_on_transmission(self):
+        self.mock("web.security.token_user").return_value = self.user
+        self.downloader.get_default_client_type.return_value = TR
+        self.client_api.get_torrents.return_value = (
+            [dict(id=123, hashString="c"*40, name="Series", percentDone=0.2, status=4)], False)
+        url = "/api/v1/mobile/companion/downloads/manager"
+        item, = self.client.get(url, headers={"Authorization": "personal"}).json["items"]
+        self.assertEqual(item["trackingID"], "123")
+        self.assertEqual(item["id"], "c"*40)
+
     def test_pause_identity_csrf_and_disconnect(self):
         task = self.payload()
         self.assertEqual(self.client.post(self.path + "/pause", json=task).status_code, 403)
