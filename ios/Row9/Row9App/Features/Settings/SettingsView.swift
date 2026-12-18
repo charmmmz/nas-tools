@@ -409,7 +409,6 @@ struct SettingsView: View {
             .padding(.horizontal, split ? 6 : 20).padding(.top, 7).padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .refreshable { await store?.load() }
         .background(Cinema.paper.ignoresSafeArea())
     }
 
@@ -610,13 +609,10 @@ struct SettingsView: View {
                                 get: { profile.enabled },
                                 set: { value in Task { await update(value) } }
                             )).disabled(busy || (!profile.enabled && profile.name.isEmpty)).settingsRow()
-                            if let companion, companion.canWatchLater, profile.server.lowercased() == "jellyfin" {
-                                if profile.enabled {
-                                    WatchPreferences(store: companion.watchLater).disabled(busy)
-                                } else {
-                                    Text("启用观看历史后可设置待播方式。")
-                                        .font(.footnote).foregroundStyle(Cinema.quiet).padding(.top, 12)
-                                }
+                            if profile.enabled, profile.server.lowercased() == "jellyfin",
+                               let companion, companion.canWatchLater {
+                                WatchPreferences(store: companion.watchLater)
+                                    .disabled(busy).settingsRow(verticalPadding: 0)
                             }
                         } else {
                             Text("由管理员在用户管理中分配观看账号。").foregroundStyle(Cinema.quiet).padding(.top, 8)
@@ -767,8 +763,8 @@ private struct AppearanceOptions: View {
 }
 
 private extension View {
-    func settingsRow() -> some View {
-        self.padding(.vertical, 9)
+    func settingsRow(verticalPadding: CGFloat = 9) -> some View {
+        self.padding(.vertical, verticalPadding)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .overlay(alignment: .bottom) { Rectangle().fill(Cinema.line).frame(height: 0.7) }
     }

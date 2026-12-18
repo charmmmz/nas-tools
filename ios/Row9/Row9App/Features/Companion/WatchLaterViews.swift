@@ -21,7 +21,6 @@ struct WatchLaterButton: View {
     let store: WatchLaterStore
     let target: WatchTarget
     let season: Int
-    @Binding var showing: Bool
     @Binding var notice: WatchNotice?
     @State private var pick: WatchRequest?
     @Environment(\.scenePhase) private var phase
@@ -56,7 +55,7 @@ struct WatchLaterButton: View {
                     }
                 }
             }
-            Button("管理待播", systemImage: "ellipsis.circle") { showing = true }
+            Button(selected ? "管理待播" : "本次待播方式", systemImage: "list.bullet") { showing = true }
         }
         .sheet(isPresented: $showing, onDismiss: { pick = nil }) {
             NavigationStack {
@@ -285,14 +284,14 @@ private struct WatchEpisodePicker: View {
 private struct WatchModeLabel: View {
     let mode: WatchMode
     let selected: Bool
-    let hint: String
+    var hint: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: mode.symbol).frame(width: 26).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(mode.label).font(.body.weight(.medium))
-                Text(hint).font(.footnote).foregroundStyle(Cinema.quiet)
+                if let hint { Text(hint).font(.footnote).foregroundStyle(Cinema.quiet) }
             }.multilineTextAlignment(.leading)
             Spacer()
             if selected {
@@ -308,38 +307,63 @@ private struct WatchModeLabel: View {
 struct WatchPreferences: View {
     let store: WatchLaterStore
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
     @State private var choice: WatchMode?
 
+    private var currentValue: String {
+        if let state = store.snapshot { return state.enabled ? state.mode.label : "不可用" }
+        return store.error == nil || store.busy ? "" : "读取失败"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label("待播方式", systemImage: "text.badge.plus").font(.headline)
-                Spacer()
-                if store.busy { CinemaLoading("正在更新待播设置", iconOnly: true) }
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(CinemaDisclosure.motion(reduceMotion: reduceMotion)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Label("待播方式", systemImage: "text.badge.plus")
+                    Spacer(minLength: 0)
+                    if store.busy { CinemaLoading("正在更新待播设置", iconOnly: true) }
+                    Text(currentValue).font(.subheadline).foregroundStyle(Cinema.quiet)
+                    Image(systemName: "chevron.down").font(.caption).foregroundStyle(Cinema.quiet)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
             }
-            if let state = store.snapshot {
-                if state.enabled {
+            .buttonStyle(CinemaDisclosure.PressStyle(color: Cinema.ink))
+            .accessibilityIdentifier("settings.watchLater")
+            .accessibilityLabel("待播方式")
+            .accessibilityValue([currentValue, expanded ? "已展开" : "已收起"].filter { !$0.isEmpty }.joined(separator: "，"))
+
+            VStack(alignment: .leading, spacing: 0) {
+                if let state = store.snapshot, state.enabled {
                     ForEach(WatchMode.allCases, id: \.self) { mode in
                         let selected = state.mode == mode
                         Button { if !selected { choice = mode } } label: {
-                            WatchModeLabel(mode: mode, selected: selected, hint: mode.hint)
+                            WatchModeLabel(mode: mode, selected: selected)
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(store.busy || !state.allows(mode))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("settings.watchLater." + mode.rawValue)
                     }
-                    Text("仅当前账号和绑定生效。长按「待播」可临时切换，两种方式都不会修改播放进度。")
-                        .font(.footnote).foregroundStyle(Cinema.quiet)
                 }
-                if !state.enabled || !state.available {
-                    WatchRetry(store: store, message: state.reason.filmText ?? "暂时无法连接跨端待播插件。")
+                if !store.busy {
+                    if let state = store.snapshot, !state.enabled || !state.available {
+                        WatchRetry(store: store, message: state.reason.filmText ?? "暂时无法连接跨端待播插件。")
+                    } else if let error = store.error {
+                        WatchRetry(store: store, message: error)
+                    }
                 }
-            } else if let error = store.error {
-                WatchRetry(store: store, message: error)
             }
+            .cinemaReveal(expanded)
         }
-        .padding(.top, 12)
         .task(id: phase) { if phase == .active { await store.reload() } }
         .onChange(of: store.snapshot?.revision) { choice = nil }
         .confirmationDialog("更改默认待播方式？", isPresented: Binding(

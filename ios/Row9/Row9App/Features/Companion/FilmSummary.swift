@@ -31,7 +31,6 @@ struct FilmSummary: View {
     @State private var firstBackdrop: String?
     @State private var backdropFailed = false
     @State private var holdings: FilmHoldings?
-    @State private var watchOptions = false
     @State private var notice: WatchNotice?
     @Environment(\.dynamicTypeSize) private var typeSize
     private var target: WatchTarget? {
@@ -149,10 +148,7 @@ struct FilmSummary: View {
             }
         }
         .sheet(item: $related) { MovieSheet(session: session, film: $0) }
-        .onChange(of: target) {
-            watchOptions = false
-            notice = nil
-        }
+        .onChange(of: target) { notice = nil }
         .fullScreenCover(isPresented: $resources) {
             ResourceWorkspace(session: session, film: film)
         }
@@ -246,17 +242,6 @@ struct FilmSummary: View {
             original: nil, title: home?.title ?? film.title,
             subtitle: filmLine(film.released ?? home?.year, runtime, HomeDetailSubtitle.genres(info?.genres ?? detail?.genres)),
             kind: film.kind, immersive: true, onBackdropFailure: { backdropFailed = true })
-            .overlay(alignment: .topLeading) {
-                if target != nil {
-                    Button { watchOptions = true } label: {
-                        Image(systemName: "ellipsis").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white).frame(width: 36, height: 36)
-                            .background(.black.opacity(0.44), in: Circle())
-                            .frame(width: 46, height: 46).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("本次待播方式").padding(9)
-                    .accessibilityIdentifier("detail.watchLater.options")
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if detent != nil {
                     Button(action: close) {
@@ -457,8 +442,7 @@ struct FilmSummary: View {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 5))
             layout {
                 resourceButtons
-                WatchLaterButton(store: session.watchLater, target: target, season: number,
-                                 showing: $watchOptions, notice: $notice)
+                WatchLaterButton(store: session.watchLater, target: target, season: number, notice: $notice)
                     .id(target)
                 if session.canFavorite, film.favoriteKey != nil {
                     FavoriteHeart(session: session, film: film, stacked: true)

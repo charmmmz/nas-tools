@@ -457,9 +457,6 @@
   backdrop-filter: blur(12px);
   color: #fff;
 }
-.lib .lib-exit.watch-once {
-  right: 56px;
-}
 .lib-still .lib-title {
   justify-content: flex-start;
   align-items: flex-end;

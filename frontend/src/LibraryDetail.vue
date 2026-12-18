@@ -3,7 +3,6 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ChevronDown,
   ChevronRight,
-  Ellipsis,
   Settings2,
   ChevronsUpDown,
   X,
@@ -28,7 +27,6 @@ import {
 import LibraryVersionFiles from './LibraryVersionFiles.vue'
 import FilmListFormats from './FilmListFormats.vue'
 import Poster from './Poster.vue'
-import { showWatchLater } from './watchLater'
 import FilmActions from './FilmActions.vue'
 
 const LibrarySubtitles = defineAsyncComponent(() => import('./LibrarySubtitles.vue'))
@@ -59,7 +57,6 @@ const target = props.start || pick(props.item, props.filters)
 const season = ref(props.part?.season || target?.season || 1),
   episode = ref(props.part?.episode || target?.episode || 0)
 const { film, library, info, currentSub, canFollow, subs } = useFilmDetail(props.item, season)
-const actions = ref<InstanceType<typeof FilmActions>>()
 const stock = library.data
 const catalog = info.data
 const seasons = computed(() =>
@@ -204,14 +201,6 @@ watch(
       <img v-if="art" :key="art" class="lib-scenery" :src="art" alt="" @error="backdropFailed" />
       <div v-else-if="showPoster" class="lib-scenery"><Poster :src="film.image" /></div>
       <button
-        v-if="!managing && showWatchLater(film)"
-        class="lib-icon lib-exit watch-once"
-        aria-label="本次待播方式"
-        title="本次待播方式"
-        aria-haspopup="dialog"
-        @click="actions?.openOnce()"
-      ><Ellipsis /></button>
-      <button
         v-if="!managing"
         class="lib-icon lib-exit"
         :aria-label="mobile ? '更多操作' : '收起详情'"
@@ -244,7 +233,6 @@ watch(
     >
       <FilmActions
         v-if="!managing"
-        ref="actions"
         :season="tv ? season : undefined"
         :number="tv ? episode : undefined"
         :film="film"

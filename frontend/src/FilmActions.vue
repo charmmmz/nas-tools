@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Bell, Search } from '@lucide/vue'
-import { ref } from 'vue'
 import { allowed, type Film } from './api'
 import FilmFavorite from './FilmFavorite.vue'
 import WatchLaterButton from './WatchLaterButton.vue'
@@ -18,8 +17,6 @@ defineProps<{
   subscriptionError?: boolean
 }>()
 defineEmits<{ find: []; subscribe: [] }>()
-const watcher = ref<InstanceType<typeof WatchLaterButton>>()
-defineExpose({ openOnce: () => watcher.value?.openOnce() })
 </script>
 
 <template>
@@ -57,7 +54,6 @@ defineExpose({ openOnce: () => watcher.value?.openOnce() })
     </button>
     <WatchLaterButton
       v-if="showWatchLater(film)"
-      ref="watcher"
       :film="film"
       :season="season"
       :number="number"

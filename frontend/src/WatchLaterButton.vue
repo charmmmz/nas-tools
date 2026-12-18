@@ -71,7 +71,6 @@ function openOnce() {
   cancelPress()
   show(entries.value.length ? 'manage' : 'once')
 }
-defineExpose({ openOnce })
 function hold(e: PointerEvent) {
   if (e.button !== 0 || !e.isPrimary || e.pointerType === 'mouse') return
   cancelPress()
