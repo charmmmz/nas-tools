@@ -1,5 +1,6 @@
 import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -315,7 +316,7 @@ class LibraryRecommendationServiceTest(TestCase):
         self.assertEqual(second["code"], 0)
         self.assertEqual(media_server.calls, ["user-1", "user-1"])
 
-    def test_featured_movie_uses_tmdb_original_language_metadata(self):
+    def test_featured_movie_uses_configured_language_and_retains_original_title(self):
         class TmdbGenre:
             def __init__(self, name):
                 self.name = name
@@ -326,16 +327,18 @@ class LibraryRecommendationServiceTest(TestCase):
             def __str__(self):
                 return "{'id': 18, 'name': '%s'}" % self.name
 
-        class OriginalLanguageMedia:
+        class LocalizedMedia:
             def __init__(self):
                 self.calls = []
+                self.tmdb = SimpleNamespace(language="en-US")
 
             def get_tmdb_info(self, mtype, tmdbid, language=None, chinese=True):
                 self.calls.append((language, chinese))
-                if language == "zh":
+                if self.tmdb.language == "zh-CN":
                     return {
                         "title": "大红灯笼高高挂",
                         "overview": "民国年间，颂莲嫁入陈府。",
+                        "backdrop_path": "/backdrop.jpg",
                         "genres": [TmdbGenre("剧情")]
                     }
                 return {
@@ -343,14 +346,14 @@ class LibraryRecommendationServiceTest(TestCase):
                     "original_title": "大红灯笼高高挂",
                     "title": "Raise the Red Lantern",
                     "overview": "English overview",
-                    "genres": [{"id": 18, "name": "Drama"}],
+                    "genres": [TmdbGenre("Drama")],
                     "poster_path": "/poster.jpg",
                     "backdrop_path": "/backdrop.jpg",
                     "vote_average": 8.1,
                     "external_ids": {"imdb_id": "tt0101640"}
                 }
 
-        media = OriginalLanguageMedia()
+        media = LocalizedMedia()
         service = LibraryRecommendationService(
             media_server=FakeMediaServer([
                 movie(
@@ -369,10 +372,17 @@ class LibraryRecommendationServiceTest(TestCase):
 
         result = service.get_featured_movie()
 
-        self.assertEqual(result["data"]["title"], "大红灯笼高高挂")
-        self.assertEqual(result["data"]["overview"], "民国年间，颂莲嫁入陈府。")
-        self.assertEqual(result["data"]["genres"], ["剧情"])
-        self.assertEqual(media.calls, [(None, True), ("zh", False)])
+        self.assertEqual(result["data"]["title"], "Raise the Red Lantern")
+        self.assertEqual(result["data"]["original_title"], "大红灯笼高高挂")
+        self.assertEqual(result["data"]["overview"], "English overview")
+        self.assertEqual(result["data"]["genres"], ["Drama"])
+        self.assertEqual(media.calls, [(None, True)])
+
+        media.tmdb.language = "zh-CN"
+        translated = service.get_featured_movie()["data"]
+        self.assertEqual(translated["title"], "大红灯笼高高挂")
+        self.assertEqual(translated["genres"], ["剧情"])
+        self.assertEqual(media.calls, [(None, True), (None, True)])
 
     def test_detail_cache_is_shared_in_memory_without_database_writes(self):
         now = [FIXED_NOW]

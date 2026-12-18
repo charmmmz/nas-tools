@@ -1804,7 +1804,6 @@ private struct PreviewHomeAPI: HomeViewAPI {
         group: HomeFeedGroup,
         filter: HomeFeedFilter,
         region: String?,
-        language: String?,
         page: Int
     ) async throws -> HomeFeedResponse {
         HomeFeedResponse(

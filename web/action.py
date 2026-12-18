@@ -2617,7 +2617,6 @@ class WebAction:
             group, filter_key = "trending", "week"
         page = int(data.get("page") or 1)
         region = (data.get("region") or "").upper()
-        language = WebAction.__normalize_tmdb_language(data.get("language"))
 
         if group not in ["recommend", "trending", "popular"]:
             return {"code": 1, "msg": "首页分组无效"}
@@ -2631,15 +2630,9 @@ class WebAction:
             return {"code": 1, "msg": "热门筛选无效"}
         if region and not re.fullmatch(r"[A-Z]{2}", region):
             return {"code": 1, "msg": "地区代码无效"}
-        if data.get("language") and language is None:
-            return {"code": 1, "msg": "语言代码无效"}
 
+        # Older apps send the device language. Only the region is a client choice.
         media = Media()
-        if language and getattr(media, "tmdb", None):
-            media.tmdb.language = language
-            for client in (getattr(media, "trending", None), getattr(media, "discover", None)):
-                if client is not None:
-                    client.feed_language = language
         if group == "recommend":
             region = ""
             step_started_at = time.time()
@@ -2731,7 +2724,7 @@ class WebAction:
             "group": group,
             "filter": filter_key,
             "region": region,
-            "language": language or getattr(getattr(media, "tmdb", None), "language", ""),
+            "language": getattr(getattr(media, "tmdb", None), "language", ""),
             "page": page,
             "has_more": bool(items),
             "items": items
@@ -2786,34 +2779,6 @@ class WebAction:
                 mobile_push=SystemConfig().get_system_config("MobilePush") or {},
             )
         }
-
-    @staticmethod
-    def __normalize_tmdb_language(language):
-        """
-        归一化移动端传入的系统语言为 TMDB language 参数格式。
-        """
-        if not language:
-            return ""
-
-        parts = [part for part in str(language).strip().replace("_", "-").split("-") if part]
-        if not parts:
-            return ""
-
-        lang = parts[0].lower()
-        if not re.fullmatch(r"[a-z]{2,3}", lang):
-            return None
-
-        script = next((part.lower() for part in parts[1:] if re.fullmatch(r"[A-Za-z]{4}", part)), "")
-        region = next((part.upper() for part in parts[1:] if re.fullmatch(r"[A-Za-z]{2}", part)), "")
-
-        if lang == "zh":
-            if region:
-                return f"{lang}-{region}"
-            if script == "hant":
-                return "zh-TW"
-            return "zh-CN"
-
-        return f"{lang}-{region}" if region else lang
 
     @staticmethod
     def __interleave_media_items(first, second):

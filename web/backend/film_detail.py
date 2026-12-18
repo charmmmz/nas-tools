@@ -16,7 +16,8 @@ from app.version_specs import library_comparison
 def _names(values, limit):
     if isinstance(values, str):
         values = [values]
-    names = [v if isinstance(v, str) else v.get("name") for v in values or [] if isinstance(v,str) or hasattr(v,"get")]
+    names = [v if isinstance(v, str) else v.get("name") or v.get("original_name")
+             for v in values or [] if isinstance(v, str) or hasattr(v, "get")]
     return list(dict.fromkeys(n for n in names if isinstance(n, str) and n))[:limit]
 
 
@@ -29,7 +30,7 @@ def _art(path, size="w500"):
 def _related(info, kind, mid):
     related = []
     for row in (info.get("recommendations") or {}).get("results") or []:
-        title = row.get("title") or row.get("name")
+        title = row.get("title") or row.get("name") or row.get("original_title") or row.get("original_name")
         rid = str(row.get("id"))
         if not title or not rid.isdigit() or rid == mid:
             continue
@@ -46,7 +47,7 @@ def _related(info, kind, mid):
 
 
 def _credit(person, role, portraits):
-    entry = {"id": str(person.get("id")), "name": person.get("name"), "role": role}
+    entry = {"id": str(person.get("id")), "name": person.get("name") or person.get("original_name"), "role": role}
     if portraits:
         image = _art(person.get("profile_path"), "w185")
         if image:
@@ -80,14 +81,15 @@ def catalog(kind, mid, *, portraits=False):
     people = [_credit(person, role, portraits)
               for role, values in (("creator", list(creators)[:3]), ("actor", list(credits.get("cast") or [])[:5]))
               for person in values
-              if not isinstance(person, str) and person.get("name") and str(person.get("id")).isdigit()]
+              if not isinstance(person, str) and (person.get("name") or person.get("original_name"))
+              and str(person.get("id")).isdigit()]
     last = info.get("last_episode_to_air") or {}
     seasons = [
         {"number": row["season_number"], "total": row.get("episode_count"), "date": row.get("air_date")}
         for row in info.get("seasons") or [] if (row.get("season_number") or 0) > 0
     ]
     return {
-        "title": info.get("title") or info.get("name"),
+        "title": info.get("title") or info.get("name") or info.get("original_title") or info.get("original_name"),
         "original_title": info.get("original_title") or info.get("original_name"),
         "year": (info.get("release_date") or info.get("first_air_date") or "")[:4],
         "overview": info.get("overview"), "genres": _names(info.get("genres"), 3),

@@ -48,28 +48,25 @@ class Media:
         laboratory = Config().get_config('laboratory')
         if app:
             if app.get('rmt_tmdbkey'):
-                self.tmdb = TMDb()
+                language = self.__tmdb_language(app.get("tmdb_language"))
+                self.tmdb = TMDb(language=language)
                 if laboratory.get('tmdb_proxy'):
                     self.tmdb.domain = DEFAULT_TMDB_PROXY
                 else:
                     self.tmdb.domain = app.get("tmdb_domain")
                 self.tmdb.cache = True
                 self.tmdb.api_key = app.get('rmt_tmdbkey')
-                language = self.__tmdb_language()
-                self.tmdb.language = language
                 self.tmdb.proxies = Config().get_proxies()
                 self.tmdb.debug = True
-                self.search = Search()
-                self.movie = Movie()
-                self.tv = TV()
-                self.episode = Episode()
-                self.find = Find()
-                self.person = Person()
-                self.trending = Trending()
-                self.discover = Discover()
-                # The legacy TMDb language lives in os.environ; pin each public feed client independently.
-                self.trending.feed_language = self.discover.feed_language = language
-                self.genre = Genre()
+                self.search = Search(language=language)
+                self.movie = Movie(language=language)
+                self.tv = TV(language=language)
+                self.episode = Episode(language=language)
+                self.find = Find(language=language)
+                self.person = Person(language=language)
+                self.trending = Trending(language=language)
+                self.discover = Discover(language=language)
+                self.genre = Genre(language=language)
                 self.meta = MetaHelper()
                 self.release_dates_cache = TMDBReleaseDatesCache()
             rmt_match_mode = app.get('rmt_match_mode', 'normal')
@@ -147,7 +144,6 @@ class Media:
                       first_media_year=None,
                       media_year=None,
                       season_number=None,
-                      language=None,
                       alternate_name=None):
         """
         检索tmdb中的媒体信息，匹配返回一条尽可能正确的信息
@@ -156,7 +152,6 @@ class Media:
         :param first_media_year: 年份，如要是季集需要是首播年份(first_air_date)
         :param media_year: 当前季集年份
         :param season_number: 季集，整数
-        :param language: 语言，默认读取TMDB语言设置
         :param alternate_name: 双语电影名的第二个片名，同一年份优先核对两个片名
         :return: TMDB的INFO，同时会将search_type赋值到media_type中
         """
@@ -164,7 +159,6 @@ class Media:
             return None
         if not file_media_name:
             return None
-        self.tmdb.language = self.__tmdb_language(language)
         # TMDB检索
         info = {}
         if search_type == MediaType.MOVIE:
@@ -511,14 +505,13 @@ class Media:
         给定TMDB号，查询一条媒体信息
         :param mtype: 类型：电影、电视剧、动漫，为空时都查（此时用不上年份）
         :param tmdbid: TMDB的ID，有tmdbid时优先使用tmdbid，否则使用年份和标题
-        :param language: 语种
+        :param language: 兼容旧调用，资料语言统一使用服务端配置
         :param append_to_response: 附加信息
         :param chinese: 是否转换中文标题
         """
         if not self.tmdb:
             log.error("【Meta】TMDB API Key 未设置！")
             return None
-        self.tmdb.language = self.__tmdb_language(language)
         if mtype == MediaType.MOVIE:
             tmdb_info = self.__get_tmdb_movie_detail(tmdbid, append_to_response)
             if tmdb_info:
@@ -530,6 +523,9 @@ class Media:
         if tmdb_info:
             # 转换genreid
             tmdb_info['genre_ids'] = self.__get_genre_ids_from_detail(tmdb_info.get('genres'))
+            title_field = "title" if mtype == MediaType.MOVIE else "name"
+            if not tmdb_info.get(title_field) and tmdb_info.get("original_" + title_field):
+                tmdb_info[title_field] = tmdb_info.get("original_" + title_field)
             # 转换中文标题
             if chinese:
                 tmdb_info = self.__update_tmdbinfo_cn_title(tmdb_info)
@@ -558,11 +554,8 @@ class Media:
             return {}
 
     @staticmethod
-    def __tmdb_language(language=None):
-        if not language:
-            app = Config().get_config('app') or {}
-            language = app.get("tmdb_language") or "zh-CN"
-        language = str(language).strip().replace("_", "-")
+    def __tmdb_language(language):
+        language = str(language or "").strip().replace("_", "-")
         if not language:
             return "zh-CN"
         parts = language.split("-")
@@ -983,7 +976,6 @@ class Media:
                     "first_air_date")[0:4] if info.get(
                     "first_air_date") else ""
                 typestr = 'MOV' if mtype == MediaType.MOVIE else 'TV'
-                title = info.get("title") if mtype == MediaType.MOVIE else info.get("name")
             else:
                 media_type = MediaType.MOVIE.value if info.get(
                     "media_type") == "movie" else MediaType.TV.value
@@ -993,7 +985,8 @@ class Media:
                     "first_air_date")[0:4] if info.get(
                     "first_air_date") else ""
                 typestr = 'MOV' if info.get("media_type") == "movie" else 'TV'
-                title = info.get("title") if info.get("media_type") == "movie" else info.get("name")
+            title_field = "title" if typestr == "MOV" else "name"
+            original = info.get("original_" + title_field)
             tmdb_url = "https://www.themoviedb.org/%s/%s" % (
                 "movie" if typestr == "MOV" else "tv",
                 tmdbid
@@ -1003,9 +996,8 @@ class Media:
                 'id': tmdbid,
                 'orgid': tmdbid,
                 'tmdbid': tmdbid,
-                'title': title,
-                'original_title': info.get("original_title") if typestr == "MOV"
-                                  else info.get("original_name"),
+                'title': info.get(title_field) or original,
+                'original_title': original,
                 'type': typestr,
                 'media_type': media_type,
                 'year': year,
@@ -1604,7 +1596,7 @@ class Media:
             "id": crew.get("id"),
             "gender": crew.get("gender"),
             "known_for_department": crew.get("known_for_department"),
-            "name": crew.get("name"),
+            "name": crew.get("name") or crew.get("original_name"),
             "original_name": crew.get("original_name"),
             "popularity": crew.get("popularity"),
             "image": TMDB_IMAGE_FACE_URL % crew.get("profile_path"),
@@ -1623,7 +1615,7 @@ class Media:
             "id": cast.get("id"),
             "gender": cast.get("gender"),
             "known_for_department": cast.get("known_for_department"),
-            "name": cast.get("name"),
+            "name": cast.get("name") or cast.get("original_name"),
             "original_name": cast.get("original_name"),
             "popularity": cast.get("popularity"),
             "image": TMDB_IMAGE_FACE_URL % cast.get("profile_path"),
@@ -1820,12 +1812,24 @@ class Media:
         """
         获取TMDB的英文名称
         """
-        en_info = self.get_tmdb_info(mtype=media_info.type,
-                                     tmdbid=media_info.tmdb_id,
-                                     language="en-US")
-        if en_info:
-            return en_info.get("title") if media_info.type == MediaType.MOVIE else en_info.get("name")
-        return None
+        # Search aliases and {en_title} need the translation, not a different request locale.
+        info = self.get_tmdb_info(mtype=media_info.type, tmdbid=media_info.tmdb_id, chinese=False)
+        if not info:
+            return None
+        field = "title" if media_info.type == MediaType.MOVIE else "name"
+        if self.tmdb.language.split("-")[0] == "en" and info.get(field):
+            return info[field]
+        translations = (info.get("translations") or {}).get("translations") or []
+        fallback = None
+        for entry in translations:
+            if entry.get("iso_639_1") == "en":
+                name = (entry.get("data") or {}).get(field)
+                if name and entry.get("iso_3166_1") == "US":
+                    return name
+                fallback = fallback or name
+        if info.get("original_language") == "en":
+            return info.get("original_" + field) or fallback
+        return fallback
 
     def get_episode_title(self, media_info):
         """

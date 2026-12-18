@@ -415,15 +415,14 @@ class ForYouService:
             key = self.__local_key(local) if local else "tmdb:%s" % tmdbid
             if key in hidden:
                 continue
-            title = item.get("original_title") \
-                    or item.get("title") \
-                    or ""
+            title = item.get("title") or item.get("original_title") or ""
             card = {
                 "key": key,
                 "local": bool(local),
                 "item_id": str(local.get("id")) if local else "",
                 "tmdbid": tmdbid,
                 "title": title,
+                "original_title": item.get("original_title") or "",
                 "display_title": item.get("title") or "",
                 "year": item.get("year") or "",
                 "overview": item.get("overview") or "",

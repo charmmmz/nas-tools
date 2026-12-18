@@ -182,7 +182,7 @@ class ForYouServiceTest(TestCase):
             ranker=FakeRanker()
         ), server
 
-    def test_builds_explainable_sections_and_keeps_original_titles(self):
+    def test_preserves_library_titles_and_prefers_localized_tmdb_trends(self):
         service, server = self.service()
 
         result = service.get_page(user_id="user-1", limit=6)
@@ -210,10 +210,8 @@ class ForYouServiceTest(TestCase):
             "Original Movie 2"
         )
         self.assertEqual(sections["top_picks"]["items"][0]["display_title"], "本地化电影2")
-        self.assertEqual(
-            sections["trending"]["items"][0]["title"],
-            "Original Trending"
-        )
+        self.assertEqual(sections["trending"]["items"][0]["title"], "本地化标题")
+        self.assertEqual(sections["trending"]["items"][0]["original_title"], "Original Trending")
         self.assertEqual(sections["because_watched"]["title"], "同类影片")
         self.assertEqual(sections["because_watched"]["subtitle"], "《本地化锚点》")
         self.assertEqual(

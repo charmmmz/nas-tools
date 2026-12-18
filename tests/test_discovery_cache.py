@@ -99,8 +99,8 @@ class PublicArtTest(TestCase):
         with self.assertRaises(TimeoutError):
             feed(Mock(side_effect=TimeoutError()))
 
-    def test_daily_refresh_updates_charts_preserving_locales_and_excluding_page_two(self):
-        client = Trending()
+    def test_daily_refresh_updates_current_language_preserving_regions_and_excluding_page_two(self):
+        client = Trending(language="zh-CN")
         response = {"results": [{"id": 1, "backdrop_path": "/a.jpg", "poster_path": "/p.jpg"}]}
         regional = "sort_by=popularity.desc&watch_region=CN&with_watch_monetization_types=flatrate&page=1"
         with patch.dict("os.environ", {"TMDB_API_KEY": "not-a-real-key", "TMDB_LANGUAGE": "zh-CN",
@@ -116,7 +116,8 @@ class PublicArtTest(TestCase):
             self.assertEqual(fetch.call_count, 5)
             fetch.reset_mock()
             refresh_discovery_artwork()
-            self.assertEqual(fetch.call_count, 8)
+            self.assertEqual(fetch.call_count, 7)
+            self.assertEqual({call.kwargs["language"] for call in fetch.call_args_list}, {"zh-CN"})
             self.assertTrue(all(not call.kwargs["call_cached"] for call in fetch.call_args_list))
             self.assertTrue(all("page=2" not in call.args[1] for call in fetch.call_args_list))
             self.assertEqual({call.kwargs["url"] for call in self.get.call_args_list},
@@ -152,8 +153,7 @@ class PublicArtTest(TestCase):
         from app.media.media import Media
         from app.utils.types import MediaType
         media = Media.__new__(Media)
-        media.trending = Trending()
-        media.trending.feed_language = "en-US"
+        media.trending = Trending(language="en-US")
         raw = {"results": [{"id": 17, "title": "Example", "vote_average": 7.4, "backdrop_path": "/a.jpg"}]}
         request = Mock(return_value=Mock(headers={}, json=Mock(return_value=raw)))
         media.trending._session.request = request

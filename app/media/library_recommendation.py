@@ -208,6 +208,9 @@ class LibraryRecommendationService:
         user_id = str(user_id or "").strip()
         personalized = bool(user_id)
         cache_namespace = scope or server_type
+        language = getattr(getattr(self._media, "tmdb", None), "language", None)
+        if language:
+            cache_namespace = f"{cache_namespace}:{language}"
         scope = scope or "%s:%s" % (server_type.lower(), user_id or "global")
         day = datetime.datetime.fromtimestamp(self._now()).strftime("%Y-%m-%d")
         daily = self._cache.get_daily(scope, day)
@@ -502,30 +505,8 @@ class LibraryRecommendationService:
             log.warn("【LibraryRecommend】补充TMDB详情失败，ID=%s：%s" % (tmdbid, err))
             tmdb_info = {}
 
-        original_info = {}
-        original_language = str(tmdb_info.get("original_language") or "").strip()
-        if original_language:
-            try:
-                original_info = self._media.get_tmdb_info(
-                    mtype=MediaType.MOVIE,
-                    tmdbid=tmdbid,
-                    language=original_language,
-                    chinese=False
-                ) or {}
-            except Exception as err:
-                log.warn(
-                    "【LibraryRecommend】补充原语言TMDB详情失败，ID=%s，语言=%s：%s"
-                    % (tmdbid, original_language, err)
-                )
-
-        poster = self.__tmdb_image(
-            tmdb_info.get("poster_path") or original_info.get("poster_path"),
-            TMDB_IMAGE_W500_URL
-        )
-        backdrop = self.__tmdb_image(
-            tmdb_info.get("backdrop_path") or original_info.get("backdrop_path"),
-            TMDB_IMAGE_ORIGINAL_URL
-        )
+        poster = self.__tmdb_image(tmdb_info.get("poster_path"), TMDB_IMAGE_W500_URL)
+        backdrop = self.__tmdb_image(tmdb_info.get("backdrop_path"), TMDB_IMAGE_ORIGINAL_URL)
         imdbid = item.get("imdbid") \
                  or (tmdb_info.get("external_ids") or {}).get("imdb_id") \
                  or tmdb_info.get("imdb_id") \
@@ -563,20 +544,18 @@ class LibraryRecommendationService:
             "id": str(item.get("id")),
             "tmdbid": tmdbid,
             "imdbid": imdbid,
-            "title": tmdb_info.get("original_title")
-                     or original_info.get("title")
-                     or item.get("original_title")
-                     or item.get("title"),
+            "title": tmdb_info.get("title")
+                     or tmdb_info.get("original_title")
+                     or item.get("title")
+                     or item.get("original_title"),
             "original_title": tmdb_info.get("original_title")
                               or item.get("original_title")
                               or "",
             "year": item.get("year") or "",
-            "overview": original_info.get("overview")
-                        or tmdb_info.get("overview")
+            "overview": tmdb_info.get("overview")
                         or item.get("overview")
                         or "",
-            "genres": self.__genre_names(original_info.get("genres"))
-                      or self.__genre_names(tmdb_info.get("genres"))
+            "genres": self.__genre_names(tmdb_info.get("genres"))
                       or self.__genre_names(item.get("genres")),
             "runtime_minutes": runtime_minutes,
             "poster": poster,

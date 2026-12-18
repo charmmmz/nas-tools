@@ -284,13 +284,13 @@ class DiscoveryPagesTest(TestCase):
     def test_cast_and_creator_links_filter_typed_works(self, media, metadata):
         metadata.return_value.get_tmdb_info.return_value = AsObj(id=80, credits={
             "crew": [{"name": "Director", "id": 45, "job": "Director"}],
-            "cast": [{"name": "Actor", "id": 46}, {"name": "Extra"}]})
+            "cast": [{"original_name": "Actor", "id": 46}, {"name": "Extra"}]})
         film = catalog("MOV", "80")
         self.assertEqual([c["id"] for c in film["people"]], ["45", "46"])
         self.assertEqual(film["cast"], ["Actor", "Extra"])
         credits = media.return_value.person.combined_credits
         credits.return_value = AsObj(
-            cast=[{"id": 30, "name": "Show", "media_type": "tv"}, {"id": 10, "title": "Movie", "media_type": "movie"}],
+            cast=[{"id": 30, "original_name": "Show", "media_type": "tv"}, {"id": 10, "title": "Movie", "media_type": "movie"}],
             crew=[{"id": 10, "title": "Movie", "media_type": "movie"}, {"id": 11, "title": "Other", "media_type": "movie"}])
         self.assertEqual(self.get("people/oops").status_code, 400)
         self.assertEqual([f["key"] for f in self.get("people/45").get_json()["items"]], ["MOV:10", "MOV:11"])

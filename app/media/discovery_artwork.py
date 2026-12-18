@@ -42,21 +42,21 @@ def warm_first_screen(items, *, trakt=False):
 
 
 def refresh_discovery_artwork():
-    """Refresh daily/weekly charts plus recently used first pages in their actual locale."""
+    """Refresh daily/weekly charts plus recently used first pages in the configured language."""
     from app.media import Media
     cache = tmdb_cache()
     recent = cache.recent()
     media = Media()
     if not media.trending:
         return
-    language = media.trending.feed_language or media.tmdb.language
-    feeds = [(f"/trending/{category}/{window}", "page=1", language)
+    feeds = [(f"/trending/{category}/{window}", "page=1")
              for category in ("movie", "tv") for window in ("day", "week")]
-    feeds.append(("/trending/all/week", "page=1", language))
+    feeds.append(("/trending/all/week", "page=1"))
+    feeds.extend((action, query) for action, query, _ in recent)
     images = {}
-    for action, query, language in dict.fromkeys(feeds + recent):
+    for action, query in dict.fromkeys(feeds):
         try:
-            result = media.trending.public_feed(action, query, language, refresh=True)
+            result = media.trending.public_feed(action, query, refresh=True)
             for item in result["results"][:6]:
                 if item.get("media_type") == "person":
                     continue

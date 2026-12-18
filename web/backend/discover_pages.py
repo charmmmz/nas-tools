@@ -239,7 +239,8 @@ def _works(pid, kind, page):
             if media not in ("movie", "tv") or media != ("movie" if kind == "MOV" else "tv"):
                 continue
             mid = str(entry.get("id") or "")
-            name = entry.get("title") or entry.get("name")
+            name = (entry.get("title") or entry.get("name")
+                    or entry.get("original_title") or entry.get("original_name"))
             if not re.fullmatch(r"[1-9]\d{0,15}", mid) or not name or mid in seen:
                 continue
             seen.add(mid)

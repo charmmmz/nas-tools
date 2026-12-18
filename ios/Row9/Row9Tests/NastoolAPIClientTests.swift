@@ -1035,7 +1035,7 @@ final class NastoolAPIClientTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "jwt-token")
             XCTAssertEqual(
                 String(data: try requestBodyData(from: request), encoding: .utf8),
-                "filter=streaming&group=popular&language=zh-CN&page=2&region=CN"
+                "filter=streaming&group=popular&page=2&region=CN"
             )
 
             let data = Data("""
@@ -1057,7 +1057,7 @@ final class NastoolAPIClientTests: XCTestCase {
         }
         defer { MockURLProtocol.requestHandler = nil }
 
-        let response = try await client.fetchHomeFeed(group: .popular, filter: .streaming, region: "CN", language: "zh-CN", page: 2)
+        let response = try await client.fetchHomeFeed(group: .popular, filter: .streaming, region: "CN", page: 2)
 
         XCTAssertEqual(response.data.group, .popular)
         XCTAssertEqual(response.data.filter, .streaming)
@@ -1078,7 +1078,7 @@ final class NastoolAPIClientTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/api/v1/mobile/home")
             XCTAssertEqual(
                 String(data: try requestBodyData(from: request), encoding: .utf8),
-                "filter=trakt&group=recommend&language=zh-CN&page=1"
+                "filter=trakt&group=recommend&page=1"
             )
 
             let data = Data("""
@@ -1100,7 +1100,7 @@ final class NastoolAPIClientTests: XCTestCase {
         }
         defer { MockURLProtocol.requestHandler = nil }
 
-        let response = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+        let response = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, page: 1)
 
         XCTAssertEqual(response.data.group, .recommend)
         XCTAssertEqual(response.data.filter, .trakt)
@@ -1748,7 +1748,7 @@ final class NastoolAPIClientTests: XCTestCase {
         defer { MockURLProtocol.requestHandler = nil }
 
         do {
-            _ = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, language: "zh-CN", page: 1)
+            _ = try await client.fetchHomeFeed(group: .recommend, filter: .trakt, region: nil, page: 1)
             XCTFail("Expected server message error")
         } catch let error as NastoolAPIError {
             XCTAssertEqual(error, .serverMessage("首页分组无效"))
@@ -1909,7 +1909,7 @@ final class NastoolAPIClientTests: XCTestCase {
         }
         defer { MockURLProtocol.requestHandler = nil }
 
-        let response = try await client.fetchHomeFeed(group: .trending, filter: .today, region: nil, language: "zh-CN", page: 1)
+        let response = try await client.fetchHomeFeed(group: .trending, filter: .today, region: nil, page: 1)
 
         XCTAssertEqual(response.code, 0)
         XCTAssertEqual(response.data.group, .trending)

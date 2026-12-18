@@ -6,7 +6,6 @@ protocol HomeAPI: Sendable {
         group: HomeFeedGroup,
         filter: HomeFeedFilter,
         region: String?,
-        language: String?,
         page: Int
     ) async throws -> HomeFeedResponse
 }
@@ -1009,7 +1008,6 @@ extension HomePosterItem {
 final class HomeStore {
     private let api: HomeAPI
     private let localeRegionProvider: () -> String?
-    private let localeLanguageProvider: () -> String?
     private let regionStorage: HomeRegionStorage
     private var loadGeneration = 0
     private(set) var loadedFeedKey: HomeFeedRequestKey?
@@ -1034,14 +1032,10 @@ final class HomeStore {
         localeRegionProvider: @escaping () -> String? = {
             Locale.autoupdatingCurrent.region?.identifier
         },
-        localeLanguageProvider: @escaping () -> String? = {
-            HomeStore.systemLanguageCode()
-        },
         regionStorage: HomeRegionStorage = UserDefaultsHomeRegionStorage()
     ) {
         self.api = api
         self.localeRegionProvider = localeRegionProvider
-        self.localeLanguageProvider = localeLanguageProvider
         self.regionStorage = regionStorage
 
         if let storedRegionCode = regionStorage.loadRegionCode() {
@@ -1069,10 +1063,6 @@ final class HomeStore {
         case .region(let code):
             HomeRegionSelection.normalizedRegionCode(code)
         }
-    }
-
-    var requestLanguage: String? {
-        Self.normalizedLanguageCode(localeLanguageProvider())
     }
 
     var requestRegion: String? {
@@ -1138,12 +1128,11 @@ final class HomeStore {
 
         do {
             let requestStartedAt = Date()
-            print("[HomeStore] feed load start group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) region=\(requestRegion ?? "nil") language=\(requestLanguage ?? "nil")")
+            print("[HomeStore] feed load start group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) region=\(requestRegion ?? "nil")")
             let response = try await api.fetchHomeFeed(
                 group: selectedGroup,
                 filter: selectedFilter,
                 region: requestRegion,
-                language: requestLanguage,
                 page: page
             )
             print("[HomeStore] feed load response group=\(selectedGroup.rawValue) filter=\(selectedFilter.rawValue) page=\(page) code=\(response.code) items=\(response.data.items.count) cost=\(String(format: "%.2f", Date().timeIntervalSince(requestStartedAt)))s")
@@ -1203,53 +1192,8 @@ final class HomeStore {
         HomeFeedRequestKey(
             group: selectedGroup,
             filter: selectedFilter,
-            region: requestRegion,
-            language: requestLanguage
+            region: requestRegion
         )
-    }
-
-    static func systemLanguageCode() -> String? {
-        normalizedLanguageCode(Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier)
-    }
-
-    static func normalizedLanguageCode(_ code: String?) -> String? {
-        guard let code else {
-            return nil
-        }
-
-        let parts = code
-            .replacingOccurrences(of: "_", with: "-")
-            .split(separator: "-")
-            .map(String.init)
-
-        guard let language = parts.first?.lowercased(),
-              language.count >= 2,
-              language.count <= 3,
-              language.allSatisfy(\.isLetter) else {
-            return nil
-        }
-
-        let script = parts.dropFirst().first { part in
-            part.count == 4 && part.allSatisfy(\.isLetter)
-        }?.lowercased()
-        let region = parts.dropFirst().first { part in
-            part.count == 2 && part.allSatisfy(\.isLetter)
-        }?.uppercased()
-
-        if language == "zh" {
-            if let region {
-                return "zh-\(region)"
-            }
-            if script == "hant" {
-                return "zh-TW"
-            }
-            return "zh-CN"
-        }
-
-        if let region {
-            return "\(language)-\(region)"
-        }
-        return language
     }
 }
 
@@ -1257,5 +1201,4 @@ struct HomeFeedRequestKey: Hashable {
     let group: HomeFeedGroup
     let filter: HomeFeedFilter
     let region: String?
-    let language: String?
 }

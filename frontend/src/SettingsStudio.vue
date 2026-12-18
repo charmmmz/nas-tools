@@ -359,6 +359,10 @@ async function act(action: 'save' | 'remove' | 'test' | 'preview') {
     if (action === 'remove') selected.value = ''
     await refetch()
     await cache.invalidateQueries({ queryKey: ['management'] })
+    if ('app.tmdb_language' in changes) {
+      const localized = ['films', 'film-info', 'discover', 'discover-browse', 'discover-person', 'person-profile']
+      await cache.invalidateQueries({ predicate: ({ queryKey }) => localized.includes(String(queryKey[0])) })
+    }
     message.value = r.message || '已保存'
   } catch (e) {
     error.value = (e as Error).message

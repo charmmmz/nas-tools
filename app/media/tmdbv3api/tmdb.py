@@ -23,15 +23,13 @@ class TMDb(object):
     TMDB_PROXIES = "TMDB_PROXIES"
     TMDB_DOMAIN = "TMDB_DOMAIN"
     REQUEST_CACHE_MAXSIZE = 256
-    feed_language = None
 
-    def __init__(self, obj_cached=True, session=None):
+    def __init__(self, obj_cached=True, session=None, *, language=None):
         self._session = requests.Session() if session is None else session
         self._remaining = 40
         self._reset = None
         self.obj_cached = obj_cached
-        if os.environ.get(self.TMDB_LANGUAGE) is None:
-            os.environ[self.TMDB_LANGUAGE] = "zh-CN"
+        self.language = language or os.environ.get(self.TMDB_LANGUAGE) or "zh-CN"
         if not os.environ.get(self.TMDB_DOMAIN):
             os.environ[self.TMDB_DOMAIN] = "https://api.themoviedb.org/3"
 
@@ -88,14 +86,6 @@ class TMDb(object):
         os.environ[self.TMDB_API_KEY] = str(api_key)
 
     @property
-    def language(self):
-        return os.environ.get(self.TMDB_LANGUAGE)
-
-    @language.setter
-    def language(self, language):
-        os.environ[self.TMDB_LANGUAGE] = language
-
-    @property
     def wait_on_rate_limit(self):
         if os.environ.get(self.TMDB_WAIT_ON_RATE_LIMIT) == "False":
             return False
@@ -147,7 +137,7 @@ class TMDb(object):
 
     def public_feed(self, action, query, language=None, *, refresh=False):
         from app.media.tmdb_cache import tmdb_cache
-        language = language or self.feed_language or self.language
+        language = language or self.language
 
         def fetch():
             # Bypass the process-wide LRU, which has no time-based expiry.
@@ -191,7 +181,7 @@ class TMDb(object):
             if self.wait_on_rate_limit:
                 logger.warning("Rate limit reached. Sleeping for: %d" % sleep_time)
                 time.sleep(abs(sleep_time))
-                self._call(action, append_to_response, call_cached, method, data)
+                return self._call(action, append_to_response, call_cached, method, data, language)
             else:
                 raise TMDbException(
                     "Rate limit reached. Try again in %d seconds." % sleep_time

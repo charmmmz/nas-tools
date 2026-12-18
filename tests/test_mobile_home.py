@@ -289,8 +289,9 @@ class MobileHomeFeedTest(TestCase):
         self.assertEqual(response["code"], 1)
         self.assertIn("地区", response["msg"])
 
-    def test_language_is_normalized_and_applied_to_tmdb(self):
+    def test_legacy_device_language_cannot_override_tmdb(self):
         fake_media = FakeMedia()
+        fake_media.tmdb.language = "en-US"
 
         with patch("web.action.Media", return_value=fake_media), \
                 patch("web.action.FileTransfer") as filetransfer_cls:
@@ -304,5 +305,5 @@ class MobileHomeFeedTest(TestCase):
             })
 
         self.assertEqual(response["code"], 0)
-        self.assertEqual(response["language"], "zh-CN")
-        self.assertEqual(fake_media.tmdb.language, "zh-CN")
+        self.assertEqual(response["language"], "en-US")
+        self.assertEqual(fake_media.tmdb.language, "en-US")
