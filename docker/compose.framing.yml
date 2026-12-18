@@ -1,0 +1,30 @@
+# Optional overlay. Use the same Compose project and service name as Row 9.
+services:
+  nas-tools:
+    environment:
+      ROW9_FRAMING_SOCKET: /run/row9-framing/frame.sock
+    volumes:
+      - row9-framing:/run/row9-framing:ro
+    depends_on:
+      row9-framing:
+        condition: service_started
+
+  row9-framing:
+    build: ./framing
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - row9-framing:/run/row9-framing
+      - type: bind
+        source: ${ROW9_SIGLIP_VISUAL_DIR:?Set ROW9_SIGLIP_VISUAL_DIR to the v2 visual directory}
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  row9-framing:

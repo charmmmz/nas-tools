@@ -31,6 +31,23 @@ Web、iPhone 和 iPad 根据画面主体调整取景位置。电影票的剧照�
 
 取景只处理客户端请求或首页预取的图片，不扫描媒体库。首次显示可使用默认构图，结果在下次加载时生效。配置目录下的 `cache/framing.sqlite3` 只保存图片摘要、取景坐标和有效期，通常可复用 90 天。更换剧照后，新的图片内容会触发重新分析。原始图片和媒体库元数据保持不变。
 
+#### 可选的 SigLIP2 混合取景
+
+混合取景优先保留人脸和头部留白，再根据 SigLIP2 的局部响应扩展画面。没有检测到人脸时，按 75% 语义区域、25% 对比度区域确定取景范围。未设置 `ROW9_IMMICH_ML_URL` 时也可以单独使用语义取景，但没有人脸保护。
+
+Immich 的搜索接口只返回整图向量。Row 9 用独立进程只读加载已有的视觉模型，通过本机 Unix 套接字收取 384 × 384 的 RGB 预览，返回取景坐标。该进程使用 CPU，需额外预留约 2–3 GiB 内存。它不需要网络、相册、数据库或外部端口。只支持 `ViT-SO400M-16-SigLIP2-384__webli/v2/visual` 这一版导出，目录下需有可读的 `model.onnx` 和 `model.safetensors`。请使用可信模型，勿指向 `openvino` 编译缓存。
+
+使用 Docker Compose 时，先确认 Row 9 服务端镜像包含此功能。保留现有挂载及网络，在主服务的 `environment` 中设置上述人脸检测地址。以下示例从源码仓库根目录运行，沿用已有的项目名和主服务名。若主服务名不是 `nas-tools`，同步修改[取景叠加配置](../docker/compose.framing.yml)中的服务名。将示例路径替换成宿主机上模型目录的绝对路径。
+
+```sh
+export ROW9_SIGLIP_VISUAL_DIR=/path/to/model-cache/clip/ViT-SO400M-16-SigLIP2-384__webli/v2/visual
+docker compose -f docker/compose.yml -f docker/compose.framing.yml up -d --build
+```
+
+叠加配置会在 Row 9 设置 `ROW9_FRAMING_SOCKET=/run/row9-framing/frame.sock`，只让两个容器共享套接字卷。容器以 UID 65534 读取模型。若使用其他 Compose 文件，请将 `build` 路径指向仓库的 `docker/framing`。源码部署可在独立的 Python 3.12 环境安装 `docker/framing/requirements.txt`，运行 `python docker/framing/server.py --model "$ROW9_SIGLIP_VISUAL_DIR" --socket /私有目录/frame.sock`，将 Row 9 的 `ROW9_FRAMING_SOCKET` 设为同一路径并重启。套接字目录仅供这两个进程访问。
+
+语义进程不可用时沿用人脸或对比度取景。已配置的人脸服务发生故障时，暂用对比度取景。故障期间的结果只缓存 5 分钟。移除 `ROW9_FRAMING_SOCKET` 并重启 Row 9 即可切回原取景方式，两种模式的缓存相互独立。
+
 ### 视频和音轨参数
 
 在 Web、iPhone 或 iPad 打开「版本与文件」时，Row 9 先显示 Jellyfin 或 Emby 提供的参数，再用 MediaInfo 只读检查当前选中的文件。切换版本或单集时单独核对。读取结果缓存在配置目录的 `cache/streams.sqlite3`，文件变更后会重新读取。这个过程不会触发全库扫描，也不会修改播放默认音轨。
