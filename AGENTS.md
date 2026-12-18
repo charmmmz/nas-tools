@@ -29,10 +29,18 @@
   when available. Wide layouts may place ratings under the cover. Selecting
   a version opens that file. Reuse Web `LibraryVersionFiles` / `LibraryStreams`
   and iOS `FilmEditions` / `FileStreams` for inspection and version selection.
+- Keep one-time playback queue options on the 待播 button. Tap to use the
+  saved preference and long-press to choose once. Web also supports right-click
+  and Shift+F10. Keep the cover free of duplicate queue menus.
 - Show the first four people as portrait cards, creators first, with character
   names where known. Reveal additional cards in place. Use initials for each
   missing or failed image. Without browsing access keep names and roles visible
   and omit the filmography action.
+- On filmography pages, center a circular portrait above the name. Link both
+  to the confirmed TMDB person ID. Allow biographies longer than three lines
+  to expand inline. Keep works available if the profile fails to load.
+- Use the server's `app.tmdb_language` for TMDB metadata across Web and iOS.
+  Keep region filters independent and separate localized cache entries by language.
 
 ## Picture and audio marks
 
@@ -45,18 +53,24 @@
 - Use one file and one track per summary. In media details, prefer the best
   main track, falling back to the default main track and then the first main
   track. Show it first and use its codec and channels in the overview, version
-  picker and collapsed audio header. Identify the actual playback default
-  independently and flag an unknown default. Keep release claims, inferred
-  fields and verified streams distinct. Omit inferred sound in unqualified
-  lists. Never infer SDR from missing data or combine audio attributes across
-  tracks. Retain raw release names, provenance and individual comparison values.
+  picker and collapsed audio header. Use ordering alone to show priority in
+  track lists and summaries. Omit best, default and unknown-default labels.
+  Preserve the server's playback default. Keep release claims, inferred fields
+  and verified streams distinct. Omit inferred sound in unqualified lists.
+  Never infer SDR from missing data or combine audio attributes across tracks.
+  Retain raw release names, provenance and individual comparison values.
 - Keep each audio stream in its own expandable row, even for identical mixes.
   Show a language heading and count for multiple tracks in one language. Use
   the language inline for single tracks and number unknown tracks. Put explicit
   isolated scores and commentary in a separate section after the main tracks.
-  Keep the original title and bitrate in the disclosure. Align status, lossless
+  Keep the original title and bitrate in the disclosure. Align the lossless
   mark, channel and chevron columns. Use the shared interwoven waveform only
   for confirmed lossless audio, with a text equivalent for touch and screen readers.
+- Use the shared `StreamFields` grid inside Web `LibraryStreams` and iOS
+  `FileStreams` for video and individual audio disclosures. Keep format marks
+  and channel labels in the header. Omit repeated values, unknown fields and
+  help buttons. Match MediaInfo to the selected file and original stream index
+  before ranking. Only show objects or height channels from explicit metadata.
 - For changes to these views, test the same film from multiple entry points.
   Check narrow and full Web, iPhone and split iPad, light and dark themes,
   missing artwork, restricted access, multiple versions and repeated languages.
