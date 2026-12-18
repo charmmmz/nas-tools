@@ -71,9 +71,14 @@ export type AudioTrack = {
   is_default: boolean
   is_best: boolean
 }
+export type StreamField = { label: string; value: string; unit?: string }
+export type StreamDetails = { video: StreamField[]; audio: Record<string, StreamField[]> }
+export type StreamProbe = { kind: 'MOV' | 'TV'; item: string; season: number; key: string }
 export type Version = Specs & {
   specs?: VersionSpecs
   video_detail?: string
+  stream_details?: StreamDetails
+  stream_probe?: StreamProbe
   audio_tracks?: AudioTrack[]
   default_audio?: string | null
   best_audio?: string | null

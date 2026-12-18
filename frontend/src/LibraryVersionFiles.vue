@@ -63,8 +63,6 @@ const fileSummary = computed(() => {
     <InlineReveal :open="files">
       <div class="lib-path">
         <strong>{{ active.file || '未提供本地文件名' }}</strong>
-        <small v-if="active.range?.includes('/')">{{ active.range }}</small>
-        <small v-if="active.video_detail">{{ active.video_detail }}</small>
         <small v-if="allowed('媒体整理') && active.folder">{{ active.folder }}</small>
         <a
           v-if="playLink({ ...film, media_server_url: active.url })"

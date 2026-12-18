@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { formatStyle, losslessAspect, trackStyle } from '../src/formatMetrics.ts'
 import {
   badges, guideMarks, formats, formatGroups, groupAudio, audioMark, emptyFilters, pick, subset, order, seasonList,
-  listFormats, searchFormats, activityFormats, editionFormats, releaseFormats,
+  listFormats, searchFormats, activityFormats, editionFormats, releaseFormats, videoFields, audioFields,
 } from '../src/library.ts'
 
 const movie = {
@@ -28,6 +28,21 @@ const tv = {
   ],
 }
 const all = [movie, tv]
+test('stream grids preserve old server measurements and keep tracks separate after reordering', () => {
+  const v = { video_detail: '3840 × 1600 · 10 bit · 23.976 fps · 22.42 Mbps', effect: 'vision', range: 'DV / HDR10',
+    audio_tracks: [
+      { id: 0, title: 'Restored Mono Mix', codec: 'FLAC', language: 'eng', bitrate: 480000, is_default: true },
+      { id: 1, codec: 'TrueHD', spatial: 'Dolby Atmos', language: 'eng', is_best: true, bitrate: 5600000 },
+    ] }
+  assert.deepEqual(videoFields(v).map(f => f.value), ['3840 × 1600', '10', '23.976', '22.42', 'HDR10'])
+  assert.deepEqual(videoFields(v, [{label: '色深', value: '10'}]).map(f => f.label), ['色深', '兼容格式'])
+  const rows = groupAudio(v).sections[0].rows
+  const data = { 1: [{label: '动态对象', value: '13', unit: '个'}] }
+  assert.deepEqual(rows.map(row => audioFields(row, data[row.id])[0].value), ['13', '480'])
+  assert.equal(rows[1].original, 'Restored Mono Mix')
+  assert.deepEqual(audioFields(rows[0]), [{label: '码率', value: '5.60', unit: 'Mbps'}])
+  assert.deepEqual(videoFields({file: 'Test.4K.DV.mkv'}), [])
+})
 const filters = emptyFilters()
 test('poster puts resolution beside one effect and keeps audio on its own row', () => {
   const poster = spec => listFormats(spec, 'poster')
@@ -162,11 +177,25 @@ test('the best main track leads without changing the default or borrowing its pr
   assert.equal(result.primary.channels, '7.1')
   assert.deepEqual(result.sections[0].rows.map(t => t.mark), ['thdatmos', 'thd'])
   assert.equal(result.sections[0].rows[1].preferred, true)
-  assert.equal(result.unknownDefault, false)
   assert.equal(audioMark({ sound: 'atmos', carrier: 'ddp' }), 'ddpatmos')
   assert.equal(audioMark({ sound: 'atmos' }), 'atmos')
   assert.equal(audioMark({ sound: 'dtsx', carrier: 'ma' }), 'dtsx')
   assert.equal(groupAudio({ audio: [] }).primary, undefined)
+})
+
+test('single tracks never move ahead of higher priority language groups', () => {
+  const audio_tracks = [
+    { id: 0, language: 'fra' },
+    { id: 1, language: 'eng' },
+    { id: 2, language: 'eng', is_default: true },
+    { id: 3, language: 'jpn', is_best: true },
+    { id: 4, language: 'kor' },
+  ]
+  const order = () => groupAudio({ audio_tracks }).sections.map(s => s.rows.map(t => t.id))
+  assert.deepEqual(order(), [[3], [2, 1], [0, 4]])
+  audio_tracks[3].is_best = false
+  assert.deepEqual(order(), [[2, 1], [0, 3, 4]])
+  assert.deepEqual(audio_tracks.map(t => t.id), [0, 1, 2, 3, 4])
 })
 
 test('single language rows keep their names and commentary stays separate', () => {
@@ -177,10 +206,9 @@ test('single language rows keep their names and commentary stays separate', () =
     { ...base, id: 2, title: '导演', commentary: true },
     { ...base, id: 3, title: 'Remix', is_best: true, codec: 'DTS-HD MA', channel_label: '5.1' },
   ]
-  const { primary, sections, unknownDefault } = groupAudio({ audio: [], audio_tracks })
+  const { primary, sections } = groupAudio({ audio: [], audio_tracks })
   assert.equal(primary.mark, 'ma')
   assert.ok(!primary.preferred)
-  assert.equal(unknownDefault, true)
   assert.deepEqual(sections.map(s => s.title), ['英语', '', '评论音轨'])
   assert.deepEqual(sections.map(s => s.rows.map(t => t.id)), [[3, 0], [1], [2]])
   assert.equal(sections[1].rows[0].title, 'Doublage')
@@ -263,9 +291,8 @@ test('extras never become a main track, even with a server best or default flag'
     { id: 0, label: 'Isolated Music', codec: 'TrueHD', is_best: true },
     { id: 1, label: 'Commentary', codec: 'DD+', commentary: true, is_default: true },
   ] }
-  const { primary, sections, unknownDefault } = groupAudio(file)
+  const { primary, sections } = groupAudio(file)
   assert.equal(primary, undefined)
-  assert.equal(unknownDefault, false)
   assert.equal(editionFormats(file), undefined)
   assert.equal(sections[0].title, '配乐与评论')
   assert.equal(sections[0].rows[0].best, false)

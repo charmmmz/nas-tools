@@ -85,7 +85,7 @@ struct VersionTests {
         #expect(specs[.resolution] == "2160p")
         #expect(specs[.range] == "SDR")
         #expect(specs[.codec] == "HEVC · 10 bit")
-        #expect(version.audioLines == ["默认 · AAC", "最佳 · DTS-HD MA"])
+        #expect(FilmAudioGroups(version).sections.flatMap(\.rows).map(\.title) == ["DTS-HD MA", "AAC"])
         #expect(specs[.audio] == "默认 · AAC\n最佳 · DTS-HD MA")
         let candidate = try JSONDecoder().decode(ReleaseOption.self, from: Data(
             #"{"id":1,"torrent_name":"Fake.4K.DV","specs":{"res":"720p","hdr":"SDR","basis":"release"}}"#.utf8))
@@ -96,8 +96,25 @@ struct VersionTests {
     @Test func legacyPayloadDoesNotInventATrackOrParseTheFilename() throws {
         let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data(
             #"{"file":"Film.4K.DV.mkv","audio":["English - AAC"]}"#.utf8))
-        #expect(file.audioLines == ["English - AAC"])
+        #expect(file.audio == ["English - AAC"])
+        #expect(FilmAudioGroups(file).sections.isEmpty)
         #expect(VersionSpecs(file, server: "emby")[.resolution] == "未知")
+    }
+
+    @Test func singleTracksRespectLanguageGroupPriority() throws {
+        func order(best: Bool) throws -> [[Int]] {
+            let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+                {"audio_tracks":[
+                  {"id":0,"label":"French","language":"fra"},
+                  {"id":1,"label":"English","language":"eng"},
+                  {"id":2,"label":"English","language":"eng","is_default":true},
+                  {"id":3,"label":"Japanese","language":"jpn","is_best":\(best)},
+                  {"id":4,"label":"Korean","language":"kor"}]}
+                """.utf8))
+            return FilmAudioGroups(file).sections.map { $0.rows.map(\.id) }
+        }
+        #expect(try order(best: true) == [[3], [2, 1], [0, 4]])
+        #expect(try order(best: false) == [[2, 1], [0, 3, 4]])
     }
 
     @Test func audioGroupsKeepTitlesAndIsolateCommentary() throws {
@@ -142,16 +159,16 @@ struct VersionTests {
         #expect(file.formats().audio == .thdatmos)
         #expect(file.formats().channels == "7.1")
         #expect(audio.primary?.id == 2)
-        #expect(!audio.unknownDefault)
         #expect(audio.sections.map { $0.rows.map(\.id) } == [[2, 0, 1], [4], [3]])
         #expect(audio.sections[0].title == "英语")
         let english = audio.sections[0].rows
         #expect(english.compactMap(\.mix) == ["原始混音", "修复混音"])
         #expect(english[0].best && !english[0].preferred)
-        #expect(english[0].quality == "无损 · 5.60 Mbps")
+        #expect(english[0].quality(in: []) == "无损 · 5.60 Mbps")
+        #expect(english[0].quality(in: [.init("平均码率", "5.12", "Mbps")]) == "无损 · 5.12 Mbps")
         #expect(english[1].preferred && !english[2].preferred)
         #expect(english.dropFirst().map(\.title) == ["Unrestored Mono Mix", "Restored Mono Mix"])
-        #expect(english[1].quality == "无损 · 480 kbps")
+        #expect(english[1].quality(in: []) == "无损 · 480 kbps")
         #expect(file.audio_tracks?.map(\.id) == [0, 1, 2, 3, 4])
     }
 
@@ -211,7 +228,6 @@ struct VersionTests {
             """.utf8))
         let audio = FilmAudioGroups(file)
         #expect(audio.sections.count == 2)
-        #expect(audio.unknownDefault)
         #expect(audio.sections[0].rows.map(\.name) == ["音轨 1", "音轨 2"])
         #expect(audio.primary?.mark == nil)
         #expect(audio.primary?.is_default == nil)
@@ -251,9 +267,10 @@ struct VersionTests {
              "effect":"vision","codec":"HEVC","resolution":"4K",
              "video_detail":"3840 × 1600 · 10 bit · 23.976 fps · 20.14 Mbps"}
             """.utf8))
-        #expect(file.videoLines.mark == .vision)
-        #expect(file.videoLines.summary == "HEVC · 2160p")
-        #expect(file.videoLines.detail == "DV / HDR10 · 3840 × 1600 · 10 bit · 23.976 fps · 20.14 Mbps")
+        #expect(file.videoFormats.range == .logo(.vision))
+        #expect(file.videoFormats.resolutionMark == .uhd)
+        #expect(file.videoFields().map(\.value) == ["3840 × 1600", "10", "23.976", "20.14", "HDR10"])
+        #expect(file.videoFields().map(\.unit) == [nil, "bit", "fps", "Mbps", nil])
         #expect(file.containerLabel == "MKV")
         #expect(file.onlySourceInferred)
     }
@@ -264,9 +281,34 @@ struct VersionTests {
              {"effect":"sdr","resolution":"1080p"}, {"effect":"plus"},
              {"video_detail":"1920 × 800"}, {"file":"Fake.DV.Atmos.mkv"}]
             """.utf8))
-        #expect(files.map { $0.videoLines.mark } == [.hdr, nil, .plus, nil, nil])
-        #expect(files.map { $0.videoLines.summary } == ["HEVC · 2160p", "SDR · 1080p", nil, "1920 × 800", "暂无信息"])
-        #expect(files.allSatisfy { $0.videoLines.detail == nil })
+        #expect(files.map { $0.videoFormats.range } == [.logo(.hdr), .text("SDR"), .logo(.plus), nil, nil])
+        #expect(files.map { $0.videoFormats.resolutionMark } == [.uhd, .fhd, nil, nil, nil])
+        #expect(files.map { $0.videoFields().first?.value } == [nil, nil, nil, "1920 × 800", nil])
+    }
+
+    @Test func inspectorMatchesFieldsByUnsortedTrackID() throws {
+        let file = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+          {"file_key":"abc","video_detail":"1920 × 800 · 10 bit","stream_details":{
+            "video":[{"label":"色域","value":"BT.2020"}],"audio":{"0":[{"label":"采样率","value":"48","unit":"kHz"}]}},
+            "stream_probe":{"kind":"TV","item":"abc","key":"def","season":2},
+            "audio_tracks":[
+              {"id":0,"label":"FLAC","title":"Restored Mono Mix","language":"eng","codec":"FLAC","is_default":true},
+              {"id":1,"label":"Atmos","language":"eng","codec":"TrueHD","spatial":"Dolby Atmos","is_best":true,
+               "bitrate":5000000}]}
+          """.utf8))
+        let result = try JSONDecoder().decode(FilmHoldings.Version.Inspection.self, from: Data("""
+          {"key":"def","details":{"video":[{"label":"色深","value":"10","unit":"bit"}],"audio":{
+             "1":[{"label":"动态对象","value":"13","unit":"个"}],"0":[{"label":"位深","value":"16","unit":"bit"}]}}}
+          """.utf8))
+        let groups = FilmAudioGroups(file)
+        let mixes = try #require(groups.sections.first?.rows)
+        #expect(groups.groupedLanguage == "英语")
+        #expect(file.stream_probe?.key == result.key)
+        #expect(file.videoFields().map(\.label) == ["色域"])
+        #expect(file.videoFields(result.details).map(\.label) == ["色深"])
+        #expect(mixes.map { $0.fields(result.details).first?.value } == ["13", "16"])
+        #expect(mixes.first?.fields(file.stream_details).first?.value == "5.00")
+        #expect(mixes.last?.originalTitle == "Restored Mono Mix")
     }
 
     @Test func changingClientDiscardsDiskAndRename() throws {

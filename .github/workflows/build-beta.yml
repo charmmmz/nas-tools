@@ -13,6 +13,7 @@ on:
       - requirements.txt
       - third_party.txt
       - docker/Dockerfile.beta
+      - docker/build-mediainfo.sh
       - docker/entrypoint.sh
       - .dockerignore
       - .github/workflows/build-beta.yml

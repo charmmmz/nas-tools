@@ -444,7 +444,7 @@ struct FilmSummary: View {
             }
             if let holdings, let file = currentFile {
                 FilmEditions(holdings: holdings, episode: currentEpisode, selection: $version)
-                FileStreams(file: file, showFolder: session.can("媒体整理"))
+                FileStreams(file: file, showFolder: session.can("媒体整理"), api: session.api)
                     .id(file.file_key?.filmText ?? "\(currentEpisode ?? 0):\(version)")
                     .padding(.top, 6)
             } else if !film.isTV, !description.isEmpty {

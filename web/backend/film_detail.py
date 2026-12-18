@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import shutil
 from pathlib import PurePosixPath
 
 import log
@@ -10,6 +11,7 @@ from app.media import DouBan, Media
 from app.mediaserver import MediaServer
 from app.utils.types import MediaType
 from app.library_specs import source_specs
+from app.stream_details import probe_fields, stream_fields, stream_key
 from app.version_specs import library_comparison
 
 
@@ -157,7 +159,7 @@ def version_sources(info, path):
         yield hashlib.sha256(repr(identity).encode()).hexdigest(), source, streams, file
 
 
-def _versions(info, path, url, expose_paths):
+def _versions(info, path, url, expose_paths, *, probe=None):
     for key, source, streams, file in version_sources(info, path):
         spec = source_specs(source, streams, file)
         audio = [s for s in streams or [] if s.get("Type") == "Audio"]
@@ -168,6 +170,7 @@ def _versions(info, path, url, expose_paths):
         version = {
             **spec,
             "file_key": key,
+            "stream_details": stream_fields(streams, source.get("Size")),
             "file": PurePosixPath(file).name if file else "",
             "folder": str(PurePosixPath(file).parent) if file and expose_paths else "",
             "url": url,
@@ -179,6 +182,8 @@ def _versions(info, path, url, expose_paths):
             # Jellyfin also returns an empty stream list before probing a file.
             "subtitles": [subtitle_track(s) for s in streams if s.get("Type") == "Subtitle"] if streams else None,
         }
+        if probe and file and streams:
+            version["stream_probe"] = dict(probe, key=stream_key(key, streams))
         version["specs"] = library_comparison(version)
         yield version
 
@@ -201,6 +206,26 @@ def _episode_items(media, row, season):
             yield episode, item
 
 
+def inspect_streams(kind, item, season, key, types):
+    """Only accept a matching version of a synced item, never a client-supplied path."""
+    media = MediaServer()
+    server = media.get_type()
+    if not server or server.value not in ("Emby", "Jellyfin"):
+        return None
+    for row in MediaDb().film_rows(server.value, types, item_id=item):
+        if row.ITEM_ID != item:
+            continue
+        entries = ((entry for _, entry in _episode_items(media, row, season))
+                   if kind == "TV" else [media.get_iteminfo(item)])
+        for info in entries:
+            if not info:
+                continue
+            for file_key, source, streams, remote in version_sources(info, row.PATH if kind == "MOV" else None):
+                if streams and stream_key(file_key, streams) == key:
+                    return probe_fields(kind, remote, streams, source.get("Size"), key)
+    return None
+
+
 def holdings(kind, mid, item_id, season, expose_paths, types):
     media = MediaServer()
     server = media.get_type()
@@ -216,6 +241,7 @@ def holdings(kind, mid, item_id, season, expose_paths, types):
     result = {"server": server.value.lower(), "media_server": server.value.lower(), "item_id": selected,
               "versions": [], "episodes": {}, "local": bool(matches),
               "url": "", "complete": bool(matches) and server.value in ("Emby", "Jellyfin")}
+    can_probe = server.value in ("Emby", "Jellyfin") and shutil.which("mediainfo")
     # The synchronized database can contain several copies in different libraries.
     for row in matches:
         if not re.fullmatch(r"[a-zA-Z0-9-]+", row.ITEM_ID or ""):
@@ -223,6 +249,7 @@ def holdings(kind, mid, item_id, season, expose_paths, types):
             continue
         url = media.get_web_item_url(row.ITEM_ID)
         result["url"] = result["url"] or url
+        probe = {"kind": kind, "item": row.ITEM_ID, "season": season if kind == "TV" else 0} if can_probe else None
         try:
             if kind == "TV":
                 if server.value not in ("Jellyfin", "Emby"):
@@ -231,12 +258,12 @@ def holdings(kind, mid, item_id, season, expose_paths, types):
                     eid = str(item.get("Id") or "")
                     link = media.get_web_item_url(eid) if re.fullmatch(r"[a-zA-Z0-9-]+", eid) else ""
                     versions = result["episodes"].setdefault(str(number), [])
-                    versions.extend(_versions(item, item.get("Path"), link, expose_paths))
+                    versions.extend(_versions(item, item.get("Path"), link, expose_paths, probe=probe))
                 continue
             info = media.get_iteminfo(row.ITEM_ID) if server.value in ("Jellyfin", "Emby") else {}
             if not info:
                 result["complete"] = False
-            result["versions"].extend(_versions(info or {}, row.PATH, url, expose_paths))
+            result["versions"].extend(_versions(info or {}, row.PATH, url, expose_paths, probe=probe))
         except Exception as exc:
             log.warn(f"【影片详情】无法读取完整馆藏：{type(exc).__name__}")
             result["complete"] = False

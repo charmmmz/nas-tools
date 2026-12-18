@@ -230,6 +230,32 @@ struct FilmCatalog: Decodable {
 
 struct FilmHoldings: Decodable {
     struct Version: Decodable {
+        struct StreamField: Decodable, Identifiable, Equatable {
+            let label: String
+            let value: String
+            let unit: String?
+            var id: String { label }
+
+            init(_ label: String, _ value: String, _ unit: String? = nil) {
+                self.label = label
+                self.value = value
+                self.unit = unit
+            }
+        }
+        struct StreamDetails: Decodable {
+            let video: [StreamField]
+            let audio: [String: [StreamField]]
+        }
+        struct Probe: Decodable, Equatable {
+            let kind, item, key: String
+            let season: Int
+        }
+        struct Inspection: Decodable {
+            let key: String
+            let details: StreamDetails?
+        }
+        let stream_details: StreamDetails?
+        let stream_probe: Probe?
         struct Subtitle: Decodable {
             let label: String
             let external: Bool
@@ -243,16 +269,6 @@ struct FilmHoldings: Decodable {
             let commentary: Bool?
             let channels, bitrate: Int?
             let lossless, is_default, is_best: Bool?
-            var description: String {
-                let badges = [is_default == true ? "默认" : nil, is_best == true ? "最佳" : nil].compactMap { $0 }
-                var parts = [badges.joined(separator: " / "), label].filter { !$0.isEmpty }
-                if lossless == true && !label.contains("无损") { parts.append("无损") }
-                if let bitrate, bitrate > 0, !label.lowercased().contains("bps") {
-                    parts.append(bitrate >= 1_000_000 ? String(format: "%.2f Mbps", Double(bitrate) / 1_000_000)
-                        : "\(bitrate / 1000) kbps")
-                }
-                return parts.joined(separator: " · ")
-            }
         }
         let sound, carrier, effect: String?
         let enhanced: Bool?
@@ -262,11 +278,6 @@ struct FilmHoldings: Decodable {
         let default_audio, best_audio, video_detail, inference_note, source: String?
         let specs: ServerSpecs?
         let subtitles: [Subtitle]?
-        var audioLines: [String] {
-            guard let tracks = audio_tracks, !tracks.isEmpty else { return audio ?? [] }
-            let notice = default_audio == nil ? ["默认音轨未标注"] : []
-            return notice + tracks.map(\.description)
-        }
         let resolution, range, size, codec, file, folder, url, file_key: String?
         var displayPath: String? {
             guard let file = file?.filmText else { return nil }
@@ -524,6 +535,11 @@ final class CompanionSession {
 }
 
 extension NastoolAPIClient {
+    func streamDetails(_ probe: FilmHoldings.Version.Probe) async throws -> FilmHoldings.Version.Inspection {
+        try await companion("films/\(probe.kind)/\(probe.item)/streams",
+                            query: ["season": String(probe.season), "key": probe.key])
+    }
+
     func holdings(_ film: CompanionFilm, season: Int) async throws -> FilmHoldings {
         var fields = ["season": String(season)]
         fields["item"] = film.item_id?.filmText

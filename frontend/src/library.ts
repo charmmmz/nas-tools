@@ -1,5 +1,5 @@
 import type { Film } from './api'
-import type { AudioTrack, Version } from './filmDetail'
+import type { AudioTrack, StreamField, Version } from './filmDetail'
 
 export const formats = {
   vision: ['Dolby Vision', '杜比视界'],
@@ -205,6 +205,7 @@ function describeTrack(track: AudioTrack, raw?: string) {
   const score = !commentary && /\bisolated (?:score|music)\b|独立配乐/i.test(title || track.label)
   return {
     id: track.id, title, name, language, commentary, score,
+    original: track.title == null ? title : track.title.trim(),
     detail: track.label,
     bitrate: track.bitrate,
     mark: audioMark({ sound, carrier }),
@@ -219,6 +220,36 @@ function describeTrack(track: AudioTrack, raw?: string) {
 }
 
 export type AudioRow = ReturnType<typeof describeTrack>
+
+// Older servers expose only a preformatted description. Split only known measurements.
+export function videoFields(version: Edition, fields?: StreamField[]): StreamField[] {
+  const rows = [...(fields ?? version.stream_details?.video ?? [])]
+  if (!rows.length && !version.stream_details && version.video_detail) {
+    for (const part of version.video_detail.split(/\s*·\s*/)) {
+      if (!part) continue
+      const m = part.match(/^([\d.]+)\s*(bit|fps|[kM]bps)$/i)
+      if (m) {
+        const label = ({ bit: '色深', fps: '帧率' } as Record<string, string>)[m[2].toLowerCase()] || '平均码率'
+        rows.push({ label, value: m[1], unit: m[2] })
+      } else rows.push({ label: /^\d+\s*[×x]\s*\d+$/.test(part) ? '分辨率' : '视频参数', value: part })
+    }
+  }
+  if (version.effect && version.range?.includes('/')) {
+    rows.push({ label: '兼容格式', value: version.range.split('/').slice(1).join('/').trim() })
+  }
+  return rows
+}
+
+export function audioFields(track: AudioRow, fields?: StreamField[]): StreamField[] {
+  if (fields?.length) return fields
+  const bps = track.bitrate
+  if (bps && bps > 0) {
+    return [{ label: '码率', value: bps >= 1e6 ? (bps / 1e6).toFixed(2) : String(Math.round(bps / 1000)),
+      unit: bps >= 1e6 ? 'Mbps' : 'kbps' }]
+  }
+  const m = track.detail?.match(/([\d.]+)\s*([mk]bps)/i)
+  return m ? [{ label: '码率', value: m[1], unit: m[2] }] : []
+}
 type AudioSection = { title: string; rows: AudioRow[] }
 
 // Only the display order changes. IDs, defaults and original names stay on their own streams.
@@ -234,20 +265,15 @@ export function groupAudio(version: Edition) {
     else languages.set(track.name, [track])
   }
 
-  // A language with several mixes gets a heading. Single tracks share a compact list.
+  // Keep language groups in priority order. Only adjacent singles share a list.
   const sections: AudioSection[] = []
-  const singles: AudioRow[] = []
   for (const [name, tracks] of languages) {
-    if (tracks.length === 1) {
-      singles.push(tracks[0])
-      continue
+    const previous = sections.at(-1)
+    if (tracks.length === 1 && previous?.title === '') {
+      previous.rows.push(tracks[0])
+    } else {
+      sections.push({ title: tracks.length > 1 ? name : '', rows: tracks })
     }
-    sections.push({ title: name, rows: tracks })
-  }
-  if (singles.length) {
-    const section = { title: '', rows: singles }
-    if (singles[0] === main[0]) sections.unshift(section)
-    else sections.push(section)
   }
   const scores = rows.filter(t => t.score)
   const comments = rows.filter(t => t.commentary)
@@ -262,7 +288,6 @@ export function groupAudio(version: Edition) {
     sections,
     total,
     summary: (count > 1 ? count + ' 种语言 · ' : '') + total + ' 条',
-    unknownDefault: rows.length > 0 && !rows.some(t => t.preferred),
   }
 }
 export const versionLabel = (v: Edition, i: number) =>

@@ -2,13 +2,17 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import { losslessAspect } from './formatMetrics'
-import { markName, type AudioRow } from './library'
+import { audioFields, markName, type AudioRow } from './library'
+import type { StreamField } from './filmDetail'
+import StreamFields from './StreamFields.vue'
 import FormatMark from './FormatMark.vue'
 import InlineReveal from './InlineReveal.vue'
 import TrackMark from './TrackMark.vue'
 
-const props = defineProps<{ track: AudioRow; single: boolean }>()
-const expanded = ref(false)
+const props = defineProps<{ track: AudioRow; single: boolean; fields?: StreamField[]; initiallyOpen: boolean }>()
+const expanded = ref(props.initiallyOpen)
+const fields = computed(() => audioFields(props.track, props.fields))
+const canExpand = computed(() => !!(fields.value.length || props.track.original))
 function close(event: KeyboardEvent) {
   if (!expanded.value) return
   event.stopPropagation()
@@ -16,16 +20,12 @@ function close(event: KeyboardEvent) {
 }
 const note = computed(() => {
   const t = props.track
-  const rate = t.bitrate && t.bitrate > 0
-    ? (t.bitrate >= 1e6 ? (t.bitrate / 1e6).toFixed(2) + ' Mbps' : Math.round(t.bitrate / 1000) + ' kbps')
-    : t.detail?.match(/[\d.]+\s*[mk]bps/i)?.[0]
-  const quality = [t.lossless && '无损', rate].filter(Boolean).join(' · ')
+  const rate = fields.value.find(f => f.label === '平均码率' || f.label === '码率')
   const format = [t.codec, t.spatial && t.spatial !== t.codec && t.spatial].filter(Boolean).join(' · ')
-  const title = t.title || format || t.detail || t.name
-  const label = [
-    !t.commentary && t.name, t.mix, t.title, format || markName(t.mark), t.channels, t.best && '最佳', t.preferred && '默认', quality,
+  return [
+    !t.commentary && t.name, t.mix, t.original, format || markName(t.mark), t.channels, t.lossless && '无损',
+    rate && [rate.value, rate.unit].join(' '),
   ].filter(Boolean).join('，')
-  return { title, quality, label }
 })
 </script>
 
@@ -34,10 +34,11 @@ const note = computed(() => {
     <button
       type="button"
       class="inline-toggle audio-mix"
-      :class="{ single, combined: track.best && track.preferred }"
-      :aria-label="note.label"
-      :aria-expanded="expanded"
-      :title="expanded ? undefined : note.label"
+      :class="{ single }"
+      :aria-label="note"
+      :aria-expanded="canExpand ? expanded : undefined"
+      :disabled="!canExpand"
+      :title="expanded ? undefined : note"
       @click="expanded = !expanded"
       @keydown.esc="close"
     >
@@ -50,19 +51,12 @@ const note = computed(() => {
         <small v-if="!single && track.mix">{{ track.mix }}</small>
         <small v-else-if="!single && !track.codec">{{ track.title || track.detail || track.name }}</small>
       </span>
-      <span v-if="track.best || track.preferred" class="audio-status">
-        <span v-if="track.best" class="best">最佳</span>
-        <span v-if="track.preferred">默认</span>
-      </span>
       <span v-if="track.lossless" class="lib-lossless" role="img" aria-label="无损音频" title="无损音频" />
       <span class="lib-channels" :class="{ wide: track.channels.length > 3 }">{{ track.channels }}</span>
-      <ChevronDown aria-hidden="true" />
+      <ChevronDown v-if="canExpand" aria-hidden="true" />
     </button>
-    <InlineReveal :open="expanded">
-      <div class="lib-audio-notes">
-        <span>{{ note.title }}</span>
-        <span v-if="note.quality">{{ note.quality }}</span>
-      </div>
+    <InlineReveal :open="expanded && canExpand">
+      <StreamFields class="audio-fields" :fields="fields" :original="track.original" />
     </InlineReveal>
   </div>
 </template>
@@ -73,9 +67,8 @@ const note = computed(() => {
 }
 .lib-audio-row button.audio-mix {
   --wave-height: 12px;
-  --status: 28px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--status) calc(var(--wave-height) * v-bind(losslessAspect)) var(--channel-width, 26px) 14px;
+  grid-template-columns: minmax(0, 1fr) calc(var(--wave-height) * v-bind(losslessAspect)) var(--channel-width, 26px) 14px;
   align-items: center;
   column-gap: 9px;
   width: 100%;
@@ -98,9 +91,6 @@ const note = computed(() => {
 .single .audio-leading {
   justify-content: space-between;
 }
-.single:not(:has(.audio-status)) .audio-leading {
-  grid-column: 1 / 3;
-}
 .lib-audio-format {
   display: flex;
   align-items: center;
@@ -114,71 +104,35 @@ const note = computed(() => {
   color: var(--quiet);
   font-size: 13px;
 }
-.audio-status {
-  grid-column: 2;
-  text-align: center;
-  font-size: 12px;
-  color: var(--quiet);
-  white-space: nowrap;
-}
-.audio-status span { display: block; }
-.audio-status .best { color: var(--signal); }
 .lib-lossless {
-  grid-column: 3;
+  grid-column: 2;
   height: var(--wave-height);
   background-color: var(--mark-ink);
   -webkit-mask: url('./assets/formats/indicators/lossless.svg') center / contain no-repeat;
   mask: url('./assets/formats/indicators/lossless.svg') center / contain no-repeat;
 }
 .lib-channels {
-  grid-column: 4;
+  grid-column: 3;
   text-align: right;
   font-weight: 400;
   white-space: nowrap;
 }
 .lib-audio-row .audio-mix > svg {
-  grid-column: 5;
+  grid-column: 4;
   width: 14px;
   height: 14px;
   color: var(--quiet);
 }
 .audio-mix:is(:hover, :focus-visible, [aria-expanded='true']) > svg { color: var(--signal); }
-.lib-audio-notes {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  padding-bottom: 12px;
-  color: var(--quiet);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.lib-audio-notes > span + span { white-space: nowrap; }
+.audio-fields { border-top: 1px solid var(--line); }
+.lib-audio-row button.audio-mix:disabled { opacity: 1; cursor: default; }
 @container edition (max-width: 350px) {
   .lib-audio-row button.audio-mix {
-    --status: 25px;
     column-gap: 5px;
     font-size: 13px;
   }
   .audio-leading { column-gap: 6px; }
   .audio-leading small { font-size: 12px; }
-}
-@container edition (min-width: 255px) and (max-width: 324px) {
-  .lib-audio-row button.single:has(.audio-status) {
-    --status: auto;
-    grid-template-rows: auto auto;
-    row-gap: 0;
-    line-height: 1.2;
-  }
-  .single:has(.audio-status) .audio-leading { display: contents; }
-  .single:has(.audio-status) .lib-audio-format { grid-area: 1 / 2 / 3; }
-  .single:has(.audio-status) .audio-language { grid-area: 1 / 1; align-self: end; }
-  .single .audio-status { grid-area: 2 / 1; text-align: left; align-self: start; }
-  .single.combined .audio-status { display: flex; gap: 3px; font-size: 11px; }
-  .single.combined .lib-audio-format { font-size: 10.5px; }
-  .single:has(.audio-status) :is(.lib-lossless, .lib-channels, svg) { grid-row: 1 / 3; }
 }
 @container edition (max-width: 254px) {
   .lib-audio-row button.audio-mix .audio-leading { grid-column: 1 / -1; }

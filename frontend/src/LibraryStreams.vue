@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import InlineReveal from './InlineReveal.vue'
 import { computed, ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import { AudioLines, Captions, ChevronDown, ChevronRight, Languages, Mic, ScanLine } from '@lucide/vue'
-import { audioMark, groupAudio, type Edition } from './library'
+import { request } from './api'
+import type { StreamDetails } from './filmDetail'
+import { audioMark, groupAudio, listFormats, videoFields, type Edition } from './library'
+import FilmListFormats from './FilmListFormats.vue'
+import StreamFields from './StreamFields.vue'
 import { groupCaptions } from './subtitles'
 import LibraryCaptionRow from './LibraryCaptionRow.vue'
 import LibraryAudioRow from './LibraryAudioRow.vue'
@@ -23,15 +28,34 @@ const sections = computed(() => [
   { name: '其他语言', icon: Languages, rows: captions.value.other, open: otherOpen.value },
   { name: '评论字幕', icon: Mic, rows: captions.value.comments, open: captionCommentsOpen.value },
 ])
-const video = computed(() => {
-  const { codec, resolution, effect, range } = props.version
-  const mark = effect && effect !== 'sdr' ? effect : undefined
-  const label = [!mark && (range || (effect === 'sdr' && 'SDR')), codec, resolution === '4K' ? '2160p' : resolution]
-    .filter(Boolean)
-    .join(' · ')
-  return { mark, label: label || (mark ? '' : '暂无信息') }
+const probe = computed(() => props.version.stream_probe)
+const extra = useQuery({
+  queryKey: ['stream-details', probe] as const,
+  enabled: computed(() => !!probe.value),
+  queryFn: async ({ queryKey, signal }) => {
+    const target = queryKey[1]
+    if (!target) return null
+    const params = new URLSearchParams({ key: target.key, season: String(target.season) })
+    const path = 'films/' + target.kind + '/' + encodeURIComponent(target.item) + '/streams?' + params
+    const data = await request<{ key: string; details: StreamDetails | null }>(path, signal)
+    return data.key === target.key ? data.details : null
+  },
+  retry: false,
+  refetchOnWindowFocus: false,
+  staleTime: 30000,
 })
+const details = computed(() => extra.data.value ?? props.version.stream_details)
+const videoOpen = ref(false)
+const picture = computed(() => {
+  const { resolution, effect, range, enhanced } = props.version
+  return listFormats({ resolution, effect: effect || range, enhanced })
+})
+const video = computed(() => videoFields(props.version, details.value?.video))
 const audio = computed(() => groupAudio(props.version))
+const groupedLanguage = computed(() => {
+  const sections = audio.value.sections
+  return sections.length === 1 && audio.value.primary && sections[0].title
+})
 const primary = computed(() => audio.value.primary)
 const summaryMark = computed(() => {
   if (audio.value.sections.length) return primary.value?.mark
@@ -51,10 +75,25 @@ function toggleCaptions(name: string) {
 
 <template>
   <div class="lib-info">
-    <div class="lib-row lib-video">
+    <button
+      type="button" class="lib-row lib-video inline-toggle"
+      :aria-expanded="video.length ? videoOpen : undefined"
+      :disabled="!video.length"
+      @click="videoOpen = !videoOpen"
+    >
       <ScanLine />视频
-      <span class="lib-track"> <FormatMark v-if="video.mark" :name="video.mark" />{{ video.label }} </span>
-    </div>
+      <span class="lib-track video-summary">
+        <FilmListFormats :formats="picture" detail />
+        <span v-if="version.codec">{{ version.codec }}</span>
+        <span v-else-if="!picture && !video.length">暂无信息</span>
+      </span>
+      <ChevronDown v-if="video.length" />
+    </button>
+    <InlineReveal :open="videoOpen && !!video.length">
+      <div class="lib-track-list video-fields">
+        <StreamFields :fields="video" />
+      </div>
+    </InlineReveal>
     <small class="lib-detail-note" v-if="inferenceNote">推断项 · {{ inferenceNote }}</small>
 
     <button
@@ -65,11 +104,9 @@ function toggleCaptions(name: string) {
     >
       <AudioLines />音轨
       <span v-if="canExpand && (audioOpen || !primary)" class="audio-count">
-        {{ audio.summary }}
+        {{ groupedLanguage || '' }} {{ audio.summary }}
       </span>
       <span v-else class="lib-track audio-summary">
-        <small v-if="primary?.best" class="best">最佳</small>
-        <small v-else-if="primary?.preferred">默认</small>
         <FormatMark v-if="summaryMark" :name="summaryMark" />
         <TrackMark v-else-if="primary?.codec" :codec="primary.codec" />
         <template v-else>{{ primary?.name || '暂无信息' }}</template>
@@ -79,20 +116,21 @@ function toggleCaptions(name: string) {
     </button>
     <InlineReveal :open="audioOpen && canExpand">
       <div class="audio-sections">
-        <small v-if="audio.unknownDefault" class="audio-unknown">未确定默认音轨</small>
         <section
           v-for="section in audio.sections"
           :key="section.rows[0].id"
           class="lib-track-list audio-section"
           :aria-label="section.title || '单条音轨'"
         >
-          <div v-if="section.title" class="audio-heading">
+          <div v-if="section.title && !groupedLanguage" class="audio-heading">
             <strong>{{ section.title }}</strong><small>{{ section.rows.length }} 条</small>
           </div>
           <LibraryAudioRow
             v-for="track in section.rows"
             :key="track.id"
             :track="track"
+            :fields="details?.audio[track.id]"
+            :initially-open="audio.primary?.id === track.id || (audio.total <= 2 && !track.commentary && !track.score)"
             :single="!section.title"
           />
         </section>
@@ -135,17 +173,20 @@ function toggleCaptions(name: string) {
 </template>
 
 <style scoped>
-.lib .audio-header[aria-expanded] > svg:last-child { margin-left: 0; }
-.lib .audio-header > .audio-count, .audio-unknown {
+.lib :is(.lib-video,.audio-header)[aria-expanded] > svg:last-child { margin-left: 0; }
+.lib :is(.lib-video,.audio-header)[aria-expanded=true] > svg:last-child { color: var(--signal); }
+.lib .lib-row.lib-video[aria-expanded] { padding-right: 0; }
+.video-summary { min-width: 0; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+.video-summary :deep(.list-formats.detail) { justify-content: flex-end; font-size: clamp(10px, 3.3cqw, 14px); }
+.video-summary :deep(.format-mark) { font-size: inherit; }
+.lib .audio-header > .audio-count {
   color: var(--quiet);
   font-weight: 400;
 }
 .audio-summary { justify-content: flex-end; flex-wrap: wrap; gap: 5px 8px; }
-.audio-summary .best { color: var(--signal); }
 .audio-summary :deep(.format-mark) { font-size: clamp(11px, 3.5cqw, 14px); }
 .audio-sections { display: grid; gap: 9px; padding-bottom: 8px; }
-.audio-unknown { text-align: right; font-size: 12px; }
-.lib-track-list.audio-section {
+.lib-track-list.audio-section, .lib-track-list.video-fields {
   min-width: 0;
   margin: 0;
   padding-inline: clamp(10px, 3.8cqw, 14px);

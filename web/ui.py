@@ -38,7 +38,7 @@ from web.backend import following as follow, subscriptions, resource_actions, we
 from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management, watch_later
 from web.backend.library import search_shelf, shelf
 from app.media.ratings import fetch_douban_ratings, fetch_external_ratings
-from web.backend.film_detail import catalog, holdings
+from web.backend.film_detail import catalog, holdings, inspect_streams
 from web.backend.film_search import add_library, add_subscriptions, add_task_identity, search_films
 from app.viewing_profiles import ViewingProfiles
 from app.watch_later import REVOKE_PENDING, revoke_stale
@@ -733,6 +733,24 @@ def film_library(kind, mid):
     except Exception as err:
         log.warn(f"【影片详情】无法核对馆藏：{type(err).__name__}")
         return {"msg": "无法核对馆藏，请稍后重试"}, 503
+
+
+@ui.get("/api/web/films/<kind>/<item>/streams")
+@access(LIBRARY, mobile="films/<kind>/<item>/streams")
+def film_streams(kind, item):
+    key = request.args.get("key", "")
+    season = request.args.get("season", "0")
+    if (kind not in ("MOV", "TV") or not re.fullmatch(r"[a-zA-Z0-9-]{1,128}", item)
+            or not re.fullmatch(r"[a-f0-9]{64}", key)
+            or not re.fullmatch("0" if kind == "MOV" else r"[1-9][0-9]{0,2}", season)):
+        return {"msg": "无效的文件版本"}, 400
+    try:
+        types = LIBRARY_TYPES["movie" if kind == "MOV" else "series"]
+        details = inspect_streams(kind, item, int(season), key, types)
+        return {"key": key, "details": details}
+    except Exception as err:
+        log.warn(f"【影片详情】无法补充影音参数：{type(err).__name__}")
+        return {"key": key, "details": None}
 
 
 @ui.get("/api/web/films/<kind>/<mid>/subscriptions")

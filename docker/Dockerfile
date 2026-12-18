@@ -5,6 +5,11 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+FROM alpine:3.17 AS streams
+WORKDIR /build
+COPY docker/build-mediainfo.sh ./
+RUN sh build-mediainfo.sh
+
 FROM python:3.10-alpine3.17
 
 ENV LANG="C.UTF-8" \
@@ -37,6 +42,8 @@ RUN apk add --no-cache libffi-dev $(grep -Ev '^(python3-dev|py3-pip)$' package_l
     && npm install pm2 -g \
     && rm -rf /tmp/* /root/.cache /var/cache/apk/*
 
+COPY --from=streams /usr/local/bin/mediainfo /usr/local/bin/mediainfo
+RUN mediainfo --Version
 COPY . ${WORKDIR}
 COPY --from=ui /web/static/ui/ ${WORKDIR}/web/static/ui/
 

@@ -3,22 +3,33 @@ import SwiftUI
 struct FileStreams: View {
     let file: FilmHoldings.Version
     let showFolder: Bool
+    let api: NastoolAPIClient
+    @State private var inspection: FilmHoldings.Version.Inspection?
     @State private var videoOpen = false
     @State private var audioOpen = true
     @State private var subtitleOpen = true
     @State private var fileOpen = false
     @State private var commentsOpen = false
 
+    private var details: FilmHoldings.Version.StreamDetails? {
+        if let inspection, inspection.key == file.stream_probe?.key, let result = inspection.details {
+            return result
+        }
+        return file.stream_details
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            let video = file.videoLines
-            StreamHeader(title: "视频", icon: "viewfinder", summary: video.summary,
-                         expanded: video.detail == nil ? nil : $videoOpen, mark: video.mark)
-            if let detail = video.detail {
-                Text(detail).font(.footnote).monospacedDigit().foregroundStyle(Cinema.quiet)
-                    .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 22)
-                    .padding(.bottom, 14).cinemaReveal(videoOpen)
+            let fields = file.videoFields(details)
+            let picture = file.videoFormats
+            StreamHeader(title: "视频", icon: "viewfinder",
+                         summary: file.codec?.filmText ?? (!picture.hasPicture && fields.isEmpty ? "暂无信息" : nil),
+                         expanded: fields.isEmpty ? nil : $videoOpen, picture: picture)
+            if !fields.isEmpty {
+                StreamList {
+                    StreamFields(fields: fields).padding(.horizontal, 14)
+                }.cinemaReveal(videoOpen)
             }
             audio
             subtitles
@@ -37,23 +48,25 @@ struct FileStreams: View {
             .font(.footnote).textSelection(.enabled).padding(.bottom, 12)
             .cinemaReveal(fileOpen)
         }
+        .task(id: file.stream_probe) {
+            guard let target = file.stream_probe else { return }
+            let result = try? await api.streamDetails(target)
+            guard !Task.isCancelled, result?.key == target.key else { return }
+            inspection = result
+        }
     }
 
     @ViewBuilder private var audio: some View {
         let audio = FilmAudioGroups(file)
         if !audio.sections.isEmpty {
             let compact = audioOpen ? nil : audio.primary
-            StreamHeader(title: "音轨", icon: "waveform", summary: compact == nil ? audio.summary : nil,
+            StreamHeader(title: "音轨", icon: "waveform", summary: compact == nil ? audio.countLabel : nil,
                          expanded: $audioOpen, audio: compact)
             VStack(alignment: .leading, spacing: 0) {
-                if audio.unknownDefault {
-                    Text("未确定默认音轨").font(.caption).foregroundStyle(Cinema.quiet)
-                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 8)
-                }
                 ForEach(audio.sections) { section in
                     StreamList {
                         VStack(alignment: .leading, spacing: 0) {
-                            if let title = section.title {
+                            if let title = section.title, audio.groupedLanguage == nil {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Text(title).font(.subheadline.weight(.semibold))
                                     Text("\(section.rows.count) 条").font(.caption).foregroundStyle(Cinema.quiet)
@@ -62,13 +75,15 @@ struct FileStreams: View {
                                 .padding(.top, 12).padding(.bottom, 3)
                             }
                             ForEach(section.rows) { row in
-                                AudioMix(row: row, single: section.title == nil)
+                                AudioMix(row: row, single: section.title == nil, fields: row.fields(details),
+                                         initiallyOpen: row.id == audio.primary?.id ||
+                                         ((file.audio_tracks?.count ?? 0) <= 2 && !row.isCommentary && !row.isScore))
                                     .overlay(alignment: .top) {
                                         if row.id != section.id { Divider() }
                                     }
                             }
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                     }
                 }
             }.cinemaReveal(audioOpen)
@@ -113,13 +128,60 @@ struct FileStreams: View {
     }
 }
 
+private struct StreamFields: View {
+    typealias Field = FilmHoldings.Version.StreamField
+    let fields: [Field]
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var columnWidth: CGFloat = 96
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if !typeSize.isAccessibilitySize { grid(columns: 3).frame(minWidth: columnWidth * 3) }
+            grid(columns: 2).frame(minWidth: columnWidth * 2)
+            grid(columns: 1)
+        }
+        .textSelection(.enabled)
+        .padding(.vertical, 16)
+    }
+
+    private func grid(columns: Int) -> some View {
+        let rows = stride(from: 0, to: fields.count, by: columns).map { fields[$0...].prefix(columns) }
+        return Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 16) {
+            ForEach(rows, id: \.first?.id) { row in
+                GridRow {
+                    ForEach(row) { field in
+                        let first = field.id == row.first?.id
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(field.label).font(.caption).foregroundStyle(Cinema.quiet)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(field.value).font(.subheadline.weight(.medium)).monospacedDigit()
+                                if let unit = field.unit {
+                                    Text(unit).font(.caption).foregroundStyle(Cinema.quiet)
+                                }
+                            }
+                        }
+                        .fixedSize(horizontal: columns > 1, vertical: true)
+                        .padding(.leading, first ? 0 : 12)
+                        .padding(.trailing, field.id == row.last?.id ? 0 : 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .leading) {
+                            if !first { Rectangle().fill(Cinema.line).frame(width: 1) }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct StreamList<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Cinema.wash, in: RoundedRectangle(cornerRadius: 11))
+            .background(Cinema.wash, in: RoundedRectangle(cornerRadius: 14))
             .padding(.bottom, 8)
     }
 }
@@ -130,6 +192,7 @@ private struct StreamHeader: View {
     let summary: String?
     let expanded: Binding<Bool>?
     var mark: FilmFormat?
+    var picture: FilmFormats?
     var audio: FilmAudioGroups.Track?
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 13
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -178,19 +241,16 @@ private struct StreamHeader: View {
 
     @ViewBuilder private var chevron: some View {
         if let expanded {
-            Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(Cinema.quiet)
+            Image(systemName: "chevron.down").font(.caption2.bold())
+                .foregroundStyle(expanded.wrappedValue ? Cinema.accent : Cinema.quiet)
                 .rotationEffect(.degrees(expanded.wrappedValue ? 180 : 0)).accessibilityHidden(true)
         }
     }
 
     private var value: some View {
         HStack(spacing: 8) {
+            if let picture, picture.hasPicture { FilmListFormats(formats: picture, detail: true) }
             if let audio {
-                if audio.is_best == true {
-                    Text("最佳").font(.caption).foregroundStyle(Cinema.accent)
-                } else if audio.is_default == true {
-                    Text("默认").font(.caption).foregroundStyle(Cinema.quiet)
-                }
                 if let mark = audio.mark {
                     FilmFormatMark(mark: mark, scale: min(scale, 13))
                 } else if !audio.formatLabel.isEmpty {
@@ -212,10 +272,20 @@ private struct StreamHeader: View {
 private struct AudioMix: View {
     let row: FilmAudioGroups.Row
     let single: Bool
+    let fields: [FilmHoldings.Version.StreamField]
+    private var canExpand: Bool { !fields.isEmpty || row.originalTitle != nil }
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 13
     @ScaledMetric(relativeTo: .footnote) private var waveSize: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    init(row: FilmAudioGroups.Row, single: Bool, fields: [FilmHoldings.Version.StreamField], initiallyOpen: Bool) {
+        self.row = row
+        self.single = single
+        self.fields = fields
+        // Only seed new tracks. A later MediaInfo response must not reopen a collapsed row.
+        _expanded = State(initialValue: initiallyOpen)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -228,30 +298,29 @@ private struct AudioMix: View {
                     VStack(alignment: .leading, spacing: 5) {
                         if single { language }
                         artwork(size: min(scale, 12))
-                        trailing(showStatus: true).frame(maxWidth: .infinity, alignment: .trailing)
+                        trailing.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .padding(.vertical, 7)
                 }
                 .frame(minHeight: 46).contentShape(Rectangle())
             }
             .buttonStyle(CinemaDisclosure.PressStyle(color: Cinema.ink))
-            .accessibilityLabel(filmLine(row.isCommentary ? nil : row.name, row.mix, row.track.formatLabel, row.track.channelText,
-                                         row.best ? "最佳" : nil, row.preferred ? "默认" : nil, row.quality))
-            .accessibilityHint("查看音轨名称和码率")
-            .accessibilityValue(expanded ? "已展开" : "已收起")
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Text(row.title).fixedSize()
-                    Spacer(minLength: 0)
-                    Text(row.quality).fixedSize()
+            .disabled(!canExpand)
+            .accessibilityLabel(filmLine(row.isCommentary ? nil : row.name, row.mix,
+                                         row.track.formatLabel, row.track.channelText, row.quality(in: fields)))
+            .accessibilityHint(canExpand ? "查看音轨明细" : "")
+            .accessibilityValue(canExpand ? (expanded ? "已展开" : "已收起") : "")
+            VStack(alignment: .leading, spacing: 0) {
+                Divider()
+                if !fields.isEmpty {
+                    StreamFields(fields: fields)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title)
-                    if !row.quality.isEmpty { Text(row.quality) }
+                if let title = row.originalTitle {
+                    Text(title).font(.caption).foregroundStyle(Cinema.quiet).textSelection(.enabled)
+                        .padding(.top, fields.isEmpty ? 12 : 0).padding(.bottom, 12)
                 }
             }
-            .font(.caption).monospacedDigit().foregroundStyle(Cinema.quiet)
-            .textSelection(.enabled).padding(.bottom, 12).cinemaReveal(expanded)
+            .cinemaReveal(expanded && canExpand)
         }
     }
 
@@ -260,21 +329,15 @@ private struct AudioMix: View {
     }
 
     private func line(compact: Bool) -> some View {
-        let stackStatus = single && compact && (row.best || row.preferred)
         let gap: CGFloat = compact ? 5 : 9
         return HStack(spacing: 0) {
             if single {
-                VStack(alignment: .leading, spacing: 0) {
-                    language
-                    if stackStatus {
-                        HStack(spacing: 3) { labels }.font(.caption2.weight(.medium))
-                    }
-                }.fixedSize()
+                language.fixedSize()
                 Spacer(minLength: gap)
             }
-            artwork(size: min(scale, compact ? (stackStatus && row.best && row.preferred ? 10 : 11) : 15)).fixedSize()
+            artwork(size: min(scale, compact ? 11 : 15)).fixedSize()
             if !single { Spacer(minLength: gap) }
-            trailing(showStatus: !stackStatus).fixedSize()
+            trailing.fixedSize()
                 .padding(.leading, single ? gap : 0)
         }
     }
@@ -297,16 +360,8 @@ private struct AudioMix: View {
         }
     }
 
-    @ViewBuilder private var labels: some View {
-        if row.best { Text("最佳").foregroundStyle(Cinema.accent) }
-        if row.preferred { Text("默认").foregroundStyle(Cinema.quiet) }
-    }
-
-    private func trailing(showStatus: Bool) -> some View {
+    private var trailing: some View {
         HStack(spacing: 8) {
-            if showStatus && (!single || row.best || row.preferred) {
-                VStack(spacing: 0) { labels }.font(.caption.weight(.medium)).frame(minWidth: 26)
-            }
             if let frame = FilmMarkMetrics.shared?.lossless {
                 let size = min(waveSize, 14)
                 Color.clear.frame(width: frame.width * size, height: size).overlay {
@@ -319,6 +374,7 @@ private struct AudioMix: View {
                 .frame(minWidth: 25, alignment: .trailing)
             Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
                 .frame(width: 14).foregroundStyle(expanded ? Cinema.accent : Cinema.quiet)
+                .opacity(canExpand ? 1 : 0)
                 .rotationEffect(.degrees(expanded ? 180 : 0)).accessibilityHidden(true)
         }
     }

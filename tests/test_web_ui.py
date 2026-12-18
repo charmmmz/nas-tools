@@ -778,6 +778,24 @@ class WebUiTest(TestCase):
         self.assertFalse(offline["complete"])
         self.assertEqual(offline["versions"][0]["file"], "old.mkv")
 
+    @patch("web.ui.inspect_streams")
+    def test_stream_inspector_is_shared_by_authorized_accounts_only(self, probe):
+        key = "b" * 64
+        route = "films/MOV/abc/streams?key=" + key
+        self.login()
+        self.user.pris = "探索"
+        self.assertEqual(self.client.get("/api/web/" + route).status_code, 403)
+        self.user.pris = "我的媒体库"
+        self.assertEqual(self.client.get("/api/web/" + route + "&season=2").status_code, 400)
+        self.assertEqual(self.client.get("/api/web/films/MOV/abc/streams?key=/tmp/movie.mkv").status_code, 400)
+        probe.assert_not_called()
+        probe.return_value = {"video": [], "audio": {"0": [{"label": "动态对象", "value": "13", "unit": "个"}]}}
+        browser = self.client.get("/api/web/" + route)
+        with patch("web.security.token_user", return_value=self.user):
+            mobile = self.client.get("/api/v1/mobile/companion/" + route, headers={"Authorization": "personal-test"})
+        self.assertEqual(browser.json, {"key": key, "details": probe.return_value})
+        self.assertEqual(mobile.json, browser.json)
+
     @patch("web.backend.film_detail.MediaDb")
     @patch("web.backend.film_detail.MediaServer")
     def test_series_uses_actual_episode_range_and_never_confirms_incomplete_lists(self, server, db):
