@@ -1,6 +1,10 @@
 import json
+import sqlite3
+import struct
 import tempfile
 import threading
+import time
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from unittest import TestCase
@@ -9,7 +13,8 @@ from unittest.mock import Mock, patch
 from PIL import Image, ImageDraw
 from flask import Response
 
-from app.media.framing import FrameCache, attach_frame, contrast_region, detect, face_region
+from app.media.framing import (FrameCache, attach_frame, contrast_region, detect, face_region,
+                               hybrid_region, semantic_region)
 
 
 def image_bytes(size=(160, 90), color="gray"):
@@ -95,3 +100,71 @@ class SmartFramingTest(TestCase):
     def test_storage_failure_does_not_break_images(self):
         with patch("app.media.framing.frame_cache", side_effect=OSError):
             self.assertEqual(attach_frame(Response(b"still"), b"still").data, b"still")
+
+    def test_semantics_can_expand_but_never_crop_face_groups(self):
+        faces = [.30, .25, .70, .75]
+        self.assertEqual(hybrid_region(faces, [.4, .4, .6, .6], True), faces)
+        self.assertEqual(hybrid_region(faces, [0, 0, 1, 1], True), [.19, .14, .81, .86])
+        self.assertEqual(hybrid_region(faces, [.4, .1, .95, .6], True), [.3, .1, .92, .75])
+        self.assertEqual(hybrid_region([0, 0, 1, 1], [.2, .1, .8, .9], False), [.15, .075, .85, .925])
+
+    def test_local_framing_protocol_is_bounded_and_checks_the_box(self):
+        with patch("app.media.framing.socket.socket") as sock:
+            client = sock.return_value.__enter__.return_value
+            stream = client.makefile.return_value.__enter__.return_value
+            image = Image.new("RGB", (480, 270), "red")
+            stream.read.return_value = struct.pack("!4f", .25, 0, .75, 1)
+            self.assertEqual(semantic_region(image, "/run/test.sock", True), (.25, 0, .75, 1))
+            self.assertEqual(client.sendall.call_args.args[0], b"R9F1\x01" + b"\xff\0\0" * 384 ** 2)
+            stream.read.assert_called_once_with(16)
+            for box in [(0, 0, .8, float("nan")), (-.1, 0, 1, 1), (.7, 0, .3, 1)]:
+                stream.read.return_value = struct.pack("!4f", *box)
+                with self.assertRaises(ValueError):
+                    semantic_region(image, "/run/test.sock", False)
+
+    def hybrid_cache(self):
+        cache = FrameCache(self.cache.path, self.cache.endpoint, "/run/test.sock")
+        self.addCleanup(cache._worker.shutdown)
+        return cache
+
+    def analyze(self, cache, data):
+        self.assertIsNone(cache.lookup(data))
+        cache._worker.submit(lambda: None).result(timeout=3)
+        return cache.lookup(data)
+
+    def test_hybrid_uses_independent_cache_and_no_face_blend(self):
+        hybrid = self.hybrid_cache()
+        data = image_bytes()
+        with patch("app.media.framing.detect", return_value=None), \
+                patch("app.media.framing.semantic_region", return_value=(.2, .1, .8, .9)) as focus:
+            self.assertEqual(self.analyze(self.cache, data), [0, 0, 1, 1])
+            focus.assert_not_called()
+            expected = [.15, .075, .85, .925]
+            self.assertEqual(self.analyze(hybrid, data), expected)
+            self.assertEqual(self.hybrid_cache().lookup(data), expected)
+            self.assertEqual(self.cache.lookup(data), [0, 0, 1, 1])
+            focus.assert_called_once()
+            self.assertIs(focus.call_args.args[-1], False)
+
+    def test_worker_outage_keeps_face_guard_and_retries(self):
+        hybrid = self.hybrid_cache()
+        faces = [.4, .2, .7, .6]
+        data = image_bytes()
+        with patch("app.media.framing.detect", return_value=faces), \
+                patch("app.media.framing.semantic_region", side_effect=[TimeoutError(), (.3, .1, .75, .6)]) as focus:
+            self.assertEqual(self.analyze(hybrid, data), faces)
+            self.assertEqual(self.analyze(hybrid, image_bytes(color="black")), faces)
+            self.assertEqual(focus.call_count, 1)
+            with closing(sqlite3.connect(hybrid.path)) as db:
+                self.assertLessEqual(db.execute("SELECT max(expires) FROM framing").fetchone()[0], time.time() + 300)
+                db.execute("UPDATE framing SET expires=0")
+                db.commit()
+            hybrid._semantic_retry_after = 0
+            self.assertEqual(self.analyze(hybrid, data), [.3, .1, .75, .6])
+            self.assertIs(focus.call_args.args[-1], True)
+
+    def test_failed_detector_does_not_count_as_no_faces(self):
+        with patch("app.media.framing.detect", side_effect=ValueError), \
+                patch("app.media.framing.semantic_region") as focus:
+            self.assertEqual(self.analyze(self.hybrid_cache(), image_bytes()), [0, 0, 1, 1])
+            focus.assert_not_called()

@@ -3,7 +3,9 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import sqlite3
+import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -104,14 +106,49 @@ def detect(image, endpoint):
         return face_region(response.json())
 
 
+def semantic_region(image, path, has_faces):
+    """Exchange a fixed-size RGB preview and one normalized box on a local socket."""
+    if not hasattr(socket, "AF_UNIX"):
+        raise OSError("Unix sockets unavailable")
+    preview = image.resize((384, 384), Image.Resampling.BICUBIC)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(6)
+        client.connect(path)
+        client.sendall(b"R9F1" + bytes([has_faces]) + preview.tobytes())
+        with client.makefile("rb") as stream:
+            box = struct.unpack("!4f", stream.read(16))
+    if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+        raise ValueError("Invalid semantic region")
+    return box
+
+
+def hybrid_region(base, subject, has_faces):
+    """Preserve the entire padded face group. Without faces, retain some scene context."""
+    if not has_faces:
+        return _box(*(0.75 * s + 0.25 * a for a, s in zip(base, subject, strict=True)))
+
+    result = list(base)
+    for i in (0, 1):
+        before = max(0, base[i] - subject[i])
+        after = max(0, subject[i + 2] - base[i + 2])
+        # Cap total expansion per axis so peripheral detail can't dwarf the faces.
+        factor = .22 / max(.22, before + after)
+        result[i] -= before * factor
+        result[i + 2] += after * factor
+    return _box(*result)
+
+
 class FrameCache:
-    def __init__(self, path, endpoint=""):
+    def __init__(self, path, endpoint="", framing_socket=""):
         self.path = Path(path)
         self.endpoint = endpoint
+        self.framing_socket = framing_socket
+        self._profile = "hybrid-v1" if framing_socket else _VERSION
         self._lock = Lock()
         self._pending = set()
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="still-focus")
         self._retry_after = 0
+        self._semantic_retry_after = 0
 
     def _open(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -124,7 +161,7 @@ class FrameCache:
         if not data or len(data) > _MAX_IMAGE:
             return None
         digest = hashlib.sha256(data).hexdigest()
-        key = f"{_VERSION}:{bool(self.endpoint)}:{digest}"
+        key = f"{self._profile}:{bool(self.endpoint)}:{digest}"
         with self._lock:
             if key in self._pending:
                 return None
@@ -150,20 +187,33 @@ class FrameCache:
                 image = ImageOps.exif_transpose(source).convert("RGB")
             if image.width <= image.height:
                 return
-            region = None
+            faces = None
             now = int(time.time())
-            ttl = 90 * 86400
+            degraded = False
             if self.endpoint:
                 if time.monotonic() < self._retry_after:
-                    ttl = 300
+                    degraded = True
                 else:
                     try:
-                        region = detect(image, self.endpoint)
+                        faces = detect(image, self.endpoint)
                     except (requests.RequestException, KeyError, ValueError, TypeError, ArithmeticError):
                         self._retry_after = time.monotonic() + 60
-                        ttl = 300
+                        degraded = True
                         log.warning("Row 9: 人脸检测不可用，暂用本地取景")
-            region = region or contrast_region(image)
+            region = faces or contrast_region(image)
+            # A failed detector is different from a successful scan without faces.
+            if self.framing_socket and not degraded:
+                if time.monotonic() < self._semantic_retry_after:
+                    degraded = True
+                else:
+                    try:
+                        subject = semantic_region(image, self.framing_socket, bool(faces))
+                        region = hybrid_region(region, subject, bool(faces))
+                    except (OSError, ValueError, struct.error) as exc:
+                        self._semantic_retry_after = time.monotonic() + 60
+                        degraded = True
+                        log.warning("Row 9: 语义取景不可用，暂用人脸或对比度取景 (%s)", type(exc).__name__)
+            ttl = 300 if degraded else 90 * 86400
             with closing(self._open()) as db, db:
                 db.execute("DELETE FROM framing WHERE expires<=?", (now,))
                 db.execute("INSERT OR REPLACE INTO framing VALUES (?,?,?)",
@@ -179,7 +229,8 @@ class FrameCache:
 def frame_cache():
     from config import Config
     return FrameCache(Path(Config().get_config_path()) / "cache" / "framing.sqlite3",
-                      os.getenv("ROW9_IMMICH_ML_URL", "").strip())
+                      os.getenv("ROW9_IMMICH_ML_URL", "").strip(),
+                      os.getenv("ROW9_FRAMING_SOCKET", "").strip())
 
 
 def attach_frame(response, data):
