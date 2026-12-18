@@ -45,6 +45,14 @@ export type Credit = {
   character?: string
 }
 
+export function personLink(id: string) {
+  return /^[1-9][0-9]{0,12}$/.test(id) ? 'https://www.themoviedb.org/person/' + id : undefined
+}
+
+export function personInitials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase()
+}
+
 export function lineupView(items: Film[], selection: string | undefined, full: boolean) {
   const visible = full ? items : items.slice(0, 5)
   const index = Math.max(0, visible.findIndex((film) => film.key === selection))

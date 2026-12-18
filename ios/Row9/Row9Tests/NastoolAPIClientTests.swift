@@ -45,6 +45,7 @@ final class NastoolAPIClientTests: XCTestCase {
         for invalid in ["", "0", "-1", "name:Ford", "3/4", "12345678901234"] {
             let credit = FilmCatalog.Credit(id: invalid, name: "Actor", role: "actor", image: nil, character: nil)
             XCTAssertNil(credit.personID)
+            XCTAssertNil(FilmographySheet.Person(credit))
         }
         for role in ["actor", "creator"] {
             let credit = FilmCatalog.Credit(id: "45", name: "A", role: role, image: nil, character: nil)
@@ -56,10 +57,11 @@ final class NastoolAPIClientTests: XCTestCase {
                                    session: URLSession(configuration: config), token: "personal")
         let session = CompanionSession(api: api)
         defer { MockURLProtocol.requestHandler = nil }
-        for (body, allowed) in [
-            (#"{"permissions":["探索"],"filmography":true}"#, true),
-            (#"{"permissions":["探索"]}"#, false),
-            (#"{"permissions":["我的媒体库"],"filmography":true}"#, false),
+        for (body, allowed, profile) in [
+            (#"{"permissions":["探索"],"filmography":true,"personProfile":true}"#, true, true),
+            (#"{"permissions":["探索"],"filmography":true}"#, true, false),
+            (#"{"permissions":["探索"]}"#, false, false),
+            (#"{"permissions":["我的媒体库"],"filmography":true,"personProfile":true}"#, false, false),
         ] {
             MockURLProtocol.requestHandler = { request in
                 let url = try XCTUnwrap(request.url)
@@ -69,6 +71,38 @@ final class NastoolAPIClientTests: XCTestCase {
             }
             await session.connect()
             XCTAssertEqual(session.canBrowsePeople, allowed)
+            XCTAssertEqual(session.canReadPersonProfile, profile)
+        }
+    }
+
+    @MainActor
+    func testFilmographyProfileUsesCreditIdentityAndIgnoresUnrelatedOrUnavailableData() async throws {
+        let credit = FilmCatalog.Credit(id: "45", name: "成龙", role: "actor", image: "/face.jpg", character: "Role")
+        let entry = try XCTUnwrap(FilmographySheet.Person(credit))
+        XCTAssertEqual(entry.link.absoluteString, "https://www.themoviedb.org/person/45")
+        XCTAssertEqual(entry.name, "成龙")
+        XCTAssertEqual(entry.image, "/face.jpg")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://media.example")),
+                                   session: URLSession(configuration: config), token: "personal")
+        defer { MockURLProtocol.requestHandler = nil }
+        for (status, body, expected) in [
+            (200, #"{"id":"45","biography":"简介","image":""}"#, "简介"),
+            (200, #"{"id":"46","biography":"另一个人"}"#, nil),
+            (503, #"{"msg":"暂时无法读取人物简介"}"#, nil),
+        ] {
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/api/v1/mobile/companion/discover/people/45/profile")
+                XCTAssertNil(url.query)
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+                XCTAssertFalse(request.httpShouldHandleCookies)
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+                return (response, Data(body.utf8))
+            }
+            let result = await entry.profile(using: api)
+            XCTAssertEqual(result?.biography, expected)
         }
     }
 

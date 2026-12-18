@@ -162,7 +162,7 @@ class DiscoveryPagesTest(TestCase):
         self.assertEqual(self.web.post("discover/preferences", {}, csrf="x").status_code, 403)
         self.assertEqual(self.web.post("discover/resume", {}, csrf="x").status_code, 403)
         self.web.user.pris = "订阅管理"
-        for path in ("browse", "preferences", "people/12"):
+        for path in ("browse", "preferences", "people/12", "people/12/profile"):
             self.assertEqual(self.get(path).status_code, 403)
         self.assertEqual(self.post({}).status_code, 403)
         self.assertEqual(self.web.post("discover/resume", {}).status_code, 403)
@@ -278,6 +278,38 @@ class DiscoveryPagesTest(TestCase):
             companion = self.web.client.get("/api/v1/mobile/companion/films/MOV/80/info",
                                             headers={"Authorization": "personal-test"}).get_json()
         self.assertEqual(companion["people"][1], {"role": "actor", "id": "46", "name": "Actor"})
+
+    @patch.object(discover_pages, "Media")
+    def test_profile_is_requested_separately_and_keeps_the_configured_language(self, media):
+        person = media.return_value.person
+        for pid in ("0", "012", "name", "1１", "12345678901234"):
+            self.assertEqual(self.get("people/" + pid + "/profile").status_code, 400)
+        person.details.assert_not_called()
+        person.details.return_value = AsObj(id=45, name="Other name", biography="  Brief bio. \n",
+                                           profile_path="/face.jpg", homepage="https://invalid.example/",
+                                           translations={"translations": [
+                                               {"iso_639_1": "zh", "data": {"biography": "中文"}}]})
+        self.assertEqual(self.get("people/45/profile").json, {
+            "id": "45", "biography": "Brief bio.", "image": "https://image.tmdb.org/t/p/w185/face.jpg",
+        })
+        person.details.assert_called_once_with(person_id="45", append_to_response="")
+        person.combined_credits.assert_not_called()
+
+    @patch.object(discover_pages, "Media")
+    def test_profile_translations_missing_photos_and_wrong_identity(self, media):
+        details = media.return_value.person.details
+        url = "people/45/profile"
+        for missing in (None, "  ", 123):
+            details.return_value = AsObj(id=45, biography=missing, profile_path="//invalid.example/face.jpg",
+                                         translations={"translations": [
+                                             {"iso_639_1": "en", "data": {"biography": "English"}}]})
+            self.assertEqual(self.get(url).json, {"id": "45", "biography": "", "image": ""})
+        details.return_value = AsObj(id=46, biography="Another person")
+        self.assertEqual(self.get(url).status_code, 503)
+        details.side_effect = TimeoutError
+        self.assertEqual(self.get(url).status_code, 503)
+        media.return_value.person.combined_credits.return_value = AsObj(cast=[], crew=[])
+        self.assertEqual(self.get("people/45").json, {"items": [], "more": False})
 
     @patch("web.backend.film_detail.Media")
     @patch.object(discover_pages, "Media")

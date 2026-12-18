@@ -423,6 +423,7 @@ final class CompanionSession {
     var canFavorite: Bool { supportsFavorites && can("探索") }
     private var supportsFilmography = false
     var canBrowsePeople: Bool { supportsFilmography && can("探索") }
+    private(set) var canReadPersonProfile = false
     let resourceSearches = ResourceSearches()
     private(set) var permissions: Set<String>?
     private(set) var legacy = false
@@ -446,6 +447,7 @@ final class CompanionSession {
             let favorites: Bool?
             let watchLater: Bool?
             let filmography: Bool?
+            let personProfile: Bool?
             let permissions: Set<String>
             let resourceReview: Bool?
             let searchTasks: Bool?
@@ -460,6 +462,7 @@ final class CompanionSession {
             watchLater.setAccess(canWatchLater)
             supportsFavorites = access.favorites == true
             supportsFilmography = access.filmography == true
+            canReadPersonProfile = canBrowsePeople && access.personProfile == true
             resourceReview = access.resourceReview == true
             searchTasks = access.searchTasks == true
             unifiedSearch = access.unifiedSearch == true
@@ -473,6 +476,7 @@ final class CompanionSession {
             watchLater.setAccess(false)
             supportsFavorites = false
             supportsFilmography = false
+            canReadPersonProfile = false
             resourceReview = false
             searchTasks = false
             unifiedSearch = false

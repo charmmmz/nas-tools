@@ -132,6 +132,19 @@ class CompanionTest(TestCase):
         self.assertEqual(result["locations"], [{"path": "/missing", "free": None}, {"path": "/qb", "free": 500}])
 
     @patch("web.backend.discover_pages.Media")
+    def test_profile_only_uses_the_personal_explore_session(self, media):
+        url = self.prefix + "discover/people/45/profile"
+        self.assertTrue(self.client.get(self.prefix + "capabilities", headers=self.headers).json["personProfile"])
+        self.assertEqual(self.client.get(url, headers=self.headers).status_code, 403)
+        self.user.pris = "探索"
+        for token in ("", "shared"):
+            self.assertNotIn("biography", self.client.get(url, headers={"Authorization": token}).json)
+        media.assert_not_called()
+        media.return_value.person.details.return_value = {"id": 45, "biography": "Biography"}
+        self.assertEqual(self.client.get(url, headers=self.headers).json,
+                         {"id": "45", "biography": "Biography", "image": ""})
+
+    @patch("web.backend.discover_pages.Media")
     def test_filmography_requires_personal_explore_access_and_pages_by_kind(self, media):
         url = self.prefix + "discover/people/45"
         self.assertTrue(self.client.get(self.prefix + "capabilities", headers=self.headers).json["filmography"])

@@ -8,6 +8,8 @@ import {
   homeRows,
   lineupView,
   moved,
+  personInitials,
+  personLink,
   withEpisodes,
   withPending,
 } from '../src/discoverModel.ts'
@@ -15,6 +17,14 @@ import {
 const film = (id) => ({ key: 'local:' + id, tmdbid: id, local: true, title: 'Film ' + id, genres: ['Drama'] })
 const section = (id, items) => ({ id, title: id, subtitle: '', items })
 const now = new Date(2026, 11, 15)
+test('credit links use only TMDB person IDs and a missing portrait keeps the name', () => {
+  assert.equal(personLink('488'), 'https://www.themoviedb.org/person/488')
+  for (const value of ['0', '01', 'name:Ford', '3/4', '12345678901234', '1?x=y', '']) {
+    assert.equal(personLink(value), undefined)
+  }
+  assert.equal(personInitials('  Steven Spielberg '), 'SS')
+  assert.equal(personInitials('成龙'), '成')
+})
 test('the home lineup stays on the first five films while the standalone list can select any film', () => {
   const films = Array.from({ length: 10 }, (_, n) => film(n + 1))
   const home = lineupView(films, films[3].key, false)

@@ -13,8 +13,6 @@ struct FilmOverview: View {
     @State private var showCast = false
     @State private var selectedPerson: FilmographySheet.Person?
 
-    @State private var failedPortraits = Set<String>()
-
     private var people: [FilmCatalog.Credit] {
         let entries = catalog?.people ?? []
         let actors = detail?.actors ?? []
@@ -139,9 +137,9 @@ struct FilmOverview: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
                                  count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
             ForEach(items, id: \.identity) { person in
-                if session.canBrowsePeople, film.mediaID != nil, let id = person.personID {
+                if session.canBrowsePeople, film.mediaID != nil, let entry = FilmographySheet.Person(person) {
                     Button {
-                        selectedPerson = .init(id: id, name: person.name)
+                        selectedPerson = entry
                     } label: {
                         portrait(person).frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
@@ -157,15 +155,7 @@ struct FilmOverview: View {
 
     private func portrait(_ person: FilmCatalog.Credit) -> some View {
         VStack(spacing: 5) {
-            Group {
-                if let image = person.image?.filmText, !failedPortraits.contains(image) {
-                    HomeAuthenticatedRemoteImage(
-                        path: image, baseURL: session.api.baseURL, api: session.api,
-                        onPrimaryFailure: { failedPortraits.insert(image) }, imageAlignment: .top)
-                } else {
-                    Cinema.surface.overlay { Text(String(person.name.prefix(1))).font(.title2) }
-                }
-            }.frame(width: 58, height: 58).clipShape(Circle()).accessibilityHidden(true)
+            CreditPortrait(api: session.api, name: person.name, image: person.image, size: 58)
             Text(person.name).font(.caption.weight(.medium)).lineLimit(2)
             Text(person.role == "creator" ? (film.isTV ? "主创" : "导演") : person.character ?? "主演")
                 .font(.caption2).foregroundStyle(Cinema.quiet).lineLimit(2)

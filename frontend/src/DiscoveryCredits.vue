@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { ChevronDown, ChevronLeft, ChevronRight } from '@lucide/vue'
+import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/vue'
 import { allowed, imageUrl, request, type Film } from './api'
 import type { Catalog } from './filmDetail'
-import type { Credit, BrowseResult } from './discoverModel'
+import { personInitials, personLink, type Credit, type BrowseResult } from './discoverModel'
 import Poster from './Poster.vue'
 import Notice from './Notice.vue'
 import ResourceModal from './ResourceModal.vue'
 import InlineReveal from './InlineReveal.vue'
+import PersonBiography from './PersonBiography.vue'
 const props = defineProps<{ catalog: Catalog; tv: boolean }>()
 const emit = defineEmits<{ related: [film: Film] }>()
 const groups = computed(() => {
@@ -25,10 +26,10 @@ const groups = computed(() => {
       const entry = props.catalog.people?.find(c => c.role === group.role && c.name === name)
       return {
         name, key: group.role + ':' + name,
-        credit: allowed('探索') && entry?.id ? entry : undefined,
+        credit: allowed('探索') && entry && personLink(entry.id) ? entry : undefined,
         image: imageUrl(entry?.image),
         caption: entry?.character || group.title,
-        initials: name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase(),
+        initials: personInitials(name),
       }
     }),
   })).filter(group => group.members.length)
@@ -42,10 +43,22 @@ const rows = computed(() => {
   return entries.length > previewCount ? [entries.slice(0, previewCount), entries.slice(previewCount)] : [entries]
 })
 const person = ref<Credit>()
+const canBrowse = computed(() => !!person.value && allowed('探索'))
+const { data: profile } = useQuery({
+  enabled: canBrowse,
+  queryKey: computed(() => ['person-profile', person.value?.id] as const),
+  queryFn: ({ queryKey, signal }) =>
+    request<{ id: string; biography: string; image: string }>('discover/people/' + queryKey[1] + '/profile', signal),
+  staleTime: 30 * 60 * 1000,
+  retry: false,
+})
+const details = computed(() => profile.value?.id === person.value?.id ? profile.value : undefined)
+const portrait = computed(() => [person.value?.image, details.value?.image]
+  .map(imageUrl).find(src => src && !failed.value.has(src)))
 const kind = ref(props.tv ? 'TV' : 'MOV')
 const page = ref(1)
 const { data, error, isFetching, refetch } = useQuery({
-  enabled: computed(() => !!person.value && allowed('探索')),
+  enabled: canBrowse,
   queryKey: computed(() => ['discover-person', person.value?.id, kind.value, page.value] as const),
   queryFn: ({ queryKey, signal }) =>
     request<Pick<BrowseResult, 'items' | 'more'>>(
@@ -88,7 +101,18 @@ function open(f: Film) {
     </div>
   </InlineReveal>
   <ResourceModal v-if="person" :title="person.name" @close="person = undefined">
+    <template #title>
+      <a class="person-link" :href="personLink(person.id)" target="_blank" rel="noopener noreferrer"
+         :aria-label="'在 TMDB 查看' + person.name + '（新标签页）'">
+        <span aria-hidden="true" class="avatar">
+          <img v-if="portrait" :key="portrait" :src="portrait" alt="" @error="failed.add(portrait)" />
+          <template v-else>{{ personInitials(person.name) }}</template>
+        </span>
+        <span class="person-name">{{ person.name }}<small>TMDB <ArrowUpRight /></small></span>
+      </a>
+    </template>
     <div class="works">
+      <PersonBiography v-if="details?.biography" :key="person.id" :text="details.biography" />
       <div role="group" aria-label="作品类型">
         <button
           v-for="(label, k) in { MOV: '电影', TV: '剧集' }"
@@ -162,6 +186,45 @@ function open(f: Film) {
   object-fit: cover;
   object-position: center 26%;
 }
+.person-link {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.person-link .avatar {
+  width: clamp(76px, 20vw, 86px);
+  height: clamp(76px, 20vw, 86px);
+  font-size: 28px;
+  flex: none;
+  margin: 0;
+}
+.person-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: clamp(22px, 6vw, 24px);
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.person-name small {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 5px;
+  color: var(--signal);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.person-name svg { width: 14px; height: 14px; }
+.person-link:hover small { text-decoration: underline; text-underline-offset: 3px; }
 .faces strong, .faces small { text-wrap: balance; overflow-wrap: anywhere; max-width: 100% }
 .faces button:hover strong { color: var(--signal) }
 .faces small { font-size: 12px }
@@ -205,4 +268,5 @@ function open(f: Film) {
   height: 63px;
   border-radius: 6px;
 }
+.work .placeholder { display: grid; place-items: center; background: var(--wash); color: var(--quiet); }
 </style>

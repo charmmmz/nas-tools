@@ -226,6 +226,19 @@ def _browse(source, kind, page, region, days, weekday):
     return WebAction().get_recommend({"type": kind, "subtype": subtype, "page": page})
 
 
+def _person_profile(pid):
+    person = Media().person
+    if not person:
+        raise ValueError("TMDB unavailable")
+    profile = person.details(person_id=pid, append_to_response="")
+    if not profile or str(profile.get("id")) != pid:
+        raise ValueError("TMDB person mismatch")
+
+    text = profile.get("biography")
+    bio = text.strip() if isinstance(text, str) else ""
+    return {"id": pid, "biography": bio, "image": _art(profile.get("profile_path"), "w185")}
+
+
 def _works(pid, kind, page):
     # combined_credits includes directors as well as cast. Keep movie and series identities apart.
     person = Media().person
@@ -408,12 +421,23 @@ def register(ui, access):
             log.warn(f"【发现】读取 {source} 失败：{type(exc).__name__}")
             return {"msg": "暂时无法读取该来源"}, 503
 
+    @ui.get("/api/web/discover/people/<pid>/profile")
+    @access("探索", mobile="discover/people/<pid>/profile")
+    def discovery_person_profile(pid):
+        if not re.fullmatch(r"[1-9][0-9]{0,12}", pid):
+            return {"msg": "人物编号无效"}, 400
+        try:
+            return _person_profile(pid)
+        except Exception as exc:
+            log.warn(f"【发现】读取演职员简介失败：{type(exc).__name__}")
+            return {"msg": "暂时无法读取人物简介"}, 503
+
     @ui.get("/api/web/discover/people/<pid>")
     @access("探索", mobile="discover/people/<pid>")
     def discovery_people(pid):
         page = _number("page", 1)
         kind = request.args.get("kind", "MOV")
-        if not re.fullmatch(r"[1-9]\d{0,12}", pid) or kind not in ("MOV", "TV") or not 1 <= page <= 500:
+        if not re.fullmatch(r"[1-9][0-9]{0,12}", pid) or kind not in ("MOV", "TV") or not 1 <= page <= 500:
             return {"msg": "人物或页码无效"}, 400
         try:
             return _works(pid, kind, page)

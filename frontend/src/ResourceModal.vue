@@ -16,8 +16,8 @@ onBeforeUnmount(() => panel.value?.close())
     @click.self="emit('close')"
   >
     <div class="content">
-      <header>
-        <h2 tabindex="-1" autofocus>{{ title }}</h2>
+      <header :class="{ centered: $slots.title }">
+        <h2 tabindex="-1" autofocus><slot name="title">{{ title }}</slot></h2>
         <slot name="action" /><button aria-label="关闭" @click="emit('close')"><X /></button>
       </header>
       <slot />
@@ -43,6 +43,7 @@ header {
 h2 {
   outline: 0;
   flex: 1;
+  min-width: 0;
   font-weight: 650;
   line-height: 1.4;
   font-family: inherit;
@@ -55,6 +56,20 @@ header button {
   width: 38px;
   color: var(--quiet);
   margin-right: -6px;
+}
+header.centered {
+  position: relative;
+  margin-block: 6px 16px;
+  text-align: center;
+}
+.centered h2 { line-height: 1; }
+.centered > button {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  margin: 0;
+  width: 44px;
+  height: 44px;
 }
 @media (max-width: 550px) {
   dialog {
