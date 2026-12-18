@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FramedStill from './FramedStill.vue'
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { ArrowUpRight, ChevronRight, Heart, Play } from '@lucide/vue'
 import { previewBackdrop } from './artwork'
@@ -22,12 +23,6 @@ const number = (n: number) => String(n + 1).padStart(2, '0')
 function facts(film: Film) {
   return [film.year, film.genres?.[0], film.runtime_minutes ? film.runtime_minutes + ' 分钟' : '']
     .filter(Boolean).join(' · ')
-}
-
-function reveal(event: Event) {
-  const image = event.currentTarget as HTMLImageElement
-  // Some servers return the primary poster even for a missing backdrop.
-  if (image.naturalWidth > image.naturalHeight) image.classList.add('ready')
 }
 
 function keys(e: KeyboardEvent) {
@@ -71,8 +66,8 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         :aria-label="[number(i), title(film), facts(film), film.key === lineup.current.key ? '查看详情' : '展开影片'].join('，')"
         @click="film.key === lineup.current.key ? emit('details') : emit('select', film)">
         <span class="still" aria-hidden="true">
-          <img v-if="previewBackdrop(film)" :key="previewBackdrop(film)" :src="previewBackdrop(film)" alt="" decoding="async"
-            :fetchpriority="film.key === lineup.current.key ? 'high' : 'low'" @load="reveal" />
+          <FramedStill v-if="previewBackdrop(film)" :src="previewBackdrop(film)" mode="lineup"
+            :priority="film.key === lineup.current.key ? 'high' : 'low'" />
         </span>
         <em class="rank">{{ number(i) }}</em>
         <!-- Each layout has a fixed title origin. Fade one out before revealing the other. -->
@@ -174,7 +169,7 @@ h2 i { width: 24px; height: 1px; background: currentColor }
   border-radius: 4px;
   transform: rotate(-4deg);
 }
-.still, .still img { transition: opacity var(--duration) ease-out }
+.still { transition: opacity var(--duration) ease-out }
 .rank { font-size: 22px; text-align: center }
 .names { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; gap: 2px; line-height: 1.2 }
 .names strong {
@@ -197,25 +192,18 @@ h2 i { width: 24px; height: 1px; background: currentColor }
 .pick[aria-expanded=true] .rank, .pick[aria-expanded=false]:hover strong { color: var(--signal) }
 .still {
   position: absolute;
-  inset: 0 0 0 auto;
+  inset: 50% 0 auto auto;
+  height: var(--expanded);
+  transform: translateY(-50%);
   width: 54%;
   z-index: -1;
   opacity: 0;
   overflow: hidden;
-  background: linear-gradient(90deg, var(--wash), var(--quiet));
-  mask-image: linear-gradient(90deg, transparent, #0002 40%, #000 70%);
+  background: linear-gradient(90deg, transparent, var(--wash));
+  mask-image: linear-gradient(90deg, transparent, black 27%);
 }
 .still::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 82%, #0007) }
-.still img {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 100%;
-  height: var(--expanded);
-  object-position: 50% 40%;
-  opacity: 0;
-}
-.still img.ready, .pick[aria-expanded=true] .still { opacity: 1 }
+.pick[aria-expanded=true] .still { opacity: 1 }
 @container (max-width: 680px) {
   .pick { --expanded: 94px; height: 66px; grid-template-columns: 23px minmax(0, 1fr); gap: 10px; padding-inline: 0 8px }
   .portrait { width: 31px; height: 44px }
@@ -224,7 +212,7 @@ h2 i { width: 24px; height: 1px; background: currentColor }
   .names em { font-size: 14px }
   .year { width: auto }
   .expanded .names { width: calc(65cqw - 33px); gap: 3px }
-  .still { width: 63% }
+  .still { width: 54%; mask-image: linear-gradient(90deg, transparent 4%, #0003 30%, black 59%) }
   h2 { font-size: 23px }
 }
 @container (max-width: 330px) {

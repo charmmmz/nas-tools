@@ -25,14 +25,20 @@ struct WatchTarget: Hashable {
     let type: String
 
     init?(film: CompanionFilm, holdings: FilmHoldings?) {
-        guard (holdings?.local ?? film.local) == true,
-              let item = (holdings?.item_id ?? film.item_id)?.filmText,
-              let server = holdings?.media_server?.filmText ?? film.media_server?.filmText ?? holdings?.server,
-              server.lowercased() == "jellyfin",
-              ["MOV", "TV"].contains(film.type)
-        else { return nil }
+        self.init(local: holdings?.local ?? film.local, itemID: holdings?.item_id ?? film.item_id,
+                  server: holdings?.media_server?.filmText ?? film.media_server?.filmText ?? holdings?.server,
+                  type: film.type)
+    }
+
+    init?(movie: ForYouItem) {
+        self.init(local: movie.local, itemID: movie.itemID, server: movie.mediaServer, type: "MOV")
+    }
+
+    private init?(local: Bool?, itemID: String?, server: String?, type: String) {
+        guard local == true, let item = itemID?.filmText, server?.lowercased() == "jellyfin",
+              ["MOV", "TV"].contains(type) else { return nil }
         id = item
-        type = film.type
+        self.type = type
     }
 }
 

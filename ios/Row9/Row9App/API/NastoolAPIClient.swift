@@ -451,6 +451,21 @@ final class NastoolAPIClient: @unchecked Sendable {
     }
 
     func fetchAuthenticatedImage(from url: URL) async throws -> Data {
+        try await loadImage(url).data
+    }
+
+    func fetchFramedImage(from url: URL) async throws -> StillResponse {
+        guard isSameOriginAsBaseURL(url), ["/tmdb/image", "/mediaserver/image"].contains(url.path),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return try await loadImage(url)
+        }
+        parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "framing" } + [
+            URLQueryItem(name: "framing", value: "1")
+        ]
+        return try await loadImage(parts.url ?? url)
+    }
+
+    private func loadImage(_ url: URL) async throws -> StillResponse {
         let sendsAuthorization = isSameOriginAsBaseURL(url)
         if sendsAuthorization, let tokenProvider {
             let current = try await tokenProvider(nil)
@@ -743,7 +758,7 @@ final class NastoolAPIClient: @unchecked Sendable {
     private func performImageRequest(
         url: URL,
         authorization: String?
-    ) async throws -> Data {
+    ) async throws -> StillResponse {
         var request = URLRequest(
             url: url,
             cachePolicy: .useProtocolCachePolicy
@@ -780,7 +795,7 @@ final class NastoolAPIClient: @unchecked Sendable {
         guard !data.isEmpty else {
             throw NastoolAPIError.invalidResponse
         }
-        return data
+        return StillResponse(data, header: httpResponse.value(forHTTPHeaderField: "X-Row9-Frame"))
     }
 
     private func isSameOriginAsBaseURL(_ url: URL) -> Bool {

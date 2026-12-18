@@ -460,9 +460,7 @@ private struct LoginBrand: View {
                 .frame(width: portrait, height: portrait)
                 .offset(x: expanded ? 0 : -height * 1.16, y: expanded ? -25 : 0)
             // Reuse the original lettering while the portrait moves alongside it.
-            Image("Row9Wordmark").resizable()
-                .frame(width: height * 3.36, height: height)
-                .frame(width: height * 2.31, alignment: .trailing).clipped()
+            CinemaLettering(height: height)
                 .offset(x: expanded ? 0 : height * 0.52, y: expanded ? 60 : 0)
         }
         .frame(width: 212, height: expanded ? 170 : max(44, height))

@@ -1493,6 +1493,24 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.data.undoToken, "undo-1")
     }
 
+    func testFramedImageKeepsAuthAndReadsOnlyOptionalBounds() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let url = try XCTUnwrap(URL(string: "https://nas.example.com/mediaserver/image?item_id=m&image_type=Backdrop"))
+        let client = NastoolAPIClient(baseURL: url, session: URLSession(configuration: configuration), token: "test")
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.query, "item_id=m&image_type=Backdrop&framing=1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "test")
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+                "Content-Type": "image/jpeg", "X-Row9-Frame": "[0.25,0.125,0.75,0.5]"
+            ])), Data([1, 2]))
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+        let still = try await client.fetchFramedImage(from: url)
+        XCTAssertEqual(still.data, Data([1, 2]))
+        XCTAssertEqual(still.region, CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.375))
+    }
+
     func testFetchAuthenticatedImageUsesGetAndTokenForSameOrigin() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]

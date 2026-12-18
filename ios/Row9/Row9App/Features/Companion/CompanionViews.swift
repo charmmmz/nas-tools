@@ -236,7 +236,8 @@ struct FilmBanner: View {
         .background {
             HomeAuthenticatedRemoteImage(
                 path: backdrop?.filmText ?? image, baseURL: api.baseURL, api: api, fallbackPath: image,
-                onPrimaryFailure: backdrop?.filmText == nil ? nil : onBackdropFailure
+                onPrimaryFailure: backdrop?.filmText == nil ? nil : onBackdropFailure,
+                framed: backdrop?.filmText != nil
             )
             .blur(radius: backdrop?.filmText == nil ? 18 : 0)
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))

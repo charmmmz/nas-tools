@@ -21,6 +21,8 @@
 		2155380E46BE7B7366C989AF /* DownloadReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 227AE71B683409E7554186BA /* DownloadReview.swift */; };
 		2B3D5534DBE215A094968A80 /* NastoolAPIClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5184034946DCA7D0A8DF2E2 /* NastoolAPIClientTests.swift */; };
 		3A6E0540B20D956ABD045806 /* CinemaLineup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F5D0EAD8162DD7D0209A4F7 /* CinemaLineup.swift */; };
+		3DCAA5FE2CB2DBFE86522EB5 /* CinemaTicket.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A82EB230FDB5F37712007E /* CinemaTicket.swift */; };
+		0B77DA6733079CECF5844689 /* SmartFraming.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C91AAE83B87289A1947D5A /* SmartFraming.swift */; };
 		3B5267F9FCDBB4273E223DA8 /* Row9App.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6A559A79E4413C961D8169A /* Row9App.swift */; };
 		3C979EF7B1BE6D1C65C2755B /* DownloadsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E2315FF9022B44F6DF04FD /* DownloadsStore.swift */; };
 		3D2CFDC4E34A60F5209C7603 /* ReviewInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D301781C1FABD1E895BB55 /* ReviewInbox.swift */; };
@@ -209,6 +211,8 @@
 		DA3F9FEFA4DC7BB5E93C43DD /* VersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionTests.swift; sourceTree = "<group>"; };
 		DA61D2CC4CC10281932315F3 /* LibraryShelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryShelf.swift; sourceTree = "<group>"; };
 		DC05F12FD075F7C9772BCCD0 /* TonightDraw.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TonightDraw.swift; sourceTree = "<group>"; };
+		E2A82EB230FDB5F37712007E /* CinemaTicket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaTicket.swift; sourceTree = "<group>"; };
+		B1C91AAE83B87289A1947D5A /* SmartFraming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartFraming.swift; sourceTree = "<group>"; };
 		DEF5D4C700C796EBC1E02036 /* VersionComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionComparison.swift; sourceTree = "<group>"; };
 		E1D78F1FC8D0654F68557829 /* LiveActivityPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityPayloadTests.swift; sourceTree = "<group>"; };
 		E943E081C5312D9C67D0CDE6 /* ScaffoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScaffoldTests.swift; sourceTree = "<group>"; };
@@ -466,6 +470,8 @@
 			isa = PBXGroup;
 			children = (
 				4F5D0EAD8162DD7D0209A4F7 /* CinemaLineup.swift */,
+				E2A82EB230FDB5F37712007E /* CinemaTicket.swift */,
+				B1C91AAE83B87289A1947D5A /* SmartFraming.swift */,
 				AB693811DBE54D58D1A02FE6 /* FilmEditions.swift */,
 				B52506DE1CDB57DDBDFDB3F8 /* HomeDetailPresentation.swift */,
 				55B87D9FA13B9836F3A95750 /* HomeMediaDetailView.swift */,
@@ -659,6 +665,8 @@
 				3EA1E6ED9231FAC83530F52E /* AppRootView.swift in Sources */,
 				DC0D0ACA080B06ADF7D38F2F /* Cinema.swift in Sources */,
 				3A6E0540B20D956ABD045806 /* CinemaLineup.swift in Sources */,
+				3DCAA5FE2CB2DBFE86522EB5 /* CinemaTicket.swift in Sources */,
+				0B77DA6733079CECF5844689 /* SmartFraming.swift in Sources */,
 				76D2658ADD942741F9FD8A8C /* CompanionModels.swift in Sources */,
 				CC5D1AE5A92D923D82458C8A /* CompanionViews.swift in Sources */,
 				45FA70500BA357EC5EFEC06C /* DownloadActivityAttributes.swift in Sources */,

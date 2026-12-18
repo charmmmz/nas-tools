@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore
 
 import log
+from app.media.framing import frame_cache
 from app.media.tmdb_cache import image_url, tmdb_cache
 from config import Config, TMDB_IMAGE_ORIGINAL_URL, TMDB_IMAGE_W500_URL
 
@@ -22,7 +23,9 @@ def _warm(cards, *, trakt=False):
             for field in ("image", "backdrop"):
                 url = image_url(card.get(field), preview=field == "backdrop")
                 if url:
-                    tmdb_cache().image(url)
+                    image = tmdb_cache().image(url)
+                    if field == "backdrop" and image:
+                        frame_cache().lookup(image[1])
         except Exception as exc:
             log.warn("【探索】预取图片失败 (%s)" % type(exc).__name__)
 

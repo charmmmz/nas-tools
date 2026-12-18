@@ -21,6 +21,7 @@ import log
 from app.conf import ModuleConf
 from app.helper import SecurityHelper, ThreadHelper
 from app.media.meta import MetaInfo
+from app.media.framing import attach_frame
 from app.media.tmdb_cache import image_url, tmdb_cache
 from app.mediaserver import WebhookEvent
 from app.mediaserver.client.jellyfin import Jellyfin
@@ -117,6 +118,17 @@ def douban_image():
 
 @App.route('/tmdb/image', methods=['GET'])
 def tmdb_image():
+    if request.args.get("framing") == "1":
+        return _framed_tmdb()
+    return _tmdb_image()
+
+
+@session_or_api_login_required
+def _framed_tmdb():
+    return _tmdb_image(framed=True)
+
+
+def _tmdb_image(framed=False):
     target = image_url(request.args.get("url"), preview=request.args.get("size") == "w780")
     if not target:
         return make_response("", 400)
@@ -127,7 +139,7 @@ def tmdb_image():
     response = make_response(data)
     response.headers["Content-Type"] = mime
     response.headers["Cache-Control"] = "public, max-age=86400"
-    return response
+    return attach_frame(response, data) if framed else response
 
 
 @App.route('/mediaserver/image', methods=['GET'])
@@ -179,6 +191,8 @@ def mediaserver_image():
     response.headers["Content-Type"] = \
         res.headers.get("content-type") or "image/jpeg"
     response.headers["Cache-Control"] = "private, max-age=604800"
+    if image_type == "Backdrop" and request.args.get("framing") == "1":
+        return attach_frame(response, res.content)
     return response
 
 

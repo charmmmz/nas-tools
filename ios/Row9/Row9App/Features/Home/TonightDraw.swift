@@ -6,18 +6,26 @@ struct TonightButton: View {
     @State private var showingDeck = false
 
     var body: some View {
-        Button("今晚放映", systemImage: "die.face.5") { showingDeck = true }
-            .labelStyle(.iconOnly)
-            .accessibilityIdentifier("home.tonight")
-            .accessibilityHint("选一张票，查看推荐电影")
-            .help("今晚放映")
-            .disabled(store.isLoading)
-            .fullScreenCover(isPresented: $showingDeck) {
-                TonightDraw(store: store, api: api)
-                    .task {
-                        if store.cards.isEmpty { await store.reload() }
-                    }
-            }
+        Button { showingDeck = true } label: {
+            TicketIcon()
+                .stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                .frame(width: 21, height: 14)
+                .rotationEffect(.degrees(-16))
+                .foregroundStyle(Cinema.accent)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("home.tonight")
+        .accessibilityLabel("今晚放映")
+        .accessibilityHint("选一张票，查看推荐电影")
+        .help("今晚放映")
+        .disabled(store.isLoading && store.cards.isEmpty)
+        .sheet(isPresented: $showingDeck) {
+            TonightDraw(store: store, api: api)
+                .task {
+                    if store.cards.isEmpty { await store.reload() }
+                }
+        }
     }
 }
 
@@ -25,100 +33,135 @@ struct TonightDraw: View {
     let store: ForYouStore
     let api: NastoolAPIClient
 
+    @Environment(CompanionSession.self) private var companion
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Namespace private var tickets
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var preferences = ForYouDrawPreferences()
+    @State private var editing = false
     @State private var hand: [ForYouDeckCard] = []
-    @State private var seat: Int?
+    @State private var seat: CinemaSeat?
     @State private var canShuffle = false
+    @State private var scenes: [ForYouItem: StillImage] = [:]
+    @State private var cache = HomeMediaDetailCache()
+    @State private var details: MediaDetailItem?
+    @State private var detent = PresentationDetent.medium
+    @State private var contentHeight: CGFloat = 492
     @AccessibilityFocusState private var headingFocused: Bool
 
+    private var movie: ForYouItem? {
+        guard let seat, hand.indices.contains(seat.index) else { return nil }
+        return hand[seat.index].item
+    }
+
+    private var director: String? {
+        guard let film = movie?.mediaDetailItem,
+              let detail = cache.detail(for: HomeMediaDetailCacheKey(item: film)) else { return nil }
+        return HomeDetailCredit.credits(for: detail.crews).first { $0.jobs.contains("导演") }?.person
+    }
+
     var body: some View {
-        NavigationStack {
-            GeometryReader { proxy in
-                let wide = proxy.size.width >= 750 && proxy.size.width > proxy.size.height && !typeSize.isAccessibilitySize
-                ScrollView {
-                    Group {
-                        if let seat, hand.indices.contains(seat) {
-                            let item = hand[seat].item
-                            TonightResult(item: item, seat: seat, wide: wide, api: api, tickets: tickets) {
-                                deal(avoiding: [item.key])
-                            }
-                        } else if store.cards.count < 3 {
+        GeometryReader { proxy in
+            let split = verticalSize == .compact && proxy.size.width >= 560 && !typeSize.isAccessibilitySize
+            let width = max(0, min(split ? 720 : 520, proxy.size.width - 40))
+            ScrollView {
+                Group {
+                    if store.cards.count < 3 && movie == nil {
+                        VStack(alignment: .leading, spacing: 24) {
+                            heading
                             unavailable
-                        } else if wide {
-                            HStack(alignment: .center, spacing: 48) {
-                                VStack(alignment: .leading, spacing: 30) {
-                                    heading
-                                    options
-                                }.frame(width: 262)
-                                seats
-                            }
-                        } else {
-                            VStack(alignment: .leading, spacing: 26) {
+                        }
+                    } else if split {
+                        HStack(spacing: 28) {
+                            tickets(width: min(width - 252, 420))
+                            VStack(alignment: .leading, spacing: 24) {
                                 heading
-                                seats
-                                options
+                                actions(stacked: true)
                             }
+                            .frame(width: 224)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 24) {
+                            heading
+                            tickets(width: width)
+                            actions(stacked: typeSize.isAccessibilitySize)
                         }
                     }
-                    .frame(maxWidth: wide ? 854 : 536)
-                    .padding(.horizontal, wide ? 40 : 22)
-                    .padding(.vertical, 22)
-                    .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: wide || proxy.size.width > 600 ? .center : .top)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: width)
+                .padding(.top, split ? 14 : 28).padding(.bottom, split ? 14 : 22)
+                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                    if !split { contentHeight = height }
+                }
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .background(Cinema.paper.ignoresSafeArea())
-            .foregroundStyle(Cinema.ink)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .topBarLeading) { CinemaWordmark(height: 30) }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .topBarLeading) { CinemaWordmark(height: 30) }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if seat == nil && canShuffle {
-                        Button("换一组", systemImage: "arrow.triangle.2.circlepath") {
-                            deal(avoiding: Set(hand.map { $0.item.key }))
-                        }
-                        .labelStyle(.iconOnly)
-                        .help("换一组")
-                        .accessibilityIdentifier("tonight.shuffle")
-                    }
-                    Button("关闭", systemImage: "xmark") { dismiss() }
-                        .labelStyle(.iconOnly)
-                        .accessibilityIdentifier("tonight.close")
-                }
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .frame(idealHeight: contentHeight)
+        .foregroundStyle(Cinema.ink)
+        .presentationBackground(Cinema.surface)
+        .presentationCornerRadius(32)
+        .presentationDragIndicator(.visible)
+        .presentationDetents([.height(contentHeight)])
+        .modifier(TicketSheetSize())
         .onChange(of: store.cards, initial: true) {
             if seat == nil { deal() }
         }
-        .onChange(of: preferences) { deal() }
-        .onChange(of: seat) { if seat == nil { headingFocused = true } }
+        .onChange(of: seat) { headingFocused = true }
+        .task(id: movie?.key) { await loadCredits() }
+        .sheet(isPresented: $editing) {
+            TicketPreferences(initial: preferences) { choice in
+                preferences = choice
+                deal()
+            }
+        }
+        .sheet(item: $details) { film in
+            HomeMediaDetailView(item: film, api: api, detailCache: $cache, selectedDetent: $detent)
+                .presentationDetents([.medium, .large], selection: $detent)
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(28)
+        }
     }
 
     private var heading: some View {
-        let today = Date.now
-        let chinese = Locale(identifier: "zh_Hans_CN")
-        return SectionHeading(
-            title: "今晚放映",
-            eyebrow: today.formatted(.dateTime.locale(chinese).month().day()),
-            detail: today.formatted(.dateTime.locale(chinese).weekday(.wide))
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityFocused($headingFocused)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(movie == nil ? "今晚看什么" : "今晚放映").font(Cinema.heading(30))
+                if store.cards.count >= 3 || movie != nil {
+                    Text(subtitle).font(.subheadline).foregroundStyle(Cinema.quiet)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($headingFocused)
+            Spacer(minLength: 0)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.body.weight(.medium))
+                    .frame(width: 36, height: 36)
+                    .background(Cinema.ink.opacity(0.09), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭")
+            .accessibilityIdentifier("tonight.close")
+        }
+    }
+
+    private var subtitle: String {
+        if let seat {
+            if let director { return "导演 · " + director }
+            return seat.label
+        }
+        return hand.isEmpty ? "该类型的影片不足三部" : "选一张电影票，揭晓片名"
     }
 
     @ViewBuilder private var unavailable: some View {
         if store.isLoading {
-            CinemaLoading("正在加载影片")
+            CinemaLoading("正在加载影片").frame(maxWidth: .infinity, minHeight: 180)
         } else {
             ContentUnavailableView {
                 Label(store.errorMessage == nil ? "推荐影片不足三部" : "暂时无法加载影片", systemImage: "film")
@@ -129,233 +172,300 @@ struct TonightDraw: View {
         }
     }
 
-    private var options: some View {
-        VStack(spacing: 0) {
-            TonightPreference("类型", icon: "film", selection: $preferences.genre,
-                              choices: ForYouDrawGenre.allCases, title: \.title)
-            TonightPreference("片长", icon: "clock", selection: $preferences.duration,
-                              choices: ForYouDrawDuration.allCases, title: \.title)
-            TonightPreference("氛围", icon: "theatermasks", selection: $preferences.mood,
-                              choices: ForYouDrawMood.allCases, title: \.title)
-        }
-        .overlay(alignment: .top) { Divider() }
-    }
-
-    private var seats: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 9) {
-                ForEach(0..<3, id: \.self) { index in
+    private func tickets(width: CGFloat) -> some View {
+        let gap: CGFloat = 10
+        let cardWidth = max(0, (width - 2 * gap) / 3)
+        return ZStack {
+            HStack(spacing: gap) {
+                ForEach(CinemaSeat.allCases) { place in
+                    let candidate = hand.indices.contains(place.index) ? hand[place.index].item : nil
                     Button {
-                        guard seat == nil, hand.indices.contains(index) else { return }
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) { seat = index }
+                        guard seat == nil, candidate != nil else { return }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.48)) { seat = place }
                     } label: {
-                        CinemaTicket(seat: index) {
-                            // A single panoramic print across the three ticket backs.
-                            Color.clear.aspectRatio(5 / 9, contentMode: .fit)
-                                .overlay {
-                                    GeometryReader { size in
-                                        Image("Row9Horizon").resizable()
-                                            .frame(width: size.size.width * 3, height: size.size.height)
-                                            .offset(x: -CGFloat(index) * size.size.width)
-                                    }
-                                }.clipped()
-                                .overlay { Rectangle().strokeBorder(Cinema.ink.opacity(0.10), lineWidth: 0.7) }
-                        }
-                        .contentShape(Rectangle())
-                        .phaseAnimator([false, true], trigger: hand.map(\.id)) { ticket, lifted in
-                            ticket.offset(y: lifted && !reduceMotion ? -6 : 0)
-                        } animation: { lifted in
-                            reduceMotion ? nil : .easeInOut(duration: 0.15).delay(lifted ? Double(index) * 0.04 : 0)
-                        }
-                        .matchedGeometryEffect(id: index, in: tickets, properties: .position)
+                        TicketBack(seat: place, width: cardWidth, gap: gap)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(hand.count != 3)
-                    .accessibilityIdentifier("tonight.seat.\(index + 1)")
-                    .accessibilityLabel("第 9 排，\(index + 1) 座")
-                    .accessibilityHint("查看这张票对应的电影")
+                    .accessibilityIdentifier("tonight.seat.\(place.rawValue)")
+                    .accessibilityLabel(place.label)
+                    .accessibilityHint("揭晓这张票对应的电影")
+                    .modifier(TicketTurn(angle: seat == place ? -180 : 0,
+                                         toCenter: CGFloat(1 - place.index) * (cardWidth + gap)))
+                    .opacity(seat == nil || seat == place ? 1 : 0)
+                    .zIndex(seat == place ? 1 : 0)
+                    .task(id: candidate, priority: .utility) {
+                        if let candidate { await preload(candidate) }
+                    }
                 }
             }
-            .opacity(hand.count == 3 ? 1 : 0.5)
-            .sensoryFeedback(.selection, trigger: seat)
-            if hand.isEmpty {
-                HStack {
-                    Text("该类型的影片不足三部").foregroundStyle(Cinema.quiet)
-                    Spacer()
-                    Button("查看全部类型") { preferences.genre = .any }
-                        .foregroundStyle(Cinema.accent)
-                        .frame(minHeight: 44)
+            .opacity(hand.isEmpty ? 0.4 : 1)
+            .disabled(hand.isEmpty || seat != nil)
+            .accessibilityHidden(hand.isEmpty || seat != nil)
+            .phaseAnimator([false, true], trigger: hand.map(\.id)) { tickets, raised in
+                tickets.offset(y: raised && !reduceMotion ? -6 : 0)
+            } animation: { _ in reduceMotion ? nil : .easeInOut(duration: 0.14) }
+
+            if let seat, let movie {
+                TonightResult(item: movie, seat: seat, scene: scenes[movie], width: width) {
+                    details = movie.mediaDetailItem
                 }
-                .font(.subheadline)
+                .transition(reduceMotion ? .identity : .modifier(active: TicketTurn(angle: 180), identity: TicketTurn(angle: 0)))
             }
         }
+        .frame(width: width)
+        .frame(minHeight: CinemaTicket.minimumHeight(width: width))
+        .sensoryFeedback(.selection, trigger: seat)
+    }
+
+    @ViewBuilder private func actions(stacked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        if let movie {
+            TicketResultActions(item: movie, layout: layout, stacked: stacked) {
+                deal(avoiding: [movie.key])
+            } showDetails: { film in
+                details = film
+            }
+            .id(movie.key)
+        } else {
+            drawActions(layout: layout, stacked: stacked)
+        }
+    }
+
+    private func drawActions(layout: AnyLayout, stacked: Bool) -> some View {
+        layout {
+            Button("调整偏好", systemImage: "slider.horizontal.3") { editing = true }
+                .frame(minHeight: 44).foregroundStyle(Cinema.quiet)
+                .accessibilityIdentifier("tonight.preferences")
+            if !stacked { Spacer(minLength: 8) }
+            if hand.isEmpty {
+                Button("查看全部类型") {
+                    preferences.genre = .any
+                    deal()
+                }.frame(minHeight: 44).foregroundStyle(Cinema.accent)
+            } else if canShuffle {
+                Button {
+                    deal(avoiding: Set(hand.map { $0.item.key }))
+                } label: {
+                    Label("换一批", systemImage: "arrow.counterclockwise")
+                        .padding(.horizontal, 18).frame(minHeight: 44)
+                        .overlay(Capsule().strokeBorder(Cinema.ink.opacity(0.18)))
+                }
+                .accessibilityIdentifier("tonight.shuffle")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .buttonStyle(.plain).font(.subheadline.weight(.medium))
     }
 
     private func deal(avoiding previous: Set<String> = []) {
-        // A fourth match means the toolbar can offer a different group.
         let drawn = ForYouDrawBuilder.draw(from: store.cards, preferences: preferences,
                                            seed: .random(in: 0...Int.max), count: 4, avoiding: previous)
         canShuffle = drawn.count > 3
-        // Ranking selects the films, not which seat always gets the highest score.
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) {
-            hand = drawn.count >= 3 ? drawn.prefix(3).shuffled() : []
+        // Keep only the current hand's references. LineupArtwork owns the bounded, per-account cache.
+        let next = drawn.count >= 3 ? drawn.prefix(3).shuffled() : []
+        let items = Set(next.map(\.item))
+        scenes = scenes.filter { items.contains($0.key) }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+            hand = next
             seat = nil
         }
     }
-}
 
-private struct TonightPreference<Value: Hashable & Identifiable>: View {
-    let name: String
-    let icon: String
-    @Binding var selection: Value
-    let choices: [Value]
-    let title: KeyPath<Value, String>
-
-    init(_ name: String, icon: String, selection: Binding<Value>, choices: [Value], title: KeyPath<Value, String>) {
-        self.name = name
-        self.icon = icon
-        _selection = selection
-        self.choices = choices
-        self.title = title
+    private func preload(_ item: ForYouItem) async {
+        let url = HomeImageURLResolver.resolvedURL(path: item.heroPath, baseURL: api.baseURL)
+        let poster = HomeImageURLResolver.resolvedURL(path: item.imagePath, baseURL: api.baseURL)
+        guard let scene = await store.artwork.backdrop(url, poster: poster, scale: scale, api: api),
+              !Task.isCancelled else { return }
+        scenes[item] = scene
     }
 
+    private func loadCredits() async {
+        guard let item = movie?.mediaDetailItem, CompanionFilm(home: item).catalogID != nil,
+              companion.legacy || companion.can("探索") else { return }
+        let key = HomeMediaDetailCacheKey(item: item)
+        guard cache.detail(for: key) == nil,
+              let response = try? await api.fetchHomeMediaDetail(tmdbID: item.tmdbID, mediaType: item.mediaType),
+              !Task.isCancelled, response.code == 0, let detail = response.data else { return }
+        cache.store(detail, for: key)
+    }
+}
+
+private struct TicketSheetSize: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        } else {
+            content
+        }
+    }
+}
+
+private struct TicketTurn: ViewModifier, Animatable {
+    nonisolated var angle: Double
+    let toCenter: CGFloat
+
+    init(angle: Double, toCenter: CGFloat = 0) {
+        self.angle = angle
+        self.toCenter = toCenter
+    }
+
+    nonisolated var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(abs(angle) < 90 ? 1 : 0)
+            .rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.45)
+            .offset(x: toCenter * min(1, abs(angle) / 90))
+    }
+}
+
+private struct TicketResultActions: View {
+    let item: ForYouItem
+    let layout: AnyLayout
+    let stacked: Bool
+    let redraw: () -> Void
+    let showDetails: (MediaDetailItem) -> Void
+    @Environment(CompanionSession.self) private var companion
+    @State private var notice: WatchNotice?
+
     var body: some View {
-        Menu {
-            Picker(name, selection: $selection) {
-                ForEach(choices) { option in
-                    Text(option[keyPath: title]).tag(option)
+        let target = companion.canWatchLater ? WatchTarget(movie: item) : nil
+        VStack(spacing: 10) {
+            layout {
+                Button("再抽一次", systemImage: "arrow.counterclockwise", action: redraw)
+                    .frame(minHeight: 44).foregroundStyle(Cinema.quiet)
+                    .accessibilityIdentifier("tonight.redraw")
+                if !stacked { Spacer(minLength: 0) }
+                if let target {
+                    WatchLaterButton(store: companion.watchLater, target: target, season: 1, notice: $notice, onTicket: true)
+                } else if let url = item.playbackLink {
+                    Link(destination: url) {
+                        Label("打开 " + item.serverLabel, systemImage: "arrow.up.right")
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Capsule())
+                    }
+                } else if let film = item.mediaDetailItem {
+                    Button("影片详情") { showDetails(film) }.frame(minHeight: 44)
                 }
             }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 20).foregroundStyle(Cinema.quiet)
-                Text(name).foregroundStyle(Cinema.ink)
-                Spacer(minLength: 0)
-                Text(selection[keyPath: title]).foregroundStyle(Cinema.quiet)
-                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Cinema.quiet)
-            }
-            .font(.body)
-            .padding(.vertical, 12).frame(minHeight: 56)
-            .contentShape(Rectangle())
+            .font(.subheadline.weight(.medium))
+            if target != nil { WatchFeedback(store: companion.watchLater, notice: $notice) }
         }
+        .frame(maxWidth: .infinity)
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Divider() }
-        .accessibilityLabel(name)
-        .accessibilityValue(selection[keyPath: title])
-    }
-}
-
-private struct CinemaTicket<Artwork: View>: View {
-    let seat: Int
-    @ViewBuilder let artwork: Artwork
-
-    var body: some View {
-        VStack(spacing: 0) {
-            artwork
-            HStack(spacing: 4) {
-                Text("ROW 9").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.5)
-                Spacer(minLength: 0)
-                Text(String(format: "%02d", seat + 1)).font(.custom("Baskerville-Italic", fixedSize: 29))
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .padding(.horizontal, 12).padding(.top, 5)
-            .frame(height: 55)
-            .foregroundStyle(Color(red: 0.15, green: 0.14, blue: 0.12))
-            .background(Color(red: 0.94, green: 0.92, blue: 0.86))
-            .overlay(alignment: .top) {
-                Rectangle().stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .frame(height: 1).padding(.horizontal, 8).padding(.top, 6)
-                    .foregroundStyle(.black.opacity(0.23))
-            }
-            .overlay(alignment: .top) {
-                HStack {
-                    Circle().frame(width: 12, height: 12).offset(x: -6)
-                    Spacer()
-                    Circle().frame(width: 12, height: 12).offset(x: 6)
-                }.frame(height: 12).foregroundStyle(Cinema.paper)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .accessibilityHidden(true)
     }
 }
 
 private struct TonightResult: View {
     let item: ForYouItem
-    let seat: Int
-    let wide: Bool
-    let api: NastoolAPIClient
-    let tickets: Namespace.ID
-    let redraw: () -> Void
-    @State private var details: MediaDetailItem?
-    @State private var cache = HomeMediaDetailCache()
-    @State private var detent = PresentationDetent.medium
-    @AccessibilityFocusState private var focused: Bool
+    let seat: CinemaSeat
+    let scene: StillImage?
+    let width: CGFloat
+    let showDetail: () -> Void
 
     var body: some View {
-        let layout = wide ? AnyLayout(HStackLayout(spacing: 46)) : AnyLayout(VStackLayout(spacing: 22))
-        layout {
-            CinemaTicket(seat: seat) {
-                HomeAuthenticatedRemoteImage(path: item.imagePath, baseURL: api.baseURL, api: api,
-                                             fallbackPath: item.backdropPath)
-                    .aspectRatio(2 / 3, contentMode: .fit)
+        Group {
+            if item.mediaDetailItem != nil {
+                Button(action: showDetail) { ticket }
+                    .accessibilityHint("查看影片详情")
+            } else if let url = item.playbackLink {
+                Link(destination: url) { ticket }
+            } else {
+                ticket
             }
-            .frame(maxWidth: wide ? 248 : 164)
-            .matchedGeometryEffect(id: seat, in: tickets, properties: .position)
-            VStack(alignment: .leading, spacing: 12) {
-                Text(item.headline).font(Cinema.heading(28))
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($focused)
-                if let original = item.secondTitle {
-                    Text(original).font(.custom("Baskerville-Italic", size: 20, relativeTo: .headline))
-                }
-                if !item.programFacts.isEmpty {
-                    Text(item.programFacts).font(.subheadline).foregroundStyle(Cinema.quiet)
-                }
-                if let overview = item.overview?.nilIfEmpty {
-                    Text(overview).font(.body).lineSpacing(4).lineLimit(5)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if item.progressPercent > 0 {
-                    ProgressView(value: min(100, item.progressPercent), total: 100).tint(Cinema.accent)
-                }
-                if let url = item.playbackLink {
-                    Link(destination: url) {
-                        HStack {
-                            MediaServerBrandLabel(mediaServer: item.mediaServer, title: "打开 \(server)")
-                            Image(systemName: "arrow.up.right")
-                        }.font(.headline).frame(maxWidth: .infinity, minHeight: 48)
-                    }
-                    .foregroundStyle(Cinema.paper)
-                    .background(Cinema.ink, in: RoundedRectangle(cornerRadius: 10))
-                    .padding(.top, 8)
-                }
-                HStack {
-                    Button("再选一张", systemImage: "arrow.counterclockwise", action: redraw)
-                    Spacer()
-                    if let target = item.mediaDetailItem {
-                        Button("影片详情") { details = target }
-                    }
-                }.font(.subheadline).frame(minHeight: 44)
-            }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
-        .onAppear { focused = true }
-        .sheet(item: $details) { film in
-            HomeMediaDetailView(item: film, api: api, detailCache: $cache,
-                                selectedDetent: $detent)
-                .presentationDetents([.medium, .large], selection: $detent)
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(28)
+        .contextMenu {
+            if item.mediaDetailItem != nil {
+                Button("影片详情", systemImage: "info.circle", action: showDetail)
+            }
+            if let url = item.playbackLink {
+                Link(destination: url) { Label("打开 " + item.serverLabel, systemImage: "arrow.up.right") }
+            }
         }
     }
 
-    private var server: String {
-        switch item.mediaServer?.lowercased() {
+    private var ticket: some View {
+        CinemaTicket(item: item, seat: seat, scene: scene, width: width)
+    }
+}
+
+private extension ForYouItem {
+    var serverLabel: String {
+        switch mediaServer?.lowercased() {
         case "emby": "Emby"
         case "jellyfin": "Jellyfin"
         case "plex": "Plex"
         default: "媒体服务器"
+        }
+    }
+}
+
+private struct TicketPreferences: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ForYouDrawPreferences
+    let apply: (ForYouDrawPreferences) -> Void
+
+    init(initial: ForYouDrawPreferences, apply: @escaping (ForYouDrawPreferences) -> Void) {
+        // A draft belongs to this presentation. Cancelling leaves the current hand intact.
+        _draft = State(initialValue: initial)
+        self.apply = apply
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    choices("片长", ForYouDrawDuration.allCases, selection: $draft.duration, title: \.title)
+                    choices("类型", ForYouDrawGenre.allCases, selection: $draft.genre, title: \.title)
+                    choices("氛围", ForYouDrawMood.allCases, selection: $draft.mood, title: \.title)
+                }
+                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    apply(draft)
+                    dismiss()
+                } label: {
+                    Text("抽三张票").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(Cinema.paper).background(Cinema.ink, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 20).padding(.vertical, 10)
+                .background(Cinema.surface)
+            }
+            .navigationTitle("调整偏好").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            }
+            .background(Cinema.surface.ignoresSafeArea())
+        }
+        .presentationDetents([.height(590), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func choices<Option: Identifiable & Hashable>(_ heading: String, _ options: [Option],
+                                                          selection: Binding<Option>, title: KeyPath<Option, String>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(heading).font(Cinema.heading(21)).accessibilityAddTraits(.isHeader)
+            HomeRatingFlowLayout(spacing: 8) {
+                ForEach(options) { option in
+                    let selected = selection.wrappedValue == option
+                    Button {
+                        selection.wrappedValue = option
+                    } label: {
+                        Text(option[keyPath: title]).font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .foregroundStyle(selected ? Cinema.paper : Cinema.ink)
+                            .background(selected ? Cinema.ink : Cinema.wash, in: Capsule())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
         }
     }
 }

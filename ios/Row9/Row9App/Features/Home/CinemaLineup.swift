@@ -186,7 +186,7 @@ private struct LineupPreviewRow: View {
     @ScaledMetric(relativeTo: .body) private var expandedHeight = 94.0
     @ScaledMetric(relativeTo: .body) private var rowHeight = 66.0
     @State private var poster: CGImage?
-    @State private var scene: CGImage?
+    @State private var scene: StillImage?
 
     private var facts: String {
         [item.year?.nilIfEmpty, item.genres.first?.nilIfEmpty,
@@ -297,9 +297,8 @@ private struct LineupPreviewRow: View {
 }
 
 struct LineupBackdrop: View {
-    let scene: CGImage?
+    let scene: StillImage?
     let active: Bool
-    @Environment(\.displayScale) private var scale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var fade: Animation? { reduced ? nil : .easeOut(duration: lineupDuration) }
@@ -308,7 +307,7 @@ struct LineupBackdrop: View {
         LinearGradient(colors: [Cinema.wash, Cinema.quiet], startPoint: .leading, endPoint: .trailing)
             .overlay {
                 if let scene {
-                    Image(decorative: scene, scale: scale).resizable().scaledToFill().transition(.opacity)
+                    FramedStill(scene, mode: .lineup).transition(.opacity)
                 }
             }
             .clipped()
@@ -320,8 +319,8 @@ struct LineupBackdrop: View {
             .mask {
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.12), location: 0.4),
-                    .init(color: .black, location: 0.7)
+                    .init(color: .black.opacity(0.3), location: 0.29),
+                    .init(color: .black, location: 0.55)
                 ], startPoint: .leading, endPoint: .trailing)
             }
             .opacity(active ? (typeSize.isAccessibilitySize ? 0.18 : 1) : 0)
@@ -333,17 +332,17 @@ struct LineupBackdrop: View {
 // Scoped to the current home screen so navigation can reuse decoded images without sharing across accounts.
 @MainActor
 final class LineupArtwork {
-    private let images = NSCache<NSString, CGImage>()
-    private var pending: [String: (task: Task<CGImage?, Never>, readers: Set<UUID>)] = [:]
+    private let images = NSCache<NSString, StillImage>()
+    private var pending: [String: (task: Task<StillImage?, Never>, readers: Set<UUID>)] = [:]
 
     init() {
         images.totalCostLimit = 24 * 1024 * 1024
     }
 
-    func backdrop(_ url: URL?, poster: URL?, scale: CGFloat, api: any AuthenticatedImageAPI) async -> CGImage? {
+    func backdrop(_ url: URL?, poster: URL?, scale: CGFloat, api: any AuthenticatedImageAPI) async -> StillImage? {
         guard let url, url != poster, !Task.isCancelled,
-              let image = await thumbnail(Self.previewURL(url), size: 420, scale: scale, api: api),
-              image.width > image.height else { return nil }
+              let image = await load(Self.previewURL(url), size: 420, scale: scale, api: api, framed: true),
+              image.pixels.width > image.pixels.height else { return nil }
         return image
     }
 
@@ -356,29 +355,43 @@ final class LineupArtwork {
     }
 
     func thumbnail(_ url: URL?, size: CGFloat, scale: CGFloat, api: any AuthenticatedImageAPI) async -> CGImage? {
+        await load(url, size: size, scale: scale, api: api, framed: false)?.pixels
+    }
+
+    private func load(_ url: URL?, size: CGFloat, scale: CGFloat,
+                      api: any AuthenticatedImageAPI, framed: Bool) async -> StillImage? {
         guard let url, !Task.isCancelled else { return nil }
         let pixels = Int(size * scale)
-        let key = "\(pixels):\(url.absoluteString)"
-        if let image = images.object(forKey: key as NSString) { return image }
+        let key = "\(framed):\(pixels):\(url.absoluteString)"
+        if let image = images.object(forKey: key as NSString),
+           !framed || Date().timeIntervalSince(image.created) < (image.region == nil ? 30 : 300) {
+            return image
+        }
 
         // A speculative load can become a visible row before the transfer finishes.
         let reader = UUID()
-        let task: Task<CGImage?, Never>
+        let task: Task<StillImage?, Never>
         if let flight = pending[key] {
             task = flight.task
             pending[key]?.readers.insert(reader)
         } else {
             task = Task {
-                guard !Task.isCancelled, let data = try? await api.fetchAuthenticatedImage(from: url),
-                      !Task.isCancelled else { return nil }
-                return await Self.decode(data, maxPixels: pixels)
+                guard !Task.isCancelled else { return nil }
+                let response: StillResponse
+                do {
+                    if framed { response = try await api.fetchFramedImage(from: url) }
+                    else { response = StillResponse(try await api.fetchAuthenticatedImage(from: url)) }
+                } catch { return nil }
+                guard !Task.isCancelled,
+                      let pixels = await Self.decode(response.data, maxPixels: pixels) else { return nil }
+                return StillImage(pixels, region: response.region)
             }
             pending[key] = (task, [reader])
         }
         return await withTaskCancellationHandler {
             defer { release(reader, key: key) }
             guard let image = await task.value, !Task.isCancelled else { return nil }
-            images.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+            images.setObject(image, forKey: key as NSString, cost: image.pixels.bytesPerRow * image.pixels.height)
             return image
         } onCancel: {
             Task { @MainActor in self.release(reader, key: key) }

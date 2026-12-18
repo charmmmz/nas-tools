@@ -15,7 +15,7 @@ struct HomeView: View {
     @State private var selectedItem: MediaDetailItem?
     @State private var fullLineupStart: String?
     @AppStorage("row9.explore.list") private var exploreList = false
-    @State private var lineupArtwork = LineupArtwork()
+    private var lineupArtwork: LineupArtwork { forYouStore.artwork }
     @State private var lineupDetail: MediaDetailItem?
     @State private var selectedDetailDetent: PresentationDetent = .medium
     @State private var detailCache = HomeMediaDetailCache()
@@ -1247,7 +1247,7 @@ private struct ExploreRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var scale
     @Environment(\.horizontalSizeClass) private var size
-    @State private var scene: CGImage?
+    @State private var scene: StillImage?
 
     var body: some View {
         let poster = HomeImageURLResolver.resolvedURL(path: item.posterPath, baseURL: baseURL)
@@ -1658,7 +1658,9 @@ struct HomeAuthenticatedRemoteImage: View {
     var fallbackPath: String? = nil
     var onPrimaryFailure: (() -> Void)? = nil
     var imageAlignment: Alignment = .center
+    var framed = false
 
+    @State private var region: CGRect?
     @State private var image: UIImage?
     @State private var isLoading = false
     @State private var didFail = false
@@ -1667,9 +1669,12 @@ struct HomeAuthenticatedRemoteImage: View {
         GeometryReader { proxy in
             Group {
                 if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                    if framed, image.size.width > image.size.height {
+                        FramedStill(image: Image(uiImage: image), ratio: image.size.width / image.size.height,
+                                    region: region, mode: .cover)
+                    } else {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
                 } else if isLoading {
                     CinemaIndicator(tint: .white)
                 } else {
@@ -1705,12 +1710,18 @@ struct HomeAuthenticatedRemoteImage: View {
             let fallback = HomeImageURLResolver.resolvedURL(path: fallbackPath, baseURL: baseURL)
             for url in [resolvedURL, fallback == resolvedURL ? nil : fallback].compactMap({ $0 }) {
                 if Task.isCancelled { return }
-                guard let data = try? await api.fetchAuthenticatedImage(from: url),
-                      let loaded = UIImage(data: data) else {
+                let response: StillResponse?
+                if framed && url == resolvedURL {
+                    response = try? await api.fetchFramedImage(from: url)
+                } else {
+                    response = try? await StillResponse(api.fetchAuthenticatedImage(from: url))
+                }
+                guard let response, let loaded = UIImage(data: response.data) else {
                     if !Task.isCancelled, url == resolvedURL { onPrimaryFailure?() }
                     continue
                 }
                 guard !Task.isCancelled else { return }
+                region = response.region
                 image = loaded
                 return
             }

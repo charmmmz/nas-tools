@@ -22,6 +22,8 @@ struct WatchLaterButton: View {
     let target: WatchTarget
     let season: Int
     @Binding var notice: WatchNotice?
+    var onTicket = false
+    @State private var showing = false
     @State private var pick: WatchRequest?
     @Environment(\.scenePhase) private var phase
 
@@ -38,11 +40,19 @@ struct WatchLaterButton: View {
                 showing = true
             }
         } label: {
-            FilmControlLabel(title: selected ? "已加入" : "待播",
-                             symbol: selected ? "checkmark.circle.fill" : "text.badge.plus",
-                             selected: selected)
+            if onTicket {
+                Label(selected ? "已加入待播" : "加入待播", systemImage: selected ? "checkmark" : "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18).frame(minHeight: 44)
+                    .foregroundStyle(Cinema.paper)
+                    .background(selected ? Cinema.accent : Cinema.ink, in: Capsule())
+            } else {
+                FilmControlLabel(title: selected ? "已加入" : "待播",
+                                 symbol: selected ? "checkmark.circle.fill" : "text.badge.plus",
+                                 selected: selected)
+            }
         }
-        .accessibilityIdentifier("detail.watchLater")
+        .accessibilityIdentifier(onTicket ? "tonight.watchLater" : "detail.watchLater")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(selected ? "管理待播记录" : "轻点按默认方式加入，长按更换本次待播方式")
         .disabled(store.busy || (state == nil && store.error == nil))

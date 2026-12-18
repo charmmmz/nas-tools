@@ -5,6 +5,56 @@ import XCTest
 
 @MainActor
 final class HomeStoreTests: XCTestCase {
+    func testSmartFramingFitsGroupsAndRespondsToDifferentViewports() throws {
+        let raw = StillResponse(Data(), header: "[0.12,0.05,0.73,0.83]")
+        let box = try XCTUnwrap(raw.region)
+        let aspect: CGFloat = 780.0 / 439
+        for (mode, size) in [(StillMode.ticket, CGSize(width: 260, height: 100)),
+                             (.lineup, CGSize(width: 698, height: 112)),
+                             (.cover, CGSize(width: 320, height: 220))] {
+            let crop = StillLayout(size: size, ratio: aspect, mode: mode, region: box).frame
+            XCTAssertEqual(crop.width / crop.height, aspect, accuracy: 0.0001)
+            XCTAssertGreaterThanOrEqual(crop.minX + crop.width * box.minX, -0.001)
+            XCTAssertGreaterThanOrEqual(crop.minY + crop.height * box.minY, -0.001)
+            XCTAssertLessThanOrEqual(crop.minX + crop.width * box.maxX, size.width + 0.001)
+            XCTAssertLessThanOrEqual(crop.minY + crop.height * box.maxY, size.height + 0.001)
+        }
+        let ticket = CGSize(width: 260, height: 100)
+        let close = StillLayout(size: ticket, ratio: aspect, mode: .ticket,
+                                region: CGRect(x: 0.5, y: 0.1, width: 0.2, height: 0.35))
+        let group = StillLayout(size: ticket, ratio: aspect, mode: .ticket, region: box)
+        XCTAssertLessThan(group.frame.width, close.frame.width)
+        XCTAssertLessThan(close.frame.minY.magnitude, group.frame.minY.magnitude)
+        for bad in ["", "null", "[0,1]", "[1,0,0,1]", "[0,-1,1,2]", "[0,0,0,0]"] {
+            XCTAssertNil(StillResponse(Data(), header: bad).region)
+        }
+    }
+
+    func testTicketSeatsMatchTheThreeDrawPositionsAndKeepTheSameFaceProportion() {
+        XCTAssertEqual(CinemaSeat.allCases.map(\.number), ["08", "09", "10"])
+        XCTAssertEqual(CinemaSeat.allCases.map(\.index), [0, 1, 2])
+        XCTAssertEqual(CinemaTicket.imageRatio, 2.6)
+        for width: CGFloat in [280, 362, 500] {
+            let photoHeight = width * CinemaTicket.faceFraction / 2.6
+            XCTAssertEqual(CinemaTicket.minimumHeight(width: width) - photoHeight, width * 0.35, accuracy: 0.01)
+        }
+    }
+
+    func testTicketUsesLibraryIdentityForWatchLaterAndOmitsMissingMetadata() {
+        func film(local: Bool = true, server: String = "Jellyfin", id: String = "library") -> ForYouItem {
+            ForYouItem(key: "MOV:77", local: local, itemID: id, tmdbID: "77", title: "Memento",
+                       year: "2000", genres: ["悬疑", "剧情"], runtimeMinutes: 113, mediaServer: server)
+        }
+        XCTAssertEqual(WatchTarget(movie: film())?.id, "library")
+        XCTAssertEqual(WatchTarget(movie: film())?.type, "MOV")
+        XCTAssertNil(WatchTarget(movie: film(local: false)))
+        XCTAssertNil(WatchTarget(movie: film(server: "plex")))
+        XCTAssertNil(WatchTarget(movie: film(id: "")))
+        XCTAssertEqual(film().ticketFacts, "2000 · 113 分钟 · 悬疑")
+        let sparse = ForYouItem(key: "local", local: true, itemID: "abc", tmdbID: "", title: "本地影片")
+        XCTAssertTrue(sparse.ticketFacts.isEmpty)
+    }
+
     func testLineupPreviewStaysOnFirstFiveAndFullListUsesStableSelection() {
         let films = (1...10).map { makeForYouItem(id: String($0), title: "电影 \($0)") }
         let preview = LineupSelection(items: films, selection: films[3].key, full: false)

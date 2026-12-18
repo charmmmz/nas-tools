@@ -96,6 +96,18 @@ struct CinemaWordmark: View {
     }
 }
 
+/// The lettering portion of the combined portrait and wordmark asset.
+struct CinemaLettering: View {
+    let height: CGFloat
+
+    var body: some View {
+        Image("Row9Wordmark").renderingMode(.original).resizable()
+            .frame(width: height * 3.36, height: height)
+            .frame(width: height * 2.31, alignment: .trailing).clipped()
+            .accessibilityLabel("Row 9")
+    }
+}
+
 struct AppearanceButton: View {
     @AppStorage("row9.appearance") private var appearance = "system"
     @Environment(\.colorScheme) private var scheme

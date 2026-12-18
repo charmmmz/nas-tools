@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FramedStill from './FramedStill.vue'
 import FilmListFormats from './FilmListFormats.vue'
 import { releaseFormats, editionFormats } from './library'
 import LoadingStatus from './LoadingStatus.vue'
@@ -106,13 +107,7 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
     </div>
     <div class="dc-main">
       <div class="dc-film">
-        <img
-          v-if="art"
-          :key="art"
-          :src="art"
-          alt=""
-          @error="($event.target as HTMLImageElement).hidden = true"
-        />
+        <FramedStill v-if="art" :src="art" mode="cover" class="dc-scene" />
         <em v-if="review?.original && review.original !== heading" class="dc-original">{{
           review.original
         }}</em>

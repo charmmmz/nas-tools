@@ -67,33 +67,38 @@ class IOSHomeViewSourceTest(TestCase):
         screen = (HOME_DIR / "TonightDraw.swift").read_text(encoding="utf-8")
         button, deck = screen.split("struct TonightDraw: View", 1)
 
-        self.assertRegex(workspace, r"if tab == \.home \{\s*TonightButton\(store: recommendations, api: api\)")
-        self.assertIn('Button("今晚放映", systemImage: "die.face.5") { showingDeck = true }', button)
-        self.assertIn(".disabled(store.isLoading)", button)
+        self.assertIn("TonightButton(store: recommendations, api: api)", workspace)
+        self.assertIn("TicketIcon()", button)
+        self.assertNotIn("die.face", button)
+        self.assertIn(".disabled(store.isLoading && store.cards.isEmpty)", button)
         self.assertNotIn(".disabled(store.cards.isEmpty", button)
-        self.assertIn(".fullScreenCover(isPresented: $showingDeck)", button)
+        self.assertIn(".sheet(isPresented: $showingDeck)", button)
         self.assertIn("if store.cards.isEmpty { await store.reload() }", button)
         self.assertIn("暂时无法加载影片", deck)
         self.assertIn('Button("重试") { Task { await store.reload() } }', deck)
 
-    def test_for_you_draw_uses_preferences_and_three_hidden_cards(self):
-        screen = (HOME_DIR / "TonightDraw.swift").read_text(encoding="utf-8")
-        deck, result = screen.split("private struct TonightResult", 1)
-        toolbar = deck.split("ToolbarItemGroup(placement: .topBarTrailing)", 1)[1].split(".onChange", 1)[0]
-        seats = deck.split("private var seats:", 1)[1].split("private func deal", 1)[0]
+    def test_home_avatar_menu_keeps_account_permissions_and_settings(self):
+        workspace = (HOME_DIR.parents[1] / "AppRootView.swift").read_text(encoding="utf-8")
+        menu = workspace.split("private var profileMenu:", 1)[1].split("private func page(", 1)[0]
+        self.assertIn('Image("Row9Portrait")', menu)
+        self.assertRegex(menu, r'if companion\.canWatchLater \{\s*Button\("我的待播"')
+        self.assertRegex(menu, r'if companion\.canFavorite \{\s*Button\("我的收藏"')
+        self.assertIn("settingsButton", menu)
 
-        self.assertIn('Button("换一组"', toolbar)
-        self.assertIn('Button("关闭"', toolbar)
-        self.assertNotIn('换一组', seats)
-        self.assertNotIn('任选一张', seats)
-        self.assertIn('ForEach(0..<3', seats)
-        self.assertIn('Image("Row9Horizon")', seats)
-        self.assertNotIn("HomeAuthenticatedRemoteImage", seats)
-        self.assertIn(".onChange(of: preferences)", deck)
-        self.assertIn("ForYouDrawBuilder.draw(", deck)
-        self.assertIn("item.playbackLink", result)
-        self.assertIn("HomeMediaDetailView(", result)
-        self.assertIn('Button("再选一张"', result)
+    def test_for_you_draw_uses_preferences_and_three_hidden_tickets(self):
+        screen = (HOME_DIR / "TonightDraw.swift").read_text(encoding="utf-8")
+        artwork = (HOME_DIR / "CinemaTicket.swift").read_text(encoding="utf-8")
+        back = artwork.split("struct TicketBack:", 1)[1].split("struct CinemaTicket:", 1)[0]
+        self.assertIn("ForEach(CinemaSeat.allCases)", screen)
+        self.assertIn('Image("Row9Horizon")', back)
+        self.assertNotIn("ForYouItem", back)
+        self.assertIn("ForYouDrawBuilder.draw(", screen)
+        self.assertIn("store.artwork.backdrop(", screen)
+        self.assertIn("item.playbackLink", screen)
+        self.assertIn("HomeMediaDetailView(", screen)
+        self.assertIn("WatchLaterButton(store: companion.watchLater", screen)
+        self.assertIn('Button("再抽一次"', screen)
+        self.assertIn("accessibilityReduceMotion", screen)
 
     def test_featured_hero_adds_movie_to_continue_watching(self):
         home_view = (

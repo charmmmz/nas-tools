@@ -68,9 +68,12 @@ struct AppRootView: View {
 }
 
 private struct CinemaWorkspace: View {
+    private enum CollectionPage: Hashable { case watchLater, favorites }
+
     let api: NastoolAPIClient
     @State private var selected: AppTab = .home
     @State private var settings = false
+    @State private var collection: CollectionPage?
     @State private var recommendations: ForYouStore
     @State private var inbox: ReviewInbox
     @State private var companion: CompanionSession
@@ -138,38 +141,62 @@ private struct CinemaWorkspace: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if #available(iOS 26.0, *) {
-                        ToolbarItem(placement: .topBarLeading) { CinemaWordmark() }
+                        ToolbarItem(placement: .topBarLeading) { wordmark(for: tab) }
                             .sharedBackgroundVisibility(.hidden)
                     } else {
-                        ToolbarItem(placement: .topBarLeading) { CinemaWordmark() }
+                        ToolbarItem(placement: .topBarLeading) { wordmark(for: tab) }
                     }
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        if tab == .home {
+                    if tab == .home {
+                        ToolbarItem(placement: .topBarTrailing) {
                             TonightButton(store: recommendations, api: api)
-                            if companion.canWatchLater {
-                                NavigationLink {
-                                    WatchLaterPage(session: companion)
-                                } label: {
-                                    Label("我的待播", systemImage: "text.badge.plus")
-                                }
-                                .accessibilityIdentifier("home.watchLater")
-                            }
-                            if companion.canFavorite {
-                                NavigationLink {
-                                    FavoritesPage(session: companion)
-                                } label: {
-                                    Label("我的收藏", systemImage: "heart")
-                                }
-                                .accessibilityIdentifier("home.favorites")
-                            }
                         }
-                        Button { settings = true } label: {
-                            Label("设置", systemImage: "slider.horizontal.3")
+                        if #available(iOS 26.0, *) {
+                            ToolbarItem(placement: .topBarTrailing) { profileMenu }
+                                .sharedBackgroundVisibility(.hidden)
+                        } else {
+                            ToolbarItem(placement: .topBarTrailing) { profileMenu }
                         }
-                        .accessibilityIdentifier("workspace.settings")
+                    } else {
+                        ToolbarItem(placement: .topBarTrailing) { settingsButton }
                     }
                 }
         }
+    }
+
+    @ViewBuilder private func wordmark(for tab: AppTab) -> some View {
+        if tab == .home { CinemaLettering(height: 36) }
+        else { CinemaWordmark() }
+    }
+
+    private var settingsButton: some View {
+        Button("设置", systemImage: "slider.horizontal.3") { settings = true }
+            .accessibilityIdentifier("workspace.settings")
+    }
+
+    private var profileMenu: some View {
+        Menu {
+            if companion.canWatchLater {
+                Button("我的待播", systemImage: "text.badge.plus") { collection = .watchLater }
+                    .accessibilityIdentifier("home.watchLater")
+            }
+            if companion.canFavorite {
+                Button("我的收藏", systemImage: "heart") { collection = .favorites }
+                    .accessibilityIdentifier("home.favorites")
+            }
+            if companion.canWatchLater || companion.canFavorite { Divider() }
+            settingsButton
+        } label: {
+            Image("Row9Portrait").renderingMode(.original).resizable().scaledToFill()
+                .frame(width: 40, height: 40)
+                .background(Color(red: 0.83, green: 0.65, blue: 0.46))
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Cinema.ink.opacity(0.14), lineWidth: 0.5))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("home.profile")
+        .accessibilityLabel("99 个人菜单")
     }
 
     @ViewBuilder private func page(_ tab: AppTab) -> some View {
@@ -194,6 +221,12 @@ private struct CinemaWorkspace: View {
         switch tab {
         case .home:
             HomeView(api: api, imageBaseURL: api.baseURL, recommendations: recommendations)
+                .navigationDestination(item: $collection) { page in
+                    switch page {
+                    case .watchLater: WatchLaterPage(session: companion)
+                    case .favorites: FavoritesPage(session: companion)
+                    }
+                }
         case .subscriptions:
             SubscriptionsView(api: api, imageBaseURL: api.baseURL, companion: companion)
         case .search:

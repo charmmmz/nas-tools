@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FramedStill from './FramedStill.vue'
 import LoadingStatus from './LoadingStatus.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -6,7 +7,7 @@ import { ArrowUpRight, ChevronsUpDown, Clock, Film as FilmIcon, RefreshCw, Rotat
 import { playLink, request, serverName, subtitle, title, type Discovery, type Film } from './api'
 import { appearance } from './appearance'
 import { drawThree, genres, lengths, moods, tonightDeck, type DrawPreferences } from './tonight'
-import Poster from './Poster.vue'
+import { previewBackdrop } from './artwork'
 import ProviderMark from './ProviderMark.vue'
 import { isVisibleRating } from './providerMarks'
 
@@ -92,7 +93,10 @@ onBeforeUnmount(() => panel.value?.close())
       </header>
       <div v-if="pick" class="result">
         <div class="ticket" aria-hidden="true">
-          <div class="poster"><Poster :src="pick.image" /></div>
+          <div class="still">
+            <img :src="'/static/img/row9/horizon-' + theme + '.webp'" alt="" />
+            <FramedStill v-if="previewBackdrop(pick)" :src="previewBackdrop(pick)" mode="ticket" />
+          </div>
           <div class="stub">ROW 9 <i>0{{ (selection ?? 0) + 1 }}</i></div>
         </div>
         <div class="info">
@@ -360,20 +364,20 @@ select {
 }
 .result {
   display: grid;
-  grid-template-columns: minmax(164px, 30%) 1fr;
+  grid-template-columns: minmax(260px, 48%) 1fr;
   align-items: center;
   gap: 46px;
 }
-.poster {
-  aspect-ratio: 2/3;
+.still {
+  position: relative;
+  aspect-ratio: 2.6;
+  overflow: hidden;
   background: var(--wash);
 }
-.poster :deep(img),
-.poster :deep(.placeholder) {
+.still img {
+  display: block;
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
   object-fit: cover;
 }
 .info {
@@ -448,7 +452,7 @@ progress {
     gap: 22px;
   }
   .result .ticket {
-    width: min(164px, 44vw, 23dvh);
+    width: min(100%, 430px);
     justify-self: center;
   }
 }

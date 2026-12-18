@@ -44,9 +44,6 @@ dialog.drawer:has(.detail-wide) {
 .film-detail .scene {
   z-index: -2;
 }
-.film-detail .shot {
-  object-position: 50% 35%;
-}
 .film-detail .print {
   height: auto;
   max-height: 62%;

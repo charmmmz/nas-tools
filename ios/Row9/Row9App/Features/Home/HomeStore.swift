@@ -37,6 +37,13 @@ extension NastoolAPIClient: ForYouAPI {}
 
 protocol AuthenticatedImageAPI: Sendable {
     func fetchAuthenticatedImage(from url: URL) async throws -> Data
+    func fetchFramedImage(from url: URL) async throws -> StillResponse
+}
+
+extension AuthenticatedImageAPI {
+    func fetchFramedImage(from url: URL) async throws -> StillResponse {
+        StillResponse(try await fetchAuthenticatedImage(from: url))
+    }
 }
 
 extension NastoolAPIClient: AuthenticatedImageAPI {}
@@ -461,6 +468,9 @@ enum ForYouDrawBuilder {
 @MainActor
 @Observable
 final class ForYouStore {
+    // Shared by the lineup and the ticket sheet for this signed-in workspace only.
+    let artwork = LineupArtwork()
+
     private struct HiddenCard {
         let card: ForYouDeckCard
         let index: Int

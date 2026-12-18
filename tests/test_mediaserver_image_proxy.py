@@ -28,6 +28,31 @@ class MediaServerImageProxyTest(TestCase):
         App.config["TESTING"] = True
         self.client = App.test_client()
 
+    def test_only_authenticated_backdrops_opt_into_framing(self):
+        params = "/mediaserver/image?item_id=movie-1&image_type="
+        public = "/tmdb/image?url=https://image.tmdb.org/t/p/original/a.jpg"
+        headers = {"Authorization": "mobile-api-key"}
+        with patch("web.main.Config", return_value=FakeConfig()), \
+                patch("web.security.Config", return_value=FakeConfig()), \
+                patch("web.main.RequestUtils") as network, \
+                patch("web.main.tmdb_cache") as tmdb, \
+                patch("app.media.framing.frame_cache") as cache:
+            network.return_value.get_res.return_value = Mock(
+                status_code=200, content=b"still", headers={"content-type": "image/jpeg"})
+            tmdb.return_value.image.return_value = ("image/jpeg", b"still")
+            cache.return_value.lookup.return_value = [0.1, 0, 0.8, 0.9]
+            for url in (params + "Backdrop&framing=1", public + "&framing=1"):
+                self.assertEqual(self.client.get(url).get_json()["code"], 403)
+            for url in (params + "Primary&framing=1", params + "Backdrop", public):
+                response = self.client.get(url, headers=headers)
+                self.assertNotIn("X-Row9-Frame", response.headers)
+            cache.assert_not_called()
+            for url in (params + "Backdrop&framing=1", public + "&framing=1"):
+                response = self.client.get(url, headers=headers)
+                self.assertEqual(response.data, b"still")
+                self.assertEqual(response.headers["X-Row9-Frame"], "[0.1,0,0.8,0.9]")
+                self.assertIn("private", response.headers["Cache-Control"])
+
     def test_mobile_api_key_can_load_media_server_image(self):
         upstream = Mock(
             status_code=200,

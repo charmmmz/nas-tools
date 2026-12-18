@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FramedStill from './FramedStill.vue'
 import { computed, ref } from 'vue'
 import { backdrop, type Film } from './api'
 import Poster from './Poster.vue'
@@ -22,12 +23,12 @@ function onError() {
   <div class="scene" aria-hidden="true">
     <div class="orbit-lines"></div>
     <div class="print" v-if="!source"><Poster :src="item.image || fallback?.image" /></div>
-    <img
+    <FramedStill
       v-else
       class="shot"
       :class="{ ready }"
       :src="source"
-      alt=""
+      mode="cover"
       @load="ready = true"
       @error="onError"
     />
@@ -45,7 +46,6 @@ function onError() {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-position: 50% 40%;
   display: block;
   opacity: 0;
   transition: opacity 0.32s;

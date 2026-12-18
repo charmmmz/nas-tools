@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FramedStill from './FramedStill.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ChevronDown,
@@ -104,9 +105,6 @@ function showOverview() {
 const guide = computed(() => active.value ? editionFormats(active.value) : listFormats(preview.value))
 const { art, reject } = useLibraryBackdrop(props.item, catalog)
 const showPoster = computed(() => !art.value && !info.isLoading.value)
-function backdropFailed(event: Event) {
-  reject((event.currentTarget as HTMLImageElement).getAttribute('src') || '')
-}
 const canSearch = allowed('资源搜索') && canIdentify(props.item)
 const episodeCount = computed(() => episodes.value.length || props.item.seasons[season.value])
 const meta = computed(() =>
@@ -198,7 +196,7 @@ watch(
       ><ChevronsUpDown />
     </button>
     <div v-else class="lib-still" :class="{ blurred: showPoster }">
-      <img v-if="art" :key="art" class="lib-scenery" :src="art" alt="" @error="backdropFailed" />
+      <FramedStill v-if="art" :key="art" class="lib-scenery" :src="art" mode="cover" @error="reject" />
       <div v-else-if="showPoster" class="lib-scenery"><Poster :src="film.image" /></div>
       <button
         v-if="!managing"
