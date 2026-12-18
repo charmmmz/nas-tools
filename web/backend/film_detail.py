@@ -196,7 +196,10 @@ def _episode_items(media, row, season):
     for item in episodes:
         if item.get("IsMissing") or item.get("LocationType") == "Virtual":
             continue
-        if item.get("ParentIndexNumber", season) != season:
+        parent = item.get("ParentIndexNumber", season)
+        if season is None and parent == 0:
+            continue
+        if type(parent) is not int or parent < 1 or (season is not None and parent != season):
             raise ValueError("季号不一致")
         n = item.get("IndexNumber")
         end = item.get("IndexNumberEnd") or n
@@ -224,6 +227,24 @@ def inspect_streams(kind, item, season, key, types):
                 if streams and stream_key(file_key, streams) == key:
                     return probe_fields(kind, remote, streams, source.get("Size"), key)
     return None
+
+
+def subscription_inventory(kind, mid, types):
+    """One light episode listing per series copy. Never infer completeness from partial results."""
+    media = MediaServer()
+    server = media.get_type()
+    if not server:
+        return None
+    rows = MediaDb().film_rows(server.value, types, tmdbid=mid)
+    if kind == "MOV":
+        return bool(rows)
+    if server.value not in ("Emby", "Jellyfin"):
+        return None
+    owned = {}
+    for row in rows:
+        for n, item in _episode_items(media, row, None):
+            owned.setdefault(item["ParentIndexNumber"], set()).add(n)
+    return owned
 
 
 def holdings(kind, mid, item_id, season, expose_paths, types):

@@ -76,6 +76,8 @@
 		DEC48C1399B7F6FE2C9FB922 /* SubscriptionCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A857EDC9F4B9F4B896E4C296 /* SubscriptionCalendar.swift */; };
 		E4B02AF722DE1D60881D2553 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F1622C69BEEDB13E838F5 /* LoginView.swift */; };
 		E4F8056B9CE282F772D113C6 /* FilmSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B98E41AF1D945E3D721487B /* FilmSummary.swift */; };
+		CF369B7A994F018E9CDE426A /* SubscriptionDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A76ED69A92FCF3313F3519E /* SubscriptionDraft.swift */; };
+		4C7B5E7ADEB5560D968C2F31 /* SubscriptionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B25DA8C00427C55C6D7E162B /* SubscriptionEditor.swift */; };
 		8AC207DFC2A64400A65370FD /* FilmOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC93953D1A014BB68E297252 /* FilmOverview.swift */; };
 		65F39EDD3C2B93C009DB9075 /* Filmography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B213FBF12DF9243A65EEFD4 /* Filmography.swift */; };
 		66FA0D73B1F34646A99607AB /* FilmFavorites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC4558E602A4816AEB8AF0F /* FilmFavorites.swift */; };
@@ -129,6 +131,8 @@
 		03D301781C1FABD1E895BB55 /* ReviewInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewInbox.swift; sourceTree = "<group>"; };
 		08A59C769D6A867C7DF3E773 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		0B98E41AF1D945E3D721487B /* FilmSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmSummary.swift; sourceTree = "<group>"; };
+		3A76ED69A92FCF3313F3519E /* SubscriptionDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionDraft.swift; sourceTree = "<group>"; };
+		B25DA8C00427C55C6D7E162B /* SubscriptionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionEditor.swift; sourceTree = "<group>"; };
 		EC93953D1A014BB68E297252 /* FilmOverview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmOverview.swift; sourceTree = "<group>"; };
 		9B213FBF12DF9243A65EEFD4 /* Filmography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Filmography.swift; sourceTree = "<group>"; };
 		5EC4558E602A4816AEB8AF0F /* FilmFavorites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmFavorites.swift; sourceTree = "<group>"; };
@@ -313,6 +317,8 @@
 				8102F7ECCF412D8C612B5ED9 /* FilmTracks.swift */,
 				38E78766CDA10CB43EA15424 /* FilmBrowser.swift */,
 				0B98E41AF1D945E3D721487B /* FilmSummary.swift */,
+				3A76ED69A92FCF3313F3519E /* SubscriptionDraft.swift */,
+				B25DA8C00427C55C6D7E162B /* SubscriptionEditor.swift */,
 				EC93953D1A014BB68E297252 /* FilmOverview.swift */,
 				9B213FBF12DF9243A65EEFD4 /* Filmography.swift */,
 				5EC4558E602A4816AEB8AF0F /* FilmFavorites.swift */,
@@ -653,6 +659,8 @@
 				09D72D8CCED1C24FDE2DD17D /* FilmBrowser.swift in Sources */,
 				6D9D8796194028625C097439 /* FilmEditions.swift in Sources */,
 				E4F8056B9CE282F772D113C6 /* FilmSummary.swift in Sources */,
+				CF369B7A994F018E9CDE426A /* SubscriptionDraft.swift in Sources */,
+				4C7B5E7ADEB5560D968C2F31 /* SubscriptionEditor.swift in Sources */,
 				8AC207DFC2A64400A65370FD /* FilmOverview.swift in Sources */,
 				65F39EDD3C2B93C009DB9075 /* Filmography.swift in Sources */,
 				66FA0D73B1F34646A99607AB /* FilmFavorites.swift in Sources */,

@@ -15,11 +15,28 @@ from app.searcher import Searcher
 from app.sites import Sites
 from app.indexer import Indexer
 from app.subscription_filters import normalize_filter_values, subscription_revision
-from app.utils import Torrent
 from app.utils.types import MediaType, SearchType
 from web.backend.web_utils import WebUtils
 
 lock = Lock()
+
+
+def season_need(mid, season, total, start, remaining, library=None):
+    """Build a single subscription's download range. [] means a whole season to the downloader."""
+    first = int(start or 1)
+    count = int(total or 0)
+    if first < 1 or count < first:
+        return {}
+    needed = set(range(first, count + 1))
+    if remaining:
+        needed.intersection_update(remaining)
+    for item in (library or {}).get(mid, []):
+        if item["season"] == season and item.get("episodes"):
+            needed.intersection_update(item["episodes"])
+    if not needed:
+        return {}
+    return {mid: [dict(season=season, episodes=[] if len(needed) == count else sorted(needed),
+                       total_episodes=count)]}
 
 
 class Subscribe:
@@ -508,6 +525,12 @@ class Subscribe:
         """
         定时将豆瓣订阅转换为TMDB的订阅，并更新订阅的TMDB信息
         """
+        # Independent of current subscriptions, which disappear when a season completes.
+        from web.backend.subscription_settings import refresh_new_seasons
+        try:
+            refresh_new_seasons()
+        except Exception as exc:
+            log.warn(f"【订阅】无法读取新季订阅：{type(exc).__name__}")
         # 更新电影
         log.info("【Subscribe】开始刷新订阅TMDB信息...")
         rss_movies = self.get_subscribe_movies(state='R')
@@ -566,8 +589,16 @@ class Subscribe:
                 if total_ep:
                     total_episode = total_ep
                 if total_episode and (name != media_info.title or total != total_episode):
-                    # 新的缺失集数
-                    lack_episode = total_episode - (total - lack)
+                    # Keep gaps and the inclusive start when TMDB announces more episodes.
+                    start = int(rss_info.get("current_ep") or 1)
+                    cached = self.get_subscribe_tv_episodes(rssid)
+                    remaining = None
+                    if cached:
+                        remaining = sorted({n for n in cached if start <= n <= total_episode}
+                                           | set(range(max(total + 1, start), total_episode + 1)))
+                        lack_episode = len(remaining)
+                    else:
+                        lack_episode = max(0, min(total_episode - start + 1, total_episode - (total - lack)))
                     log.info(
                         f"【Subscribe】检测到TMDB信息变化，更新电视剧订阅 {name} 为 {media_info.title}，总集数为：{total_episode}")
                     # 更新订阅信息
@@ -580,8 +611,10 @@ class Subscribe:
                                                      image=media_info.get_message_image(),
                                                      desc=media_info.overview,
                                                      note=self.gen_rss_note(media_info))
-                    # 更新缺失季集
-                    self.dbhelper.update_rss_tv_episodes(rid=rssid, episodes=range(total - lack + 1, total + 1))
+                    if remaining:
+                        self.dbhelper.update_rss_tv_episodes(rid=rssid, episodes=remaining)
+                    elif remaining is not None:
+                        self.dbhelper.delete_rss_tv_episodes(rssid)
                     # 清除TMDB缓存
                     self.metahelper.delete_meta_data_by_tmdbid(media_info.tmdb_id)
         log.info("【Subscribe】订阅TMDB信息刷新完成")
@@ -727,7 +760,6 @@ class Subscribe:
             rss_tvs = self.get_subscribe_tvs(state=state, with_owner=True)
         if rss_tvs:
             log.info("【Subscribe】共有 %s 个电视剧订阅需要检索" % len(rss_tvs))
-        rss_no_exists = {}
         for rid, rss_info in rss_tvs.items():
             # 跳过模糊匹配的
             if rss_info.get("fuzzy_match"):
@@ -765,31 +797,12 @@ class Subscribe:
             media_info.keyword = keyword
             # 表中记录的剩余订阅集数
             episodes = self.get_subscribe_tv_episodes(rss_info.get("id"))
-            if episodes is None:
-                episodes = []
-                if current_ep:
-                    episodes = list(range(current_ep, total_ep + 1))
-                rss_no_exists[media_info.tmdb_id] = [
-                    {
-                        "season": season,
-                        "episodes": episodes,
-                        "total_episodes": total_ep
-                    }
-                ]
-            else:
-                rss_no_exists[media_info.tmdb_id] = [
-                    {
-                        "season": season,
-                        "episodes": episodes,
-                        "total_episodes": total_ep
-                    }
-                ]
-            # 非洗版时检查本地媒体库情况
+            library_no_exists = None
             floor = 0
             if not over_edition:
                 exist_flag, library_no_exists, floor = library_check(
                     self.downloader, media_info, rss_info.get("wish_rule"), season, total_ep)
-                if exist_flag is None and rss_info.get("wish_rule") is not None:
+                if exist_flag is None:
                     self.dbhelper.update_rss_tv_state(rssid=rssid, state="R")
                     continue
                 # 当前剧集已存在，跳过
@@ -803,21 +816,21 @@ class Subscribe:
                         self.finish_rss_subscribe(rssid=rss_info.get("id"),
                                                   media=media_info)
                     continue
-                # 取交集做为缺失集
-                rss_no_exists = Torrent.get_intersection_episodes(target=rss_no_exists,
-                                                                  source=library_no_exists,
-                                                                  title=media_info.tmdb_id)
-                if rss_no_exists.get(media_info.tmdb_id):
-                    log.info("【Subscribe】%s 订阅缺失季集：%s" % (
-                        media_info.get_title_string(),
-                        rss_no_exists.get(media_info.tmdb_id)
-                    ))
             else:
                 # 把洗版标志加入检索
                 media_info.over_edition = over_edition
                 # 将当前的优先级传入检索
                 media_info.res_order = self.dbhelper.get_rss_overedition_order(rtype=MediaType.TV,
                                                                                rssid=rssid)
+
+            rss_no_exists = season_need(media_info.tmdb_id, season, total_ep, current_ep,
+                                        episodes, library_no_exists)
+            if not rss_no_exists:
+                if total_ep and not over_edition:
+                    self.finish_rss_subscribe(rssid=rssid, media=media_info)
+                else:
+                    self.dbhelper.update_rss_tv_state(rssid=rssid, state="R")
+                continue
 
             # 开始检索
             filter_dict = {
@@ -877,11 +890,12 @@ class Subscribe:
         :param media: 含订阅信息的媒体信息
         :return 完成订阅返回True，否则返回False
         """
-        if not rssid \
-                or not media.res_order \
-                or not media.filter_rule \
-                or not media.res_order:
+        if not rssid or not media:
             return False
+        if not media.res_order or not media.filter_rule:
+            # A successful match with no priority ladder has no higher tier to wait for.
+            self.finish_rss_subscribe(rssid=rssid, media=media)
+            return True
         # 更新订阅命中的优先级
         self.dbhelper.update_rss_filter_order(rtype=media.type,
                                               rssid=rssid,

@@ -195,7 +195,7 @@ private struct CinemaWorkspace: View {
         case .home:
             HomeView(api: api, imageBaseURL: api.baseURL, recommendations: recommendations)
         case .subscriptions:
-            SubscriptionsView(api: api, imageBaseURL: api.baseURL)
+            SubscriptionsView(api: api, imageBaseURL: api.baseURL, companion: companion)
         case .search:
             if companion.permissions == nil {
                 VStack(spacing: 0) {

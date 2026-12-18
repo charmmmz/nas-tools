@@ -507,8 +507,8 @@ class Jellyfin(_IMediaClient):
         if not re.fullmatch(r"[a-zA-Z0-9-]+", str(series_id)):
             raise ValueError("无效的剧集编号")
         return self.__get_sync_data(f"Shows/{series_id}/Episodes", params={
-            "UserId": self._user, "Season": season, "IsMissing": False, "EnableImages": False,
-            "EnableUserData": False, "Fields": "Path,MediaSources,MediaStreams",
+            "UserId": self._user, "IsMissing": False, "EnableImages": False, "EnableUserData": False,
+            **({"Season": season, "Fields": "Path,MediaSources,MediaStreams"} if season is not None else {}),
         })
 
     def activity_movie_parts(self, movie_id):

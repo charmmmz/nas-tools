@@ -36,6 +36,7 @@ from web import security
 from web.action import WebAction, download_feed
 from web.backend import following as follow, subscriptions, resource_actions, web_home, studio, douban_wish
 from web.backend import activity_review, subtitles, download_manager, discover_pages, file_manager, management, watch_later
+from web.backend import subscription_settings
 from web.backend.library import search_shelf, shelf
 from app.media.ratings import fetch_douban_ratings, fetch_external_ratings
 from web.backend.film_detail import catalog, holdings, inspect_streams
@@ -555,7 +556,7 @@ def companion_capabilities():
         return {"msg": "请使用个人账号登录"}, 401
     return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
             "unifiedSearch": True, "streamSpecs": True, "searchTasks": True, "favorites": True,
-            "filmography": True, "personProfile": True,
+            "filmography": True, "personProfile": True, "subscriptionSettings": True,
             "watchLater": ViewingProfiles().kind == "jellyfin"}
 
 
@@ -790,6 +791,28 @@ def film_version(row_id):
             or row.ITEM_TYPE not in LIBRARY_TYPES["movie"] or not re.fullmatch(r"[\w-]+", row.ITEM_ID or "")):
         return {"msg": "片库条目已变更"}, 404
     return video_specs(media.get_iteminfo(row.ITEM_ID) or {})
+
+
+@access(SEARCH, mobile="films/<kind>/<mid>/subscription-settings", mobile_methods=("GET", "POST"))
+def film_subscription_settings(kind, mid):
+    user = request_user()
+    allowed = permissions(user)
+    if FOLLOW not in allowed:
+        return {"msg": "没有订阅管理权限"}, 403
+    if kind not in ("MOV", "TV") or not re.fullmatch(r"[1-9][0-9]{0,15}", mid):
+        return {"msg": "无效的影片编号"}, 400
+    types = LIBRARY_TYPES["movie" if kind == "MOV" else "series"] if LIBRARY in allowed else None
+    try:
+        if request.method == "GET":
+            return subscription_settings.settings(kind, mid, types)
+        return subscription_settings.change(kind, mid, request.json, user, types)
+    except subscription_settings.Invalid as err:
+        return {"msg": str(err)}, 400
+    except subscription_settings.Conflict as err:
+        return {"msg": str(err)}, 409
+    except Exception as err:
+        log.warn(f"【订阅】订阅设置暂不可用：{type(err).__name__}")
+        return {"msg": "无法核对订阅设置，请稍后重试"}, 503
 
 
 @ui.post("/api/web/films/subscription")

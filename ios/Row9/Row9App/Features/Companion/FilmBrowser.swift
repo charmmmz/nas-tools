@@ -18,6 +18,9 @@ private struct ShelfFilters: Equatable {
 struct FilmBrowser: View {
     let session: CompanionSession
     let library: Bool
+    var onSubscribed: (() -> Void)?
+    @State private var subscriptionTarget: SubscriptionRequest?
+    @Environment(\.dismiss) private var dismiss
     @State private var results = FilmResults()
     @State private var owned = FilmResults()
     @State private var selected: String?
@@ -38,27 +41,42 @@ struct FilmBrowser: View {
         FilmGroups(owned: owned.items, results: results.items, filter: library ? "all" : filter)
     }
 
-    var body: some View {
-        CompanionColumns(items: groups.owned + groups.results, selected: $selected, compactSheet: true) { current in
-            VStack(spacing: 0) {
-                header
-                if !library || find {
-                    CompanionField(text: $text, placeholder: library ? "筛选片库" : "搜索电影或剧集")
-                }
-                if library {
-                    Divider().padding(.horizontal, 20).padding(.top, 7)
-                } else {
-                    FilmFilters(entries: [("all", "全部"), ("MOV", "电影"), ("TV", "剧集")], selection: $filter)
-                }
-                catalog(current)
+    private func master(_ current: String?) -> some View {
+        VStack(spacing: 0) {
+            header
+            if !library || find {
+                CompanionField(text: $text, placeholder: library ? "筛选片库" : "搜索电影或剧集")
             }
-        } detail: { film, wide in
-            if wide {
-                FilmSummary(session: session, film: film) {
-                    selected = nil
-                }
+            if library {
+                Divider().padding(.horizontal, 20).padding(.top, 7)
             } else {
-                MovieSheet(session: session, film: film)
+                FilmFilters(entries: [("all", "全部"), ("MOV", "电影"), ("TV", "剧集")], selection: $filter)
+            }
+            catalog(current)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let onSubscribed {
+                master(nil)
+                    .foregroundStyle(Cinema.ink).background(Cinema.paper)
+                    .sheet(item: $subscriptionTarget) { request in
+                        SubscriptionEditor(session: session, request: request, wide: false) {
+                            subscriptionTarget = nil
+                            session.changed()
+                            onSubscribed()
+                        }
+                    }
+            } else {
+                CompanionColumns(items: groups.owned + groups.results, selected: $selected,
+                                 compactSheet: true, master: master) { film, wide in
+                    if wide {
+                        FilmSummary(session: session, film: film) { selected = nil }
+                    } else {
+                        MovieSheet(session: session, film: film)
+                    }
+                }
             }
         }
         .task(id: options.merging(["q": query]) { _, value in value }) {
@@ -82,8 +100,12 @@ struct FilmBrowser: View {
     }
 
     private var header: some View {
-        CompanionHeader(title: library ? "片库" : "搜索") {
-            if library {
+        CompanionHeader(title: onSubscribed != nil ? "添加订阅" : library ? "片库" : "搜索") {
+            if onSubscribed != nil {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("关闭添加订阅")
+            } else if library {
                 if session.streamSpecs {
                     Menu {
                         Toggle("4K", isOn: $shelf.uhd)
@@ -172,12 +194,17 @@ struct FilmBrowser: View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: tiles ? 18 : 0) {
             ForEach(films) { film in
                 Button {
-                    selected = film.id
+                    if onSubscribed != nil, let mid = film.mediaID {
+                        subscriptionTarget = SubscriptionRequest(film: film, mediaID: mid, season: film.seasonNumber)
+                    } else {
+                        selected = film.id
+                    }
                 } label: {
                     FilmListRow(film: film, api: session.api, library: local, grid: tiles,
                                 selected: current == film.id, reload: reload)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("film." + film.id)
+                    .disabled(onSubscribed != nil && film.mediaID == nil)
             }
         }.padding(.horizontal, tiles ? 20 : 10).padding(.top, films.isEmpty ? 0 : 16).padding(.bottom, tiles ? 14 : 0)
         if group.loading == .more {

@@ -2451,6 +2451,7 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
     let totalEpisodes: Int?
     let currentEpisode: Int?
     let missingEpisodes: Int?
+    let upgrading: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -2466,6 +2467,7 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
         case totalEpisodes = "total_ep"
         case currentEpisode = "current_ep"
         case missingEpisodes = "lack"
+        case upgrading = "over_edition"
     }
 
     init(from decoder: Decoder) throws {
@@ -2483,6 +2485,7 @@ struct SubscriptionItem: Decodable, Equatable, Hashable, Identifiable {
             ?? container.decodeFlexibleIntIfPresent(forKey: .total)
         currentEpisode = try container.decodeFlexibleIntIfPresent(forKey: .currentEpisode)
         missingEpisodes = try container.decodeFlexibleIntIfPresent(forKey: .missingEpisodes)
+        upgrading = try container.decodeFlexibleBoolIfPresent(forKey: .upgrading) ?? false
     }
 }
 

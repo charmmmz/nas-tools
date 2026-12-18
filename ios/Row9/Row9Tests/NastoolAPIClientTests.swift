@@ -4,6 +4,69 @@ import XCTest
 
 final class NastoolAPIClientTests: XCTestCase {
     @MainActor
+    func testSubscriptionEditorLoadsWithPersonalTokenWithoutWriting() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let transport = URLSession(configuration: config)
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://media.example")),
+                                   session: transport, token: "personal", fallbackToken: "shared")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            transport.invalidateAndCancel()
+            MockURLProtocol.requestHandler = nil
+        }
+        for kind in ["TV", "MOV"] {
+            let loaded = expectation(description: "Load \(kind) settings")
+            MockURLProtocol.requestHandler = { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/api/v1/mobile/companion/films/\(kind)/41/subscription-settings")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "personal")
+                XCTAssertEqual(request.httpMethod, "GET")
+                loaded.fulfill()
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, Data("""
+                {"options":{"quality":["4k","1080p","720p"],"source":["WEB"],"audio":["Atmos"],"rss":[],"search":[]},
+                 "future":"","entries":[],"movieOwned":true,
+                 "seasons":[{"number":1,"total":6,"owned":[1,2,3,4,5,6]},{"number":2,"total":6,"owned":[1,2,3]},
+                 {"number":3,"total":6,"owned":[]},{"number":4,"total":6,"owned":[]},{"number":5,"total":6,"owned":[]}]}
+                """.utf8))
+            }
+            let film = try JSONDecoder().decode(CompanionFilm.self, from: Data("""
+            {"key":"\(kind):41","tmdbid":"41","type":"\(kind)","title":"\(kind == "TV" ? "流人" : "教父")"}
+            """.utf8))
+            window.overrideUserInterfaceStyle = kind == "TV" ? .dark : .light
+            let presentation = SubscriptionPresentationState()
+            let request = SubscriptionRequest(film: film, mediaID: "41", season: 2)
+            window.rootViewController = UIHostingController(rootView:
+                SubscriptionPresentation(request: request, session: CompanionSession(api: api), state: presentation))
+            window.isHidden = false
+            let result = await XCTWaiter.fulfillment(of: [loaded], timeout: 4)
+            XCTAssertEqual(result, .completed)
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertNotNil(request.draft)
+            let modal = try XCTUnwrap(window.rootViewController?.presentedViewController)
+            let view = try XCTUnwrap(modal.view)
+            XCTAssertGreaterThan(view.bounds.height, 200)
+            let image = UIGraphicsImageRenderer(bounds: view.bounds).image { _ in
+                view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Subscription-\(kind)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            presentation.showing = nil
+            for _ in 0..<50 where window.rootViewController?.presentedViewController != nil {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertNil(window.rootViewController?.presentedViewController)
+            window.rootViewController = nil
+        }
+    }
+
+    @MainActor
     func testDoubanWishPreview() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
@@ -1948,6 +2011,32 @@ final class NastoolAPIClientTests: XCTestCase {
         XCTAssertEqual(response.code, 0)
         XCTAssertEqual(response.data.group, .trending)
         XCTAssertEqual(authorizations, ["api-key", "jwt-token"])
+    }
+}
+
+@MainActor @Observable
+private final class SubscriptionPresentationState {
+    var showing: SubscriptionRequest?
+    var started = false
+}
+
+private struct SubscriptionPresentation: View {
+    let request: SubscriptionRequest
+    let session: CompanionSession
+    @Bindable var state: SubscriptionPresentationState
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    var body: some View {
+        Text("订阅").onAppear {
+            guard !state.started else { return }
+            state.started = true
+            state.showing = request
+        }
+            .popover(item: $state.showing) { item in
+                SubscriptionEditor(session: session, request: item, wide: widthClass == .regular) {
+                    XCTFail("Unexpected submission")
+                }
+            }
     }
 }
 

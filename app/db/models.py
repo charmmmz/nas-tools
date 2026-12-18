@@ -528,6 +528,17 @@ class RSSTVS(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns if c.name != "ACTIVITY_OWNER"}
 
 
+class SeriesFollow(Base):
+    """One shared opt-in per show, independent of completed season subscriptions."""
+    __tablename__ = 'SERIES_FOLLOW'
+
+    TMDBID = Column(Text, primary_key=True)
+    THROUGH = Column(Integer, nullable=False)
+    RULES = Column(Text, nullable=False)
+    OWNER = Column(Text, nullable=False)
+    USER_ID = Column(Integer, nullable=False)
+
+
 class RSSTVEPISODES(Base):
     __tablename__ = 'RSS_TV_EPISODES'
 

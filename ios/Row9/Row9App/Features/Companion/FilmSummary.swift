@@ -46,7 +46,9 @@ struct FilmSummary: View {
     @State private var searchError: String?
     @State private var episode: Int?
     @State private var version = 0
-    @State private var confirm = false
+    @State private var pendingCancellation: FilmSubscription?
+    @State private var configuringSubscription: SubscriptionRequest?
+    @Environment(\.horizontalSizeClass) private var widthClass
     @State private var saving = false
     @State private var message: String?
     @State private var fetching = false
@@ -164,18 +166,14 @@ struct FilmSummary: View {
         } message: {
             Text(searchError ?? "")
         }
-        .confirmationDialog(
-            subscription == nil ? "添加共享订阅？" : "取消共享订阅？", isPresented: $confirm,
-            titleVisibility: .visible
-        ) {
-            if let subscription {
-                Button("取消订阅", role: .destructive) { Task { await update(subscription) } }
-            } else {
-                Button("添加订阅") { Task { await update(nil) } }
-            }
-            Button("返回", role: .cancel) {}
-        } message: {
-            Text("《\(film.title)》\(film.isTV ? "第 \(number) 季" : "")的订阅由服务器用户共享。")
+        .alert("取消订阅？", isPresented: Binding(
+            get: { pendingCancellation != nil },
+            set: { if !$0 { pendingCancellation = nil } }
+        ), presenting: pendingCancellation) { existing in
+            Button("取消订阅", role: .destructive) { update(existing) }
+            Button("保留订阅", role: .cancel) {}
+        } message: { existing in
+            Text("《\(film.title)》\(film.isTV ? "第 \(existing.number ?? number) 季" : "")")
         }
     }
 
@@ -213,6 +211,7 @@ struct FilmSummary: View {
                         Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
                             ForEach(seasons, id: \.number) { Text("第 \($0.number) 季").tag($0.number) }
                         }
+                        .disabled(saving)
                     }
                     if let legacyActions { legacyActions } else { actions }
                     if let message { Text(message).foregroundStyle(Cinema.accent).font(.footnote) }
@@ -489,7 +488,15 @@ struct FilmSummary: View {
         if session.can("资源搜索"), let mediaID = film.mediaID {
             searchButton(ResourceSearchSubject(type: film.type, mediaID: mediaID, season: film.isTV ? number : nil))
             if session.can("订阅管理") {
-                Button { confirm = true } label: {
+                Button {
+                    if session.subscriptionSettings {
+                        configuringSubscription = SubscriptionRequest(film: film, mediaID: mediaID, season: number)
+                    } else if let subscription {
+                        pendingCancellation = subscription
+                    } else {
+                        update(nil)
+                    }
+                } label: {
                     let symbol = subscription == nil ? "bell" : "bell.fill"
                     if target != nil {
                         FilmControlLabel(title: subscriptionTitle, symbol: symbol, selected: subscription != nil)
@@ -500,7 +507,15 @@ struct FilmSummary: View {
                 .disabled(subscriptions == nil || fetching || saving)
                 .accessibilityAddTraits(subscription != nil ? .isSelected : [])
                 .accessibilityIdentifier("detail.subscribe")
-                .accessibilityHint(subscription == nil ? "确认订阅" : "管理订阅")
+                .accessibilityHint(session.subscriptionSettings ? "打开订阅设置" :
+                    subscription == nil ? (film.isTV ? "订阅第 \(number) 季" : "订阅这部电影") : "确认是否取消订阅")
+                .popover(item: $configuringSubscription) { request in
+                    SubscriptionEditor(session: session, request: request, wide: widthClass == .regular) {
+                        configuringSubscription = nil
+                        session.changed()
+                        Task { await load() }
+                    }
+                }
             }
         } else if session.can("订阅管理"), film.mediaID != nil {
             subscriptionLine
@@ -537,6 +552,7 @@ struct FilmSummary: View {
     }
 
     private var subscriptionTitle: String {
+        if saving { return "提交中…" }
         if subscriptions == nil { return fetching ? "查询中" : "待核对" }
         return subscription == nil ? "订阅" : "已订阅"
     }
@@ -549,10 +565,11 @@ struct FilmSummary: View {
             .frame(minHeight: 44)
     }
 
-    private func update(_ existing: FilmSubscription?) async {
-        guard !saving, let id = film.mediaID else { return }
+    private func update(_ existing: FilmSubscription?) {
+        guard !saving, !fetching, subscriptions != nil, existing?.id == subscription?.id,
+              let id = film.mediaID else { return }
         saving = true
-        defer { saving = false }
+        message = nil
         var body: [String: any Sendable] = [
             "id": id, "title": film.title, "type": film.type, "operation": existing == nil ? "add" : "remove",
         ]
@@ -560,11 +577,14 @@ struct FilmSummary: View {
         if film.isTV {
             if let existing { body["season"] = existing.season } else { body["season"] = number }
         }
-        do {
-            let _: CompanionReply = try await session.api.companion("films/subscription", body: body)
-            session.changed()
-            await load()
-        } catch { message = error.localizedDescription }
+        Task {
+            defer { saving = false }
+            do {
+                let _: CompanionReply = try await session.api.companion("films/subscription", body: body)
+                session.changed()
+                await load()
+            } catch { message = error.localizedDescription }
+        }
     }
 
     private func load() async {

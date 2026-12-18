@@ -6,6 +6,7 @@ struct SubscriptionCalendar: View {
     let add: () -> Void
     let showAll: () -> Void
     @Binding var selection: Date
+    var open: ((SubscriptionItem, SubscriptionSource) -> Void)?
     @State private var expanded = false
     @State private var upcomingLimit = 8
     @State private var today = BroadcastDay.calendar.startOfDay(for: .now)
@@ -182,7 +183,13 @@ struct SubscriptionCalendar: View {
                         .font(.subheadline).foregroundStyle(Cinema.quiet).padding(.vertical, 14)
                 }
                 ForEach(current) { event in
-                    BroadcastRow(event: event, imageBaseURL: imageBaseURL)
+                    if let open {
+                        Button { open(event.item, event.source) } label: {
+                            BroadcastRow(event: event, imageBaseURL: imageBaseURL)
+                        }.buttonStyle(.plain)
+                    } else {
+                        BroadcastRow(event: event, imageBaseURL: imageBaseURL)
+                    }
                 }
                 if store.scheduleFailures > 0 {
                     HStack {

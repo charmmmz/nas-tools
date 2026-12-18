@@ -2,6 +2,14 @@ import Foundation
 
 extension SubscriptionItem {
     var isPaused: Bool { state == "P" || state == "Q" }
+    // The API's current_ep is an inclusive lower bound, not a completed count.
+    var firstEpisode: Int { max(1, currentEpisode ?? 1) }
+    var progress: (completed: Int, total: Int)? {
+        guard !upgrading, let totalEpisodes, totalEpisodes >= firstEpisode,
+              let missingEpisodes, missingEpisodes >= 0 else { return nil }
+        let total = totalEpisodes - firstEpisode + 1
+        return (max(0, total - missingEpisodes), total)
+    }
 }
 
 /// A server date is a calendar day, never a timestamp to convert from UTC.

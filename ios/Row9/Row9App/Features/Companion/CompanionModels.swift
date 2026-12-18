@@ -80,6 +80,18 @@ struct CompanionFilm: Decodable, Identifiable {
 }
 
 extension CompanionFilm {
+    init(subscription: SubscriptionItem, source: SubscriptionSource) {
+        let kind = source.isMovie ? "MOV" : "TV"
+        self.init(
+            key: "\(kind):\(source.mediaID):\(source.season)", title: subscription.name, type: kind, role: nil,
+            original_title: nil, image: subscription.posterPath, backdrop: nil, media_server_url: nil,
+            item_id: nil, media_server: nil, resolution: nil, effect: nil, sound: nil, carrier: nil,
+            default_audio: nil, best_audio: nil, enhanced: nil, spec_episode: nil,
+            year: subscription.year.map(FilmString.init), tmdbid: FilmString(source.mediaID),
+            season: source.isMovie ? nil : FilmString(String(source.season)), local: nil,
+            subscriptions: nil, task: nil, pending: nil)
+    }
+
     init(watchEntry entry: WatchEntry) {
         type = entry.type
         key = "local:" + entry.libraryID
@@ -442,6 +454,7 @@ final class CompanionSession {
     private(set) var searchTasks = false
     private(set) var unifiedSearch = false
     private(set) var streamSpecs = false
+    private(set) var subscriptionSettings = false
     private(set) var connectionError: String?
     private(set) var unread = 0
     private(set) var revision = 0
@@ -464,6 +477,7 @@ final class CompanionSession {
             let searchTasks: Bool?
             let unifiedSearch: Bool?
             let streamSpecs: Bool?
+            let subscriptionSettings: Bool?
         }
         do {
             let access: Access = try await api.companion("capabilities")
@@ -478,6 +492,7 @@ final class CompanionSession {
             searchTasks = access.searchTasks == true
             unifiedSearch = access.unifiedSearch == true
             streamSpecs = access.streamSpecs == true
+            subscriptionSettings = access.subscriptionSettings == true && can("资源搜索") && can("订阅管理")
             legacy = false
             connectionError = nil
             if !hasInbox { unread = 0 }
@@ -492,12 +507,14 @@ final class CompanionSession {
             searchTasks = false
             unifiedSearch = false
             streamSpecs = false
+            subscriptionSettings = false
             permissions = nil
             unread = 0
             connectionError = nil
         } catch {
             guard !Task.isCancelled else { return }
             canWatchLater = false
+            subscriptionSettings = false
             watchLater.setAccess(false)
             connectionError = error.localizedDescription
             if case NastoolAPIError.authorizationFailure = error {

@@ -2,7 +2,103 @@ import XCTest
 @testable import Row9
 
 @MainActor
+final class SubscriptionDraftTests: XCTestCase {
+    private func settings(owned: Bool? = nil, entries: [SubscriptionSettings.Entry] = [],
+                          future: String = "") -> SubscriptionSettings {
+        SubscriptionSettings(
+            options: .init(quality: ["4k", "1080p", "720p"], source: ["WEB"], audio: ["Atmos"], rss: ["A"], search: ["B"]),
+            entries: entries,
+            seasons: [.init(number: 1, total: 3, owned: [1, 2, 3]), .init(number: 2, total: 4, owned: [1, 2]),
+                      .init(number: 3, total: 5, owned: []), .init(number: 5, total: 4, owned: nil),
+                      .init(number: 6, total: 0, owned: [])], movieOwned: owned, future: future)
+    }
+
+    func testMovieUpgradeDefaultsAndManualOverride() throws {
+        XCTAssertFalse(SubscriptionDraft(settings(), isTV: false, season: 1).movieUpgrade)
+        XCTAssertFalse(SubscriptionDraft(settings(owned: false), isTV: false, season: 1).movieUpgrade)
+        var draft = SubscriptionDraft(settings(owned: true), isTV: false, season: 1)
+        XCTAssertTrue(draft.movieUpgrade)
+        draft.movieUpgrade = false
+        draft.rules.quality = "4k"
+        let items = try XCTUnwrap(draft.payload()["items"] as? [[String: any Sendable]])
+        XCTAssertEqual(items.first?["upgrade"] as? Bool, false)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(draft.payload()))
+    }
+
+    func testUnownedAndUnknownNeverUpgradeAndSelectionRespectsBounds() throws {
+        var draft = SubscriptionDraft(settings(), isTV: true, season: 2)
+        XCTAssertEqual(draft.rows.filter(\.selected).map(\.id), [2])
+        XCTAssertEqual(draft.rows.map(\.mode), ["洗版", "补缺", "", "", ""])
+        draft.selectMissing()
+        XCTAssertEqual(draft.rows.filter(\.selected).map(\.id), [2, 3])
+        draft.rows[1].manualUpgrade = true
+        draft.rows[1].start = 3
+        XCTAssertFalse(draft.rows[1].upgrade)
+        XCTAssertEqual(draft.rows[1].mode, "第 3 集起")
+        draft.rows[1].start = 1
+        XCTAssertTrue(draft.rows[1].upgrade)
+        draft.rows[2].start = 6
+        XCTAssertFalse(draft.canSave)
+    }
+
+    func testNoncontiguousSeasonsShareFiltersAndKeepIndividualSettings() throws {
+        var draft = SubscriptionDraft(settings(), isTV: true, season: 1)
+        draft.rows[2].selected = true
+        draft.rows[2].start = 3
+        draft.rules.audio = ["Atmos"]
+        draft.rules.source = ["WEB"]
+        draft.future = true
+        XCTAssertTrue(draft.canSave)
+        let data = try JSONSerialization.data(withJSONObject: draft.payload())
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let items = try XCTUnwrap(body["items"] as? [[String: Any]])
+        XCTAssertEqual(items.compactMap { $0["number"] as? Int }, [1, 3])
+        XCTAssertEqual(items.compactMap { $0["start"] as? Int }, [1, 3])
+        XCTAssertEqual(items.compactMap { $0["upgrade"] as? Bool }, [true, false])
+        XCTAssertEqual((body["future"] as? [String: Any])?["enabled"] as? Bool, true)
+        XCTAssertEqual((body["rules"] as? [String: Any])?["audio"] as? [String], ["Atmos"])
+    }
+
+    func testEditingAndAddingOtherSeasonsDoNotOverwriteEachOther() throws {
+        let entry = SubscriptionSettings.Entry(id: 7, number: 1, start: 2, limit: nil, revision: "rev",
+                                                busy: false, upgrade: false, rules: SubscriptionConditions(quality: "4k"))
+        let data = settings(entries: [entry], future: "previous")
+        let edit = SubscriptionDraft(data, isTV: true, season: 1)
+        XCTAssertFalse(edit.rows[0].upgrade)
+        XCTAssertEqual(edit.rows[0].start, 2)
+        XCTAssertEqual(edit.rules.quality, "4k")
+        XCTAssertNil(edit.payload()["future"])
+        let cancel = try XCTUnwrap(edit.payload(cancel: true)["items"] as? [[String: any Sendable]])
+        XCTAssertEqual(cancel.first?["revision"] as? String, "rev")
+        var add = SubscriptionDraft(data, isTV: true, season: 1, adding: true)
+        XCTAssertFalse(add.canSave)
+        add.future = false
+        XCTAssertTrue(add.canSave)
+        add.selectMissing()
+        XCTAssertFalse(add.rows[0].selectable)
+        XCTAssertEqual(add.rows.filter(\.selected).map(\.id), [2, 3])
+    }
+}
+
+@MainActor
 final class SubscriptionsStoreTests: XCTestCase {
+    func testStartIsNotProgressAndHidesEarlierDates() async throws {
+        let api = SubscriptionsAPISpy()
+        let row = try JSONDecoder().decode(SubscriptionItem.self, from: Data("""
+        {"id":12,"name":"Series","tmdbid":42,"season":"S01","total":6,"current_ep":2,"lack":5}
+        """.utf8))
+        XCTAssertEqual(row.progress?.completed, 0)
+        XCTAssertEqual(row.progress?.total, 5)
+        api.tvShows = ["12": row]
+        let store = SubscriptionsStore(api: api)
+        await store.load()
+        XCTAssertEqual(store.events.map(\.broadcast.label), ["S01E02"])
+        let upgrade = try JSONDecoder().decode(SubscriptionItem.self, from: Data("""
+        {"id":12,"season":"S01","total":6,"current_ep":1,"lack":6,"over_edition":true}
+        """.utf8))
+        XCTAssertNil(upgrade.progress)
+    }
+
     func testCalendarUsesLocalDaysAndCompleteMondayFirstWeeks() throws {
         let day = try XCTUnwrap(BroadcastDay.parse("2024-02-29"))
         XCTAssertEqual(day, BroadcastDay.calendar.startOfDay(for: day))
@@ -143,7 +239,7 @@ private func makeSubscription(id: String, name: String, season: String? = nil, m
       "poster": "/poster.jpg",
       "overview": "Subscribed.",
       "total_ep": 10,
-      "current_ep": 2,
+      "current_ep": 1,
       "lack": 8
     }
     """.utf8)

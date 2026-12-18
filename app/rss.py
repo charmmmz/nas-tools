@@ -10,8 +10,8 @@ from app.helper import DbHelper
 from app.media import Media
 from app.media.meta import MetaInfo
 from app.sites import Sites
-from app.subscribe import Subscribe
-from app.utils import DomUtils, RequestUtils, StringUtils, ExceptionUtils, RssTitleUtils, Torrent
+from app.subscribe import Subscribe, season_need
+from app.utils import DomUtils, RequestUtils, StringUtils, ExceptionUtils, RssTitleUtils
 from app.utils.types import MediaType, SearchType
 
 lock = Lock()
@@ -93,7 +93,7 @@ class Rss:
             # 匹配到的资源列表
             rss_download_torrents = []
             # 缺失的资源详情
-            rss_no_exists = {}
+            needs_by_subscription = {}
             # 遍历站点资源
             for site_info in self._sites:
                 if not site_info:
@@ -195,64 +195,29 @@ class Rss:
                             if not media_info.tmdb_info:
                                 continue
                             floor = 0
+                            library_no_exists = None
                             # 非洗版时检查本地是否存在
                             if not match_info.get("over_edition"):
                                 if media_info.type == MediaType.MOVIE:
                                     exist_flag, _, floor = library_check(
                                         self.downloader, media_info, match_info.get("wish_rule"))
                                 else:
-                                    # 从登记薄中获取缺失剧集
-                                    season = 1
-                                    if match_info.get("season"):
-                                        season = int(str(match_info.get("season")).replace("S", ""))
-                                    # 设定的总集数
-                                    total_ep = match_info.get("total")
-                                    # 设定的开始集数
-                                    current_ep = match_info.get("current_ep")
-                                    # 表登记的缺失集数
-                                    episodes = self.subscribe.get_subscribe_tv_episodes(match_info.get("id"))
-                                    if episodes is None:
-                                        episodes = []
-                                        if current_ep:
-                                            episodes = list(range(int(current_ep), int(total_ep) + 1))
-                                        rss_no_exists[media_info.tmdb_id] = [
-                                            {
-                                                "season": season,
-                                                "episodes": episodes,
-                                                "total_episodes": total_ep
-                                            }
-                                        ]
-                                    else:
-                                        rss_no_exists[media_info.tmdb_id] = [
-                                            {
-                                                "season": season,
-                                                "episodes": episodes,
-                                                "total_episodes": total_ep
-                                            }
-                                        ]
-                                    # 检查本地媒体库情况
+                                    season = int(str(match_info.get("season") or 1).replace("S", ""))
                                     exist_flag, library_no_exists, floor = library_check(
-                                        self.downloader, media_info, match_info.get("wish_rule"), season, total_ep)
-                                    # 取交集做为缺失集
-                                    rss_no_exists = Torrent.get_intersection_episodes(target=rss_no_exists,
-                                                                                      source=library_no_exists,
-                                                                                      title=media_info.tmdb_id)
-                                    if rss_no_exists.get(media_info.tmdb_id):
-                                        log.info("【Rss】%s 订阅缺失季集：%s" % (
-                                            media_info.get_title_string(),
-                                            rss_no_exists.get(media_info.tmdb_id)
-                                        ))
+                                        self.downloader, media_info, match_info.get("wish_rule"), season,
+                                        match_info.get("total"))
                                 # 本地已存在
-                                if exist_flag:
+                                if exist_flag is not False:
                                     continue
                                 rule = match_info.get("wish_rule")
                                 if rule is not None and (exist_flag is None or not match_release(media_info, rule, floor)):
                                     continue
                             # 洗版模式
                             else:
-                                # 洗版时季集不完整的资源不要
-                                if media_info.type != MediaType.MOVIE \
-                                        and media_info.get_episode_list():
+                                # Whole-season upgrades require a pack; a later starting episode
+                                # instead requires explicit episodes within the selected range.
+                                if (media_info.type != MediaType.MOVIE and media_info.get_episode_list()
+                                        and int(match_info.get("current_ep") or 1) == 1):
                                     log.info(
                                         f"【Rss】{media_info.get_title_string()}{media_info.get_season_string()} "
                                         f"正在洗版，过滤掉季集不完整的资源：{title}"
@@ -267,10 +232,15 @@ class Rss:
                                         f"正在洗版，跳过低优先级或同优先级资源：{title}"
                                     )
                                     continue
-                        # 模糊匹配
-                        else:
-                            # 不做处理，直接下载
-                            pass
+                            if media_info.type != MediaType.MOVIE:
+                                rid = match_info["id"]
+                                season = int(str(match_info.get("season") or 1).replace("S", ""))
+                                need = season_need(media_info.tmdb_id, season, match_info.get("total"),
+                                                   match_info.get("current_ep"),
+                                                   self.subscribe.get_subscribe_tv_episodes(rid), library_no_exists)
+                                if not need:
+                                    continue
+                                needs_by_subscription[rid] = need
 
                         # 设置种子信息
                         media_info._activity_subscription = match_info.get("_owner")
@@ -297,8 +267,17 @@ class Rss:
                 log.info("【Rss】%s 处理结束，匹配到 %s 个有效资源" % (site_name, res_num))
             log.info("【Rss】所有RSS处理结束，共 %s 个有效资源" % len(rss_download_torrents))
             # 开始择优下载
-            self.download_rss_torrent(rss_download_torrents=rss_download_torrents,
-                                      rss_no_exists=rss_no_exists)
+            self.download_subscription_batches(rss_download_torrents, needs_by_subscription)
+
+    def download_subscription_batches(self, items, needs):
+        # The downloader mutates its remaining-episodes map, which is keyed by show, not season.
+        # Isolate its input and completion bookkeeping for every exact season subscription.
+        batches = {}
+        for item in items:
+            key = item.rssid if item.type != MediaType.MOVIE and item.rssid in needs else None
+            batches.setdefault(key, []).append(item)
+        for rid, batch in batches.items():
+            self.download_rss_torrent(rss_download_torrents=batch, rss_no_exists=needs.get(rid, {}))
 
     @staticmethod
     def parse_rssxml(url):
@@ -605,8 +584,6 @@ class Rss:
             if not download_item.rssid \
                     or download_item.rssid in updated_rss_torrents:
                 return
-            if download_item.get_episode_list():
-                return
             updated_rss_torrents.append(download_item.rssid)
             self.subscribe.update_subscribe_over_edition(rtype=download_item.type,
                                                          rssid=download_item.rssid,
@@ -626,8 +603,10 @@ class Rss:
                 if not item.rssid:
                     continue
                 if item.over_edition:
-                    # 更新洗版订阅
-                    __update_over_edition(item)
+                    if left_medias and left_medias.get(item.tmdb_id):
+                        __update_tv_rss(item, left_medias[item.tmdb_id])
+                    else:
+                        __update_over_edition(item)
                 elif not left_medias or not left_medias.get(item.tmdb_id):
                     # 删除电视剧订阅
                     __finish_rss(item)

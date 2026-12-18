@@ -337,8 +337,9 @@ class _IIndexClient(metaclass=ABCMeta):
                 # 洗版
                 if match_media.over_edition:
                     # 季集不完整的资源不要
-                    if media_info.type != MediaType.MOVIE \
-                            and media_info.get_episode_list():
+                    first, _ = filter_args.get("episode_bounds") or (None, None)
+                    if (media_info.type != MediaType.MOVIE and media_info.get_episode_list()
+                            and int(first or 1) == 1):
                         log.info(f"【{self.index_type}】{media_info.get_title_string()}{media_info.get_season_string()} "
                                  f"正在洗版，过滤掉季集不完整的资源：{torrent_name} {description}")
                         continue

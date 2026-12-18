@@ -3,17 +3,29 @@ import SwiftUI
 struct SubscriptionsView: View {
     @State private var store: SubscriptionsStore
     @State private var isShowingAddSheet = false
+    @State private var detail: CompanionFilm?
+    private let companion: CompanionSession?
 
     private let imageBaseURL: URL?
     @State private var filter = "schedule"
     @State private var selectedDay = BroadcastDay.calendar.startOfDay(for: .now)
 
-    init(api: SubscriptionsAPI, imageBaseURL: URL? = nil) {
+    init(api: SubscriptionsAPI, imageBaseURL: URL? = nil, companion: CompanionSession? = nil) {
         _store = State(initialValue: SubscriptionsStore(api: api))
         self.imageBaseURL = imageBaseURL
+        self.companion = companion
     }
 
     var body: some View {
+        content
+            .task(id: companion?.changes) { await store.load() }
+            .sheet(isPresented: $isShowingAddSheet) { addSheet }
+            .sheet(item: $detail) { film in
+                if let companion { MovieSheet(session: companion, film: film) }
+            }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 SectionHeading(title: "追更", eyebrow: "我的订阅", detail: "\(store.movies.count + store.tvShows.count) 部")
@@ -36,7 +48,7 @@ struct SubscriptionsView: View {
             if filter == "schedule" {
                 SubscriptionCalendar(store: store, imageBaseURL: imageBaseURL,
                                      add: { isShowingAddSheet = true }, showAll: { filter = "all" },
-                                     selection: $selectedDay)
+                                     selection: $selectedDay, open: calendarAction)
             } else if shows.isEmpty && movies.isEmpty {
                 ScrollView {
                     if store.isLoading {
@@ -63,15 +75,28 @@ struct SubscriptionsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(Cinema.ink)
         .background(Cinema.paper.ignoresSafeArea())
-        .task { await store.load() }
-        .sheet(isPresented: $isShowingAddSheet) {
+    }
+
+    @ViewBuilder private var addSheet: some View {
+        if let companion, companion.subscriptionSettings {
+            FilmBrowser(session: companion, library: false, onSubscribed: { isShowingAddSheet = false })
+        } else {
             AddSubscriptionSheet { request in Task { await store.add(request) } }
         }
     }
 
+    private var calendarAction: ((SubscriptionItem, SubscriptionSource) -> Void)? {
+        guard companion?.subscriptionSettings == true else { return nil }
+        return { item, source in open(item, source) }
+    }
+
+    private func open(_ item: SubscriptionItem, _ source: SubscriptionSource) {
+        detail = CompanionFilm(subscription: item, source: source)
+    }
+
     private var shows: [SubscriptionItem] {
         if filter == "movies" { return [] }
-        if filter == "missing" { return store.tvShows.filter { ($0.missingEpisodes ?? 0) > 0 } }
+        if filter == "missing" { return store.tvShows.filter { !$0.upgrading && ($0.missingEpisodes ?? 0) > 0 } }
         return store.tvShows
     }
 
@@ -82,7 +107,16 @@ struct SubscriptionsView: View {
     private func rows(_ items: [SubscriptionItem], kind: AddSubscriptionRequest.MediaType) -> some View {
         Section(kind == .movie ? "电影" : "剧集") {
             ForEach(items) { item in
-                SubscriptionRow(item: item, imageBaseURL: imageBaseURL)
+                Group {
+                    if companion?.subscriptionSettings == true, let source = SubscriptionSource(item, kind: kind) {
+                        Button { open(item, source) } label: {
+                            SubscriptionRow(item: item, imageBaseURL: imageBaseURL)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    } else {
+                        SubscriptionRow(item: item, imageBaseURL: imageBaseURL)
+                    }
+                }
                     .listRowBackground(Color.clear)
                     .swipeActions(allowsFullSwipe: false) {
                         Button("取消订阅", role: .destructive) {
@@ -133,11 +167,10 @@ private struct SubscriptionRow: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(item.name).font(.headline).lineLimit(2)
                 Text(subtitle).font(.subheadline).foregroundStyle(Cinema.quiet)
-                if let total = item.totalEpisodes, total > 0,
-                   let count = item.currentEpisode ?? item.missingEpisodes.map({ total - $0 }) {
+                if let progress = item.progress {
                     HStack {
-                        ProgressView(value: Double(min(total, max(0,count))), total: Double(total))
-                        Text("\(min(total, max(0,count))) / \(total)").font(.caption.monospacedDigit())
+                        ProgressView(value: Double(progress.completed), total: Double(progress.total))
+                        Text("\(progress.completed) / \(progress.total)").font(.caption.monospacedDigit())
                     }
                 }
             }
@@ -148,9 +181,12 @@ private struct SubscriptionRow: View {
         var parts = [item.year].compactMap { $0?.nilIfEmpty }
         if let season = item.season?.nilIfEmpty {
             parts.append(season.uppercased().hasPrefix("S") ? season : "S" + season)
+            if item.firstEpisode > 1 { parts.append("第 \(item.firstEpisode) 集起") }
         }
         if item.isPaused {
             parts.append("订阅已暂停")
+        } else if item.upgrading {
+            parts.append("洗版中")
         } else if let missing = item.missingEpisodes {
             parts.append(missing > 0 ? "缺 \(missing) 集" : "已收齐")
         } else if let state = item.state?.nilIfEmpty, state.count > 1 { parts.append(state) }

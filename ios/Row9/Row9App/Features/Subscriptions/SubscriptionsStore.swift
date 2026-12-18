@@ -120,8 +120,9 @@ final class SubscriptionsStore {
         var waiting = unknown
         for (source, item) in titles {
             guard let values = cache[source]?.values else { continue }
-            if values.isEmpty { waiting.append(item) }
-            for entry in Set(values) {
+            let inRange = values.filter { ($0.episode ?? item.firstEpisode) >= item.firstEpisode }
+            if inRange.isEmpty { waiting.append(item) }
+            for entry in Set(inRange) {
                 dated.append(ScheduledSubscription(item: item, source: source, broadcast: entry))
             }
         }
