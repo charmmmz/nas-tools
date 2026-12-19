@@ -4,6 +4,24 @@ import Testing
 @testable import Row9
 
 struct VersionTests {
+    @Test func streamDisclosuresFollowDisplayedRolesAcrossTitles() throws {
+        let first = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"file_key":"a","audio_tracks":[
+              {"id":0,"label":"FLAC","is_default":true,"language":"eng"},
+              {"id":7,"label":"Atmos","is_best":true,"language":"eng"},
+              {"id":8,"label":"Isolated Score"},{"id":9,"label":"Commentary","commentary":true}]}
+            """.utf8))
+        let next = try JSONDecoder().decode(FilmHoldings.Version.self, from: Data("""
+            {"audio_tracks":[{"id":9,"label":"AAC","language":"fra"},
+              {"id":7,"label":"Commentary","commentary":true}]}
+            """.utf8))
+        let rows = FilmAudioGroups(first).sections.flatMap(\.rows)
+        let other = FilmAudioGroups(next).sections.flatMap(\.rows)
+        #expect(rows.map(\.id) == [7, 0, 8, 9])
+        #expect(rows.map(\.disclosureKey) == ["audio.main.0", "audio.main.1", "audio.score.0", "audio.commentary.0"])
+        #expect(other.map(\.disclosureKey) == ["audio.main.0", "audio.commentary.0"])
+    }
+
     private func option(
         _ id: Int, group: String = "Orbit", media: String = "11", episode: String = "",
         kind: String = "MOV", seeds: Int = 42

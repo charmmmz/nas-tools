@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import { losslessAspect } from './formatMetrics'
 import { audioFields, markName, type AudioRow } from './library'
-import type { StreamField } from './filmDetail'
+import { streamPreferences, type StreamField } from './filmDetail'
 import StreamFields from './StreamFields.vue'
 import FormatMark from './FormatMark.vue'
 import InlineReveal from './InlineReveal.vue'
 import TrackMark from './TrackMark.vue'
 
 const props = defineProps<{ track: AudioRow; single: boolean; fields?: StreamField[]; initiallyOpen: boolean }>()
-const expanded = ref(props.initiallyOpen)
+const expanded = streamPreferences.section(() => props.track.disclosureKey, props.initiallyOpen)
 const fields = computed(() => audioFields(props.track, props.fields))
 const canExpand = computed(() => !!(fields.value.length || props.track.original))
 function close(event: KeyboardEvent) {

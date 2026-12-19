@@ -5,11 +5,11 @@ struct FileStreams: View {
     let showFolder: Bool
     let api: NastoolAPIClient
     @State private var inspection: FilmHoldings.Version.Inspection?
-    @State private var videoOpen = false
-    @State private var audioOpen = true
-    @State private var subtitleOpen = true
-    @State private var fileOpen = false
-    @State private var commentsOpen = false
+    @AppStorage("row9.streams.video") private var videoOpen = false
+    @AppStorage("row9.streams.audio") private var audioOpen = true
+    @AppStorage("row9.streams.subtitles") private var subtitleOpen = true
+    @AppStorage("row9.streams.file") private var fileOpen = false
+    @AppStorage("row9.streams.audioComments") private var commentsOpen = false
 
     private var details: FilmHoldings.Version.StreamDetails? {
         if let inspection, inspection.key == file.stream_probe?.key, let result = inspection.details {
@@ -75,9 +75,10 @@ struct FileStreams: View {
                                 .padding(.top, 12).padding(.bottom, 3)
                             }
                             ForEach(section.rows) { row in
+                                let initiallyOpen = row.id == audio.primary?.id ||
+                                    ((file.audio_tracks?.count ?? 0) <= 2 && !row.isCommentary && !row.isScore)
                                 AudioMix(row: row, single: section.title == nil, fields: row.fields(details),
-                                         initiallyOpen: row.id == audio.primary?.id ||
-                                         ((file.audio_tracks?.count ?? 0) <= 2 && !row.isCommentary && !row.isScore))
+                                         initiallyOpen: initiallyOpen)
                                     .overlay(alignment: .top) {
                                         if row.id != section.id { Divider() }
                                     }
@@ -277,14 +278,13 @@ private struct AudioMix: View {
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 13
     @ScaledMetric(relativeTo: .footnote) private var waveSize: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded: Bool
+    @AppStorage private var expanded: Bool
 
     init(row: FilmAudioGroups.Row, single: Bool, fields: [FilmHoldings.Version.StreamField], initiallyOpen: Bool) {
         self.row = row
         self.single = single
         self.fields = fields
-        // Only seed new tracks. A later MediaInfo response must not reopen a collapsed row.
-        _expanded = State(initialValue: initiallyOpen)
+        _expanded = AppStorage(wrappedValue: initiallyOpen, "row9.streams.\(row.disclosureKey)")
     }
 
     var body: some View {
@@ -382,12 +382,12 @@ private struct AudioMix: View {
 
 private struct SubtitleList: View {
     let groups: FilmSubtitleGroups
-    @State private var others = false
-    @State private var comments = false
+    @AppStorage("row9.streams.otherLanguages") private var others = false
+    @AppStorage("row9.streams.subtitleComments") private var comments = false
 
     var body: some View {
         StreamList {
-            rows(groups.main)
+            rows(groups.main, kind: "main")
             if !groups.other.isEmpty {
                 if !groups.main.isEmpty {
                     Divider()
@@ -396,7 +396,7 @@ private struct SubtitleList: View {
                 }
                 VStack(spacing: 0) {
                     if !groups.main.isEmpty { Divider() }
-                    rows(groups.other)
+                    rows(groups.other, kind: "other")
                 }.cinemaReveal(others || groups.main.isEmpty)
             }
             if !groups.comments.isEmpty {
@@ -405,24 +405,29 @@ private struct SubtitleList: View {
                     .padding(.horizontal, 12)
                 VStack(spacing: 0) {
                     Divider()
-                    rows(groups.comments)
+                    rows(groups.comments, kind: "commentary")
                 }.cinemaReveal(comments)
             }
         }
     }
 
-    private func rows(_ entries: [FilmSubtitleGroups.Row]) -> some View {
-        ForEach(entries) { row in
-            if row.id != entries.first?.id { Divider() }
-            SubtitleRow(row: row)
+    private func rows(_ entries: [FilmSubtitleGroups.Row], kind: String) -> some View {
+        ForEach(Array(entries.enumerated()), id: \.element.id) { index, row in
+            if index > 0 { Divider() }
+            SubtitleRow(row: row, preferenceKey: "row9.streams.subtitle.\(kind).\(index)")
         }
     }
 }
 
 private struct SubtitleRow: View {
     let row: FilmSubtitleGroups.Row
-    @State private var expanded = false
+    @AppStorage private var expanded: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(row: FilmSubtitleGroups.Row, preferenceKey: String) {
+        self.row = row
+        _expanded = AppStorage(wrappedValue: false, preferenceKey)
+    }
 
     var body: some View {
         let details = row.details

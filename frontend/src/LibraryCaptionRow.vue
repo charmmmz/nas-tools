@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { streamPreferences } from './filmDetail'
 import { ChevronDown } from '@lucide/vue'
 import type { Caption } from './subtitles'
 import InlineReveal from './InlineReveal.vue'
 
-defineProps<{ row: { name: string; details: string[]; tracks: Caption[] } }>()
-const open = ref(false)
+const props = defineProps<{
+  row: { name: string; details: string[]; tracks: Caption[] }
+  preferenceKey: string
+}>()
+const open = streamPreferences.section(() => props.preferenceKey)
 </script>
 
 <template>

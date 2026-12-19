@@ -89,6 +89,7 @@ struct FilmAudioGroups {
         let language: String?
         let isCommentary: Bool
         let isScore: Bool
+        fileprivate(set) var disclosureKey = ""
 
         var id: Int { track.id }
         var name: String { language ?? "音轨 \(id + 1)" }
@@ -182,6 +183,16 @@ struct FilmAudioGroups {
         if !scores.isEmpty || !comments.isEmpty {
             let title = scores.isEmpty ? "评论音轨" : comments.isEmpty ? "独立配乐" : "配乐与评论"
             result.append(Section(title: title, rows: scores + comments))
+        }
+        // Follow display order within each kind. Stream IDs are local to the file.
+        var positions: [String: Int] = [:]
+        for section in result.indices {
+            for index in result[section].rows.indices {
+                let row = result[section].rows[index]
+                let kind = row.isCommentary ? "commentary" : row.isScore ? "score" : "main"
+                result[section].rows[index].disclosureKey = "audio.\(kind).\(positions[kind, default: 0])"
+                positions[kind, default: 0] += 1
+            }
         }
         sections = result
     }

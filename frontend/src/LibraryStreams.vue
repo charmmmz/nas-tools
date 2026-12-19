@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import InlineReveal from './InlineReveal.vue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { AudioLines, Captions, ChevronDown, ChevronRight, Languages, Mic, ScanLine } from '@lucide/vue'
 import { request } from './api'
-import type { StreamDetails } from './filmDetail'
+import { streamPreferences, type StreamDetails } from './filmDetail'
 import { audioMark, groupAudio, listFormats, videoFields, type Edition } from './library'
 import FilmListFormats from './FilmListFormats.vue'
 import StreamFields from './StreamFields.vue'
@@ -22,11 +22,11 @@ const props = defineProps<{
 defineEmits<{ subtitles: [] }>()
 
 const captions = computed(() => groupCaptions(props.version.subtitles))
-const otherOpen = ref(!captions.value.main.length)
-const captionCommentsOpen = ref(false)
+const otherOpen = streamPreferences.section('otherLanguages', !captions.value.main.length)
+const captionCommentsOpen = streamPreferences.section('subtitleComments')
 const sections = computed(() => [
-  { name: '其他语言', icon: Languages, rows: captions.value.other, open: otherOpen.value },
-  { name: '评论字幕', icon: Mic, rows: captions.value.comments, open: captionCommentsOpen.value },
+  { name: '其他语言', icon: Languages, rows: captions.value.other, open: otherOpen, kind: 'other' },
+  { name: '评论字幕', icon: Mic, rows: captions.value.comments, open: captionCommentsOpen, kind: 'commentary' },
 ])
 const probe = computed(() => props.version.stream_probe)
 const extra = useQuery({
@@ -45,7 +45,7 @@ const extra = useQuery({
   staleTime: 30000,
 })
 const details = computed(() => extra.data.value ?? props.version.stream_details)
-const videoOpen = ref(false)
+const videoOpen = streamPreferences.section('video')
 const picture = computed(() => {
   const { resolution, effect, range, enhanced } = props.version
   return listFormats({ resolution, effect: effect || range, enhanced })
@@ -65,12 +65,8 @@ const canExpand = computed(() => audio.value.total > 0)
 const hasCaptions = computed(
   () => !!(captions.value.main.length || captions.value.other.length || captions.value.comments.length),
 )
-const audioOpen = ref(true)
-const subtitleOpen = ref(true)
-function toggleCaptions(name: string) {
-  const open = name === '其他语言' ? otherOpen : captionCommentsOpen
-  open.value = !open.value
-}
+const audioOpen = streamPreferences.section('audio', true)
+const subtitleOpen = streamPreferences.section('subtitles', true)
 </script>
 
 <template>
@@ -153,14 +149,16 @@ function toggleCaptions(name: string) {
     </button>
     <InlineReveal :open="subtitleOpen && hasCaptions">
       <div class="lib-track-list">
-        <LibraryCaptionRow v-for="row in captions.main" :key="row.name" :row="row" />
+        <LibraryCaptionRow v-for="(row, index) in captions.main" :key="row.name" :row="row"
+          :preference-key="'subtitle.main.' + index" />
         <template v-for="group in sections" :key="group.name">
           <div v-if="group.rows.length" class="lib-track-section">
-            <button class="inline-toggle" :aria-expanded="group.open" @click="toggleCaptions(group.name)">
+            <button class="inline-toggle" :aria-expanded="group.open.value" @click="group.open.value = !group.open.value">
               <component :is="group.icon" />{{ group.name }}<ChevronDown />
             </button>
-            <InlineReveal :open="group.open">
-              <LibraryCaptionRow v-for="row in group.rows" :key="row.name" :row="row" />
+            <InlineReveal :open="group.open.value">
+              <LibraryCaptionRow v-for="(row, index) in group.rows" :key="row.name" :row="row"
+                :preference-key="'subtitle.' + group.kind + '.' + index" />
             </InlineReveal>
           </div>
         </template>

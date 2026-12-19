@@ -204,7 +204,7 @@ function describeTrack(track: AudioTrack, raw?: string) {
   const commentary = track.commentary ?? /commentary|评论音轨|解说音轨|講評/i.test(title || track.label)
   const score = !commentary && /\bisolated (?:score|music)\b|独立配乐/i.test(title || track.label)
   return {
-    id: track.id, title, name, language, commentary, score,
+    id: track.id, title, name, language, commentary, score, disclosureKey: '',
     original: track.title == null ? title : track.title.trim(),
     detail: track.label,
     bitrate: track.bitrate,
@@ -280,6 +280,14 @@ export function groupAudio(version: Edition) {
   if (scores.length || comments.length) {
     const title = scores.length && comments.length ? '配乐与评论' : scores.length ? '独立配乐' : '评论音轨'
     sections.push({ title, rows: [...scores, ...comments] })
+  }
+  // Follow display order within each kind. Stream IDs are local to the file.
+  const positions = { main: 0, score: 0, commentary: 0 }
+  for (const section of sections) {
+    for (const row of section.rows) {
+      const kind = row.commentary ? 'commentary' : row.score ? 'score' : 'main'
+      row.disclosureKey = `audio.${kind}.${positions[kind]++}`
+    }
   }
   const count = new Set(main.map(t => t.language).filter(Boolean)).size
   const total = rows.length || version.audio?.length || 0

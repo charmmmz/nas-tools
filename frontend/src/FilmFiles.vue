@@ -2,7 +2,7 @@
 import LibraryVersionFiles from './LibraryVersionFiles.vue'
 import FilmListFormats from './FilmListFormats.vue'
 import { editionFormats } from './library'
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { ChevronDown, Search } from '@lucide/vue'
 import { serverName, type Download, type Film } from './api'
 import type { Holdings } from './filmDetail'
@@ -25,7 +25,6 @@ const versions = computed(() =>
   tv.value ? props.stock?.episodes[props.episode] || [] : props.stock?.versions || [],
 )
 const selection = defineModel<Film['initialVersion']>('selection')
-const files = ref(false)
 const index = computed(() => {
   const { fileKey, index = 0 } = selection.value ?? {}
   if (fileKey) return Math.max(0, versions.value.findIndex(v => v.file_key === fileKey))
@@ -36,7 +35,6 @@ const formats = computed(() => versions.value.length === 1 && current.value ? ed
 function chooseVersion(i: number) {
   selection.value = { fileKey: versions.value[i]?.file_key, index: i }
 }
-watch([() => props.episode, () => props.season, index], () => { files.value = false })
 </script>
 <template>
   <section aria-label="版本与文件">
@@ -63,7 +61,6 @@ watch([() => props.episode, () => props.season, index], () => { files.value = fa
     <div v-if="current" class="lib fd-library">
       <FilmListFormats v-if="formats" :formats="formats" detail />
       <LibraryVersionFiles
-        v-model:files="files"
         inside-tab
         :film="film"
         :versions="versions"

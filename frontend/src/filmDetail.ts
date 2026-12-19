@@ -1,6 +1,7 @@
 import { computed, ref, inject, provide, watch, type InjectionKey, type Ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { allowed, request, validFilmId, type Download, type Film } from './api'
+import { allowed, request, session, validFilmId, type Download, type Film } from './api'
+import { createStreamPreferences } from './streamPreferences'
 import { useDownloadFeed } from './downloadFeed'
 import type { FilmSubscription, Specs } from './filmStatus'
 import type { Caption } from './subtitles'
@@ -32,6 +33,7 @@ export function useFilmFeed(enabled: () => boolean) {
   return feed
 }
 
+export const streamPreferences = createStreamPreferences(session.scope)
 export type FilmTab = '概览' | '季集' | '版本与文件' | '任务记录'
 export type Catalog = Film & {
   premiere?: string

@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronDown, FileVideo, FolderOpen } from '@lucide/vue'
 import { allowed, playLink, serverName, type Film } from './api'
 import FilmListFormats from './FilmListFormats.vue'
 import { editionFormats, type Edition } from './library'
+import { streamPreferences } from './filmDetail'
 import InlineReveal from './InlineReveal.vue'
 import ProviderMark from './ProviderMark.vue'
 import LibraryStreams from './LibraryStreams.vue'
@@ -18,7 +19,14 @@ const props = defineProps<{
   managing?: boolean
   canManage?: boolean
 }>()
-const files = defineModel<boolean>('files', { default: false })
+// The library's “查看文件” shortcut opens this file without changing the saved preference.
+const revealFile = defineModel<boolean>('files', { default: false })
+const fileOpen = streamPreferences.section('file')
+const files = computed(() => revealFile.value || fileOpen.value)
+function toggleFile() {
+  fileOpen.value = !files.value
+  revealFile.value = false
+}
 const emit = defineEmits<{ select: [index: number]; subtitles: [] }>()
 const active = computed(() => props.versions[props.index])
 const options = computed(() => props.versions.map((v, i) => ({
@@ -54,7 +62,7 @@ const fileSummary = computed(() => {
     <button
       class="lib-action lib-file-toggle inline-toggle"
       :aria-expanded="files"
-      @click="files = !files"
+      @click="toggleFile"
     >
       <FolderOpen />{{ versions.length === 1 && !insideTab ? '版本与文件' : '查看文件'
       }}<small>{{ fileSummary.label }}</small
