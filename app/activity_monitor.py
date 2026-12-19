@@ -10,6 +10,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.activity import ACTIVE, ActivityLog, Event, Task, hash_media, media_fields, optional
+from app.activity_episodes import is_pack, split_episodes
 from app.db.models import DownloadFileIdentity, DownloadOrder, TRANSFERHISTORY
 from app.download_media_identity import info_hash, tmdb_key
 from app.utils.types import DownloaderType
@@ -47,7 +48,7 @@ def _snapshot(client, kind, ids):
                 state = "paused"
             elif code == "queuedDL":
                 state = "queued"
-            elif code in ("downloading", "forcedDL", "metaDL", "forcedMetaDL", "stalledDL", "checkingDL"):
+            elif code in ("downloading", "forcedDL", "metaDL", "forcedMetaDL", "stalledDL"):
                 state = "running"
             else:
                 result[digest] = None
@@ -168,32 +169,39 @@ def transfer_identity(path, digest=None):
             return (root, *keys.pop())
 
 
-def _history(store, task):
-    """Directory sync can finish between polls. Require both exact origin and media identity."""
-    if not task.source:
-        return
+def _entries(store, task):
+    """Require the exact source directory, media identity, type and (for singles) episode."""
     media = json.loads(task.media)
-    if not media["tmdbid"].isdigit():
-        return
+    mid = str(media.get("tmdbid") or "")
+    if not task.source or not mid.isdigit() or media.get("delivery"):
+        return []
     folder, filename = os.path.split(task.source)
     since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(task.created))
     with Session(store.engine) as db:
         rows = db.query(TRANSFERHISTORY).filter(
-            TRANSFERHISTORY.DATE >= since, TRANSFERHISTORY.TMDBID == int(media["tmdbid"]),
+            TRANSFERHISTORY.DATE >= since, TRANSFERHISTORY.TMDBID == int(mid),
             ((TRANSFERHISTORY.SOURCE_PATH == folder) & (TRANSFERHISTORY.SOURCE_FILENAME == filename))
             | (TRANSFERHISTORY.SOURCE_PATH == task.source)
+            | TRANSFERHISTORY.SOURCE_PATH.startswith(task.source + os.sep, autoescape=True)
         ).all()
-        files = []
-        for row in rows:
-            if not row.DEST_FILENAME or not row.DEST_PATH or (row.TYPE == "电影") != (media["type"] == "MOV"):
-                continue
-            # A single episode in the directory is not evidence for a whole season.
-            if media["type"] != "MOV" and (not media["episode"] or
-                    (row.SEASON_EPISODE or "").replace(" ", "") != media["episode"]):
-                continue
-            files.append(os.path.join(row.DEST_PATH, row.DEST_FILENAME))
-    if files:
-        store.transfer(task.id, files)
+    return [row for row in rows if row.DEST_FILENAME and row.DEST_PATH and row.SOURCE_FILENAME
+            and (os.path.join(row.SOURCE_PATH, row.SOURCE_FILENAME) == task.source
+                 or row.SOURCE_PATH == task.source or row.SOURCE_PATH.startswith(task.source + os.sep))
+            and (row.TYPE == "电影") == (media["type"] == "MOV")
+            and (media["type"] == "MOV" or is_pack(media)
+                 or (row.SEASON_EPISODE or "").replace(" ", "") == media["episode"])]
+
+
+def _destinations(entries):
+    return list(dict.fromkeys(os.path.join(row.DEST_PATH, row.DEST_FILENAME) for row in entries))
+
+
+def _history(store, task, client=None):
+    entries = _entries(store, task)
+    if is_pack(json.loads(task.media)):
+        return split_episodes(store, task, entries, client)
+    if entries:
+        store.transfer(task.id, _destinations(entries))
 
 
 def _matches_order(store, task, path):
@@ -224,6 +232,11 @@ def monitor_client(store, client, kind, tasks):
             continue
         if state != task.state or state in ACTIVE:
             store.observe(task.id, state, source, live if state in ACTIVE else None)
+            if state in ("running", "complete") and source and is_pack(json.loads(task.media)):
+                with Session(store.engine) as db:
+                    current = db.get(Task, task.id)
+                if current and current.state == state and current.source == os.path.normpath(source):
+                    optional(_history)(store, current, client)
 
 
 @optional
@@ -241,9 +254,6 @@ def monitor_activity():
                                           Task.digest.isnot(None)):
             if task.state in ACTIVE or time.time() - task.created < 3600:
                 by_client[task.client].append(task)
-        transfers = db.query(Task).join(Event, Task.latest == Event.id).filter(
-            Task.state == "complete", Task.source.isnot(None), Event.time >= int(time.time()) - 86400
-        ).all()
         stale = db.query(Task).filter(Task.state.in_(("manual", "match")),
                                       Task.created < int(time.time()) - 1800).all()
     for kind, tasks in by_client.items():
@@ -253,6 +263,10 @@ def monitor_activity():
                 optional(monitor_client)(store, client, kind, tasks[start:start + 100])
     for task in stale:
         store.submitted(task.id, False)
+    with Session(store.engine) as db:
+        transfers = db.query(Task).join(Event, Task.latest == Event.id).filter(
+            Task.state == "complete", Task.source.isnot(None), Event.time >= int(time.time()) - 86400
+        ).all()
     for task in transfers:
         delivery = json.loads(task.media).get("delivery")
         if delivery == "save":
@@ -262,6 +276,7 @@ def monitor_activity():
             optional(finish_order)(store, task, Downloader().filetransfer)
         else:
             optional(_history)(store, task)
+    optional(_check_sorted)(store)
 
 
 @optional
@@ -402,44 +417,114 @@ def _other_disc(first, target):
     return same_file(str(first), str(target.with_name(expected)))
 
 
-def confirm_library(store, task, server, items):
-    media, targets = json.loads(task.media), json.loads(task.files or "[]")
-    if not targets or not media["tmdbid"]:
+def confirm_library(store, task, server, items, episodes=None):
+    media = json.loads(task.media)
+    linked_at = None
+    targets = json.loads(task.files or "[]")
+    if task.state != "sorted":
+        if is_pack(media) or media.get("delivery"):
+            return False
+        entries = _entries(store, task)
+        targets = _destinations(entries)
+        if entries:
+            linked_at = int(time.mktime(time.strptime(max(row.DATE for row in entries), "%Y-%m-%d %H:%M:%S")))
+    if not targets or not media.get("tmdbid"):
         return False
     movie = media["type"] == "MOV"
     paths = []
     for item in items:
-        if str(item.get("tmdbid") or "") != media["tmdbid"]:
+        if str(item.get("tmdbid") or "") != str(media["tmdbid"]):
             continue
         kind = (item.get("type") or "").lower()
+        key = item.get("id")
         if movie and kind == "movie":
-            paths.append(item.get("path"))
-            if (item.get("id") and hasattr(server, "activity_movie_parts")
+            paths.append((item.get("path"), key))
+            paths.extend((path, key) for path in item.get("versions", []))
+            if (key and hasattr(server, "activity_movie_parts")
                     and any(_other_disc(item.get("path"), dest) for dest in targets)):
-                paths.extend(server.activity_movie_parts(item["id"]))
-        elif not movie and kind in ("show", "series") and hasattr(server, "activity_episodes"):
-            paths.extend(server.activity_episodes(item["id"], media["episode"]))
-    if all(any(same_file(dest, remote) for remote in paths) for dest in targets):
-        store.ready(task.id, task.latest, server.server_type)
-        return True
-    return False
+                paths.extend((path, key) for path in server.activity_movie_parts(key))
+        elif not movie and kind in ("show", "series") and key and hasattr(server, "activity_episodes"):
+            if episodes is None:
+                episodes = {}
+            episode = media.get("episode") or ""
+            cache_key = (key, episode.split("E")[0])
+            if cache_key not in episodes:
+                if hasattr(type(server), "activity_episode_items"):
+                    episodes[cache_key] = server.activity_episode_items(key, episode)
+                else:
+                    episodes[cache_key] = [(path, None) for path in server.activity_episodes(key, episode)]
+            paths.extend(episodes[cache_key])
+    matched = []
+    for dest in targets:
+        ids = {key for remote, key in paths if same_file(dest, remote)}
+        if len(ids) != 1:
+            return False
+        matched.append(ids.pop())
+    return store.ready(task.id, task.latest, server.server_type, targets, matched[0], linked_at)
+
+
+def _confirm_tasks(store, tasks, server, snapshot):
+    by_id = defaultdict(list)
+    for item in snapshot:
+        if item.get("tmdbid"):
+            by_id[str(item["tmdbid"])].append(item)
+    episodes = {}
+    for task in tasks:
+        media = json.loads(task.media)
+        mid = str(media.get("tmdbid") or "")
+        if mid not in by_id:
+            continue
+        if task.state == "sorted" and is_pack(media) and task.digest:
+            children = optional(_history)(store, task)
+            if children or media.get("_episodes"):
+                for child in children or []:
+                    optional(confirm_library)(store, child, server, by_id[mid], episodes)
+                continue
+        optional(confirm_library)(store, task, server, by_id[mid], episodes)
 
 
 @optional
 def library_synced(server, snapshot):
     store = ActivityLog()
     with Session(store.engine) as db:
-        tasks = db.query(Task).filter(Task.state == "sorted").all()
-    if not tasks:
+        tasks = db.query(Task).filter(
+            (Task.state == "sorted") | (Task.state.in_(ACTIVE + ("complete",)) & Task.source.isnot(None))
+        ).all()
+    if tasks:
+        _confirm_tasks(store, tasks, server, snapshot)
+
+
+def _check_sorted(store):
+    """A hard link may have been indexed before completion. Recheck only the matching Jellyfin IDs."""
+    from app.db.media_db import MediaDb
+    from app.mediaserver.media_server import MediaServer
+    from app.utils.types import MediaServerType
+
+    # Poll promptly after transfer, then back off while waiting for library
+    # analysis. Normal sync callbacks keep working regardless of task age.
+    now = int(time.time())
+    with Session(store.engine) as db:
+        tasks = [task for task, stamp in db.query(Task, Event.time).join(Event, Task.latest == Event.id).filter(
+            Task.state == "sorted", Event.time >= now - 86400
+        ) if now - stamp < 120 or (now - stamp) % 300 < 12]
+    if not tasks or MediaServer().get_type() != MediaServerType.JELLYFIN:
         return
-    by_id = defaultdict(list)
-    for item in snapshot:
-        if item.get("tmdbid"):
-            by_id[str(item["tmdbid"])].append(item)
-    for task in tasks:
-        mid = json.loads(task.media)["tmdbid"]
-        if mid in by_id:
-            optional(confirm_library)(store, task, server, by_id[mid])
+    server = MediaServer().server
+    mids = {str(key) for t in tasks if (key := json.loads(t.media).get("tmdbid"))}
+    ids = MediaDb.activity_ids(server.server_type, mids)
+    items = []
+    for offset in range(0, len(ids), 40):
+        batch = ids[offset:offset + 40]
+        data = server.library_tracks({
+            "Ids": ",".join(batch), "Limit": len(batch), "IsMissing": False,
+            "Fields": "Path,ProviderIds,MediaSources", "EnableImages": False, "EnableUserData": False,
+        })
+        for row in data.get("Items", []):
+            if row.get("Id") in batch and not row.get("IsMissing") and row.get("LocationType") != "Virtual":
+                items.append({"id": row["Id"], "type": row.get("Type"), "path": row.get("Path"),
+                              "tmdbid": (row.get("ProviderIds") or {}).get("Tmdb"),
+                              "versions": [source.get("Path") for source in row.get("MediaSources") or []]})
+    _confirm_tasks(store, tasks, server, items)
 
 
 def control_download(task, client, operation):

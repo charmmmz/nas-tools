@@ -25,7 +25,7 @@ DIRECTORY = "directory-review"
 ACTIVE = ("submitted", "running", "queued", "paused", "awaiting")
 WORKING = ACTIVE + ("complete", "sorted", "copying")
 ISSUES = ("awaiting", "download_error", "missing", "unlinked", "transfer_error", "conflict", "identify")
-ALERTS = ("match", "complete", "ready") + ISSUES
+ALERTS = ("match", "ready") + ISSUES
 
 
 def optional(fn):
@@ -158,6 +158,49 @@ def delivery_plan(order, media, show_paths):
     return result
 
 
+@optional
+def _watch_url(index):
+    from app.mediaserver.media_server import MediaServer
+    from app.utils.types import MediaServerType
+    item = index.get("item")
+    if index["server"] != "Jellyfin" or not item or not re.fullmatch(r"[a-zA-Z0-9-]{1,128}", str(item)):
+        return
+    service = MediaServer()
+    if service.get_type() == MediaServerType.JELLYFIN:
+        url = service.get_web_item_url(item)
+        if isinstance(url, str) and urlsplit(url).scheme in ("http", "https") and urlsplit(url).hostname:
+            return url
+
+
+def _watchable(task, media, events, library):
+    """Historical ready downloads already passed both checks. Directory-only imports did not."""
+    index = media.pop("_index", None)
+    media.pop("_episodes", None)
+    media.pop("_selected", None)
+    if (task.state != "ready" or media.get("delivery") == "save"
+            or not any(event["kind"] == "complete" for event in events)):
+        return False
+    events[0]["watchable"] = True
+    if index and index.get("files") == sorted(json.loads(task.files or "[]")):
+        if library and (url := _watch_url(index)):
+            media["watchUrl"] = url
+        # Preserve revision order when the system clock changed. Insert only the
+        # two milestones that may have been observed before download completion.
+        if index.get("linked"):
+            original = next((event for event in events if event["kind"] == "sorted"), None)
+            if original:
+                events.remove(original)
+                original["time"] = index["linked"]
+                _insert_milestone(events, original)
+        _insert_milestone(events, {"kind": "indexed", "time": index["time"], "detail": index["server"]})
+    return True
+
+
+def _insert_milestone(events, event):
+    pos = next((i for i in range(1, len(events)) if events[i]["time"] <= event["time"]), len(events))
+    events.insert(pos, event)
+
+
 class ActivityLog:
     def __init__(self, engine=None):
         self.engine = engine or _Engine
@@ -170,14 +213,14 @@ class ActivityLog:
             yield db
 
     @staticmethod
-    def append(db, task, kind, detail=""):
+    def append(db, task, kind, detail="", *, alert=True):
         if task.state == kind or task.state == "ready":
             return
         event = Event(task=task.id, kind=kind, detail=detail, time=int(time.time()))
         db.add(event)
         db.flush()
         task.state, task.latest = kind, event.id
-        if kind in ALERTS:
+        if alert and (kind in ALERTS or (kind == "complete" and json.loads(task.media).get("delivery") == "save")):
             task.unread, task.read_batch = 1, None
 
     def create(self, owner, media):
@@ -247,6 +290,8 @@ class ActivityLog:
             task = db.get(Task, task_id)
             if not task or task.state not in ("complete", "conflict", "transfer_error", "identify"):
                 return
+            if json.loads(task.media).get("delivery") == "save":
+                return
             # A watcher retry must not replace an actionable issue with a generic
             # error and turn the same read item back into an unread alert.
             if task.state in ("identify", "conflict") and failure and not conflict:
@@ -272,11 +317,38 @@ class ActivityLog:
                 task.conflict = None
                 self.append(db, task, "sorted", f"{len(files)} 个文件")
 
-    def ready(self, task_id, version, server):
+    def ready(self, task_id, version, server, files=None, item_id=None, linked_at=None):
+        """Remember early visibility without ending a download or changing its unread revision."""
         with self.writer() as db:
             task = db.get(Task, task_id)
-            if task and task.state == "sorted" and task.latest == version:
-                self.append(db, task, "ready", server)
+            if not task or task.latest != version or task.state not in ACTIVE + ("complete", "sorted"):
+                return False
+            media = json.loads(task.media)
+            if media.get("delivery") == "save":
+                return False
+            if files is None:
+                if task.state != "sorted":
+                    return False
+                files = json.loads(task.files or "[]")
+            if not files or (task.state == "sorted" and sorted(files) != sorted(json.loads(task.files or "[]"))):
+                return False
+            previous = media.get("_index", {})
+            if (previous.get("server") != server or previous.get("files") != sorted(files)
+                    or (previous.get("item") and previous["item"] != item_id)):
+                previous = {"server": server, "files": sorted(files), "time": int(time.time())}
+            previous["item"] = item_id
+            if linked_at:
+                previous["linked"] = linked_at
+            media["_index"] = previous
+            task.media = json.dumps(media, ensure_ascii=False)
+            if task.state == "sorted":
+                # Re-adding a previously finished hash must not alert the same
+                # owner for the same target twice. Different editions stay independent.
+                repeated = task.digest and db.query(Task.id).filter_by(
+                    owner=task.owner, client=task.client, digest=task.digest, files=task.files, state="ready"
+                ).first()
+                self.append(db, task, "ready", server, alert=not repeated)
+            return True
 
     @staticmethod
     def scope(db, owner, admin, directory=False, *, downloads=True):
@@ -318,16 +390,22 @@ class ActivityLog:
                 kind, mid = film
                 tasks = tasks.filter(func.json_extract(Task.media, "$.type") == kind,
                                      func.json_extract(Task.media, "$.tmdbid") == mid)
+            saved_only = func.coalesce(func.json_extract(Task.media, "$.delivery"), "") == "save"
             if tab == "unread":
                 tasks = tasks.filter(Task.unread == 1)
             elif tab == "active":
-                tasks = tasks.filter(Task.state.in_(WORKING))
+                tasks = tasks.filter(Task.state.in_(WORKING), ~((Task.state == "complete") & saved_only))
+            elif tab == "watchable":
+                # Also include existing confirmed downloads without rewriting their read state.
+                complete = db.query(Event).filter(Event.task == Task.id, Event.kind == "complete").exists()
+                tasks = tasks.filter(Task.state == "ready", ~saved_only, complete)
             elif tab == "issues":
                 tasks = tasks.filter(Task.state.in_(ISSUES))
             elif tab == "completed":
                 # Submission history and a task disappearing from a queue are not completion signals.
+                pack = (Task.state == "handled") & func.json_extract(Task.media, "$._episodes").isnot(None)
                 tasks = tasks.filter(Task.client.isnot(None), Task.client != "",
-                                     Task.state.in_(("complete", "sorted", "ready", "copying")))
+                                     Task.state.in_(("complete", "sorted", "ready", "copying")) | pack)
             if before:
                 tasks = tasks.filter(Task.latest < before)
             if query:
@@ -350,6 +428,8 @@ class ActivityLog:
             destinations = {}
             for r in rows:
                 media = json.loads(r.media)
+                events = timelines[r.id]
+                watchable = _watchable(r, media, events, library)
                 unknown_id = media.pop("_unknown", None)
                 media.pop("_copy", None)
                 torrent = media.pop("_torrent", None)
@@ -357,7 +437,7 @@ class ActivityLog:
                     media["torrentChoices"] = torrent["choices"]
                 item = {**media, "id": r.id, "revision": r.latest,
                         "unread": bool(r.unread), "shared": r.owner == SHARED and media.get("origin") != "下载识别",
-                        "state": r.state, "events": timelines[r.id], "client": r.client,
+                        "state": r.state, "watchable": watchable, "events": events, "client": r.client,
                         "live": json.loads(r.live) if r.live and r.state in ACTIVE else None}
                 item["formats"] = {} if r.state == "ready" else declared_formats(media)
                 if library and r.state == "ready" and r.files and media.get("tmdbid"):

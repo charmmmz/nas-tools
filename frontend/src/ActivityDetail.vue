@@ -17,7 +17,7 @@ import {
 } from '@lucide/vue'
 import { allowed, imageUrl, request, progress, type Film } from './api'
 import { activityFilm } from './filmCommands'
-import { status, task, day, labels, volume, toolsLink, type Activity } from './activity'
+import { activityLabel, status, task, day, labels, volume, toolsLink, type Activity } from './activity'
 import ActivityTimeline from './ActivityTimeline.vue'
 import ActivityQueueLink from './ActivityQueueLink.vue'
 import Poster from './Poster.vue'
@@ -35,6 +35,7 @@ const kind = ref(props.item.type)
 const tmdbid = ref('')
 const validID = computed(() => /^[1-9][0-9]{0,15}$/.test(tmdbid.value))
 const stage = computed(() => props.item.state)
+const indexedAt = computed(() => props.item.events.find((event) => event.kind === 'indexed')?.time ?? props.item.events[0].time)
 const picture = computed(() => !failed.value && imageUrl(props.item.backdrop))
 const action = computed(() => {
   if (allowed('下载管理')) {
@@ -164,7 +165,7 @@ async function send(operation: string) {
         <div class="now" :class="status[stage][2]">
           <DownloadRing v-if="stage === 'running' && item.live" :task="task(item)" />
           <component v-else :is="status[stage][1]" />
-          {{ status[stage][0]
+          {{ activityLabel(item)
           }}<span v-if="stage === 'running' && item.live">{{ progress(item.live.progress) }}%</span>
         </div>
         <ActivityFormats :item="item" />
@@ -179,9 +180,15 @@ async function send(operation: string) {
       <button v-else-if="item.conflict && stage === 'conflict'" class="pill" @click="pane = 'review'">
         <Files />核对文件
       </button>
-      <button v-else-if="item.files?.length" class="pill" @click="pane = 'files'">
-        <FolderOpen />查看文件
-      </button>
+      <div v-else-if="item.files?.length || item.watchUrl" class="result-actions">
+        <a v-if="item.watchable && item.watchUrl && allowed('我的媒体库')" class="pill"
+           :href="item.watchUrl" target="_blank" rel="noopener noreferrer">
+          <ArrowUpRight />打开 Jellyfin
+        </a>
+        <button v-if="item.files?.length" class="pill" :class="{ secondary: item.watchUrl }" @click="pane = 'files'">
+          <FolderOpen />查看文件
+        </button>
+      </div>
       <RouterLink
         v-else-if="status[stage][2] === 'issue' && (allowed('媒体整理') || allowed('下载管理'))"
         class="pill"
@@ -234,7 +241,7 @@ async function send(operation: string) {
         </div>
         <div v-if="stage === 'ready'">
           <dt>入库时间</dt>
-          <dd>{{ new Date(item.events[0].time * 1000).toLocaleString() }}</dd>
+          <dd>{{ new Date(indexedAt * 1000).toLocaleString() }}</dd>
         </div>
       </dl>
     </section>
@@ -442,7 +449,18 @@ async function send(operation: string) {
 }
 .headline {
   padding: 19px 0;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
+}
+.result-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.result-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .now {
   display: flex;

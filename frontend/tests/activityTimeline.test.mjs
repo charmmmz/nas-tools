@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { timelineSteps } from '../src/activity.ts'
+import { activityLabel, tabs, timelineSteps } from '../src/activity.ts'
 
 const at = new Date(2020, 11, 15, 12, 4, 11).getTime() / 1000
 const event = (kind, time = at) => ({ kind, time, detail: kind === 'manual' ? '' : 'Qbittorrent' })
 const job = { id: '1', name: 'Movie', state: 'Downloading', progress: 1 }
+
+test('watchability is separate from import and save-only completion', () => {
+  assert.equal(tabs.watchable, '可观看')
+  assert.equal(activityLabel({ state: 'ready', watchable: true }), '可以观看')
+  assert.equal(activityLabel({ state: 'ready' }), '已入库')
+  assert.equal(activityLabel({ state: 'complete', delivery: 'save' }), '下载完成')
+  assert.equal(activityLabel({ state: 'complete', delivery: 'link' }), '正在入库')
+  assert.equal(activityLabel({ state: 'sorted' }), '正在入库')
+  const steps = timelineSteps([
+    { ...event('ready', at + 40), watchable: true }, event('complete', at + 30),
+    event('indexed', at + 20), event('sorted', at + 10), event('running'),
+  ])
+  assert.deepEqual(steps.map((s) => s.title), ['可以观看', '下载完成', '已入库', '整理完成', '开始下载'])
+})
 
 test('keeps server order and submission when events share a timestamp', () => {
   const steps = timelineSteps(

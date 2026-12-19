@@ -11,11 +11,24 @@ extension InboxItem {
         case "awaiting": return "订阅已命中，等待开始下载"
         case "missing": return "任务已离开队列，完成状态待核对"
         case "unlinked": return "下载器未返回可核对的编号"
-        case "complete": return "等待整理"
+        case "complete": return delivery == "save" ? "仅下载，文件保留在下载目录" : "等待整理"
         case "sorted": return "等待媒体库确认"
-        case "ready": return "媒体库已确认"
+        case "ready": return events.first?.detail?.filmText ?? "媒体库已确认"
         case "conflict": return "目标文件已存在"
         default: return events.first?.detail?.filmText ?? (client ?? "")
+        }
+    }
+}
+
+enum RecentFilter: String, CaseIterable {
+    case all, unread, active, watchable
+
+    var title: String {
+        switch self {
+        case .all: "全部记录"
+        case .unread: "仅看未读"
+        case .active: "进行中"
+        case .watchable: "可观看"
         }
     }
 }
@@ -30,7 +43,7 @@ struct ActivityInbox: View {
     @State private var items: [InboxItem] = []
     @State private var selected: InboxEntry.ID?
     @State private var selectedByCover = false
-    @State private var filter = "all"
+    @State private var filter = RecentFilter.all
     @State private var term = ""
     @State private var find = false
     @State private var undo: String?
@@ -50,7 +63,7 @@ struct ActivityInbox: View {
         return aliases ? "片名、别名、年份或集数" : "片名、年份或集数"
     }
     private var query: [String] {
-        [section == .recent ? filter : section == .downloads ? "completed" : "issues", searchTerm]
+        [section == .recent ? filter.rawValue : section == .downloads ? "completed" : "issues", searchTerm]
     }
     private var files: [ReviewFile] {
         guard organize else { return [] }
@@ -247,18 +260,21 @@ struct ActivityInbox: View {
             Spacer()
             Menu {
                 Picker("筛选动态", selection: $filter) {
-                    Text("全部记录").tag("all")
-                    Text("仅看未读").tag("unread")
-                    Text("进行中").tag("active")
+                    ForEach(RecentFilter.allCases.filter { $0 != .watchable || session.watchableActivity }, id: \.self) {
+                        Text($0.title).tag($0)
+                    }
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Text(filter == "unread" ? "仅看未读" : filter == "active" ? "进行中" : "全部记录")
+                    Text(filter.title)
                     Image(systemName: "chevron.down").font(.caption2)
                 }.font(.subheadline).foregroundStyle(Cinema.quiet).frame(minHeight: 44)
-            }
+            }.accessibilityLabel("筛选动态").accessibilityValue(filter.title)
         }.padding(.horizontal, 14).padding(.top, 6)
             .onChange(of: filter) { selected = nil }
+            .onChange(of: session.watchableActivity) {
+                if !session.watchableActivity && filter == .watchable { filter = .all }
+            }
     }
 
     private func day(_ item: InboxItem) -> String {
@@ -396,7 +412,8 @@ struct ActivityInbox: View {
                 CinemaLoading(section == .downloads ? "正在读取下载队列" : "正在加载动态")
                     .frame(maxWidth: .infinity).padding()
             } else if loading == nil {
-                let empty = section == .issues ? "没有待处理事项" : section == .downloads ? "暂无下载任务" : "暂无相关动态"
+                let empty = section == .issues ? "没有待处理事项" : section == .downloads ? "暂无下载任务"
+                    : filter == .watchable ? "暂无可观看的影片或剧集" : "暂无相关动态"
                 let filtered = !searchTerm.isEmpty || (section == .downloads && !queueFilter.state.isEmpty)
                 ContentUnavailableView(filtered ? "没有匹配的结果" : empty, systemImage: "tray")
             }
@@ -597,7 +614,7 @@ private struct ActivityRow: View {
     private var status: some View {
         HStack(spacing: 5) {
             StageMark(state: item.state, progress: item.progress).accessibilityHidden(true)
-            Text(filmLine(InboxItem.label(item.state), item.torrentChoices != nil ? "下载识别" : item.shared == true ? "共享订阅" : nil))
+            Text(filmLine(item.statusTitle, item.torrentChoices != nil ? "下载识别" : item.shared == true ? "共享订阅" : nil))
                 .font(.caption).foregroundStyle(Cinema.quiet)
         }
     }

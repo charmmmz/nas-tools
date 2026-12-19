@@ -4,6 +4,31 @@ import Testing
 @testable import Row9
 
 struct CompanionTests {
+    @Test func watchableActivityRequiresConfirmationAndKeepsTheOriginalMilestones() throws {
+        let decoder = JSONDecoder()
+        let row = try decoder.decode(InboxItem.self, from: Data("""
+            {"id":8,"title":"Film","state":"ready","revision":7,"unread":true,"watchable":true,
+             "watchUrl":"https://video.example/web/index.html#/details?id=film",
+             "events":[{"kind":"ready","time":9,"watchable":true},{"kind":"complete","time":8},
+                       {"kind":"indexed","time":6},{"kind":"sorted","time":4}]}
+            """.utf8))
+        #expect(row.statusTitle == "可以观看")
+        #expect(row.watchLink?.host == "video.example")
+        #expect(row.timeline.map(\.title) == ["可以观看", "下载完成", "已入库", "整理完成"])
+        #expect(RecentFilter.watchable.rawValue == "watchable")
+        #expect(RecentFilter.watchable.title == "可观看")
+        for (state, delivery, title) in [("complete", "save", "下载完成"), ("complete", "link", "正在入库"),
+                                         ("sorted", "link", "正在入库"), ("ready", "link", "已入库")] {
+            let other = try decoder.decode(InboxItem.self, from: Data("""
+                {"id":9,"title":"Film","revision":2,"state":"\(state)","delivery":"\(delivery)",
+                 "unread":false,"events":[],"watchUrl":"https://video.example/"}
+                """.utf8))
+            #expect(other.statusTitle == title)
+            #expect(other.watchLink == nil)
+            if state == "complete" { #expect(other.action == nil) }
+        }
+    }
+
     @Test func activityQueueMatchesLocalizedFilmWithoutMixingSeriesOrLosingLiteralMatches() throws {
         let decoder = JSONDecoder()
         let page = try decoder.decode(InboxPage.self, from: Data("""

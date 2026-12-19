@@ -126,7 +126,7 @@ struct StageMark: View {
         case "match": "bookmark"
         case "queued", "awaiting": "clock"
         case "paused": "pause.circle"
-        case "sorted": "folder"
+        case "sorted", "indexed": "folder"
         case "submitted": "paperplane"
         case "running", "complete": "arrow.down.circle"
         case "manual": "plus"

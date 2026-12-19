@@ -150,8 +150,8 @@ struct TaskRecord: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    StageMark(state: item.state, progress: item.progress)
-                    Text(InboxItem.label(item.state)).font(.headline)
+                    StageMark(state: item.state, progress: item.progress).accessibilityHidden(true)
+                    Text(item.statusTitle).font(.headline)
                 }
                 if let formats = item.listFormats { FilmListFormats(formats: formats) }
                 if !item.summary.isEmpty { Text(item.summary).font(.caption).foregroundStyle(Cinema.quiet) }
@@ -169,7 +169,15 @@ struct TaskRecord: View {
                             Task { await submit(action.code, snapshot: snapshot) }
                         }
                     }.disabled(submitted == item.revision)
-                } else if item.state == "ready" {
+                } else if let url = item.watchLink, session.can("我的媒体库") {
+                    VStack(spacing: 0) {
+                        Link("打开 Jellyfin", destination: url)
+                        if item.files?.isEmpty == false {
+                            Button(files ? "任务记录" : "查看文件") { files.toggle() }
+                                .buttonStyle(.plain).foregroundStyle(Cinema.quiet).frame(minHeight: 44)
+                        }
+                    }
+                } else if item.state == "ready" && item.files?.isEmpty == false {
                     Button(files ? "任务记录" : "查看文件") { files.toggle() }
                 }
             }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Cinema.ink)
@@ -291,7 +299,7 @@ struct ActivityTimeline: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(
                             event.kind == "running" && event.kind != item.state
-                                ? "开始下载" : InboxItem.label(event.kind)
+                                ? "开始下载" : event.title
                         )
                         .font(.subheadline)
                         if let detail = event.detail?.filmText {

@@ -223,7 +223,6 @@ struct FilmSummary: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
                 .padding(.top, 10)
             }
-            .frame(width: sidebar)
             if detent?.wrappedValue != .medium {
                 sections(scroll, wide: sidebar != nil)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -28,7 +28,7 @@ import {
   Server,
 } from '@lucide/vue'
 import { imageUrl } from './api'
-import { status } from './activity'
+import { activityLabel } from './activity'
 import type { Candidate } from './resourceScore'
 import type { Shelf } from './resourceData'
 import { useConfirmation, type Options } from './downloadConfirmation'
@@ -163,7 +163,7 @@ const backLabel = computed(() => (props.fromComparison ? '版本比较' : '资�
               <b>{{ Math.round(progress) }}%</b>
             </div>
             <div>
-              <strong>{{ status[task.state][0] }}</strong><small v-if="task.live && review?.size"
+              <strong>{{ activityLabel(task) }}</strong><small v-if="task.live && review?.size"
                 >{{ money((review.size * progress) / 100) }} / {{ money(review.size) }}</small
               >
             </div>

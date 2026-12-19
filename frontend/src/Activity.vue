@@ -25,6 +25,7 @@ import {
   time,
   task,
   tabs,
+  activityLabel,
   status,
   toolsLink,
   reviewLabel,
@@ -47,7 +48,7 @@ const router = useRouter()
 const cache = useQueryClient()
 const canManage = allowed('下载管理') || allowed('媒体整理')
 const tools = computed(() => route.query.tools === '1' && canManage)
-const filter = ref<Tab>(route.query.tab === 'issues' ? 'issues' : 'all')
+const filter = ref<Tab>(route.query.tab === 'issues' || route.query.tab === 'watchable' ? route.query.tab : 'all')
 const sizeQuery = matchMedia('(max-width:800px)')
 const mobile = ref(sizeQuery.matches)
 function resized() {
@@ -162,7 +163,7 @@ watch([filter, search], () => {
 watch(
   () => route.query.tab,
   (tab) => {
-    if (tab === 'issues' && !tools.value) filter.value = 'issues'
+    if ((tab === 'issues' || tab === 'watchable') && !tools.value) filter.value = tab
   },
 )
 watch(
@@ -428,7 +429,9 @@ const reviewed = computed(() =>
                   ? '没有未读动态'
                   : filter === 'active'
                     ? '没有进行中的任务'
-                    : '没有待处理的任务'
+                    : filter === 'watchable'
+                      ? '暂无可观看的影片或剧集'
+                      : '没有待处理的任务'
           }}
           <button v-if="search || filter !== 'all'" class="link" @click="resetFilters">查看全部动态</button>
           <RouterLink v-else-if="canManage" :to="toolsLink" class="link"
@@ -470,7 +473,7 @@ const reviewed = computed(() =>
               <span class="event" :class="status[item.state][2]">
                 <DownloadRing v-if="item.state === 'running' && item.live" :task="task(item)" />
                 <component v-else :is="status[item.state][1]" />
-                <span>{{ status[item.state][0] }}</span>
+                <span>{{ activityLabel(item) }}</span>
                 <small v-if="item.state === 'awaiting'">· 等待开始</small>
                 <ActivityFormats :item="item" />
               </span>
@@ -611,6 +614,18 @@ const reviewed = computed(() =>
 .tool:hover,
 .mark-all:hover {
   color: var(--signal);
+}
+.filters {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+@media (max-width: 365px), (min-width: 801px) and (max-width: 875px) {
+  .filters {
+    column-gap: 7px;
+  }
+  .filters > button {
+    gap: 2px;
+  }
 }
 .filters > button:hover {
   color: var(--ink);

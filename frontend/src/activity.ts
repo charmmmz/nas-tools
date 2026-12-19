@@ -28,6 +28,7 @@ export const status = {
   awaiting: ['订阅命中', BookmarkCheck, 'saved'],
   complete: ['下载完成', CircleArrowDown, 'blue'],
   sorted: ['整理完成', FolderCheck, ''],
+  indexed: ['已入库', FolderCheck, ''],
   ready: ['已入库', CircleCheck, 'green'],
   download_error: ['下载失败', CircleAlert, 'issue'],
   missing: ['未找到任务', CircleHelp, 'issue'],
@@ -55,6 +56,8 @@ export type Activity = {
   origin?: string
   directory?: boolean
   delivery?: 'link' | 'save'
+  watchable?: boolean
+  watchUrl?: string
   tmdbid?: string
   id: number
   revision: number
@@ -75,7 +78,7 @@ export type Activity = {
   type: 'MOV' | 'TV'
   files?: string[]
   live?: { progress: number; at: number; speed: number } | null
-  events: { kind: Stage; time: number; detail: string }[]
+  events: { kind: Stage; time: number; detail: string; watchable?: boolean }[]
   conflict?: { old: string; new: string; oldSize: number; newSize: number }
 }
 export type ReviewOutcome = {
@@ -100,8 +103,13 @@ export type Inbox = {
   more: boolean
   revision: number
 }
-export const tabs = { all: '全部', unread: '未读', active: '进行中', issues: '待处理' }
+export const tabs = { all: '全部', unread: '未读', active: '进行中', watchable: '可观看', issues: '待处理' }
 export type Tab = keyof typeof tabs
+export function activityLabel(item: Pick<Activity, 'state' | 'delivery' | 'watchable'>) {
+  if (item.state === 'ready' && item.watchable) return '可以观看'
+  if (item.state === 'sorted' || (item.state === 'complete' && item.delivery !== 'save')) return '正在入库'
+  return status[item.state][0]
+}
 export const labels: Record<string, string> = {
   pause: '暂停',
   resume: '继续',
@@ -141,7 +149,8 @@ export function timelineSteps(events: Activity['events'], live?: Download) {
   return events.map((event, index) => {
     const date = new Date(event.time * 1000)
     const stamp = day(event.time)
-    const [label, icon, tone] = status[event.kind]
+    const [, icon, tone] = status[event.kind]
+    const label = event.kind === 'ready' && event.watchable ? '可以观看' : status[event.kind][0]
     const title =
       event.kind === 'awaiting' ? '等待开始' : index > 0 && event.kind === 'running' ? '开始下载' : label
     const detail = event.detail?.replace(/^qbittorrent$/i, 'qBittorrent')

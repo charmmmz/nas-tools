@@ -6,7 +6,7 @@ import { computed, ref } from 'vue'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import { ChevronDown, ArrowUpRight, ArrowLeft, Play, Pause } from '@lucide/vue'
 import { allowed, request, type Download } from './api'
-import { status, day, time, task, type Inbox } from './activity'
+import { activityLabel, status, day, time, task, type Inbox } from './activity'
 import { taskLabel } from './filmStatus'
 import DownloadRing from './DownloadRing.vue'
 import ActivityTimeline from './ActivityTimeline.vue'
@@ -83,7 +83,7 @@ const records = computed(() => data.value?.pages.flatMap((p) => p.items) || [])
         <component :is="status[record.state][1]" :class="{ 'fd-green': record.state === 'ready' }" />
         <span
           ><strong>{{
-            [record.episode, status[record.state][0]].filter(Boolean).join(' · ')
+            [record.episode, activityLabel(record)].filter(Boolean).join(' · ')
           }}</strong>
           <ActivityFormats :item="record" />
           <small>{{

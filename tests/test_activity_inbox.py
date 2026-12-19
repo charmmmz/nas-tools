@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from app import activity_titles, library_search
 from app.activity import ActivityLog, SHARED, Task, torrent_digest
-from app.activity_monitor import completed, confirm_library, monitor_client, transferred
+from app.activity_monitor import completed, confirm_library, monitor_client, transferred, library_synced, monitor_activity
 from app.db import ensure_account_schema
-from app.db.models import Base
+from app.db.models import Base, TRANSFERHISTORY
 from app.downloader import Downloader
 from app.helper import DbHelper
 from app.mediaserver.client.jellyfin import Jellyfin
@@ -254,7 +254,7 @@ class ActivityTest(TestCase):
         stored = ActivityLog(self.engine).inbox("viewer", False)["items"]
         self.assertEqual(len(stored), 1)
         self.assertEqual([e["kind"] for e in stored[0]["events"]],
-                         ["ready", "sorted", "complete", "missing", "running", "submitted", "match"])
+                         ["ready", "indexed", "sorted", "complete", "missing", "running", "submitted", "match"])
         self.assertNotIn("files", stored[0])
         self.assertEqual(self.feed()["items"][0]["files"], ["Film (4K).mkv"])
 
@@ -298,6 +298,195 @@ class ActivityTest(TestCase):
         self.assertEqual(self.feed()["items"][0]["state"], "complete")
         self.assertEqual([e["kind"] for e in self.feed()["items"][0]["events"]],
                          ["complete", "running", "awaiting", "submitted", "match"])
+
+    def test_watchable_is_a_single_unread_revision_and_scoped_to_the_personal_feed(self):
+        self.media.update(subscription=False, delivery="link")
+        i = self.create()
+        self.store.observe(i, "complete")
+        self.assertEqual(self.feed("?count=1")["unread"], 0)
+        self.store.transfer(i, files=["/data/Film/new.mkv"])
+        self.assertEqual(self.feed("?tab=active")["items"][0]["state"], "sorted")
+        self.assertEqual(self.feed("?tab=watchable")["items"], [])
+        server = SimpleNamespace(server_type="Jellyfin")
+        old = {"type": "Movie", "tmdbid": "14", "path": "/movies/Film/old.mkv"}
+        library_synced(server, [old])
+        self.assertEqual(self.feed("?count=1")["unread"], 0)
+        new = dict(old, path="/movies/Film/new.mkv")
+        stale = self.task(i)
+        library_synced(server, [old, new])
+        page = self.feed("?tab=watchable")
+        row, = page["items"]
+        self.assertTrue(row["watchable"] and row["unread"])
+        self.assertEqual(page["unread"], 1)
+        self.assertEqual(self.feed("?tab=active")["items"], [])
+        self.assertEqual(self.feed("?tab=watchable&q=missing")["items"], [])
+        self.assertFalse(self.feed(f"?tab=watchable&before={row['revision']}")["items"])
+        self.assertFalse(self.store.inbox("other", False, tab="watchable")["items"])
+        with patch("web.security.token_user", return_value=self.user), patch(
+                "web.security.is_api_key_authorized", return_value=False):
+            response = self.client.get("/api/v1/mobile/companion/activity?tab=watchable",
+                                       headers={"Authorization": "personal"})
+            self.assertEqual(response.json, page)
+        self.post("read", "read", id=i, revision=row["revision"])
+        self.assertFalse(confirm_library(self.store, stale, server, [new]))
+        library_synced(server, [new])
+        self.assertEqual(self.feed("?count=1")["unread"], 0)
+        self.assertEqual(self.task(i).latest, row["revision"])
+
+    def test_save_only_is_finished_but_not_watchable_and_directory_import_is_distinct(self):
+        self.media.update(subscription=False, delivery="save")
+        i = self.create()
+        self.store.observe(i, "complete")
+        self.store.transfer(i, ["/wrong/film/video.mkv"])
+        row, = self.feed("?tab=unread")["items"]
+        self.assertEqual(row["state"], "complete")
+        self.assertFalse(row["watchable"])
+        self.assertFalse(self.feed("?tab=active")["items"])
+        self.assertEqual(self.feed("?tab=completed")["items"][0]["id"], i)
+        directory = self.store.create("viewer", dict(self.media, delivery=None))
+        with self.store.writer() as db:
+            task = db.get(Task, directory)
+            task.files = json.dumps(["/data/film/movie.mkv"])
+            self.store.append(db, task, "sorted")
+        self.store.ready(directory, self.task(directory).latest, "Jellyfin")
+        self.assertFalse(self.feed("?tab=watchable")["items"])
+
+    def test_repeated_download_alerts_are_scoped_to_owner_hash_and_version(self):
+        self.media.update(subscription=False)
+
+        def finished(owner, filename):
+            job = self.create(owner)
+            self.store.observe(job, "complete")
+            self.store.transfer(job, [f"/media/Film/{filename}"])
+            self.store.ready(job, self.task(job).latest, "Jellyfin")
+            return self.task(job)
+
+        original = finished("viewer", "1080p.mkv")
+        self.post("read", "read", id=original.id, revision=original.latest)
+        self.assertFalse(finished("viewer", "1080p.mkv").unread)
+        self.assertTrue(finished("other", "1080p.mkv").unread)
+        self.assertTrue(finished("viewer", "4K.mkv").unread)
+
+    def history_entry(self, source, dest, when, episode=""):
+        with self.store.writer() as db:
+            db.add(TRANSFERHISTORY(TYPE="电视剧" if episode else "电影", TMDBID=14, SEASON_EPISODE=episode,
+                                   SOURCE_PATH=str(Path(source).parent), SOURCE_FILENAME=Path(source).name,
+                                   DEST_PATH=str(Path(dest).parent), DEST_FILENAME=Path(dest).name,
+                                   DATE=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(when))))
+
+    @patch("app.mediaserver.media_server.MediaServer")
+    def test_early_index_waits_for_download_then_rechecks_only_that_version(self, service):
+        from app.db.models import BaseMedia, MEDIASYNCITEMS
+        entries = create_engine("sqlite://")
+        self.addCleanup(entries.dispose)
+        BaseMedia.metadata.create_all(entries)
+        with Session(entries) as db, db.begin():
+            for provider, mid, key in [("Jellyfin", "14", "movie"), ("Emby", "14", "other"), ("Jellyfin", "15", "old")]:
+                db.add(MEDIASYNCITEMS(SERVER=provider, ITEM_TYPE="Movie", TMDBID=mid, ITEM_ID=key))
+        lookup = patch("app.db.media_db._Engine", entries)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+        service.return_value.get_type.return_value = MediaServerType.JELLYFIN
+        server = service.return_value.server
+        server.server_type = "Jellyfin"
+        service.return_value.get_web_item_url.return_value = "https://video.example/web/#/details?id=movie"
+        self.media.update(subscription=False)
+        i = self.create()
+        start = self.task(i).created
+        source = "/incoming/Film.mkv"
+        self.store.observe(i, "running", source, {"progress": 12})
+        self.history_entry(source, "/data/Film/new.mkv", start + 1)
+        with patch("time.time", return_value=start + 4):
+            library_synced(server, [{"id": "movie", "type": "Movie", "tmdbid": "14", "path": "/film/Film/new.mkv"}])
+        row, = self.feed()["items"]
+        self.assertEqual(row["state"], "running")
+        self.assertFalse(row["watchable"] or row["unread"])
+        self.assertNotIn("_index", row)
+        self.assertNotIn("watchUrl", row)
+        movie = {"Id": "movie", "Type": "Movie", "ProviderIds": {"Tmdb": "14"}, "Path": "/film/Film/old.mkv"}
+        server.library_tracks.return_value = {"Items": [movie]}
+        with patch("time.time", return_value=start + 10):
+            self.store.observe(i, "complete", source)
+            monitor_activity()
+        self.assertEqual(self.task(i).state, "sorted")
+        self.assertEqual(self.feed("?count=1")["unread"], 0)
+        movie["MediaSources"] = [{"Path": "/film/Film/new.mkv"}]
+        with patch("time.time", return_value=start + 45):
+            monitor_activity()
+        self.assertEqual(server.library_tracks.call_args.args[0]["Ids"], "movie")
+        service.return_value.sync_mediaserver.assert_not_called()
+        row, = self.feed("?tab=watchable")["items"]
+        self.assertTrue(row["unread"])
+        self.assertEqual(row["watchUrl"], "https://video.example/web/#/details?id=movie")
+        self.assertEqual([(e["kind"], e["time"] - start) for e in row["events"][:4]],
+                         [("ready", 45), ("complete", 10), ("indexed", 4), ("sorted", 1)])
+        self.user.pris = "下载管理"
+        row, = self.feed("?tab=watchable")["items"]
+        self.assertNotIn("watchUrl", row)
+        self.assertNotIn("new.mkv", json.dumps(row))
+
+    def test_season_uses_per_file_progress_and_never_realerts_for_the_pack(self):
+        self.media.update(subscription=False, type="TV", episode="S01")
+        i = self.create()
+        start = self.task(i).created
+        self.store.observe(i, "running", "/input/Show", {"progress": 40})
+        qb = Mock()
+        qb.get_torrents.return_value = ([{"hash": self.digest, "state": "downloading", "progress": .5,
+                                          "content_path": "/input/Show", "added_on": start}], False)
+        qb.get_replace_path.side_effect = lambda p: p
+        qb.get_files.return_value = [{"name": "Show/5.mkv", "progress": 1, "size": 500},
+                                     {"name": "Show/6.mkv", "progress": .3, "size": 500}]
+        for n in (5, 6):
+            self.history_entry(f"/input/Show/{n}.mkv", f"/data/Season/S01E0{n}.mkv", start, f"S01 E0{n}")
+        server = object.__new__(Jellyfin)
+        server._user = "viewer"
+        item = {"type": "Series", "tmdbid": "14", "id": "series"}
+        episodes = [{"Id": str(n), "Path": f"/media/Season/S01E0{n}.mkv"} for n in (5, 6)]
+        with patch.object(server, "_Jellyfin__get_sync_data", return_value={"Items": episodes}):
+            for _ in range(2):
+                monitor_client(self.store, qb, self.kind, [self.task(i)])
+                library_synced(server, [item])
+            first, = self.feed("?tab=watchable")["items"]
+            self.assertEqual(first["episode"], "S01E05")
+            self.assertEqual(self.task(i).state, "running")
+            self.post("read", "read", id=first["id"], revision=first["revision"])
+            self.store.observe(i, "complete")
+            self.store.transfer(i, ["/data/Season/S01E05.mkv", "/data/Season/S01E06.mkv"])
+            library_synced(server, [item])
+            library_synced(server, [item])
+        page = self.feed("?tab=watchable")
+        self.assertEqual([row["episode"] for row in page["items"]], ["S01E06", "S01E05"])
+        self.assertEqual(page["unread"], 1)
+        self.assertNotIn("_episodes", json.dumps(self.feed()))
+        self.assertNotIn("_selected", json.dumps(self.feed()))
+        self.assertEqual(self.feed("?tab=completed")["items"][0]["id"], i)
+
+    def test_transmission_uses_selected_files_and_never_guesses_from_a_hardlink(self):
+        self.media.update(subscription=False, type="TV", episode="S01")
+        self.kind = DownloaderType.TR.value
+        i = self.create()
+        start = self.task(i).created
+        for n in range(1, 4):
+            self.history_entry(f"/input/Show/{n}.mkv", f"/library/Season/S01E0{n}.mkv", start, f"S01E0{n}")
+        tr = Mock()
+        row = Mock(hashString=self.digest, download_dir="/input")
+        row.name = "Show"
+        row.get = {"percentDone": .6, "addedDate": start, "status": 4}.get
+        tr.get_torrents.return_value = ([row], False)
+        tr.get_replace_path.side_effect = lambda path: path
+        tr.trc.get_torrent.return_value = {
+            "hashString": self.digest,
+            "files": [{"name": f"Show/{n}.mkv", "length": 100, "bytesCompleted": 99 if n == 2 else 100}
+                      for n in range(1, 4)],
+            "fileStats": [{"wanted": True}, {"wanted": True}, {"wanted": False}],
+        }
+        monitor_client(self.store, tr, self.kind, [self.task(i)])
+        server = Mock(server_type="Jellyfin")
+        server.activity_episodes.return_value = [f"/media/Season/S01E0{n}.mkv" for n in range(1, 4)]
+        library_synced(server, [{"type": "Series", "tmdbid": "14", "id": "series"}])
+        item, = self.feed("?tab=watchable")["items"]
+        self.assertEqual(item["episode"], "S01E01")
+        self.assertEqual(self.task(i).state, "running")
 
     def test_confirm_movie_disc_requires_the_actual_additional_path(self):
         self.media.update(title="Earthlings", tmdbid="30238")

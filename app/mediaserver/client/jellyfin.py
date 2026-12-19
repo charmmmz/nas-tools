@@ -521,16 +521,26 @@ class Jellyfin(_IMediaClient):
         return [item["Path"] for item in data.get("Items", []) if item.get("Path")]
 
     def activity_episodes(self, series_id, episode):
+        return [path for path, _ in self.activity_episode_items(series_id, episode)]
+
+    def activity_episode_items(self, series_id, episode):
         """A series record alone does not confirm that a downloaded episode was indexed."""
         if not re.fullmatch(r"[a-zA-Z0-9-]+", str(series_id)):
             return []
-        params = {"UserId": self._user, "IsMissing": False, "Fields": "Path",
+        params = {"UserId": self._user, "IsMissing": False, "Fields": "Path,MediaSources",
                   "EnableImages": False, "EnableUserData": False}
         season = re.match(r"S(\d+)", episode or "")
         if season:
             params["Season"] = int(season[1])
         data = self.__get_sync_data(f"Shows/{series_id}/Episodes", params=params)
-        return [item["Path"] for item in data.get("Items", []) if item.get("Path")]
+        result = []
+        for item in data.get("Items", []):
+            if item.get("IsMissing") or item.get("LocationType") == "Virtual":
+                continue
+            for source in [item, *(item.get("MediaSources") or [])]:
+                if source.get("Path"):
+                    result.append((source["Path"], item.get("Id")))
+        return result
 
     def get_iteminfo(self, itemid):
         """

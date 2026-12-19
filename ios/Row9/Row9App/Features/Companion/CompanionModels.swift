@@ -345,6 +345,8 @@ struct InboxItem: Decodable, Identifiable {
         let kind: String
         let time: Double
         let detail: String?
+        let watchable: Bool?
+        var title: String { kind == "ready" && watchable == true ? "可以观看" : InboxItem.label(kind) }
     }
     struct Live: Decodable {
         let progress: Double
@@ -357,6 +359,19 @@ struct InboxItem: Decodable, Identifiable {
     }
     let id, revision: Int
     let title, state: String
+    let watchable: Bool?
+    let delivery, watchUrl: String?
+    var watchLink: URL? {
+        guard state == "ready", watchable == true, let watchUrl, let url = URL(string: watchUrl),
+              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              url.host != nil else { return nil }
+        return url
+    }
+    var statusTitle: String {
+        if state == "ready", watchable == true { return "可以观看" }
+        if state == "sorted" || (state == "complete" && delivery != "save") { return "正在入库" }
+        return Self.label(state)
+    }
     let type: String?
     fileprivate let tmdbid: FilmString?
     let unread: Bool
@@ -387,7 +402,7 @@ struct InboxItem: Decodable, Identifiable {
         case "copying": "正在复制"
         case "skipped": "已跳过"
         case "removed": "已移除"
-        case "ready": "已入库"
+        case "ready", "indexed": "已入库"
         case "missing": "未找到任务"
         case "unlinked": "下载待核对"
         case "download_error": "下载失败"
@@ -403,7 +418,7 @@ struct InboxItem: Decodable, Identifiable {
         case "running", "queued": ("pause", "暂停", "下载管理")
         case "paused": ("resume", "继续", "下载管理")
         case "awaiting": ("resume", "开始下载", "下载管理")
-        case "complete": ("organize", "立即整理", "媒体整理")
+        case "complete" where delivery == nil: ("organize", "立即整理", "媒体整理")
         case "sorted": ("sync", "同步片库", "我的媒体库")
         case "conflict" where conflict != nil: ("keep", "核对文件", "媒体整理")
         default: nil
@@ -468,6 +483,7 @@ final class CompanionSession {
     private(set) var streamSpecs = false
     private(set) var subscriptionSettings = false
     private(set) var activityTools = false
+    private(set) var watchableActivity = false
     private(set) var connectionError: String?
     private(set) var unread = 0
     private(set) var revision = 0
@@ -492,12 +508,14 @@ final class CompanionSession {
             let streamSpecs: Bool?
             let subscriptionSettings: Bool?
             let activityTools: Bool?
+            let watchableActivity: Bool?
         }
         do {
             let access: Access = try await api.companion("capabilities")
             try Task.checkCancellation()
             permissions = access.permissions
             activityTools = access.activityTools == true
+            watchableActivity = access.watchableActivity == true
             canWatchLater = access.watchLater == true && can("探索") && can("我的媒体库")
             watchLater.setAccess(canWatchLater)
             supportsFavorites = access.favorites == true
@@ -514,6 +532,7 @@ final class CompanionSession {
         } catch NastoolAPIError.httpStatus(404), NastoolAPIError.httpStatus(405) {
             legacy = true
             activityTools = false
+            watchableActivity = false
             canWatchLater = false
             watchLater.setAccess(false)
             supportsFavorites = false

@@ -321,6 +321,14 @@ class MediaDb:
         return items, total
 
     @staticmethod
+    def activity_ids(server_type, tmdbids):
+        row = MEDIASYNCITEMS
+        query = select(row.ITEM_ID).where(row.SERVER == server_type, row.TMDBID.in_(tmdbids),
+                                          row.ITEM_TYPE.in_(("Movie", "Series"))).distinct()
+        with _Engine.connect() as connection:
+            return [key for key, in connection.execute(query) if key and key.replace("-", "").isalnum()]
+
+    @staticmethod
     def activity_specs(server_type, tmdbids):
         row = MEDIASYNCITEMS
         query = select(row.ITEM_TYPE, row.TMDBID, row.PATH, row.SHELF_SPECS).where(

@@ -557,7 +557,7 @@ def companion_capabilities():
     return {"permissions": sorted(permissions(request_user()) & PAGE_PERMISSIONS), "resourceReview": True,
             "unifiedSearch": True, "streamSpecs": True, "searchTasks": True, "favorites": True,
             "filmography": True, "personProfile": True, "subscriptionSettings": True, "activityTools": True,
-            "watchLater": ViewingProfiles().kind == "jellyfin"}
+            "watchableActivity": True, "watchLater": ViewingProfiles().kind == "jellyfin"}
 
 
 @ui.get("/api/v1/mobile/companion/locations")
@@ -1034,7 +1034,7 @@ def activity():
         return {"msg": "无效的影片编号"}, 400
     if item is not None and not re.fullmatch("[1-9][0-9]{0,17}", item):
         return {"msg": "无效的动态编号"}, 400
-    if tab not in ("all", "active", "issues", "unread", "completed") or (
+    if tab not in ("all", "active", "watchable", "issues", "unread", "completed") or (
         before is not None and not re.fullmatch("[1-9][0-9]{0,17}", before)
     ):
         return {"msg": "无效的动态筛选条件"}, 400
