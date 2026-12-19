@@ -81,10 +81,15 @@ struct ActivityInbox: View {
                 .refreshable { await refresh(pulled: true) }
             }
         } detail: { entry, wide in
-            detail(entry, wide: wide)
-                .presentationBackground(Cinema.paper)
-                .presentationDragIndicator(.visible)
-                .presentationDetents([.large])
+            let content = detail(entry, wide: wide)
+            if wide {
+                content
+            } else if case .file = entry {
+                content.presentationBackground(Cinema.paper)
+                    .presentationDragIndicator(.visible).presentationDetents([.large])
+            } else {
+                content.detailSheet()
+            }
         }
         .task(id: query + [String(session.activityTools)]) {
             page = nil
@@ -141,7 +146,7 @@ struct ActivityInbox: View {
         case .record(let item):
             let linked = downloads ? queue.entries.first { $0.info?.activity == item.id } : nil
             TaskRecord(
-                session: session, initial: item, backTitle: nil, showsClose: !wide,
+                session: session, initial: item, backTitle: nil,
                 opened: !wide || (selected == entry.id && !selectedByCover),
                 onOpenFilm: {
                     if selected != entry.id {

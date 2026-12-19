@@ -56,7 +56,7 @@ struct VersionConfirmation: View {
         }
         .sheet(item: $activity, onDismiss: { Task { await plan.verify() } }) { item in
             TaskRecord(session: store.session, initial: item, backTitle: "下载任务") { activity = nil }
-                .padding(.top, 20).background(Cinema.paper)
+                .detailSheet()
         }
     }
 

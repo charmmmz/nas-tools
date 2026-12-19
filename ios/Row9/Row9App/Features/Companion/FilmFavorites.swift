@@ -165,9 +165,6 @@ struct MovieSheet: View {
         FilmSummary(session: session, film: film, originTaskID: originTaskID, detent: $size) {
             dismiss()
         }
-        .modifier(DetailPageSizing())
-        .presentationDetents([.medium, .large], selection: $size)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
+        .detailSheet(detent: $size)
     }
 }

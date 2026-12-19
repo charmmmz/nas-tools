@@ -119,9 +119,6 @@ struct TonightDraw: View {
         }
         .sheet(item: $details) { film in
             HomeMediaDetailView(item: film, api: api, detailCache: $cache, selectedDetent: $detent)
-                .presentationDetents([.medium, .large], selection: $detent)
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(28)
         }
     }
 

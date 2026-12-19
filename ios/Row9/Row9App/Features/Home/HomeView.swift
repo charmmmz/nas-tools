@@ -199,9 +199,6 @@ struct HomeView: View {
             detailCache: $detailCache,
             selectedDetent: $selectedDetailDetent
         )
-        .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
     }
 
     private func openFilm(_ film: ForYouItem) {

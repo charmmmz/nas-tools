@@ -66,8 +66,6 @@ struct LibraryShelf: View {
             HomeMediaDetailView(
                 item: item, api: api, detailCache: $cache, selectedDetent: $detent
             )
-            .presentationDetents([.medium, .large], selection: $detent)
-            .presentationDragIndicator(.visible)
         }
     }
 

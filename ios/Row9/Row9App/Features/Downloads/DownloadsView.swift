@@ -101,9 +101,6 @@ struct DownloadsView: View {
                     detailCache: $detailCache,
                     selectedDetent: $selectedDetailDetent
                 )
-                .presentationDetents([.medium, .large], selection: $selectedDetailDetent)
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(28)
             } else {
                 ContentUnavailableView("Media Detail Unavailable", systemImage: "film")
             }

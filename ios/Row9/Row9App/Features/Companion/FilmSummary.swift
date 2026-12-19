@@ -181,9 +181,8 @@ struct FilmSummary: View {
             }
         }
         if detent != nil {
-            // Pull-to-refresh competes with the sheet's pan gesture in both detents.
+            // The sheet owns the downward pan gesture in both detents.
             scroller
-                .presentationContentInteraction(.resizes)
         } else {
             scroller.refreshable {
                 if session.canFavorite { await session.favorites.reload(session.api) }
@@ -199,9 +198,7 @@ struct FilmSummary: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
         return layout {
-            VStack(alignment: .leading, spacing: 0) {
-                // Size art from the column, independent of the selected tab's content height.
-                cover.frame(height: sidebar.map { min(390, $0 * 0.94) })
+            DetailCard(cover: cover, columnWidth: sidebar, close: detent == nil ? nil : close) {
                 VStack(alignment: .leading, spacing: 0) {
                     if film.isTV, let seasons = info?.seasons, seasons.count > 1 {
                         Picker("季度", selection: Binding(get: { number }, set: { season = $0 })) {
@@ -224,13 +221,13 @@ struct FilmSummary: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scoreWidth = $0 }
-                .padding(.horizontal, 18).padding(.top, 10)
+                .padding(.top, 10)
             }
             .frame(width: sidebar)
             if detent?.wrappedValue != .medium {
                 sections(scroll, wide: sidebar != nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, sidebar == nil ? 18 : 26).padding(.top, 10)
+                    .padding(.horizontal, sidebar == nil ? FilmBanner.inset : 26).padding(.top, 10)
             }
         }
         .padding(.bottom, 24)
@@ -241,17 +238,7 @@ struct FilmSummary: View {
             api: session.api, image: film.image ?? home?.posterPath, backdrop: backdrop,
             original: nil, title: home?.title ?? film.title,
             subtitle: filmLine(film.released ?? home?.year, runtime, HomeDetailSubtitle.genres(info?.genres ?? detail?.genres)),
-            kind: film.kind, immersive: true, onBackdropFailure: { backdropFailed = true })
-            .overlay(alignment: .topTrailing) {
-                if detent != nil {
-                    Button(action: close) {
-                        Image(systemName: "xmark").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white).frame(width: 36, height: 36)
-                            .background(.black.opacity(0.44), in: Circle())
-                            .frame(width: 46, height: 46).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("关闭").padding(9)
-                }
-            }
+            kind: film.kind, onBackdropFailure: { backdropFailed = true })
     }
 
     @ViewBuilder private var ratings: some View {
@@ -373,7 +360,7 @@ struct FilmSummary: View {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
                                 StageMark(state: task.state, progress: task.progress)
-                                Text(InboxItem.label(task.state))
+                                Text(task.statusTitle)
                             }.font(.subheadline).foregroundStyle(Cinema.quiet)
                             if let episode = task.episode?.filmText { Text(episode).font(.headline) }
                             if let formats = task.listFormats { FilmListFormats(formats: formats) }

@@ -4,7 +4,6 @@ struct TaskRecord: View {
     let session: CompanionSession
     let initial: InboxItem
     let backTitle: String?
-    var showsClose = false
     var opened = true
     var parentFilm: CompanionFilm?
     var onOpenFilm: (() -> Void)?
@@ -13,7 +12,9 @@ struct TaskRecord: View {
     @State private var presentedFilm: CompanionFilm?
     @State private var update: InboxItem?
     @State private var message: String?
-    @State private var busy = false
+    private enum Operation { case update, refresh }
+    @State private var operation: Operation?
+    private var busy: Bool { operation != nil }
     @State private var files = false
     @State private var conflict: InboxItem?
     @State private var submitted: Int?
@@ -23,54 +24,16 @@ struct TaskRecord: View {
         if let update, update.revision >= initial.revision { return update }
         return initial
     }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    if let backTitle { FilmBack(title: backTitle, action: close) }
-                    if showsClose {
-                        Button(action: close) {
-                            Image(systemName: "xmark")
-                                .frame(width: 32, height: 32).background(Cinema.wash, in: Circle())
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("关闭任务详情")
-                    }
-                    Spacer()
-                    Button {
-                        Task { await mark(!item.unread) }
-                    } label: {
-                        Image(systemName: item.unread ? "envelope.open" : "envelope")
-                            .frame(width: 44, height: 44)
-                    }.accessibilityLabel(item.unread ? "标为已读" : "标为未读").disabled(busy)
-                }.foregroundStyle(Cinema.quiet).padding(.top, showsClose ? 16 : 0)
-                cover
-                headline
-                if let showTransfer {
-                    Button("查看下载队列", systemImage: "arrow.down.circle", action: showTransfer)
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Cinema.accent)
-                        .frame(minHeight: 44)
-                }
-                if session.activityTools, session.can("媒体整理"), let mode = item.review,
-                    mode == "conflict" || (mode == "identify" && session.can("资源搜索")) {
-                    ActivityFileReview(session: session, item: item, conflict: mode == "conflict") {
-                        await refresh()
-                    }.id(item.revision)
-                }
-                if let choices = item.torrentChoices, session.can("下载管理") {
-                    TorrentConfirmation(choices: choices, initialType: item.type) { [snapshot = item] kind, mid in
-                        await identify(snapshot, kind: kind, mid: mid)
-                    }
-                    .id(item.revision)
-                    .disabled(busy)
-                }
-                if let message {
-                    Text(message).font(.footnote).foregroundStyle(Cinema.accent).padding(.bottom, 8)
-                }
-                Divider()
-                if files { fileDetails } else { ActivityTimeline(item: item) }
-            }.padding(.horizontal, 20).padding(.bottom, 20)
+            DetailCard(
+                cover: cover.contextMenu { coverActions }.accessibilityActions { coverActions },
+                backTitle: backTitle, close: backTitle == nil ? nil : close
+            ) {
+                details.padding(.bottom, 20)
+            }
         }
-        .refreshable { await refresh() }
         .sheet(item: $presentedFilm) { film in
             MovieSheet(session: session, film: film, originTaskID: initial.id)
         }
@@ -109,12 +72,59 @@ struct TaskRecord: View {
         }
     }
 
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headline
+            if let showTransfer {
+                Button("查看下载队列", systemImage: "arrow.down.circle", action: showTransfer)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Cinema.accent)
+                    .frame(minHeight: 44)
+            }
+            if session.activityTools, session.can("媒体整理"), let mode = item.review,
+                mode == "conflict" || (mode == "identify" && session.can("资源搜索")) {
+                ActivityFileReview(session: session, item: item, conflict: mode == "conflict") {
+                    await refresh()
+                }.id(item.revision)
+            }
+            if let choices = item.torrentChoices, session.can("下载管理") {
+                TorrentConfirmation(choices: choices, initialType: item.type) { [snapshot = item] kind, mid in
+                    await identify(snapshot, kind: kind, mid: mid)
+                }
+                .id(item.revision)
+                .disabled(busy)
+            }
+            if operation == .refresh {
+                CinemaLoading("正在刷新任务").padding(.bottom, 8)
+            } else if let message {
+                Text(message).font(.footnote).foregroundStyle(Cinema.accent).padding(.bottom, 8)
+            }
+            Divider()
+            if files { fileDetails } else { ActivityTimeline(item: item) }
+        }
+    }
+
+    @ViewBuilder private var coverActions: some View {
+        let unread = item.unread
+        Button(unread ? "标为已读" : "标为未读", systemImage: unread ? "envelope.open" : "envelope") {
+            Task { await mark(!unread) }
+        }.disabled(busy)
+        Button("刷新任务", systemImage: "arrow.clockwise") {
+            Task {
+                guard !busy else { return }
+                operation = .refresh
+                defer { operation = nil }
+                message = nil
+                await refresh()
+            }
+        }.disabled(busy)
+    }
+
     @ViewBuilder private var cover: some View {
         let film = CompanionFilm(task: item)
         let banner = FilmBanner(
             api: session.api, image: item.image, backdrop: item.backdrop,
             original: item.original_title, title: item.title, subtitle: item.subtitle,
-            showsDetailLink: film != nil)
+            kind: film?.kind, showsDetailLink: film != nil)
         if let film {
             let returnsToFilm = parentFilm?.type == film.type && parentFilm?.catalogID == film.catalogID
             Button {
@@ -125,14 +135,14 @@ struct TaskRecord: View {
                     presentedFilm = film
                 }
             } label: {
-                banner.contentShape(RoundedRectangle(cornerRadius: 14))
+                banner.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(item.title)，\(returnsToFilm ? "返回影片详情" : "查看影片详情")")
             .accessibilityValue(item.subtitle)
             .accessibilityIdentifier("activity.film.\(item.id)")
         } else {
-            banner
+            banner.accessibilityElement(children: .combine)
         }
     }
 
@@ -187,8 +197,8 @@ struct TaskRecord: View {
 
     private func mark(_ unread: Bool) async {
         guard !busy else { return }
-        busy = true
-        defer { busy = false }
+        operation = .update
+        defer { operation = nil }
         do {
             _ = try await session.mark(unread ? "unread" : "read", item: item)
             await refresh()
@@ -213,9 +223,9 @@ struct TaskRecord: View {
 
     private func identify(_ snapshot: InboxItem, kind: String, mid: String) async {
         guard !busy, snapshot.revision == item.revision else { return }
-        busy = true
+        operation = .update
         message = nil
-        defer { busy = false }
+        defer { operation = nil }
         do {
             let _: CompanionReply = try await session.api.companion(
                 "activity/identify",
@@ -229,8 +239,8 @@ struct TaskRecord: View {
 
     private func submit(_ operation: String, snapshot: InboxItem) async {
         guard !busy, snapshot.revision == item.revision else { return }
-        busy = true
-        defer { busy = false }
+        self.operation = .update
+        defer { self.operation = nil }
         do {
             let _: CompanionReply = try await session.api.companion(
                 "activity/action",

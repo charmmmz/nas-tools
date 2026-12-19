@@ -22,7 +22,7 @@ struct HomeMediaDetailView: View {
                 ? HomeDetailActions(film: film, api: api) : nil
         ) { dismiss() }
         .task(id: item.id) { await loadDetail() }
-        .modifier(DetailPageSizing())
+        .detailSheet(detent: $selectedDetent)
     }
 
     private func loadDetail() async {
@@ -149,23 +149,6 @@ struct HomeDetailActions: View {
 
     private func showError(_ response: NastoolCommandResponse) {
         errorMessage = response.message ?? response.msg ?? response.retmsg ?? "服务器未接受请求，请稍后重试。"
-    }
-}
-
-@available(iOS 18.0, *)
-private struct DetailPageSize: PresentationSizing {
-    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
-        ProposedViewSize(width: 980, height: 800)
-    }
-}
-
-struct DetailPageSizing: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
-            content.presentationSizing(DetailPageSize())
-        } else {
-            content
-        }
     }
 }
 

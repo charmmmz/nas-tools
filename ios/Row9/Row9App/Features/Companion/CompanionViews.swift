@@ -193,7 +193,76 @@ struct FilmActionLabel: View {
     }
 }
 
+/// A sheet can resize a film overview. Task and download sheets always open at full height.
+extension View {
+    func detailSheet(detent: Binding<PresentationDetent>? = nil) -> some View {
+        modifier(DetailSheetStyle(detent: detent))
+    }
+}
+
+@available(iOS 18.0, *)
+private struct DetailPageSize: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        ProposedViewSize(width: 980, height: 800)
+    }
+}
+
+private struct DetailSheetStyle: ViewModifier {
+    let detent: Binding<PresentationDetent>?
+
+    func body(content: Content) -> some View {
+        let card = content
+            .presentationBackground(Cinema.paper)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(28)
+            .presentationContentInteraction(.resizes)
+        if let detent {
+            sized(card).presentationDetents([.medium, .large], selection: detent)
+        } else {
+            sized(card).presentationDetents([.large])
+        }
+    }
+
+    @ViewBuilder private func sized(_ card: some View) -> some View {
+        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            card.presentationSizing(DetailPageSize())
+        } else {
+            card
+        }
+    }
+}
+
+/// The cover fills the column. Only the content below it receives horizontal insets.
+struct DetailCard<Cover: View, Content: View>: View {
+    let cover: Cover
+    var columnWidth: CGFloat?
+    var backTitle: String?
+    var close: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cover
+                .frame(height: columnWidth.map { min(390, $0 * 0.94) })
+                .overlay(alignment: backTitle == nil ? .topTrailing : .topLeading) {
+                    if let close {
+                        Button(action: close) {
+                            Image(systemName: backTitle == nil ? "xmark" : "chevron.left")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                .frame(width: 36, height: 36).background(.black.opacity(0.44), in: Circle())
+                                .frame(width: 46, height: 46).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(backTitle.map { "返回" + $0 } ?? "关闭").padding(9)
+                    }
+                }
+            content().padding(.horizontal, FilmBanner.inset)
+        }
+        .frame(width: columnWidth)
+        .background(Cinema.paper).foregroundStyle(Cinema.ink)
+    }
+}
+
 struct FilmBanner: View {
+    static let inset: CGFloat = 18
     let api: NastoolAPIClient
     let image: String?
     let backdrop: String?
@@ -201,9 +270,17 @@ struct FilmBanner: View {
     let title: String
     let subtitle: String
     var kind: String? = nil
+    var formats: FilmFormats?
     var showsDetailLink = false
-    var immersive = false
     var onBackdropFailure: (() -> Void)? = nil
+
+    @ViewBuilder private var byline: some View {
+        if let kind {
+            FilmByline(kind: kind, metadata: subtitle)
+        } else if !subtitle.isEmpty {
+            Text(subtitle).font(.caption).padding(.top, 3)
+        }
+    }
 
     var body: some View {
         HStack(alignment: .bottom) {
@@ -213,17 +290,27 @@ struct FilmBanner: View {
                     Text(original).font(.system(.callout, design: .serif).italic()).lineLimit(2)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(title).font(Cinema.heading(kind == nil ? 31 : 36))
-                        .lineLimit(immersive ? 2 : nil).minimumScaleFactor(0.8)
+                    Text(title).font(Cinema.heading(36))
+                        .lineLimit(2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                     if showsDetailLink {
                         Image(systemName: "arrow.up.right").font(.headline.bold()).accessibilityHidden(true)
                     }
                 }
-                if let kind {
-                    FilmByline(kind: kind, metadata: subtitle)
-                } else if !subtitle.isEmpty {
-                    Text(subtitle).font(.caption).padding(.top, 3)
+                if let formats, !formats.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            byline
+                            FilmListFormats(formats: formats)
+                        }.fixedSize()
+                        VStack(alignment: .leading, spacing: 4) {
+                            byline
+                            FilmListFormats(formats: formats)
+                        }
+                    }
+                    .environment(\.colorScheme, .dark)
+                } else {
+                    byline
                 }
             }.foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 6)
             Spacer(minLength: 0)
@@ -232,7 +319,7 @@ struct FilmBanner: View {
                     .frame(width: 82, height: 123).clipShape(RoundedRectangle(cornerRadius: 7))
             }
         }
-        .padding(18).frame(maxWidth: .infinity, minHeight: kind == nil ? 188 : 220, alignment: .leading)
+        .padding(Self.inset).frame(maxWidth: .infinity, minHeight: 220, alignment: .leading)
         .background {
             HomeAuthenticatedRemoteImage(
                 path: backdrop?.filmText ?? image, baseURL: api.baseURL, api: api, fallbackPath: image,
@@ -241,18 +328,7 @@ struct FilmBanner: View {
             )
             .blur(radius: backdrop?.filmText == nil ? 18 : 0)
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))
-        }.background(.black).clipShape(RoundedRectangle(cornerRadius: immersive ? 0 : 14))
-    }
-}
-
-struct FilmBack: View {
-    let title: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: "chevron.left").font(.subheadline)
-                .foregroundStyle(Cinema.quiet).frame(minHeight: 44)
-        }.buttonStyle(.plain)
+        }.background(.black).clipped()
     }
 }
 
