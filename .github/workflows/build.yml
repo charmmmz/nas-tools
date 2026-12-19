@@ -159,7 +159,7 @@ jobs:
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
         run: |
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
           echo "$DIGEST" > "$RUNNER_TEMP/${{ matrix.arch }}"
 
       - name: Upload digest
@@ -201,7 +201,7 @@ jobs:
           sources=()
           for arch in amd64 arm64; do
             digest=$(cat "digests/$arch")
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
             sources+=("$IMAGE@$digest")
           done
           docker buildx imagetools create --dry-run "${sources[@]}" | jq -e '
