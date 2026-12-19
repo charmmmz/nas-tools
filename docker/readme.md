@@ -13,6 +13,10 @@ GitHub Actions 发布 Linux amd64 和 arm64 两种架构。镜像已经包含代
 
 只有与 `version.py` 匹配的正式 `v*` 标签才会发布对应的版本镜像并更新 `latest`。
 
+从仓库根目录自行构建时，正式版和开发版使用 `docker build -f docker/Dockerfile .`，测试版使用 `docker build -f docker/Dockerfile --build-arg NASTOOL_VERSION=custom-beta .`。两个命令都只在本地构建，默认的 `NASTOOL_VERSION` 为 `custom`。
+
+GitHub Actions 在原生 amd64 和 arm64 环境中并行构建。MediaInfo 按架构和编译配方单独缓存，版本、校验值、编译参数或基础镜像声明改变，以及缓存失效时会重新编译。应用和依赖的 Docker 缓存按架构隔离。两种架构都构建成功后才发布合并镜像。手动运行工作流或提交拉取请求只验证镜像，不更新仓库标签。
+
 ## 迁移已有部署
 
 - 使用开发版时，将 `image` 从 `ghcr.io/charmmmz/nas-tools:edge` 改为 `ghcr.io/charmmmz/row9:edge`。先拉取新镜像，备份 `/config`，再[只重建这个服务](#更新与回退)。如果配置了 `pull_policy: never`，请先在部署主机运行 `docker pull ghcr.io/charmmmz/row9:edge`。
