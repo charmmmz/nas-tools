@@ -28,6 +28,7 @@ import DownloadRing from './DownloadRing.vue'
 
 const props = defineProps<{
   film: SearchFilm
+  shownFormats?: string
   specs?: Specs
   tasks: Download[]
   submitted: ReadonlyMap<string, unknown>
@@ -57,7 +58,7 @@ function change(sub?: FilmSubscription) {
     <div class="fact" v-if="film.local !== undefined">
       <CircleCheck v-if="film.local" class="collected" aria-label="已入库" /><LibraryBig v-else />
       <span v-if="film.local">
-        <FilmListFormats :formats="formats" />{{ version }}
+        <FilmListFormats v-if="formats?.label !== shownFormats" :formats="formats" />{{ version }}
         <small>{{ serverName(film) }}</small>
       </span>
       <span v-else>未入库</span>

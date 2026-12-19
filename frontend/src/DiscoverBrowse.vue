@@ -5,10 +5,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, ChevronLeft, Heart, CalendarPlus, ArrowUpRight } from '@lucide/vue'
 import { allowed, request, session, title, subtitle, type Film } from './api'
 import { calendarEvent, type BrowseResult, type BrowseFilm } from './discoverModel'
-import { isVisibleRating } from './providerMarks'
 import { useDiscoverySettings } from './discoverySettings'
 import Notice from './Notice.vue'
-import Poster from './Poster.vue'
+import FilmCollection from './FilmCollection.vue'
+import FilmLayout from './FilmLayout.vue'
+import { useFilmLayout } from './filmLayout'
 import DiscoveryEpisodes from './DiscoveryEpisodes.vue'
 
 const props = defineProps<{ tab: string }>()
@@ -69,20 +70,18 @@ const { data, error, isFetching, refetch } = useQuery({
   queryFn: ({ signal, queryKey }) => request<BrowseResult>('discover/browse?' + queryKey[1], signal),
   staleTime: 5 * 60 * 1000,
 })
-const selected = ref('')
+const list = useFilmLayout('browse')
 const downloaded = ref(new Set<string>())
 watch(
   data,
   (v) => {
-    selected.value = ''
     emit('select', v?.items[0])
   },
   { immediate: true },
 )
-function open(item: BrowseFilm) {
-  selected.value = item.event_id || item.key
-  emit('select', item)
-  emit('details', item)
+function summary(item: BrowseFilm) {
+  return [item.event_date, item.event_type_name || item.weekday, item.year, item.type === 'TV' ? '剧集' : '电影',
+    item.local ? '已入库' : '', subtitle(item)].filter(Boolean).join(' · ')
 }
 function remind(item: BrowseFilm) {
   const event = calendarEvent(item)
@@ -155,7 +154,7 @@ function remind(item: BrowseFilm) {
         </select>
       </template>
     </div>
-    <div v-if="data?.label || upcoming" class="db-filters">
+    <div class="db-filters">
       <small>
         {{ data?.label }}
         <template v-if="upcoming">{{ data?.label ? ' · ' : '' }}可导入日历，提前一天提醒</template>
@@ -163,6 +162,7 @@ function remind(item: BrowseFilm) {
       <RouterLink v-if="upcoming && allowed('订阅管理')" class="link" to="/following"
         >剧集日程 <ChevronRight
       /></RouterLink>
+      <FilmLayout v-model="list" />
     </div>
     <p v-if="settings?.favorites_error || settingsError" class="error" role="alert">
       {{ settings?.favorites_error || '未能读取收藏' }} <button class="link" @click="retry()">重试</button>
@@ -182,62 +182,39 @@ function remind(item: BrowseFilm) {
       "
       @retry="refetch()"
     />
-    <div
-      v-for="(item, n) of data?.items"
-      :key="item.event_id || item.key"
-      class="db-entry"
-      :class="{ selected: selected === (item.event_id || item.key) }"
-    >
-      <button class="db-item" @click="open(item)">
-        <em v-if="rank" :class="{ top: page === 1 && n < 3 }">{{ (data?.offset || 0) + n + 1 }}</em>
-        <time v-if="upcoming" :datetime="item.event_date"
-          >{{ Number(item.event_date?.slice(5, 7)) }} 月<strong>{{ item.event_date?.slice(8) }}</strong></time
+    <FilmCollection v-else :key="params" :items="data.items" :list="list" :offset="data.offset" :ranked="rank"
+      :identify="item => item.event_id || item.key" :summary="summary"
+      @select="emit('select', $event)" @details="emit('details', $event)">
+      <template #actions="{ film: item }">
+        <a
+          v-if="item.key.startsWith('TV:BG:')"
+          class="small"
+          :href="'https://bgm.tv/subject/' + item.key.slice(6)"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="在 Bangumi 打开"
+          ><ArrowUpRight
+        /></a>
+        <button
+          v-if="upcoming"
+          class="db-calendar"
+          :title="'下载 ' + title(item) + ' 的日历提醒'"
+          @click="remind(item)"
         >
-        <Poster v-if="source !== 'bangumi'" :src="item.image" />
-        <span class="db-name"
-          ><strong>{{ title(item) }}</strong>
-          <small>{{
-            [
-              item.event_type_name || item.weekday || subtitle(item),
-              item.year,
-              item.type === 'TV' ? '剧集' : '电影',
-              item.local ? '已入库' : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          }}</small>
-        </span>
-        <b v-if="isVisibleRating(item.rating) && !upcoming">{{ item.rating.display }}</b>
-        <ChevronRight v-if="!upcoming" />
-      </button>
-      <a
-        v-if="item.key.startsWith('TV:BG:')"
-        class="small"
-        :href="'https://bgm.tv/subject/' + item.key.slice(6)"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="在 Bangumi 打开"
-        ><ArrowUpRight
-      /></a>
-      <button
-        v-if="upcoming"
-        class="db-calendar"
-        :title="'下载 ' + title(item) + ' 的日历提醒'"
-        @click="remind(item)"
-      >
-        <CalendarPlus />{{ downloaded.has(item.event_id || item.key) ? '已导出' : '提醒我' }}
-      </button>
-      <button
-        v-else
-        class="small db-heart"
-        :aria-pressed="saved(item)"
-        :aria-label="(saved(item) ? '取消收藏' : '收藏') + title(item)"
-        :disabled="busy || refreshing || !settings || !!settings.favorites_error || !!settingsError"
-        @click="toggle(item)"
-      >
-        <Heart />
-      </button>
-    </div>
+          <CalendarPlus />{{ downloaded.has(item.event_id || item.key) ? '已导出' : '提醒我' }}
+        </button>
+        <button
+          v-else
+          class="small db-heart"
+          :aria-pressed="saved(item)"
+          :aria-label="(saved(item) ? '取消收藏' : '收藏') + title(item)"
+          :disabled="busy || refreshing || !settings || !!settings.favorites_error || !!settingsError"
+          @click="toggle(item)"
+        >
+          <Heart />
+        </button>
+      </template>
+    </FilmCollection>
     <div class="pager" v-if="page > 1 || data?.more">
       <button class="small" aria-label="上一页" :disabled="page <= 1" @click="next(page - 1)">
         <ChevronLeft />
@@ -250,19 +227,15 @@ function remind(item: BrowseFilm) {
     <DiscoveryEpisodes
       v-if="upcoming && allowed('订阅管理') && page === 1"
       :days="Number(days)"
-      @details="open"
+      @details="emit('details', $event)"
     />
   </section>
 </template>
 <style scoped>
-.db-filters,
-.db-entry,
-.db-item {
+.db-filters {
   display: flex;
   align-items: center;
   gap: 14px;
-}
-.db-filters {
   justify-content: space-between;
   flex-wrap: wrap;
   margin: 16px 0;
@@ -280,63 +253,6 @@ function remind(item: BrowseFilm) {
   border-radius: 24px;
   max-width: 100%;
 }
-.db-entry {
-  border-bottom: 1px solid var(--line);
-  gap: 9px;
-}
-.db-item {
-  flex: 1;
-  min-width: 0;
-  justify-content: flex-start;
-  text-align: left;
-  padding: 13px 0;
-}
-.db-item em,
-.db-item time {
-  color: var(--quiet);
-  flex: none;
-  text-align: center;
-  width: 45px;
-}
-.db-item em {
-  font-size: 25px;
-}
-.db-item em.top,
-.db-item:hover,
-.db-entry.selected .db-name strong {
-  color: var(--signal);
-}
-.db-item time {
-  font-size: 13px;
-}
-.db-item time strong {
-  font: 25px/1.2 var(--latin);
-  display: block;
-  color: var(--ink);
-}
-.db-item :is(img, .placeholder) {
-  width: 44px;
-  height: 66px;
-  flex: none;
-  border-radius: 6px;
-}
-.db-item b {
-  font-size: 14px;
-  font-weight: 570;
-  font-variant-numeric: tabular-nums;
-}
-.db-name {
-  flex: 1;
-  min-width: 0;
-}
-.db-name strong,
-.db-name small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.db-name small {
-  margin-top: 3px;
-}
 .db-calendar {
   border-radius: 30px;
   background: var(--wash);
@@ -347,26 +263,17 @@ function remind(item: BrowseFilm) {
   fill: var(--signal);
   stroke: var(--signal);
 }
+.film-cards .db-heart {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: #121212b3;
+  color: white;
+}
 .db-filters .link {
   font-size: 13px;
 }
 @media (max-width: 560px) {
-  .db-entry,
-  .db-item {
-    gap: 8px;
-    font-size: 14px;
-  }
-  .db-item em,
-  .db-item time {
-    width: 32px;
-  }
-  .db-item :is(img, .placeholder) {
-    width: 38px;
-    height: 57px;
-  }
-  .db-name small {
-    font-size: 12px;
-  }
   .db-filters select {
     font-size: 16px;
     padding-inline: 6px;
@@ -375,9 +282,6 @@ function remind(item: BrowseFilm) {
   .db-calendar {
     padding: 11px;
     min-height: 44px;
-  }
-  .db-item > svg {
-    display: none;
   }
   .db-calendar svg {
     display: none;

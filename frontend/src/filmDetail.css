@@ -327,33 +327,19 @@ dialog.drawer:has(.detail-wide) {
   font-family: inherit;
   letter-spacing: 0.01em;
 }
-.film-detail .fd-recs > div {
+.fd-recs-head {
   display: flex;
-  gap: 12px;
-  margin: 14px 0 0;
-}
-.film-detail .fd-recs button {
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  flex: 1;
-  justify-content: flex-start;
-  text-align: left;
-  color: var(--ink);
-  font-weight: 530;
+  margin-bottom: 12px;
 }
-.film-detail .fd-recs :is(img, .placeholder) {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  aspect-ratio: 2/3;
-  border-radius: 5px;
-  background: var(--wash);
+.fd-recs-head h3 { margin: 0 }
+.fd-recs .film-cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
-.film-detail .fd-recs small {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-}
+.fd-recs .film-cards strong { font-size: 14px }
 .film-detail .fd-row {
   width: 100%;
   text-align: left;
@@ -587,22 +573,6 @@ dialog.drawer:has(.detail-wide) {
   padding: 0;
   border: 0;
 }
-.fd-split .fd-recs > div {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, min(26cqw, 19dvh, 170px)));
-  justify-content: space-between;
-}
-.fd-split .fd-recs button {
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  line-height: 1.45;
-}
-.fd-split .fd-recs :is(img, .placeholder) {
-  width: 100%;
-  height: auto;
-  border-radius: 8px;
-}
 @media (max-height: 780px) {
   .fd-split .fd-tabs {
     margin-bottom: 8px;
@@ -613,9 +583,7 @@ dialog.drawer:has(.detail-wide) {
   .fd-split .fd-story {
     line-height: 1.65;
   }
-  .fd-split .fd-recs,
-  .fd-split .fd-recs .fd-heading,
-  .fd-split .fd-recs > div {
+  .fd-split .fd-recs {
     margin-top: 12px;
   }
 }
@@ -631,13 +599,6 @@ dialog.drawer:has(.detail-wide) {
   }
   .film-detail .fd-story {
     font-size: 14px;
-  }
-  .film-detail .fd-recs > div {
-    flex-wrap: wrap;
-  }
-  .film-detail .fd-recs button {
-    flex-basis: 44%;
-    font-size: 13px;
   }
 }
 @container art (max-width:400px) {
@@ -665,7 +626,6 @@ dialog.drawer:has(.detail-wide) {
     background: var(--wash);
     color: var(--signal);
   }
-  .film-detail .fd-recs button:hover,
   .film-detail .fd-tabs button:hover,
   .film-detail .fd-bottom a:hover {
     color: var(--signal);

@@ -7,7 +7,6 @@ import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import {
   BookmarkCheck,
   ChevronDown,
-  ChevronRight,
   CircleCheck,
   CircleX,
   Clapperboard,
@@ -19,7 +18,9 @@ import { collection, target, taskLabel, type FilmPage, type SearchFilm, type Spe
 import { searchFormats } from './library'
 import FilmListFormats from './FilmListFormats.vue'
 import Art from './Art.vue'
-import Poster from './Poster.vue'
+import FilmEntry from './FilmEntry.vue'
+import FilmLayout from './FilmLayout.vue'
+import { useFilmLayout } from './filmLayout'
 import SearchDetails from './SearchDetails.vue'
 import FilmDetail from './FilmDetail.vue'
 import { useFilmFeed } from './filmDetail'
@@ -27,6 +28,7 @@ import DownloadRing from './DownloadRing.vue'
 import Notice from './Notice.vue'
 
 const emit = defineEmits<{ details: [film: Film];select:[film?:Film] }>()
+const list = useFilmLayout('search')
 const route = useRoute()
 const router = useRouter()
 const mobile = matchMedia('(max-width: 800px)')
@@ -204,7 +206,9 @@ const results = computed(() =>
     const label = [film.title, type, film.year, subscribed ? '已订阅' : '', owned, job && taskLabel(job)]
       .filter(Boolean)
       .join('，')
-    return { film, type, job, owned, stock, formats, subscribed, label, active: selected.value?.key === film.key }
+    const episode = formats && film.spec_episode ? 'E' + String(film.spec_episode).padStart(2, '0') : ''
+    const summary = [film.year, type, episode, stock].filter(Boolean).join(' · ')
+    return { film, summary, job, owned, formats, subscribed, label, active: selected.value?.key === film.key }
   }),
 )
 function closeDetail() {
@@ -214,6 +218,10 @@ function closeDetail() {
   )
 }
 async function pick(film: SearchFilm) {
+  if ((!list.value && narrow.value) || (list.value && selected.value?.key === film.key && !summaryOnly.value)) {
+    emit('details', film)
+    return
+  }
   summaryOnly.value = false
   const expand = narrow.value && selected.value?.key !== film.key
   await update({ pick: narrow.value && !expand ? undefined : film.key })
@@ -263,7 +271,7 @@ function keys(e: KeyboardEvent) {
           ? 0
           : buttons.length - 1
         : (from + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
-    if (!narrow.value) buttons[i].click()
+    if (!narrow.value && buttons[i] !== chosen) buttons[i].click()
     buttons[i].focus({ preventScroll: true })
     buttons[i].scrollIntoView({ block: 'nearest' })
   }
@@ -319,6 +327,7 @@ function keys(e: KeyboardEvent) {
             <option v-for="s in filters" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
         </label>
+        <FilmLayout v-model="list" />
       </div>
       <p v-if="unavailable.length" class="warning" role="status">
         {{ unavailable.join('、') }}暂时不可用 <button @click="refetch()">重试</button>
@@ -351,40 +360,25 @@ function keys(e: KeyboardEvent) {
           </button>
         </template>
       </div>
-      <div class="film-list">
+      <div class="film-list" :class="{ 'film-cards': !list }">
         <article
-          v-for="{ film, type, job, owned, stock, formats, subscribed, label, active } of results"
-          :key="film.key"
-          :class="{ current: active }"
+          v-for="({ film, summary, job, owned, formats, subscribed, label, active }, i) of results"
+          :key="film.key" :class="{ current: active }"
         >
-          <button
-            type="button"
-            class="film-row"
-            :class="{ 'has-formats': formats }"
-            :aria-pressed="narrow ? undefined : active"
-            :aria-expanded="narrow ? active : undefined"
-            :aria-label="label"
-            @click="pick(film)"
-          >
-            <Poster :src="film.image" class="poster" />
-            <strong :title="film.title">{{ film.title }}</strong>
-            <span class="meta">
-              <span :title="type"><TvMinimal v-if="film.type === 'TV'" /><Clapperboard v-else /></span>
-              {{ film.year }}
-              <span v-if="formats && film.spec_episode">E{{ String(film.spec_episode).padStart(2, '0') }}</span>
-              <span v-if="subscribed" class="accent" title="已订阅"><BookmarkCheck /></span>
-            </span>
-            <span v-if="owned" class="stock" :class="{ alone: !job }" :title="owned"
-              ><CircleCheck />{{ stock }}</span
-            >
-            <span v-if="job" class="job" :title="taskLabel(job)"
-              ><DownloadRing :task="job" />{{ target(job) }}</span
-            >
-            <FilmListFormats v-if="formats" :formats="formats" />
-            <ChevronRight v-if="narrow" class="expand" />
-          </button>
+          <FilmEntry class="film-row" :film="film" :number="i + 1" :active="active" :cards="!list"
+            :summary="summary" :aria-label="label" @click="pick(film)">
+            <template v-if="subscribed || owned || job || formats" #marks>
+              <span class="search-marks">
+                <BookmarkCheck v-if="subscribed" class="accent" aria-label="已订阅" />
+                <CircleCheck v-if="owned" class="stock" :aria-label="owned" />
+                <FilmListFormats v-if="formats" :formats="formats" />
+                <span v-if="job" class="job" :title="taskLabel(job)"><DownloadRing :task="job" />{{ target(job) }}</span>
+              </span>
+            </template>
+          </FilmEntry>
           <SearchDetails
-            v-if="narrow && active && preview"
+            v-if="list && narrow && active && preview"
+            :shown-formats="formats?.label"
             v-bind="preview"
             @details="emit('details', $event)"
             @control="control"
@@ -446,9 +440,7 @@ function keys(e: KeyboardEvent) {
 .film-bar,
 .film-bar > div,
 .film-bar label,
-.meta,
-.meta span,
-.stock,
+.search-marks,
 .job,
 .keys {
   display: flex;
@@ -531,130 +523,12 @@ function keys(e: KeyboardEvent) {
   outline: 2px solid var(--signal);
   outline-offset: 2px;
 }
-.film-list {
-  display: grid;
-  gap: 3px;
-  margin-inline: -10px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.film-list article {
-  min-width: 0;
-  position: relative;
-  border-radius: 10px;
-  transition: background-color 0.16s;
-}
-.current {
-  background: color-mix(in srgb, var(--warm) 78%, var(--paper));
-}
-.current::before {
-  content: '';
-  position: absolute;
-  inset: 23px auto auto 0;
-  height: 30px;
-  width: 3px;
-  background: var(--red);
-  border-radius: 0 3px 3px 0;
-}
-.film-row {
-  width: 100%;
-  display: grid;
-  align-items: center;
-  justify-content: stretch;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  grid-template-rows: 1fr 1fr;
-  gap: 4px 11px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  text-align: left;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--quiet);
-  scroll-margin-block: 110px;
-}
-.poster {
-  grid-area: 1/1/3/2;
-  width: 100%;
-  aspect-ratio: 2/3;
-  border-radius: 5px;
-  background: var(--wash);
-  display: grid;
-  place-items: center;
-}
-.film-row strong {
-  grid-area: 1/2;
-  align-self: end;
-  font-size: 16px;
-  font-weight: 620;
-  letter-spacing: 0.02em;
-  color: var(--ink);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.meta {
-  gap: 7px;
-  grid-area: 2/2;
-  align-self: start;
-  line-height: 18px;
-}
-.film-row svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.85;
-}
-.meta .accent {
-  margin-left: 3px;
-}
-.meta .accent svg {
-  width: 16px;
-  height: 16px;
-}
-.stock,
-.job {
-  gap: 7px;
-  min-width: 76px;
-  white-space: nowrap;
-  font-weight: 500;
-  line-height: 18px;
-}
-.stock {
-  grid-area: 1/3;
-  align-self: end;
-  margin-bottom: 1px;
-}
-.stock svg {
-  color: var(--shelf);
-}
-.stock.alone {
-  grid-row: 1/3;
-  min-width: auto;
-  align-self: center;
-  margin: 0;
-}
-.job {
-  grid-area: 2/3;
-  align-self: start;
-}
-.film-row .expand {
-  grid-area: 1/4/3/5;
-  width: 13px;
-  height: 13px;
-  transition: transform 0.2s;
-  opacity: 0.75;
-}
-.film-list .film-row.has-formats {
-  grid-template-rows: auto auto auto;
-}
-.has-formats .poster,
-.film-row.has-formats .expand {
-  grid-row: 1 / 4;
-}
-.film-row .list-formats {
-  grid-area: 3 / 2 / 4 / 4;
-}
-.film-row[aria-expanded='true'] .expand {
-  transform: rotate(90deg);
-}
+.film-list article { min-width: 0; scroll-margin-block: 110px }
+.search-marks { flex-wrap: wrap; gap: 5px 8px; min-width: 0; font-size: 12px }
+.search-marks > svg { width: 15px; height: 15px }
+.stock { color: var(--shelf) }
+.job { gap: 5px }
+.job svg { width: 16px; height: 16px }
 .keys,
 .more-results,
 .nothing,
@@ -768,45 +642,10 @@ aside {
   .film-bar {
     min-height: 50px;
   }
-  .film-row {
-    padding-block: 10px;
-    grid-template-columns: 40px minmax(0, 1fr) auto 13px;
-  }
-  .current::before {
-    top: 25px;
-  }
-  .current {
-    scroll-margin-bottom: calc(94px + env(safe-area-inset-bottom));
-  }
-  .current .film-row {
-    grid-template-rows: minmax(28px, auto) minmax(28px, auto);
-  }
-  .current .film-row strong {
-    white-space: normal;
-  }
+  .current { scroll-margin-bottom: calc(94px + env(safe-area-inset-bottom)) }
 }
 @container (max-width:335px) {
-  .film-row {
-    column-gap: 7px;
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-    font-size: 12px;
-  }
-  .film-row[aria-expanded] {
-    grid-template-columns: 36px minmax(0, 1fr) auto 12px;
-  }
-  .film-row strong {
-    font-size: 15px;
-  }
-  .film-bar > div {
-    gap: 10px;
-  }
-  .film-bar button svg {
-    display: none;
-  }
-  .stock,
-  .job {
-    min-width: 70px;
-    gap: 5px;
-  }
+  .film-bar > div { gap: 10px }
+  .film-bar > div button svg { display: none }
 }
 </style>

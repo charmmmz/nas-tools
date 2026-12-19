@@ -102,23 +102,6 @@
 .lib .lib-filter svg:not(:first-child) {
   width: 14px;
 }
-.lib-toggle {
-  padding: 3px;
-  gap: 1px;
-  background: var(--wash);
-  border-radius: 11px;
-}
-.lib-toggle button {
-  width: 34px;
-  min-height: 31px;
-  color: var(--quiet);
-  border-radius: 8px;
-}
-.lib-toggle [aria-pressed='true'] {
-  color: var(--ink);
-  background: var(--panel);
-  box-shadow: 0 1px 4px #0c0c0b14;
-}
 .lib .lib-hint {
   color: var(--quiet);
   font-size: 13px;
@@ -293,59 +276,16 @@
   max-width: 100%;
   filter: drop-shadow(0 1px 2px #080a0c55);
 }
-.lib-list .lib-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-}
-.lib-end {
-  text-align: right;
-  white-space: nowrap;
-}
-.lib-list .lib-item {
-  display: flex;
+.lib-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 5px;
-  border-bottom: 1px solid var(--line);
-  min-height: 91px;
-}
-.lib-list .lib-item:first-child {
   border-top: 1px solid var(--line);
 }
-.lib-list .lib-item.chosen {
-  background: var(--wash);
-  border-color: transparent;
-  border-radius: 11px;
-  box-shadow: inset 3px 0 var(--red);
-}
-.lib-list .lib-item .lib-choose {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  gap: 14px;
-  padding: 10px;
-  justify-content: flex-start;
-}
-.lib-list .lib-cover {
-  flex: none;
-  width: 46px;
-  height: 66px;
-  border-radius: 6px;
-}
-.lib-list .lib-caption {
-  flex: 1;
-}
-.lib[data-density='紧凑'] .lib-list .lib-item {
-  min-height: 76px;
-}
-.lib[data-density='紧凑'] .lib-list .lib-cover {
-  width: 37px;
-  height: 54px;
-}
-.lib[data-density='宽松'] .lib-list .lib-item {
-  min-height: 105px;
-}
+.lib-line .entry-wrap .pick { border-top: none }
+.lib-line .lib-more { color: var(--quiet) }
+.lib[data-density='紧凑'] .lib-line { --row-height: 90px }
+.lib[data-density='宽松'] .lib-line { --row-height: 120px }
 @container shelftile (max-width:160px) {
   .lib-stamps {
     font-size: 11.5px;
@@ -384,18 +324,6 @@
     min-height: 26px;
     bottom: 12px;
     right: -4px;
-  }
-}
-@container shelftile (max-width:350px) {
-  .lib-list .lib-choose {
-    padding-inline: 4px;
-  }
-  .lib-list .lib-caption strong {
-    font-size: 13px;
-  }
-  .lib-list .lib-caption small {
-    font-size: 11.5px;
-    text-wrap: balance;
   }
 }
 .lib-railbox {
@@ -1032,7 +960,7 @@
 .lib-info {
   animation: lib-rise var(--lib-motion) var(--ease);
 }
-.lib-list .lib-item {
+.lib-list .lib-line {
   animation: lib-in var(--lib-motion) var(--ease);
 }
 .lib-wall .lib-cover {
@@ -1148,10 +1076,6 @@
     min-width: 36px;
     padding-inline: 5px;
   }
-  .lib-toggle button {
-    width: 33px;
-    min-height: 33px;
-  }
   .lib-wall,
   .lib[data-density='紧凑'] .lib-wall {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1166,17 +1090,6 @@
   }
   .lib-wall .lib-caption {
     padding-top: 9px;
-  }
-  .lib-list .lib-item {
-    min-height: 84px;
-  }
-  .lib-list .lib-item .lib-choose {
-    gap: 10px;
-    padding: 8px 6px;
-  }
-  .lib-list .lib-cover {
-    width: 41px;
-    height: 60px;
   }
   .lib .lib-return {
     justify-content: flex-start;
@@ -1245,22 +1158,16 @@
   .lib-bar {
     gap: 2px;
   }
-  .lib-list .lib-item .lib-choose {
-    padding-inline: 4px;
-    gap: 7px;
-  }
 }
 @media (pointer: coarse) {
   .lib .lib-dialog button,
   .lib .lib-primary,
   .lib .lib-action,
   .lib .lib-row,
-  .lib .lib-filter,
-  .lib .lib-toggle button {
+  .lib .lib-filter {
     min-height: 44px;
   }
-  .lib .lib-filter,
-  .lib .lib-toggle button {
+  .lib .lib-filter {
     min-width: 40px;
   }
   .lib .lib-more:after {

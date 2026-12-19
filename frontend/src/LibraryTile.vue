@@ -4,10 +4,12 @@ import { Ellipsis, Layers } from '@lucide/vue'
 import { title } from './api'
 import { listFormats, type Choice, type ShelfItem } from './library'
 import Poster from './Poster.vue'
+import FilmEntry from './FilmEntry.vue'
 import FormatMark from './FormatMark.vue'
 import FilmListFormats from './FilmListFormats.vue'
 
 const props = defineProps<{
+  number: number
   film: ShelfItem
   choice?: Choice
   selected: boolean
@@ -63,31 +65,37 @@ function move(e: PointerEvent) {
 function choose() {
   if (Date.now() >= suppress) emit('select')
 }
+const events = {
+  click: choose,
+  contextmenu(e: MouseEvent) {
+    e.preventDefault()
+    menu(e)
+  },
+  keydown(e: KeyboardEvent) {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault()
+      menu(e)
+    }
+  },
+  pointerdown: hold, pointermove: move, pointerup: cancel, pointerleave: cancel, pointercancel: cancel,
+}
 onBeforeUnmount(cancel)
 </script>
 <template>
-  <article class="lib-item" :class="{ chosen: selected }">
-    <button
-      type="button"
-      class="lib-choose"
-      :data-film="film.key"
-      :aria-pressed="selected"
-      :aria-label="'查看' + title(film)"
+  <article :class="list ? 'lib-line' : ['lib-item', { chosen: selected }]">
+    <FilmEntry v-if="list" :film="film" :active="selected" :number="number"
+      :summary="[secondary, choice?.size].filter(Boolean).join(' · ')"
+      :data-film="film.key" :aria-description="formats?.label" v-on="events">
+      <template v-if="formats" #marks><FilmListFormats :formats="formats" /></template>
+    </FilmEntry>
+    <button v-else type="button" class="lib-choose"
+      :data-film="film.key" :aria-pressed="selected" :aria-label="'查看' + title(film)"
       :aria-description="[secondary, formats?.label].filter(Boolean).join(' · ')"
-      @click="choose"
-      @contextmenu.prevent="menu"
-      @keydown.shift.f10.prevent="menu"
-      @keydown.context-menu.prevent="menu"
-      @pointerdown="hold"
-      @pointermove="move"
-      @pointerup="cancel"
-      @pointerleave="cancel"
-      @pointercancel="cancel"
-    >
+      v-on="events">
       <span class="lib-cover">
         <Poster :src="film.image" />
-        <span class="lib-count" v-if="!list && multi"><Layers />{{ choice?.count }}</span>
-        <span v-if="!list && formats" class="lib-stamps" :title="formats.label">
+        <span class="lib-count" v-if="multi"><Layers />{{ choice?.count }}</span>
+        <span v-if="formats" class="lib-stamps" :title="formats.label">
           <span v-if="formats.picture.length" class="lib-picture">
             <template v-for="badge in formats.picture" :key="badge.mark || badge.text">
               <FormatMark v-if="badge.mark" :name="badge.mark" />
@@ -99,12 +107,7 @@ onBeforeUnmount(cancel)
       </span>
       <span class="lib-caption">
         <strong :title="title(film)">{{ title(film) }}</strong>
-        <span v-if="list && (secondary || choice?.size)" class="lib-meta">
-          <small>{{ secondary }}</small>
-          <small v-if="choice?.size" class="lib-end">{{ choice.size }}</small>
-        </span>
-        <small v-else>{{ secondary }}</small>
-        <FilmListFormats v-if="list && formats" :formats="formats" />
+        <small>{{ secondary }}</small>
       </span>
     </button>
     <button

@@ -10,7 +10,9 @@ import { useQueue, destination, description, jobTitle } from './queue'
 import { lookup, searchNotice, type LibraryHits } from './filmLookup'
 import { searchFormats, type ListFormats } from './library'
 import FilmListFormats from './FilmListFormats.vue'
-import Poster from './Poster.vue'
+import FilmEntry from './FilmEntry.vue'
+import FilmLayout from './FilmLayout.vue'
+import { useFilmLayout } from './filmLayout'
 import ResourceSubmitted from './ResourceSubmitted.vue'
 
 const props = defineProps<{ context?: Film }>()
@@ -34,6 +36,9 @@ try {
   if (pref === 'tmdb' || pref === 'douban') source.value = pref
 } catch {}
 const results = ref<Film[]>([])
+const matches = ref<HTMLElement>()
+const list = useFilmLayout('quick-search')
+const expanded = ref('')
 const library = ref<LibraryHits>()
 const canLibrary = allowed('我的媒体库')
 const canOnline = allowed('资源搜索')
@@ -46,6 +51,7 @@ function cancel() {
 watch([word, source], ([term, provider]) => {
   cancel()
   cursor.value = 0
+  expanded.value = ''
   libraryError.value = onlineError.value = ''
   library.value = undefined
   results.value = []
@@ -99,6 +105,7 @@ type Choice = {
   name: string
   sub: string
   item?: Film
+  number?: number
   formats?: ListFormats
   search?: boolean
   run: () => void
@@ -183,7 +190,8 @@ const choices = computed<Choice[]>(() => {
       (x.sub !== '前往页面' || !commands.some((c) => c.name === x.name && c.sub === '最近访问')),
   )
   if (!word.value || word.value.startsWith('>')) return filtered
-  const film = (item: Film): Choice => ({
+  const film = (item: Film, index: number): Choice => ({
+    number: index + 1,
     name: title(item),
     sub: [
       item.type === 'TV' ? '剧集' : '电影',
@@ -197,7 +205,7 @@ const choices = computed<Choice[]>(() => {
   const owned = library.value?.items || []
   const entries = owned.map(film)
   if (entries.length && library.value) {
-    entries[0].group = '我的片库 · ' + library.value.total
+    entries[0].group = library.value.total == null ? '我的片库' : '我的片库 · ' + library.value.total
     entries.push({
       name: '查看全部馆藏结果',
       sub: '片库',
@@ -236,6 +244,11 @@ const choices = computed<Choice[]>(() => {
 watch(choices, (list) => {
   if (cursor.value >= list.length) cursor.value = 0
 })
+function select(choice: Choice, index: number) {
+  cursor.value = index
+  if (!choice.item || !list.value || expanded.value === choice.item.key) choice.run()
+  else expanded.value = choice.item.key
+}
 function key(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'Enter') {
@@ -246,7 +259,8 @@ function key(e: KeyboardEvent) {
     e.preventDefault()
     cursor.value =
       (cursor.value + choices.value.length + (e.key === 'ArrowDown' ? 1 : -1)) % choices.value.length
-    nextTick(() => document.querySelector('.hint.active')?.scrollIntoView({ block: 'nearest' }))
+    if (list.value) expanded.value = choices.value[cursor.value].item?.key ?? ''
+    nextTick(() => matches.value?.querySelector('[data-current]')?.scrollIntoView({ block: 'nearest' }))
   }
 }
 </script>
@@ -273,7 +287,7 @@ function key(e: KeyboardEvent) {
               @click="emit('close'); router.push(resourceHistory.path)"><History /></button>
       <button aria-label="关闭搜索" @click="emit('close')"><kbd>esc</kbd></button>
     </div>
-    <div class="matches">
+    <div class="matches" ref="matches" :class="{ 'film-cards': !list && choices[0]?.item }">
       <p v-if="looking" class="result-note"><LoadingStatus label="正在提交资源搜索" /></p>
       <ResourceSubmitted :id="submittedSearch" inline />
       <p v-if="findError" class="result-note" role="alert">{{findError}}</p>
@@ -282,20 +296,23 @@ function key(e: KeyboardEvent) {
         {{ libraryError || searchNotice(library) }}
       </p>
       <template v-for="(choice, n) in choices" :key="choice.item?.key || choice.name">
-        <div v-if="choice.group" class="result-group">{{ choice.group }}</div>
-        <button class="hint" :class="{ active: cursor === n }" @click="choice.run" @pointermove="cursor = n">
-          <Poster v-if="choice.item" :src="choice.item.image" /><Search v-else-if="choice.search" /><Command
-            v-else
-          />
-          <span v-if="choice.formats" class="hint-film">
-            <strong>{{ choice.name }}</strong>
-            <small>{{ choice.sub }}</small>
+        <div v-if="choice.group" class="result-group">
+          {{ choice.group }}
+          <FilmLayout v-if="n === 0 && choice.item" v-model="list" />
+        </div>
+        <FilmEntry v-if="choice.item" :film="choice.item" :number="choice.number || 1"
+          :summary="choice.sub" :aria-description="choice.formats?.label" :cards="!list"
+          :active="list ? expanded === choice.item.key : cursor === n"
+          :data-current="cursor === n || undefined" @click="select(choice, n)" @pointermove="cursor = n">
+          <template v-if="choice.formats" #marks>
             <FilmListFormats :formats="choice.formats" />
-          </span>
-          <template v-else>
-            <strong>{{ choice.name }}</strong>
-            <small>{{ choice.sub }}</small>
           </template>
+        </FilmEntry>
+        <button v-else class="hint" :class="{ active: cursor === n }" :data-current="cursor === n || undefined"
+          @click="choice.run" @pointermove="cursor = n">
+          <Search v-if="choice.search" /><Command v-else />
+          <strong>{{ choice.name }}</strong>
+          <small>{{ choice.sub }}</small>
           <ArrowUpRight />
         </button>
       </template>
@@ -307,20 +324,9 @@ function key(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.hint-film {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px 10px;
-  min-width: 0;
-}
-.hint-film .list-formats {
-  width: 100%;
-}
-.hint .hint-film small {
-  max-width: none;
-}
+.matches.film-cards { row-gap: 10px; padding-inline: 14px }
+.matches.film-cards > :not(.entry-wrap) { grid-column: 1 / -1 }
+.matches > .entry-wrap:has(.pick-trigger[data-current]) { background: var(--wash) }
 .result-group,
 .result-note {
   padding: 10px 14px 5px;
@@ -328,6 +334,9 @@ function key(e: KeyboardEvent) {
   font-size: 13px;
 }
 .result-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   font-weight: 650;
 }
 .result-group:not(:first-child) {

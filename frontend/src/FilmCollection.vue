@@ -1,0 +1,32 @@
+<script setup lang="ts" generic="T extends Film">
+import type { Film } from './api'
+import FilmEntry from './FilmEntry.vue'
+
+const props = defineProps<{
+  items: T[]
+  list: boolean
+  ranked?: boolean
+  offset?: number
+  identify?: (film: T) => string
+  summary?: (film: T) => string
+}>()
+const emit = defineEmits<{ details: [film: T]; select: [film: T] }>()
+const selected = defineModel<string>('selected', { default: '' })
+const key = (film: T) => props.identify?.(film) || film.key
+function select(film: T) {
+  const open = !props.list || selected.value === key(film)
+  selected.value = key(film)
+  emit('select', film)
+  if (open) emit('details', film)
+}
+</script>
+
+<template>
+  <div class="film-collection" :class="{ 'film-cards': !list }">
+    <FilmEntry v-for="(film, i) in items" :key="key(film)"
+      :film="film" :number="i + 1 + (offset || 0)" :active="selected === key(film)"
+      :cards="!list" :summary="summary?.(film)" :ranked="ranked" @click="select(film)">
+      <template v-if="$slots.actions" #actions><slot name="actions" :film="film" /></template>
+    </FilmEntry>
+  </div>
+</template>

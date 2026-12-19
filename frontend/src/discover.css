@@ -14,7 +14,6 @@
 }
 .db-heading,
 .db-tabs,
-.db-listing,
 .db-resume button,
 .db-special {
   display: flex;
@@ -81,38 +80,31 @@
   gap: 18px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.db-resume button,
-.db-listing button:first-child {
+.db-resume button {
   gap: 14px;
   text-align: left;
   justify-content: start;
   min-width: 0;
-}
-.db-resume button {
   border-radius: 12px;
   border: 1px solid var(--line);
   padding: 14px;
   background: var(--panel);
 }
-.db-resume :is(img, .placeholder),
-.db-listing :is(img, .placeholder) {
+.db-resume :is(img, .placeholder) {
   width: 46px;
   height: 69px;
   flex: none;
   border-radius: 5px;
 }
-.db-resume button > span:not(.placeholder),
-.db-listing button > span:not(.placeholder) {
+.db-resume button > span:not(.placeholder) {
   min-width: 0;
   flex: 1;
 }
 .db-resume strong,
-.db-resume small,
-.db-listing small {
+.db-resume small {
   display: block;
 }
-.db-resume small,
-.db-listing small {
+.db-resume small {
   margin-top: 3px;
 }
 .db-resume strong {
@@ -138,8 +130,7 @@
 .db-resume progress::-moz-progress-bar {
   background: var(--signal);
 }
-.db-resume button > svg,
-.db-listing button > svg {
+.db-resume button > svg {
   color: var(--soft);
   width: 17px;
 }
@@ -202,33 +193,16 @@
   color: var(--quiet);
   margin: 12px 0 18px;
 }
-.r9-discover > .db-listing + h2,
+.r9-discover > .film-collection + h2,
 .r9-discover > .db-heading + h2 {
   margin-top:26px;
 }
-.row9-compact .r9-discover .db-resume button,
-.row9-compact .r9-discover .db-listing {
+.row9-compact .r9-discover .db-resume button {
   padding-block: 7px;
-}
-.db-listing {
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.db-listing button:first-child {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.db-listing em {
-  font-size: 24px;
-  min-width: 28px;
-  text-align: center;
-  color: var(--signal);
 }
 @media (hover: hover) {
   .db-tabs a:hover,
   .db-edit:hover,
-  .db-listing button:hover,
   .db-resume button:hover {
     color: var(--signal);
   }
@@ -294,9 +268,5 @@
   }
   .r9-discover .related-title {
     display: none;
-  }
-  .db-listing,
-  .db-listing button:first-child {
-    gap: 9px;
   }
 }

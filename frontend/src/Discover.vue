@@ -16,13 +16,16 @@ import {
 import { homeRows, lineupView, progressItems, withEpisodes } from './discoverModel'
 import DiscoverLineup from './DiscoverLineup.vue'
 import { useDiscoverySettings } from './discoverySettings'
-import { useWatchLater } from './watchLater'
+import { canUseWatchLater, useWatchLater } from './watchLater'
 import { asFilm, modes, type WatchEntry } from './watchLaterModel'
 import WatchLaterDialog from './WatchLaterDialog.vue'
 import DiscoveryCustomize from './DiscoveryCustomize.vue'
 import DiscoverBrowse from './DiscoverBrowse.vue'
-import Poster from './Poster.vue'
+import FilmLayout from './FilmLayout.vue'
+import FilmCollection from './FilmCollection.vue'
+import { useFilmLayout } from './filmLayout'
 import PosterShelf from './PosterShelf.vue'
+import Poster from './Poster.vue'
 import Art from './Art.vue'
 import Notice from './Notice.vue'
 
@@ -36,6 +39,10 @@ const tab = computed(() =>
 )
 const custom = computed(() => !props.preview && route.query.customize === '1')
 const mode = computed(() => (props.preview ? undefined : route.query.list))
+const watchList = computed(() => mode.value === 'watch-later' && canUseWatchLater)
+const libraryList = useFilmLayout('personal')
+const resumeList = useFilmLayout('resume', false)
+const resumeSelection = ref('')
 const home = computed(() => tab.value === 'today' && !custom.value)
 const fullLineup = computed(() => home.value && mode.value === 'top_picks')
 const {
@@ -54,15 +61,15 @@ watch(mode, () => { if (mode.value === 'saved') retry({ cancelRefetch: false }) 
 const { data, isPending, error, refetch, isFetching } = useQuery({
   queryKey: ['discover'],
   queryFn: ({ signal }) => request<Discovery>('discover', signal),
-  enabled: computed(() => home.value || custom.value),
+  enabled: computed(() => (home.value && !watchList.value) || custom.value),
 })
 const wantsContinue = computed(
   () => !!settings.value?.revision &&
     (custom.value ||
       (home.value &&
-        (mode.value === 'continue' || (!mode.value && !layout.value.hidden.includes('continue'))))),
+        (watchList.value || mode.value === 'continue' || (!mode.value && !layout.value.hidden.includes('continue'))))),
 )
-const wantsEpisodes = computed(() => wantsContinue.value && !!data.value?.personalized)
+const wantsEpisodes = computed(() => !watchList.value && wantsContinue.value && !!data.value?.personalized)
 const {
   state: watchState,
   busy: changingWatch,
@@ -83,6 +90,10 @@ const queue = computed(() => {
     revision: state.revision,
   }))
 })
+const queueItems = computed(() => queue.value.map(record => record.film))
+const resumeSummary = (film: Film) => [film.year, remaining(film)].filter(Boolean).join(' · ')
+const listSummary = (film: Film) => [film.year, mode.value === 'continue' ? remaining(film) : subtitle(film),
+  film.pending ? '待入库同步' : ''].filter(Boolean).join(' · ')
 const destinations = computed(() => new Map(queue.value.map(({ film, entry }) => [film, modes[entry.mode]])))
 const presentation = computed(() => settings.value && {
   ...settings.value,
@@ -118,7 +129,7 @@ const available = computed(() =>
 )
 const activeList = computed(() => available.value.find((s) => s.id === mode.value))
 const listItems = computed(() =>
-  mode.value === 'continue'
+  watchList.value ? [] : mode.value === 'continue'
     ? progressItems(sections.value.find((s) => s.id === 'continue')?.items || [], settings.value)
     : activeList.value?.items || [],
 )
@@ -178,10 +189,11 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
 <template>
   <div class="r9-discover" :data-density="layout.density" :inert="preview">
     <DiscoveryCustomize v-if="custom" :rows="shelves" :available="available" @done="closeList" />
-    <template v-else-if="mode === 'festival' || mode === 'continue' || mode === 'saved'">
+    <template v-else-if="watchList || mode === 'festival' || mode === 'continue' || mode === 'saved'">
       <button class="link" @click="closeList"><ChevronLeft />返回发现</button>
       <div class="db-heading">
-        <h1>{{ mode === 'festival' ? '本周影展' : mode === 'saved' ? '我的收藏' : '继续观看' }}</h1>
+        <h1>{{ watchList ? '我的待播' : mode === 'festival' ? '本周影展' : mode === 'saved' ? '我的收藏' : '继续观看' }}</h1>
+        <FilmLayout v-model="libraryList" />
         <button
           v-if="mode === 'continue' && resumeHidden"
           class="link"
@@ -194,8 +206,16 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
       <p v-if="mode === 'festival'" class="db-note">
         从片库推荐中选取至少三部同类型影片，每周轮换。{{ activeList?.subtitle }}
       </p>
-      <template v-if="mode === 'continue'">
-        <p v-if="prefError" class="error" role="alert">
+      <template v-if="watchList || mode === 'continue'">
+        <Notice
+          v-if="watchList && !queue.length"
+          :busy="refreshing || readingWatch"
+          loading-label="正在读取待播"
+          :error="prefError || watchError"
+          :empty="watchState && !watchState.enabled ? watchState.reason : '暂无待播'"
+          @retry="prefError ? retry() : retryWatch()"
+        />
+        <p v-else-if="prefError" class="error" role="alert">
           {{ prefError.message }} <button class="link" @click="retry()">重试</button>
         </p>
         <p v-else-if="watchError" class="error" role="alert">
@@ -206,26 +226,22 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         </p>
         <p v-if="watchNotice" class="db-note" role="status">{{ watchNotice }}</p>
         <template v-if="queue.length">
-          <h2>待播</h2>
+          <h2 v-if="!watchList">待播</h2>
           <p class="db-note">手动加入的影片和剧集。移出待播不会改变播放进度。</p>
-          <div class="db-listing" v-for="record in queue" :key="record.entry.mode + record.entry.entry_id">
-            <button @click="detailFor(record.film, 'continue')">
-              <Poster :src="record.film.image" /><span
-                >{{ title(record.film)
-                }}<small>{{
-                  [record.film.year, remaining(record.film)].filter(Boolean).join(' · ')
-                }}</small></span
-              ><ChevronRight />
-            </button>
-            <button class="link" :disabled="changingWatch" aria-haspopup="dialog" @click="managing = record">管理待播</button>
-          </div>
-          <h2>播放记录</h2>
+          <FilmCollection :items="queueItems" :list="libraryList" :summary="resumeSummary"
+            @details="detailFor($event, 'continue')">
+            <template #actions="{ film }">
+              <button class="link" :disabled="changingWatch" aria-haspopup="dialog"
+                @click="managing = queue.find(record => record.film === film)">管理待播</button>
+            </template>
+          </FilmCollection>
+          <h2 v-if="!watchList">播放记录</h2>
         </template>
         <WatchLaterDialog v-if="managing" v-bind="managing" start="manage"
           @close="managing = undefined" @done="watchChanged" />
-        <p class="db-note">仅显示绑定账号的续播记录。移除后保留播放进度，下次进度变化时重新显示。</p>
+        <p v-if="!watchList" class="db-note">仅显示绑定账号的续播记录。移除后保留播放进度，下次进度变化时重新显示。</p>
         <p
-          v-if="queue.length && !listItems.length && !isFetching && !episodes.isFetching.value"
+          v-if="!watchList && queue.length && !listItems.length && !isFetching && !episodes.isFetching.value"
           class="db-note"
         >
           暂无播放记录
@@ -238,31 +254,18 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
         {{ settings.favorites_error }} <button class="link" @click="retry()">重试</button>
       </p>
       <p v-if="message" role="alert" class="error">{{ message }}</p>
-      <div v-for="(f, n) of listItems" :key="f.key" class="db-listing">
-        <button @click="detailFor(f, String(mode))">
-          <em v-if="mode === 'festival'">{{ n + 1 }}</em>
-          <Poster :src="f.image" />
-          <span
-            >{{ title(f)
-            }}<small>{{
-              [f.year, mode === 'continue' ? remaining(f) : subtitle(f), f.pending ? '待入库同步' : ''].filter(Boolean).join(' · ')
-            }}</small></span
-          >
-          <ChevronRight />
-        </button>
-        <button
-          v-if="mode === 'continue'"
-          class="link"
-          :disabled="busy"
-          @click="change('remove', { key: f.key, progress: f.progress_percent || 0 })"
-        >
-          移除
-        </button>
-        <button v-if="mode === 'saved'" class="link" :disabled="busy || refreshing || !!settings?.favorites_error" @click="toggle(f)">取消收藏</button>
-      </div>
+      <FilmCollection v-if="listItems.length" :key="String(mode)" :items="listItems" :list="libraryList"
+        :summary="listSummary" :ranked="mode === 'festival'" @details="detailFor($event, String(mode))">
+        <template v-if="mode === 'continue' || mode === 'saved'" #actions="{ film }">
+          <button v-if="mode === 'continue'" class="link" :disabled="busy"
+            @click="change('remove', { key: film.key, progress: film.progress_percent || 0 })">移除</button>
+          <button v-else class="link" :disabled="busy || refreshing || !!settings?.favorites_error"
+            @click="toggle(film)">取消收藏</button>
+        </template>
+      </FilmCollection>
       <Notice
         :loading-label="mode === 'saved' ? '正在加载收藏' : mode === 'continue' ? '正在加载继续观看' : '正在获取片单'"
-        v-if="!activeList && !(mode === 'saved' && settings?.favorites_error)"
+        v-if="!watchList && !activeList && !(mode === 'saved' && settings?.favorites_error)"
         :busy="isFetching || (mode === 'saved' && refreshing) || (mode === 'continue' && (episodes.isFetching.value || readingWatch))"
         :error="mode === 'saved' ? prefError : error"
         :empty="mode === 'saved' ? '暂无收藏' : '暂无内容'"
@@ -313,7 +316,7 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
           :saved="saved(current)"
           :busy="!settings || busy || refreshing || !!settings.favorites_error"
           @select="selectPick"
-          @details="detailFor(current, main.id)"
+          @details="detailFor($event, main.id)"
           @save="toggle(current)"
         />
         <Notice
@@ -330,21 +333,22 @@ onUnmounted(() => document.removeEventListener('keydown', keys))
               <h2>
                 {{ row.title }} <small>{{ serverName(row.items[0]) }}</small>
               </h2>
-              <RouterLink class="link" to="/discover?list=continue">管理 <ChevronRight /></RouterLink>
+              <span class="shelf-tools">
+                <RouterLink class="link" to="/discover?list=continue">管理 <ChevronRight /></RouterLink>
+                <FilmLayout v-model="resumeList" />
+              </span>
             </div>
-            <div class="db-resume">
-              <button v-for="f in row.items.slice(0, 3)" :key="f.key" @click="detailFor(f, row.id)">
+            <FilmCollection v-if="resumeList" v-model:selected="resumeSelection" :items="row.items.slice(0, 3)"
+              list :summary="resumeSummary" @details="detailFor($event, row.id)" />
+            <div v-else class="db-resume">
+              <button v-for="f in row.items.slice(0, 3)" :key="f.key" @click="resumeSelection = f.key; detailFor(f, row.id)">
                 <Poster :src="f.image" />
-                <span
-                  ><strong>{{ title(f) }}</strong
-                  ><small>{{ remaining(f) }}</small
-                  ><progress
-                    v-if="f.progress_percent"
-                    :value="f.progress_percent"
-                    max="100"
-                    :aria-label="title(f) + ' 的观看进度'"
-                  ></progress
-                ></span>
+                <span>
+                  <strong>{{ title(f) }}</strong>
+                  <small>{{ remaining(f) }}</small>
+                  <progress v-if="f.progress_percent" :value="f.progress_percent" max="100"
+                    :aria-label="title(f) + ' 的观看进度'"></progress>
+                </span>
                 <ChevronRight />
               </button>
             </div>

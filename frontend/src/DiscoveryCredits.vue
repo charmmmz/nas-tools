@@ -5,7 +5,9 @@ import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/vu
 import { allowed, imageUrl, request, type Film } from './api'
 import type { Catalog } from './filmDetail'
 import { personInitials, personLink, type Credit, type BrowseResult } from './discoverModel'
-import Poster from './Poster.vue'
+import FilmCollection from './FilmCollection.vue'
+import FilmLayout from './FilmLayout.vue'
+import { useFilmLayout } from './filmLayout'
 import Notice from './Notice.vue'
 import ResourceModal from './ResourceModal.vue'
 import InlineReveal from './InlineReveal.vue'
@@ -56,6 +58,7 @@ const details = computed(() => profile.value?.id === person.value?.id ? profile.
 const portrait = computed(() => [person.value?.image, details.value?.image]
   .map(imageUrl).find(src => src && !failed.value.has(src)))
 const kind = ref(props.tv ? 'TV' : 'MOV')
+const list = useFilmLayout('filmography')
 const page = ref(1)
 const { data, error, isFetching, refetch } = useQuery({
   enabled: canBrowse,
@@ -113,15 +116,18 @@ function open(f: Film) {
     </template>
     <div class="works">
       <PersonBiography v-if="details?.biography" :key="person.id" :text="details.biography" />
-      <div role="group" aria-label="作品类型">
-        <button
-          v-for="(label, k) in { MOV: '电影', TV: '剧集' }"
-          :key="k"
-          :aria-pressed="kind === k"
-          @click="() => { kind = k; page = 1 }"
-        >
-          {{ label }}
-        </button>
+      <div class="work-tools">
+        <div role="group" aria-label="作品类型">
+          <button
+            v-for="(label, k) in { MOV: '电影', TV: '剧集' }"
+            :key="k"
+            :aria-pressed="kind === k"
+            @click="() => { kind = k; page = 1 }"
+          >
+            {{ label }}
+          </button>
+        </div>
+        <FilmLayout v-model="list" />
       </div>
       <Notice
         loading-label="正在加载作品"
@@ -131,12 +137,8 @@ function open(f: Film) {
         empty="暂无相关作品"
         @retry="refetch()"
       />
-      <button v-for="f of data?.items" :key="f.key" class="work" @click="open(f)">
-        <Poster :src="f.image" />
-        <span
-          >{{ f.title }}<small>{{ [f.year, f.role].filter(Boolean).join(' · ') }}</small></span
-        ><ChevronRight />
-      </button>
+      <FilmCollection v-else :items="data.items" :list="list"
+        :summary="f => [f.year, f.role].filter(Boolean).join(' · ')" @details="open" />
       <div v-if="page > 1 || data?.more" class="pager">
         <button class="small" :disabled="page === 1" aria-label="上一页" @click="page--">
           <ChevronLeft />
@@ -231,42 +233,22 @@ function open(f: Film) {
 @container (max-width: 355px) {
   .faces { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.work:hover {
-  color: var(--signal);
+.works { width: min(450px, 100%) }
+.work-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0;
 }
-.works {
-  width: min(450px, 100%);
-}
-.works [role='group'] button {
+.work-tools > div button {
   min-height: 40px;
   border-radius: 24px;
-  padding: 0 22px;
+  padding: 0 18px;
 }
-.works [aria-pressed='true'] {
+.work-tools > div [aria-pressed='true'] {
   color: var(--paper);
   background: var(--ink);
 }
-.work {
-  width: 100%;
-  padding: 12px 0;
-  text-align: left;
-  gap: 14px;
-  border-bottom: 1px solid var(--line);
-}
-.work span:not(.placeholder) {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.work small {
-  display: block;
-  color: var(--quiet);
-  margin-top: 3px;
-}
-.work :is(img, .placeholder) {
-  flex: none;
-  width: 42px;
-  height: 63px;
-  border-radius: 6px;
-}
-.work .placeholder { display: grid; place-items: center; background: var(--wash); color: var(--quiet); }
 </style>

@@ -50,7 +50,9 @@ import {
 } from './filmDetail'
 import { taskLabel } from './filmStatus'
 import Art from './Art.vue'
-import Poster from './Poster.vue'
+import FilmCollection from './FilmCollection.vue'
+import FilmLayout from './FilmLayout.vue'
+import { useFilmLayout } from './filmLayout'
 import DownloadRing from './DownloadRing.vue'
 import FilmRules from './FilmRules.vue'
 import FilmFiles from './FilmFiles.vue'
@@ -95,6 +97,7 @@ const canEdit = canSearch && canFollow && numeric
 const editingRules = ref(false)
 const fullInfo = ref(false)
 const allVersions = ref(false)
+const relatedList = useFilmLayout('related', false)
 const selectedFile = ref<Film['initialVersion']>(props.seed.initialVersion)
 const canReadTasks = allowed('订阅管理') || allowed('下载管理') || allowed('媒体整理')
 const canReadFiles = allowed('我的媒体库')
@@ -546,14 +549,11 @@ function finishSwipe(e: TouchEvent) {
             @related="emit('related', $event)"
           />
           <div v-if="catalog?.related?.length" class="fd-recs">
-            <h3 :class="{ 'fd-heading': split }">相似作品</h3>
-            <div>
-              <button v-for="other in catalog.related" :key="other.key" @click="emit('related', other)">
-                <Poster :src="other.image" /><span
-                  >{{ other.title }}<small>{{ other.year }}</small></span
-                >
-              </button>
+            <div class="fd-recs-head">
+              <h3 :class="{ 'fd-heading': split }">相似作品</h3>
+              <FilmLayout v-model="relatedList" />
             </div>
+            <FilmCollection :items="catalog.related" :list="relatedList" @details="emit('related', $event)" />
           </div>
           <p v-if="metadataError" class="fd-muted" role="status">
             {{ metadataError.message }}

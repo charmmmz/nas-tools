@@ -3,8 +3,6 @@ import { computed, ref, reactive, watch, nextTick, onMounted, onBeforeUnmount } 
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
-  Grid2X2,
-  List,
   ChevronDown,
   ChevronRight,
   ArrowLeft,
@@ -53,6 +51,7 @@ import LibrarySubscription from './LibrarySubscription.vue'
 import FormatMark from './FormatMark.vue'
 import Notice from './Notice.vue'
 import { lookup, searchNotice, type LibraryHits } from './filmLookup'
+import FilmLayout from './FilmLayout.vue'
 import './library.css'
 import './subtitles.css'
 
@@ -248,6 +247,19 @@ function returnToItem() {
   const el = area.value?.querySelector<HTMLButtonElement>('[data-film="' + selected.value?.key + '"]')
   el?.focus({ preventScroll: true })
 }
+function chooseFilm(item: ShelfItem) {
+  if (display.list) {
+    if (mobile.value && ui.key !== item.key) {
+      ui.key = item.key
+      return
+    }
+    if (!mobile.value && showing.value && selected.value?.key === item.key) {
+      emit('details', item)
+      return
+    }
+  }
+  open(item)
+}
 function open(f: ShelfItem, files = false) {
   ui.key = f.key
   ui.files = files
@@ -336,7 +348,7 @@ function keys(e: KeyboardEvent) {
     return
   }
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-film]')
-  const list = el?.parentElement?.parentElement
+  const list = el?.closest('[data-view]')
   if (!list || !el) return
   const columns = display.list ? 1 : getComputedStyle(list).gridTemplateColumns.split(' ').length
   const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }
@@ -354,9 +366,13 @@ function switchView(list: boolean) {
     (el) => el.getBoundingClientRect().bottom > 110,
   )
   const before = at?.getBoundingClientRect().top
+  const key = at?.dataset.film
   display.list = list
-  if (at && before != null && window.scrollY > 100)
-    nextTick(() => window.scrollBy(0, at.getBoundingClientRect().top - before))
+  if (key && before != null && window.scrollY > 100)
+    nextTick(() => {
+      const next = area.value?.querySelector<HTMLElement>('[data-film="' + CSS.escape(key) + '"]')
+      if (next) window.scrollBy(0, next.getBoundingClientRect().top - before)
+    })
 }
 function clearQuery() {
   ui.query = ''
@@ -548,12 +564,7 @@ const options = [
             >{{ sortOptions[activeSort] }}<ChevronDown
           /></template>
         </button>
-        <div class="lib-toggle lib-flex" role="group" aria-label="浏览方式">
-          <button aria-label="海报墙" :aria-pressed="!display.list" @click="switchView(false)">
-            <Grid2X2 />
-          </button>
-          <button aria-label="列表" :aria-pressed="display.list" @click="switchView(true)"><List /></button>
-        </div>
+        <FilmLayout :model-value="display.list" @update:model-value="switchView" />
       </div>
       <button v-if="data?.needsIndex && !syncing" class="lib-hint lib-index" @click="popup = '同步片库'">
         <RefreshCw />部分影音规格待补全，点此同步
@@ -575,15 +586,16 @@ const options = [
         <template v-else>
           <div :class="display.list ? 'lib-list' : 'lib-wall'" :data-view="display.list ? 'list' : 'wall'">
             <LibraryTile
-              v-for="item in visible"
+              v-for="(item, i) in visible"
+              :number="(ui.page - 1) * pageSize + i + 1"
               :key="item.key"
               :film="item"
               :choice="choice(item)"
               :list="display.list"
               :copies="display.copies"
               :show-tags="display.tags"
-              :selected="showing && item.key === selected?.key"
-              @select="open(item)"
+              :selected="display.list && mobile ? ui.key === item.key : showing && item.key === selected?.key"
+              @select="chooseFilm(item)"
               @more="(el, x, y) => quick(item, el, x, y)"
             />
           </div>

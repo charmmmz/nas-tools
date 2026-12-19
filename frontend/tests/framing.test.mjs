@@ -12,7 +12,8 @@ test('invalid optional crop metadata does not displace the original image', () =
 test('group regions remain visible without distortion in wide, narrow and ticket layouts', () => {
   const ratio = 780 / 439
   for (const [l,t,r,b] of [[.12,.05,.73,.83],[.22,0,.77,.994],[.8,.15,.94,.62],[.08,.06,.9,.9],[0,0,1,1]]) {
-    for (const [w,h,mode] of [[698,112,'lineup'],[164,94,'lineup'],[260,100,'ticket'],[400,225,'cover'],[315,345,'cover']]) {
+    for (const [w,h,mode] of [[1045,228,'lineup'],[682,194,'lineup'],[698,112,'lineup'],
+      [164,94,'lineup'],[260,100,'ticket'],[400,225,'cover'],[315,345,'cover']]) {
       const s = stillLayout(w,h,ratio,mode,[l,t,r,b])
       assert.ok(Math.abs(s.width / s.height - ratio) < .0001)
       assert.ok(s.x + l*s.width >= -.001 && s.x + r*s.width <= w+.001)
