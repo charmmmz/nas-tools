@@ -30,8 +30,6 @@ struct FilmBrowser: View {
     @State private var find = false
     @State private var history = false
     @State private var reload = 0
-    @AppStorage("companion.library.grid") private var grid = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var options: [String: String] { library && session.streamSpecs ? shelf.parameters : [:] }
@@ -130,11 +128,6 @@ struct FilmBrowser: View {
                 } label: {
                     Image(systemName: find ? "xmark" : "magnifyingglass").frame(width: 44, height: 44)
                 }.accessibilityLabel(find ? "关闭片库搜索" : "搜索片库")
-                Button {
-                    grid.toggle()
-                } label: {
-                    Image(systemName: grid ? "list.bullet" : "square.grid.2x2").frame(width: 44, height: 44)
-                }.accessibilityLabel(grid ? "切换列表" : "切换海报")
             } else if session.can("资源搜索") {
                 Button {
                     history = true
@@ -177,7 +170,6 @@ struct FilmBrowser: View {
     @ViewBuilder private func section(
         _ group: FilmResults, films: [CompanionFilm], current: String?, local: Bool, heading: String?
     ) -> some View {
-        let tiles = grid && library
         if let heading, !films.isEmpty || group.message != nil {
             Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 14)
@@ -188,10 +180,7 @@ struct FilmBrowser: View {
                 Button("重新加载") { Task { await fetch(group, local: local) } }
             }.padding()
         }
-        let columns = tiles
-            ? [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 200 : 118), spacing: 14, alignment: .topLeading)]
-            : [GridItem(.flexible())]
-        LazyVGrid(columns: columns, alignment: .leading, spacing: tiles ? 18 : 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(films) { film in
                 Button {
                     if onSubscribed != nil, let mid = film.mediaID {
@@ -200,13 +189,13 @@ struct FilmBrowser: View {
                         selected = film.id
                     }
                 } label: {
-                    FilmListRow(film: film, api: session.api, library: local, grid: tiles,
+                    FilmListRow(film: film, api: session.api, library: local,
                                 selected: current == film.id, reload: reload)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("film." + film.id)
                     .disabled(onSubscribed != nil && film.mediaID == nil)
             }
-        }.padding(.horizontal, tiles ? 20 : 10).padding(.top, films.isEmpty ? 0 : 16).padding(.bottom, tiles ? 14 : 0)
+        }.padding(.horizontal, 10).padding(.top, films.isEmpty ? 0 : 16)
         if group.loading == .more {
             CinemaLoading("正在加载更多").padding()
         } else if group.more {

@@ -70,6 +70,38 @@ final class HomeStoreTests: XCTestCase {
         XCTAssertNil(LineupSelection(items: [], selection: nil, full: true).current)
     }
 
+    func testExploreAndLibraryRowsMatchAtPhoneAndTabletWidths() throws {
+        let api = NastoolAPIClient(baseURL: try XCTUnwrap(URL(string: "https://example.invalid")))
+        let artwork = LineupArtwork()
+        let film = makeForYouItem(id: "1", title: "North by Northwest", genres: ["Adventure"], runtimeMinutes: 136)
+        let show = HomePosterItem(id: "2", title: "A long title that wraps onto a second line",
+                                  type: "TV", year: "2026", voteText: "8.2", rssID: "42")
+
+        func measure(_ item: LineupPreviewRow.Item, active: Bool, width: CGFloat, type: DynamicTypeSize) -> CGSize {
+            let row = LineupPreviewRow(item: item, number: 101, active: active, api: api, baseURL: nil,
+                                       artwork: artwork, expand: {}, open: {})
+                .dynamicTypeSize(type)
+            return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: width, height: 1000))
+        }
+
+        for width: CGFloat in [320, 402, 834] {
+            for active in [false, true] {
+                for type in [DynamicTypeSize.large, .accessibility2] {
+                    let library = measure(.library(film), active: active, width: width, type: type)
+                    let explore = measure(.explore(show, source: "tmdb"), active: active, width: width, type: type)
+                    XCTAssertEqual(explore, library)
+                    XCTAssertEqual(explore.width, width, accuracy: 0.5)
+                    let height: CGFloat = active ? 94 : 66
+                    if type.isAccessibilitySize {
+                        XCTAssertGreaterThan(explore.height, height)
+                    } else {
+                        XCTAssertEqual(explore.height, height, accuracy: 0.5)
+                    }
+                }
+            }
+        }
+    }
+
     func testLineupArtworkNeverUsesPortraitAsSceneAndReusesDecodedBackdrop() async throws {
         actor Images: AuthenticatedImageAPI {
             private(set) var requests: [URL] = []
@@ -1122,6 +1154,7 @@ final class HomeStoreTests: XCTestCase {
     }
 
     func testExploreTabsChooseTheRightSourceWithoutAnIntermediateRequest() async {
+        XCTAssertEqual(HomeFeedFilter.exploreTabs.map(\.exploreTitle), ["今日", "本周", "流媒体", "院线", "推荐"])
         let api = HomeAPISpy()
         let store = HomeStore(api: api, localeRegionProvider: { "JP" }, regionStorage: InMemoryHomeRegionStorage())
         for tab in HomeFeedFilter.exploreTabs {

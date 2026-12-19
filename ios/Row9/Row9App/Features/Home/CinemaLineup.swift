@@ -62,7 +62,6 @@ struct CinemaLineup: View {
     let display: Display
     let artwork: LineupArtwork
     let show: (ForYouItem) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var selection: String?
 
     var body: some View {
@@ -95,14 +94,14 @@ struct CinemaLineup: View {
                 .padding(.leading, 18).padding(.trailing, 6)
                 VStack(spacing: 0) {
                     ForEach(Array(lineup.visible.enumerated()), id: \.element.key) { offset, item in
-                        LineupPreviewRow(item: item, number: offset + 1, active: active.key == item.key,
-                                         api: api, baseURL: baseURL, artwork: artwork) {
-                            if active.key == item.key {
-                                show(item)
-                            } else {
-                                withAnimation(reduced ? nil : .easeInOut(duration: lineupDuration)) { selection = item.key }
-                            }
-                        }
+                        let selected = active.key == item.key
+                        LineupPreviewRow(item: .library(item), number: offset + 1, active: selected,
+                                         api: api, baseURL: baseURL, artwork: artwork,
+                                         expand: { selection = item.key }, open: { show(item) })
+                            .accessibilityLabel([String(offset + 1), item.headline, item.secondTitle,
+                                                 selected ? item.programFacts : item.year]
+                                .compactMap { $0 }.joined(separator: "，"))
+                            .accessibilityIdentifier("cinema.row.\(offset + 1)")
                     }
                 }
             } else if !store.canUndoFeedback {
@@ -172,14 +171,27 @@ struct CinemaLineup: View {
     }
 }
 
-private struct LineupPreviewRow: View {
-    let item: ForYouItem
+struct LineupPreviewRow: View {
+    enum Item {
+        case library(ForYouItem)
+        case explore(HomePosterItem, source: String)
+
+        var paths: (poster: String?, scene: String?) {
+            switch self {
+            case .library(let film): (film.imagePath, film.heroPath)
+            case .explore(let film, _): (film.posterPath, film.backdropPath)
+            }
+        }
+    }
+
+    let item: Item
     let number: Int
     let active: Bool
     let api: any AuthenticatedImageAPI
     let baseURL: URL?
     let artwork: LineupArtwork
-    let action: () -> Void
+    let expand: () -> Void
+    let open: () -> Void
     @Environment(\.displayScale) private var scale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -188,38 +200,38 @@ private struct LineupPreviewRow: View {
     @State private var poster: CGImage?
     @State private var scene: StillImage?
 
-    private var facts: String {
-        [item.year?.nilIfEmpty, item.genres.first?.nilIfEmpty,
-         item.runtimeMinutes > 0 ? "\(item.runtimeMinutes) 分钟" : nil]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-
     var body: some View {
-        let posterURL = HomeImageURLResolver.resolvedURL(path: item.imagePath, baseURL: baseURL)
-        let sceneURL = HomeImageURLResolver.resolvedURL(path: item.heroPath, baseURL: baseURL)
-        Button(action: action) {
+        let paths = item.paths
+        let posterURL = HomeImageURLResolver.resolvedURL(path: paths.poster, baseURL: baseURL)
+        let sceneURL = HomeImageURLResolver.resolvedURL(path: paths.scene, baseURL: baseURL)
+        Button {
+            if active { open() }
+            else { withAnimation(reduced ? nil : .easeInOut(duration: lineupDuration)) { expand() } }
+        } label: {
             // Keep the inner layout at its final size. Only the outer clip changes height.
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let artWidth = min(width * 0.63, expandedHeight * 3.9)
                 HStack(spacing: 11) {
                     Text(String(format: "%02d", number)).font(.custom("Baskerville-Italic", fixedSize: 19))
-                        .foregroundStyle(active ? Cinema.accent : Cinema.quiet).frame(width: 23)
+                        .foregroundStyle(active ? Cinema.accent : Cinema.quiet).fixedSize().frame(minWidth: 23)
                     // Each title stays at its own origin, even while the other layout fades away.
                     ZStack(alignment: .leading) {
                         HStack(spacing: 11) {
                             portrait
                             titles(expanded: false, wide: width >= 610)
                             if !typeSize.isAccessibilitySize {
-                                Text(item.year ?? "").font(.caption).monospacedDigit().fixedSize()
+                                year.font(.caption).monospacedDigit().fixedSize()
                             }
                         }
                         .opacity(active ? 0 : 1)
+                        .accessibilityHidden(active)
                         .animation(layerFade(appearing: !active), value: active)
 
                         titles(expanded: true, wide: width >= 610)
                             .padding(.trailing, typeSize.isAccessibilitySize ? 0 : max(0, artWidth * 0.6 - 42))
                             .opacity(active ? 1 : 0)
+                            .accessibilityHidden(!active)
                             .animation(layerFade(appearing: active), value: active)
                     }
                     Image(systemName: active ? "arrow.up.right" : "chevron.right")
@@ -227,6 +239,7 @@ private struct LineupPreviewRow: View {
                         .frame(width: 15)
                         .foregroundStyle(active && !typeSize.isAccessibilitySize ? .white : Cinema.quiet)
                         .shadow(color: active ? .black.opacity(0.7) : .clear, radius: 2)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 18)
                 .frame(width: width, height: expandedHeight)
@@ -243,16 +256,24 @@ private struct LineupPreviewRow: View {
             }
         }
         .foregroundStyle(Cinema.quiet).buttonStyle(.plain)
-        .accessibilityLabel([String(number), item.headline, item.secondTitle, active ? item.programFacts : item.year]
-            .compactMap { $0 }.joined(separator: "，"))
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityHint(active ? "查看影片详情" : "展开影片")
-        .accessibilityIdentifier("cinema.row.\(number)")
+        .onDisappear {
+            guard case .explore = item else { return }
+            poster = nil
+            scene = nil
+        }
         .task(id: posterURL) {
+            poster = nil
             let image = await artwork.thumbnail(posterURL, size: 100, scale: scale, api: api)
             if !Task.isCancelled { poster = image }
         }
         .task(id: sceneURL, priority: .utility) {
+            scene = nil
+            // Avoid decoding every backdrop that crosses the screen during a fast scroll.
+            if case .explore = item {
+                do { try await Task.sleep(for: .milliseconds(65)) } catch { return }
+            }
             let image = await artwork.backdrop(sceneURL, poster: posterURL, scale: scale, api: api)
             if !Task.isCancelled { scene = image }
         }
@@ -264,18 +285,45 @@ private struct LineupPreviewRow: View {
         return appearing ? .easeOut(duration: lineupDuration - out).delay(out) : .easeIn(duration: out)
     }
 
+    @ViewBuilder private var year: some View {
+        switch item {
+        case .library(let film): Text(film.year ?? "")
+        case .explore(let film, _): ExploreYear(item: film)
+        }
+    }
+
     private func titles(expanded: Bool, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(item.headline).font(.body.weight(.semibold)).lineLimit(2).foregroundStyle(Cinema.ink)
-            if let original = item.secondTitle, !typeSize.isAccessibilitySize {
-                Text(original).font(.custom("Baskerville-Italic", size: 14, relativeTo: .subheadline))
-                    .lineLimit(1)
-            } else if !expanded && !item.lineupNote.isEmpty && !typeSize.isAccessibilitySize {
-                Text(item.lineupNote).font(.caption).lineLimit(1)
+            Group {
+                switch item {
+                case .library(let film): Text(film.headline)
+                case .explore(let film, _): ExploreTitle(item: film)
+                }
             }
-            if expanded {
-                Text(wide ? item.programFacts : facts)
-                    .font(.caption).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
+            .font(.body.weight(.semibold)).lineLimit(2).foregroundStyle(Cinema.ink)
+            .multilineTextAlignment(.leading)
+
+            switch item {
+            case .library(let film):
+                if let original = film.secondTitle, !typeSize.isAccessibilitySize {
+                    Text(original).font(.custom("Baskerville-Italic", size: 14, relativeTo: .subheadline))
+                        .lineLimit(1)
+                } else if !expanded && !film.lineupNote.isEmpty && !typeSize.isAccessibilitySize {
+                    Text(film.lineupNote).font(.caption).lineLimit(1)
+                }
+                if expanded {
+                    let facts = [film.year?.nilIfEmpty, film.genres.first?.nilIfEmpty,
+                                 film.runtimeMinutes > 0 ? "\(film.runtimeMinutes) 分钟" : nil]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    Text(wide ? film.programFacts : facts)
+                        .font(.caption).lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
+                }
+            case .explore(let film, let source):
+                HStack(spacing: 10) {
+                    if expanded || typeSize.isAccessibilitySize { year }
+                    ExploreScore(item: film, source: source)
+                }
+                .font(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -296,7 +344,7 @@ private struct LineupPreviewRow: View {
     }
 }
 
-struct LineupBackdrop: View {
+private struct LineupBackdrop: View {
     let scene: StillImage?
     let active: Bool
     @Environment(\.dynamicTypeSize) private var typeSize

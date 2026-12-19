@@ -992,8 +992,8 @@ extension HomeFeedFilter {
 
     var exploreTitle: String {
         switch self {
-        case .today: "今日趋势"
-        case .week: "本周趋势"
+        case .today: "今日"
+        case .week: "本周"
         case .streaming: "流媒体"
         case .theaters: "院线"
         case .trakt: "推荐"

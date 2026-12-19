@@ -14,7 +14,6 @@ struct HomeView: View {
     @State private var pullingToRefresh = false
     @State private var selectedItem: MediaDetailItem?
     @State private var fullLineupStart: String?
-    @AppStorage("row9.explore.list") private var exploreList = false
     private var lineupArtwork: LineupArtwork { forYouStore.artwork }
     @State private var lineupDetail: MediaDetailItem?
     @State private var selectedDetailDetent: PresentationDetent = .medium
@@ -93,57 +92,19 @@ struct HomeView: View {
                     .padding(.horizontal)
                 }
 
-                HomeHeader(list: $exploreList, filter: store.selectedFilter,
-                           region: store.selectedGroup == .popular ? regionTitle : nil,
-                           select: selectFeed, onRegionTap: { isShowingRegionSheet = true })
+                exploreSection
 
-                if let errorMessage = store.errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal)
-                }
-
-                if store.items.isEmpty {
-                    if store.errorMessage == nil && !pullingToRefresh {
-                        HomeEmptyState(isLoading: store.isLoading)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 56)
-                    }
-                } else {
-                    HomePosterWall(
-                        items: store.items, list: exploreList,
-                        ratingSource: (store.loadedFeedKey?.group ?? store.selectedGroup).posterRatingSource,
-                        isRefreshing: !pullingToRefresh && HomePosterLoadingPresentation.showsRefreshOverlay(
-                            isRefreshingItems: store.isRefreshingItems,
-                            itemCount: store.items.count
-                        ),
-                        imageBaseURL: imageBaseURL, api: authenticatedImageAPI, artwork: lineupArtwork,
-                        onSelect: { item in
-                            selectedDetailDetent = .medium
-                            selectedItem = item.mediaDetailItem
-                        },
-                        onLastItemAppear: {
-                            Task {
-                                await store.loadMore()
-                            }
-                        }
-                    )
-                    .id(store.loadedFeedKey)
-
-                    if HomePosterLoadingPresentation.showsPaginationSpinner(
-                        isLoading: store.isLoading,
-                        isRefreshingItems: store.isRefreshingItems,
-                        itemCount: store.items.count
-                    ) {
-                        CinemaLoading("正在加载更多")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 18)
-                    }
+                if HomePosterLoadingPresentation.showsPaginationSpinner(
+                    isLoading: store.isLoading,
+                    isRefreshingItems: store.isRefreshingItems,
+                    itemCount: store.items.count
+                ) {
+                    CinemaLoading("正在加载更多")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
@@ -184,6 +145,51 @@ struct HomeView: View {
             .sheet(item: $lineupDetail, content: filmDetail)
         }
         .sheet(item: $selectedItem, content: filmDetail)
+    }
+
+    private var exploreSection: some View {
+        let flushList = !store.items.isEmpty && store.errorMessage == nil
+        return VStack(alignment: .leading, spacing: flushList ? 0 : 16) {
+            HomeHeader(filter: store.selectedFilter,
+                       region: store.selectedGroup == .popular ? regionTitle : nil,
+                       select: selectFeed, onRegionTap: { isShowingRegionSheet = true })
+
+            if let errorMessage = store.errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+            }
+
+            if store.items.isEmpty {
+                if store.errorMessage == nil && !pullingToRefresh {
+                    HomeEmptyState(isLoading: store.isLoading)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 56)
+                }
+            } else {
+                HomeFilmList(
+                    items: store.items,
+                    ratingSource: (store.loadedFeedKey?.group ?? store.selectedGroup).posterRatingSource,
+                    isRefreshing: !pullingToRefresh && HomePosterLoadingPresentation.showsRefreshOverlay(
+                        isRefreshingItems: store.isRefreshingItems,
+                        itemCount: store.items.count
+                    ),
+                    imageBaseURL: imageBaseURL, api: authenticatedImageAPI, artwork: lineupArtwork,
+                    onSelect: { item in
+                        selectedDetailDetent = .medium
+                        selectedItem = item.mediaDetailItem
+                    },
+                    onLastItemAppear: {
+                        Task {
+                            await store.loadMore()
+                        }
+                    }
+                )
+                .id(store.loadedFeedKey)
+            }
+        }
     }
 
     private func filmDetail(_ item: MediaDetailItem) -> some View {
@@ -661,13 +667,13 @@ private struct HomeFeaturedSkeleton: View {
 }
 
 private struct HomeHeader: View {
-    @Binding var list: Bool
     let filter: HomeFeedFilter
     let region: String?
     let select: (HomeFeedFilter) -> Void
     let onRegionTap: () -> Void
     @Environment(\.horizontalSizeClass) private var size
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var minimumTabWidth: CGFloat = 48
 
     var body: some View {
         VStack(spacing: 0) {
@@ -720,35 +726,25 @@ private struct HomeHeader: View {
                     .font(.subheadline).foregroundStyle(Cinema.quiet).frame(minHeight: 44)
                 }.accessibilityLabel("地区，\(region)")
             }
-            Button {
-                list.toggle()
-            } label: {
-                Image(systemName: list ? "square.grid.2x2" : "list.bullet")
-                    .font(.system(size: 18, weight: .medium))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .padding(.trailing, -11)
-            .accessibilityLabel(list ? "显示海报" : "显示片单")
-            .accessibilityIdentifier("explore.layout")
         }.buttonStyle(.plain)
     }
 
     private var tabs: some View {
         HStack(spacing: 0) {
             ForEach(HomeFeedFilter.exploreTabs) { tab in
-                if tab != .today { Spacer(minLength: 12) }
                 Button { select(tab) } label: {
                     Text(tab.exploreTitle)
                         .font(.subheadline.weight(tab == filter ? .semibold : .medium))
                         .foregroundStyle(tab == filter ? Cinema.accent : Cinema.quiet)
                         .fixedSize()
                         .frame(minHeight: 44)
-                        .contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
                             if tab == filter {
                                 Capsule().fill(Cinema.vermilion).frame(height: 2)
                             }
                         }
+                        .frame(minWidth: max(44, minimumTabWidth), maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tab == filter ? .isSelected : [])
@@ -758,9 +754,8 @@ private struct HomeHeader: View {
     }
 }
 
-private struct HomePosterWall: View {
+private struct HomeFilmList: View {
     let items: [HomePosterItem]
-    let list: Bool
     let ratingSource: String
     let isRefreshing: Bool
     let imageBaseURL: URL?
@@ -771,63 +766,32 @@ private struct HomePosterWall: View {
 
     @State private var expanded: String?
     @State private var visible = Set<Int>()
-    @Environment(\.horizontalSizeClass) private var size
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var scale
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        Group {
-            if list {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.exploreKey) { index, item in
-                        let active = expanded == item.exploreKey
-                        Button {
-                            if active { onSelect(item) }
-                            else {
-                                withAnimation(reduced ? nil : .easeInOut(duration: 0.22)) {
-                                    expanded = item.exploreKey
-                                }
-                            }
-                        } label: {
-                            ExploreRow(item: item, number: index + 1, active: active,
-                                       source: ratingSource, baseURL: imageBaseURL, api: api, artwork: artwork)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                        .accessibilityHint(active ? "查看影片详情" : "展开影片")
-                        .accessibilityIdentifier("explore.row.\(index + 1)")
-                        .onAppear {
-                            visible.insert(index)
-                            if index == items.count - 1 { onLastItemAppear() }
-                        }
-                        .onDisappear { visible.remove(index) }
+        LazyVStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.exploreKey) { index, item in
+                LineupPreviewRow(item: .explore(item, source: ratingSource), number: index + 1,
+                                 active: expanded == item.exploreKey, api: api, baseURL: imageBaseURL,
+                                 artwork: artwork, expand: { expanded = item.exploreKey },
+                                 open: { onSelect(item) })
+                    .accessibilityIdentifier("explore.row.\(index + 1)")
+                    .onAppear {
+                        visible.insert(index)
+                        if index == items.count - 1 { onLastItemAppear() }
                     }
-                }
-                .task(id: lookahead, priority: .utility) {
-                    let upcoming = lookahead
-                    guard !upcoming.isEmpty else { return }
-                    do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-                    for item in upcoming {
-                        guard !Task.isCancelled else { return }
-                        let url = HomeImageURLResolver.resolvedURL(path: item.backdropPath, baseURL: imageBaseURL)
-                        let poster = HomeImageURLResolver.resolvedURL(path: item.posterPath, baseURL: imageBaseURL)
-                        _ = await artwork.backdrop(url, poster: poster, scale: scale, api: api)
-                    }
-                }
-            } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: size == .regular ? 24 : 21) {
-                    ForEach(items, id: \.exploreKey) { item in
-                        Button { onSelect(item) } label: {
-                            HomePosterCard(item: item, source: ratingSource, baseURL: imageBaseURL)
-                        }
-                        .buttonStyle(.plain)
-                        .onAppear {
-                            if item.exploreKey == items.last?.exploreKey { onLastItemAppear() }
-                        }
-                    }
-                }
-                .padding(.horizontal, 18)
+                    .onDisappear { visible.remove(index) }
+            }
+        }
+        .task(id: lookahead, priority: .utility) {
+            let upcoming = lookahead
+            guard !upcoming.isEmpty else { return }
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            for item in upcoming {
+                guard !Task.isCancelled else { return }
+                let url = HomeImageURLResolver.resolvedURL(path: item.backdropPath, baseURL: imageBaseURL)
+                let poster = HomeImageURLResolver.resolvedURL(path: item.posterPath, baseURL: imageBaseURL)
+                _ = await artwork.backdrop(url, poster: poster, scale: scale, api: api)
             }
         }
         .opacity(isRefreshing ? 0.46 : 1)
@@ -846,12 +810,6 @@ private struct HomePosterWall: View {
         return Array(items.dropFirst(last + 1).prefix(3))
     }
 
-    private var columns: [GridItem] {
-        let count = size == .regular ? 4 : 3
-        let fewer = typeSize > .large ? 1 : 0
-        return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
-                     count: typeSize.isAccessibilitySize ? 1 : count - fewer)
-    }
 }
 
 
@@ -1158,42 +1116,7 @@ enum HomeDetailRating {
     }
 }
 
-private struct HomePosterCard: View {
-    let item: HomePosterItem
-    let source: String
-    let baseURL: URL?
-    @Environment(\.horizontalSizeClass) private var size
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear.aspectRatio(HomePosterLayout.posterAspectRatio, contentMode: .fit)
-                .background(Cinema.wash)
-                .overlay { HomeRemoteImage(path: item.posterPath, baseURL: baseURL) }
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Cinema.ink.opacity(0.09), lineWidth: 0.5) }
-            ExploreTitle(item: item)
-                .font((size == .regular ? Font.body : .subheadline).weight(.semibold))
-                .padding(.top, 9)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    ExploreYear(item: item).fixedSize()
-                    Spacer(minLength: 0)
-                    ExploreScore(item: item, source: source)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    ExploreYear(item: item)
-                    ExploreScore(item: item, source: source)
-                }
-            }
-            .font(size == .regular ? .footnote : .caption)
-            .foregroundStyle(Cinema.quiet).padding(.top, 5)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ExploreTitle: View {
+struct ExploreTitle: View {
     let item: HomePosterItem
 
     var body: some View {
@@ -1210,7 +1133,7 @@ private struct ExploreTitle: View {
     }
 }
 
-private struct ExploreYear: View {
+struct ExploreYear: View {
     let item: HomePosterItem
 
     var body: some View {
@@ -1222,7 +1145,7 @@ private struct ExploreYear: View {
     }
 }
 
-private struct ExploreScore: View {
+struct ExploreScore: View {
     let item: HomePosterItem
     let source: String
 
@@ -1232,71 +1155,6 @@ private struct ExploreScore: View {
                 HomeRatingMark(badge: badge, size: 14)
                 Text(badge.displayText).monospacedDigit().fontWeight(.medium)
             }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(badge.title)
-        }
-    }
-}
-
-private struct ExploreRow: View {
-    let item: HomePosterItem
-    let number: Int
-    let active: Bool
-    let source: String
-    let baseURL: URL?
-    let api: any AuthenticatedImageAPI
-    let artwork: LineupArtwork
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.displayScale) private var scale
-    @Environment(\.horizontalSizeClass) private var size
-    @State private var scene: StillImage?
-
-    var body: some View {
-        let poster = HomeImageURLResolver.resolvedURL(path: item.posterPath, baseURL: baseURL)
-        let url = HomeImageURLResolver.resolvedURL(path: item.backdropPath, baseURL: baseURL)
-        HStack(spacing: 12) {
-            Text(String(format: "%02d", number))
-                .font(.custom("Baskerville-Italic", fixedSize: 20))
-                .foregroundStyle(active ? Cinema.accent : Cinema.quiet)
-                .frame(minWidth: 23)
-            if !active {
-                HomeRemoteImage(path: item.posterPath, baseURL: baseURL)
-                    .frame(width: 39, height: 57)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                ExploreTitle(item: item).font(.body.weight(.semibold))
-                    .foregroundStyle(active ? Cinema.accent : Cinema.ink)
-                HStack(spacing: 10) {
-                    ExploreYear(item: item)
-                    if active || typeSize.isAccessibilitySize { ExploreScore(item: item, source: source) }
-                }
-                .font(.caption).foregroundStyle(Cinema.quiet)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !typeSize.isAccessibilitySize {
-                if active { Spacer(minLength: size == .regular ? 180 : 105) }
-                else { ExploreScore(item: item, source: source).font(.subheadline) }
-            }
-            Image(systemName: active ? "arrow.up.right" : "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(active && scene != nil && !typeSize.isAccessibilitySize ? .white : Cinema.quiet)
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 11)
-        .frame(minHeight: active ? 102 : 79)
-        .background(alignment: .trailing) {
-            LineupBackdrop(scene: scene, active: active && scene != nil)
-                .frame(maxWidth: size == .regular ? 388 : 260)
-        }
-        .overlay(alignment: .bottom) { Cinema.line.frame(height: 0.5).padding(.horizontal, 18) }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .onDisappear { scene = nil }
-        .task(id: url, priority: .utility) {
-            scene = nil
-            // Scrolling quickly should not enqueue a decode for every row that crosses the screen.
-            do { try await Task.sleep(for: .milliseconds(65)) } catch { return }
-            let loaded = await artwork.backdrop(url, poster: poster, scale: scale, api: api)
-            if !Task.isCancelled { scene = loaded }
         }
     }
 }

@@ -260,7 +260,6 @@ struct FilmListRow: View {
     let film: CompanionFilm
     let api: NastoolAPIClient
     let library: Bool
-    let grid: Bool
     let selected: Bool
     let reload: Int
     @State private var verifiedSeason = ""
@@ -269,60 +268,42 @@ struct FilmListRow: View {
 
     var body: some View {
         let formats = verifiedFormats ?? film.listFormats
-        Group {
-            if grid {
-                VStack(alignment: .leading, spacing: 6) {
-                    poster.aspectRatio(2 / 3, contentMode: .fit)
-                        .overlay { if let formats { FilmPosterFormats(formats: formats) } }
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 7).stroke(
-                                selected ? Cinema.accent : .clear, lineWidth: 2)
-                        }
-                    Text(film.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    let caption = filmLine(film.released, seasonLabel, formats?.episode)
-                    if !caption.isEmpty {
-                        Text(caption).font(.caption).foregroundStyle(Cinema.quiet)
+        HStack(spacing: 13) {
+            poster.frame(width: library ? 50 : 40, height: library ? 75 : 60)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(film.title).font(.body.weight(.semibold)).lineLimit(
+                    size.isAccessibilitySize ? nil : 2)
+                HStack(spacing: 6) {
+                    Image(systemName: film.isTV ? "tv" : "movieclapper").accessibilityLabel(film.kind)
+                    let subtitle = filmLine(film.released, seasonLabel, formats?.episode)
+                    if !subtitle.isEmpty { Text(subtitle).monospacedDigit() }
+                    if !library, film.subscriptions?.isEmpty == false {
+                        Image(systemName: "bookmark.fill").foregroundStyle(Cinema.accent)
+                            .accessibilityLabel("已订阅")
                     }
+                    if !library, film.local == true { StageMark(state: "ready") }
+                }.font(.caption).foregroundStyle(Cinema.quiet)
+                if let formats { FilmListFormats(formats: formats) }
+                if !library, let task = film.task {
+                    HStack(spacing: 5) {
+                        StageMark(state: task.state == "match" ? "awaiting" : task.state,
+                                  progress: task.progress)
+                            .accessibilityHidden(true)
+                        Text(task.summary)
+                    }.font(.caption).foregroundStyle(Cinema.quiet)
+                        .accessibilityValue(task.progress.map { "\(Int($0))%" } ?? "")
                 }
-            } else {
-                HStack(spacing: 13) {
-                    poster.frame(width: library ? 50 : 40, height: library ? 75 : 60)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(film.title).font(.body.weight(.semibold)).lineLimit(
-                            size.isAccessibilitySize ? nil : 2)
-                        HStack(spacing: 6) {
-                            Image(systemName: film.isTV ? "tv" : "movieclapper").accessibilityLabel(film.kind)
-                            let subtitle = filmLine(film.released, seasonLabel, formats?.episode)
-                            if !subtitle.isEmpty { Text(subtitle).monospacedDigit() }
-                            if !library, film.subscriptions?.isEmpty == false {
-                                Image(systemName: "bookmark.fill").foregroundStyle(Cinema.accent)
-                                    .accessibilityLabel("已订阅")
-                            }
-                            if !library, film.local == true { StageMark(state: "ready") }
-                        }.font(.caption).foregroundStyle(Cinema.quiet)
-                        if let formats { FilmListFormats(formats: formats) }
-                        if !library, let task = film.task {
-                            HStack(spacing: 5) {
-                                StageMark(state: task.state == "match" ? "awaiting" : task.state,
-                                          progress: task.progress)
-                                    .accessibilityHidden(true)
-                                Text(task.summary)
-                            }.font(.caption).foregroundStyle(Cinema.quiet)
-                                .accessibilityValue(task.progress.map { "\(Int($0))%" } ?? "")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }.padding(.vertical, library ? 13 : 9).padding(.horizontal, 10)
-                    .background(
-                        selected ? Cinema.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12)
-                    )
-                    .overlay(alignment: .bottom) {
-                        if library && !selected { Divider().padding(.leading, 73).padding(.trailing, 10) }
-                    }
             }
-        }.accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.vertical, library ? 13 : 9).padding(.horizontal, 10)
+            .background(
+                selected ? Cinema.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12)
+            )
+            .overlay(alignment: .bottom) {
+                if library && !selected { Divider().padding(.leading, 73).padding(.trailing, 10) }
+            }
+            .accessibilityElement(children: .combine)
             .task(id: reload) { await verify() }
     }
 

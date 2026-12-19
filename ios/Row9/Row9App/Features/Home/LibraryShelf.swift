@@ -3,7 +3,6 @@ import SwiftUI
 struct LibraryShelf: View {
     let api: NastoolAPIClient
     let store: ForYouStore
-    @State private var rows = false
     @State private var term = ""
     @State private var detail: MediaDetailItem?
     @State private var cache = HomeMediaDetailCache()
@@ -19,16 +18,7 @@ struct LibraryShelf: View {
         }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    SectionHeading(title: "片库", eyebrow: "馆内选片", detail: "\(list.count)")
-                    Button {
-                        rows.toggle()
-                    } label: {
-                        Image(systemName: rows ? "square.grid.2x2" : "list.bullet")
-                            .frame(width: 44, height: 44).background(Cinema.wash, in: Circle())
-                    }
-                    .accessibilityLabel(rows ? "切换海报" : "切换列表")
-                }
+                SectionHeading(title: "片库", eyebrow: "馆内选片", detail: "\(list.count)")
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(Cinema.quiet)
                     TextField("筛选馆内选片", text: $term).submitLabel(.done)
@@ -55,7 +45,7 @@ struct LibraryShelf: View {
                             store.errorMessage ?? (term.isEmpty ? "暂无馆内选片" : "未找到匹配影片"),
                             systemImage: "books.vertical")
                     }
-                } else if rows {
+                } else {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.key) { number, item in
                             LineupRow(
@@ -63,27 +53,6 @@ struct LibraryShelf: View {
                                 baseURL: api.baseURL, action: { select(item) }
                             )
                             .overlay(alignment: .bottom) { Divider() }
-                        }
-                    }
-                } else {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 100, maximum: 172), spacing: 12)],
-                        alignment: .leading, spacing: 20
-                    ) {
-                        ForEach(list) { item in
-                            Button {
-                                select(item)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HomeAuthenticatedRemoteImage(
-                                        path: item.imagePath, baseURL: api.baseURL, api: api
-                                    )
-                                    .aspectRatio(2 / 3, contentMode: .fit).clipShape(
-                                        RoundedRectangle(cornerRadius: 9))
-                                    Text(item.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    Text(item.year ?? "").font(.caption).foregroundStyle(Cinema.quiet)
-                                }
-                            }.buttonStyle(.plain)
                         }
                     }
                 }
