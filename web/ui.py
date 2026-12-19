@@ -1319,7 +1319,8 @@ def download_manager_operation(operation):
     if not owner:
         return {"msg": "请重新登录"}, 401
     if request.endpoint == "ui.companion_download_manager_operation":
-        if operation not in ("pause", "resume", "retry", "review-remove", "remove"):
+        if (operation not in ("pause", "resume", "retry", "review-remove", "remove")
+                and operation not in download_manager.QUEUE_CONTROLS):
             return {"msg": "不支持此下载操作"}, 400
         if operation in ("review-remove", "remove") and request.json.get("erase") is not False:
             return {"msg": "移动端移除任务时必须保留文件"}, 400

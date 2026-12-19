@@ -12,18 +12,28 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from itsdangerous import BadData
+from qbittorrentapi.exceptions import HTTP409Error
 from sqlalchemy.orm import Session
 
 from app.activity import ACTIVE, ISSUES, ActivityLog, Task, delivery_plan, apply_hash_media, torrent_digest, _image
 from app.confirmed_download import managed_path
 from app.db.models import DownloadOrder, DOWNLOADMEDIAIDENTITY
 from app.download_media_identity import tmdb_key
+from app.search_audio import get_search_audio_tags
 from app.utils.types import DownloaderType, MediaType
+from app.version_specs import release_specs
 from config import Config, PT_TAG
 from web.backend.download_confirmation import ReviewError, _locations, _profiles, fingerprint
 
 QB, TR = DownloaderType.QB, DownloaderType.TR
 LABELS = {QB: "qBittorrent", TR: "Transmission"}
+_MOVES = {
+    "priority-top": ("torrents_top_priority", "queue_top"),
+    "priority-up": ("torrents_increase_priority", "queue_up"),
+    "priority-down": ("torrents_decrease_priority", "queue_down"),
+    "priority-bottom": ("torrents_bottom_priority", "queue_bottom"),
+}
+QUEUE_CONTROLS = frozenset(_MOVES) | {"force-start", "cancel-force", "start-now"}
 _lock = Lock()
 _cache = {}
 
@@ -60,6 +70,27 @@ def _failure(code, row):
     if "permission denied" in message or "read-only" in message:
         return "无法写入下载目录，请检查目录权限。", True
     return "下载器报告本地错误，请检查磁盘及写入权限。", True
+
+
+def _queue_options(qb, raw, state, complete):
+    # qBittorrent uses 1-based priorities, Transmission uses 0-based positions.
+    position = raw.get("priority" if qb else "queuePosition")
+    if type(position) is not int or position < (1 if qb else 0) or complete:
+        position = None
+    elif not qb:
+        position += 1
+    forced = qb and (raw.get("force_start") is True or raw.get("state") in ("forcedDL", "forcedMetaDL"))
+    controls = []
+    if not complete and state not in ("Checking", "Error"):
+        if qb:
+            controls.append("cancel-force" if forced else "force-start")
+        elif state in ("Queued", "Stoped"):
+            controls.append("start-now")
+        if position is not None:
+            if position > 1:
+                controls.extend(("priority-top", "priority-up"))
+            controls.extend(("priority-down", "priority-bottom"))
+    return dict(queuePosition=position, forced=forced, controls=controls)
 
 
 def normalize(kind, t):
@@ -114,6 +145,7 @@ def normalize(kind, t):
         # All management commands must still use the verified digest and fingerprint.
         _tracking_id=str(t.get("id") if not qb and t.get("id") is not None else digest),
         _dir=directory,
+        **_queue_options(qb, t, state, complete),
     )
 
 
@@ -140,6 +172,11 @@ def read_client(dl, kind, client, *, fresh=False):
         if failed:
             raise ReviewError("下载器连接中断", 503)
         rows = [item for t in raw if (item := normalize(kind, t))]
+        # Both clients show release claims, never streams from another file in the library.
+        for row in rows:
+            if not row["complete"]:
+                title = row["name"]
+                row["specs"] = release_specs({"torrent_name": title, "audio_tags": get_search_audio_tags(title)})
         _cache[kind] = client, tag, time.monotonic(), rows
         return rows
 
@@ -309,6 +346,24 @@ def verify(signer, ticket, payload):
     raise ReviewError("确认已过期或任务已变更，请重新核对")
 
 
+def _control_queue(kind, client, task, action):
+    # Recheck the live row. A queued task may have completed or been forced since the menu opened.
+    if action not in task["controls"]:
+        raise ReviewError("当前任务不支持此操作，请刷新队列")
+    digest = task["id"]
+    if action in _MOVES:
+        qb_method, tr_method = _MOVES[action]
+        if kind == TR:
+            return getattr(client.trc, tr_method)(ids=digest)
+        try:
+            return getattr(client.qbc, qb_method)(torrent_hashes=digest)
+        except HTTP409Error:
+            raise ReviewError("请先在 qBittorrent 中启用种子排队") from None
+    if action == "start-now":
+        return client.trc.start_torrent(ids=digest, bypass_queue=True)
+    return client.qbc.torrents_set_force_start(enable=action == "force-start", torrent_hashes=digest)
+
+
 def operate(dl, owner, action, data, signer):
     kind, client = choose(dl, data.get("client"))
     if kind not in LABELS:
@@ -318,7 +373,9 @@ def operate(dl, owner, action, data, signer):
     if not t or data.get("client") != kind.value:
         raise ReviewError("任务已变化，请刷新队列")
     digest = t["id"]
-    if action == "retry":
+    if action in QUEUE_CONTROLS:
+        ok = _control_queue(kind, client, t, action)
+    elif action == "retry":
         if t["state"] != "Error" or not t["retry"]:
             raise ReviewError("当前任务无法重试，请刷新状态")
         ok = client.start_torrents(ids=digest)

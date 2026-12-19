@@ -95,6 +95,28 @@ class QueueTest(ReviewFixture):
         r = self.client.get(url, headers={"Authorization": "personal"})
         self.assertEqual([item["title"] for item in r.json["items"]], ["complete"])
 
+    def test_web_and_mobile_transfer_specs_describe_the_release_only(self):
+        self.mock("web.security.token_user").return_value = self.user
+        self.row["name"] = "Interstellar.2014.2160p.UHD.BluRay.REMUX.HEVC.HDR10.DTS-HD.MA.5.1.mkv"
+        self.client_api.get_torrents.return_value = ([
+            self.row, dict(self.row, hash="b"*40, name="No metadata"),
+            dict(self.row, hash="c"*40, name="Series.S01E02.1080p.TrueHD.Atmos.DD5.1"),
+            dict(self.row, hash="d"*40, progress=1),
+        ], False)
+        url = "/api/v1/mobile/companion/downloads/manager"
+        movie, unknown, multi = self.client.get(url, headers={"Authorization": "personal"}).json["items"]
+        self.assertEqual(movie["name"], self.row["name"])
+        self.assertEqual(movie["specs"]["basis"], "release")
+        self.assertEqual(movie["specs"]["res"], "2160p")
+        self.assertEqual(movie["specs"]["hdr"], "HDR10")
+        self.assertEqual(movie["specs"]["audio"], "DTS-HD MA 5.1")
+        self.assertFalse(any(unknown["specs"][key] for key in ("res", "hdr", "audio")))
+        self.assertIn(" / ", multi["specs"]["audio"])
+        web = self.client.get(self.path).json["items"]
+        self.assertEqual([task["specs"] for task in web[:3]], [movie["specs"], unknown["specs"], multi["specs"]])
+        self.assertNotIn("specs", web[3])
+        self.assertNotIn("trackingID", web[0])
+
     def test_mobile_tracking_and_command_ids_are_distinct_on_transmission(self):
         self.mock("web.security.token_user").return_value = self.user
         self.downloader.get_default_client_type.return_value = TR
@@ -104,6 +126,94 @@ class QueueTest(ReviewFixture):
         item, = self.client.get(url, headers={"Authorization": "personal"}).json["items"]
         self.assertEqual(item["trackingID"], "123")
         self.assertEqual(item["id"], "c"*40)
+
+    def test_mobile_qb_control_rechecks_identity_state_and_queue_support(self):
+        self.mock("web.security.token_user").return_value = self.user
+        url = "/api/v1/mobile/companion/downloads/manager"
+        headers = {"Authorization": "personal"}
+        self.row.update(priority=4, state="queuedDL", force_start=False)
+        task, = self.client.get(url, headers=headers).json["items"]
+        self.assertEqual(task["queuePosition"], 4)
+        self.assertFalse(task["forced"])
+        body = {key: task[key] for key in ("identity", "client", "id")}
+
+        def send(action, expected=200, **fields):
+            response = self.client.post(url + "/" + action, headers=headers, json={**body, **fields})
+            self.assertEqual(response.status_code, expected, response.text)
+            if expected == 200:
+                self.assertTrue(response.json["submitted"])
+
+        qb = self.client_api.qbc
+        for action, method in [("top", "top"), ("up", "increase"), ("down", "decrease"), ("bottom", "bottom")]:
+            self.assertIn("priority-" + action, task["controls"])
+            send("priority-" + action)
+            getattr(qb, "torrents_" + method + "_priority").assert_called_once_with(torrent_hashes=self.row["hash"])
+        send("priority-top", 409, id="all")
+        send("priority-top", 409, identity="replaced")
+        send("priority-top", 409, client="Transmission")
+        send("priority-all", 400)
+        send("start-now", 409)
+        send("cancel-force", 409)
+        send("force-start")
+        qb.torrents_set_force_start.assert_called_once_with(enable=True, torrent_hashes=self.row["hash"])
+        self.row.update(state="forcedDL", force_start=True)
+        send("force-start", 409)
+        send("cancel-force")
+        qb.torrents_set_force_start.assert_called_with(enable=False, torrent_hashes=self.row["hash"])
+        self.row.update(priority=0, state="downloading", force_start=False)
+        send("priority-top", 409)
+        self.assertIsNone(normalize(QB, self.row)["queuePosition"])
+        self.row.update(priority=1)
+        send("priority-up", 409)
+        for state in ("checkingDL", "moving", "error", "missingFiles"):
+            self.row.update(priority=4, state=state)
+            send("priority-top", 409)
+            send("force-start", 409)
+        self.row.update(state="uploading", progress=1)
+        send("priority-top", 409)
+        send("force-start", 409)
+        self.user.pris = "订阅管理"
+        send("priority-top", 403)
+        qb.torrents_top_priority.assert_called_once()
+        self.assertEqual(qb.torrents_set_force_start.call_count, 2)
+
+    def test_transmission_position_and_start_now_are_hash_scoped(self):
+        self.downloader.get_default_client_type.return_value = TR
+        row = dict(id=7, hashString="1"*40, name="Series", percentDone=0.35, status=3, queuePosition=2)
+        self.client_api.get_torrents.return_value = ([row], False)
+        task = self.payload()
+        item = normalize(TR, row)
+        self.assertEqual(item["queuePosition"], 3)
+        self.assertIn("start-now", item["controls"])
+        tr = self.client_api.trc
+        for action in ("top", "up", "down", "bottom"):
+            self.post("priority-" + action, task)
+            getattr(tr, "queue_" + action).assert_called_once_with(ids=row["hashString"])
+        self.post("start-now", task)
+        tr.start_torrent.assert_called_once_with(ids=row["hashString"], bypass_queue=True)
+        self.post("force-start", task, 409)
+        self.post("cancel-force", task, 409)
+        row.update(status=4, queuePosition=0)
+        self.assertEqual(normalize(TR, row)["queuePosition"], 1)
+        self.post("priority-up", task, 409)
+        self.post("start-now", task, 409)
+        tr.queue_up.assert_called_once()
+        tr.start_torrent.assert_called_once()
+        tr.queue_bottom.return_value = False
+        self.post("priority-bottom", task, 503)
+
+    def test_web_schedule_rechecks_csrf_and_current_force_mode(self):
+        self.row.update(priority=3, state="queuedDL", force_start=False)
+        task = self.payload()
+        self.assertEqual(self.client.post(self.path + "/force-start", json=task).status_code, 403)
+        self.post("force-start", task)
+        self.row.update(force_start=True, state="forcedDL")
+        self.post("force-start", task, 409)
+        self.post("cancel-force", task)
+        self.client_api.qbc.torrents_set_force_start.assert_called_with(enable=False, torrent_hashes=task["id"])
+        self.row["added_on"] += 1
+        self.post("priority-top", task, 409)
+        self.client_api.qbc.torrents_top_priority.assert_not_called()
 
     def test_pause_identity_csrf_and_disconnect(self):
         task = self.payload()
