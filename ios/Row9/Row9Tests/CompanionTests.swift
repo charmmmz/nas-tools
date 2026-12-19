@@ -4,6 +4,30 @@ import Testing
 @testable import Row9
 
 struct CompanionTests {
+    @Test func activityQueueMatchesLocalizedFilmWithoutMixingSeriesOrLosingLiteralMatches() throws {
+        let decoder = JSONDecoder()
+        let page = try decoder.decode(InboxPage.self, from: Data("""
+            {"items":[],"revision":2,"issues":0,"unread":0,"more":false,
+             "queueKeys":["MOV:671"],"partial":false,"fallback":false}
+            """.utf8))
+        let keys = try #require(page.queueKeys)
+        let jobs = try decoder.decode(ActivityQueue.Snapshot.self, from: Data("""
+            {"items":[
+                {"id":"a","type":"MOV","tmdbid":671,"name":"Harry.Potter.2001.mkv","state":"Downloading"},
+                {"id":"b","type":"TV","tmdbid":"671","name":"Series.S02E01.mkv","state":"Downloading"},
+                {"id":"c","name":"哈利波特.mkv","state":"Downloading"}
+            ]}
+            """.utf8))
+        #expect(jobs.items.filter { $0.matches("哈利波特", filmKeys: keys) }.map(\.id) == ["a", "c"])
+        #expect(jobs.items.filter { $0.matches("s02e01") }.map(\.id) == ["b"])
+        #expect(page.searchNotice == nil)
+        let old = try decoder.decode(InboxPage.self, from: Data("""
+            {"items":[],"revision":2,"issues":0,"unread":0,"more":false}
+            """.utf8))
+        #expect(old.queueKeys == nil)
+        #expect(old.searchNotice == nil)
+    }
+
     @Test func pendingTorrentChoiceIsNotAConfirmedFilmOrDownloadControl() throws {
         let row = try JSONDecoder().decode(InboxItem.self, from: Data("""
             {"id":17,"revision":3,"state":"identify","title":"Dune.mkv","type":"MOV","tmdbid":"",

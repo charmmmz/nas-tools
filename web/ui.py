@@ -15,7 +15,7 @@ from itsdangerous import URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 import log
-from app import library_search
+from app import activity_titles, library_search
 from app import row9_discovery
 from app.activity import ActivityLog, Task
 from app.activity_monitor import control_download, keep_both
@@ -999,6 +999,30 @@ def following():
     return {"items": items}
 
 
+def _activity_matches(query, rights):
+    """Supplement literal task search before opening the personal activity transaction."""
+    if not query or LIBRARY not in rights:
+        return [], [], {}
+    pending = []
+    try:
+        opts = library_search.settings()
+        if opts["engine"] != "meilisearch":
+            return [], [], {}
+        server = MediaServer().get_type()
+        if not server or server.value != "Jellyfin":
+            return [], [], {}
+        pending = activity_titles.matching_titles(query, opts["years"])
+        rows = MediaDb().shelf_rows(server.value, LIBRARY_TYPES["movie"] + LIBRARY_TYPES["series"],
+                                    titles_only=True)
+        hits = search_shelf(rows, server.value, LIBRARY_TYPES["movie"], {"q": query, "view": "keys"}, opts=opts)
+        keys = [key for key in hits["keys"] if not key.startswith(("MOV:local-", "TV:local-"))]
+        return keys, pending, {"fallback": hits["fallback"], "partial": hits["partial"]}
+    except Exception as error:
+        # A search outage must never hide a task that matches its own saved fields.
+        log.warn(f"【动态】片库搜索暂不可用：{type(error).__name__}")
+        return [], pending, {"fallback": True}
+
+
 @ui.get("/api/web/activity")
 @access(DOWNLOAD, ORGANIZE, FOLLOW, mobile="activity")
 def activity():
@@ -1017,14 +1041,24 @@ def activity():
     rights = permissions(request_user())
     if tab == "completed" and DOWNLOAD not in rights:
         return {"msg": "没有下载管理权限"}, 403
-    return ActivityLog().inbox(
+    count_only = request.args.get("count") == "1"
+    query = "" if count_only else request.args.get("q", "").strip()[:120]
+    library_keys, pending, notice = _activity_matches(query, rights)
+    queue = (bool(query) and tab in ("completed", "issues") and request.args.get("queue") == "1"
+             and {DOWNLOAD, LIBRARY, SEARCH} <= rights)
+    result = ActivityLog().inbox(
         account_key(), is_admin(), tab=tab, before=int(before) if before else None,
         limit=8 if tab == "completed" else 50,
-        query=request.args.get("q", "").strip()[:120], count_only=request.args.get("count") == "1",
+        query=query, film_keys=library_keys + pending, queue=queue, count_only=count_only,
         files=ORGANIZE in rights, item_id=int(item) if item else None, downloads=DOWNLOAD in rights,
         plans=DOWNLOAD in rights and bool(film or item), library=LIBRARY in rights,
         film=film.split(":") if film else None,
     )
+    # Older transfers may have a library identity without a personal task.
+    # Pending titles are private: only the scoped inbox may contribute those IDs.
+    if queue:
+        result["queueKeys"] = sorted(set(library_keys).union(result.get("queueKeys", ())))
+    return {**result, **notice}
 
 
 def _activity_number(value):
@@ -1298,16 +1332,19 @@ def download_manager_list():
 @ui.get("/api/web/downloads/history")
 @access(DOWNLOAD)
 def download_manager_history():
+    include_media = {LIBRARY, SEARCH} <= permissions(request_user())
     if request.args.get("scope") == "tasks":
         if not account_key():
             return {"msg": "请重新登录"}, 401
         before = request.args.get("before")
         if before is not None and not re.fullmatch(r"[1-9][0-9]{0,17}", before):
             return {"msg": "无效的任务编号"}, 400
-        return download_manager.task_history(ActivityLog(), account_key(), is_admin(), int(before) if before else None)
+        return download_manager.task_history(ActivityLog(), account_key(), is_admin(), int(before) if before else None,
+                                             include_media=include_media)
     page = max(1, min(10000, request.args.get("page", 1, type=int)))
     rows = DbHelper().get_download_history(page=page, num=30)
     return {"items": [{"id": str(r.ID), "title": r.TITLE, "name": r.TORRENT or r.TITLE,
+                       **download_manager.history_identity(r.TYPE, r.TMDBID, include_media),
                        "year": r.YEAR, "date": r.DATE, "site": r.SITE, "image": r.POSTER}
                       for r in rows], "more": len(rows) == 30}
 

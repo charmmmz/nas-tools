@@ -267,7 +267,7 @@ class QueueTest(ReviewFixture):
         self.client_api.start_torrents.assert_called_once()
 
     def test_task_history_is_personal_and_has_no_legacy_title_match(self):
-        media = {"title": "Movie", "subscription": False, "type": "MOV"}
+        media = {"title": "Movie", "subscription": False, "type": "MOV", "tmdbid": "213"}
         other = self.store.create("different-user", media)
         self.store.bind(other, QB.value, "c" * 40)
         ids = []
@@ -279,9 +279,13 @@ class QueueTest(ReviewFixture):
         url = "/api/web/downloads/history?scope=tasks"
         page = self.client.get(url).json
         self.assertTrue(page["more"])
+        self.assertEqual((page["items"][0]["type"], page["items"][0]["tmdbid"]), ("MOV", "213"))
         self.assertEqual([r["activity"] for r in page["items"]], ids[:0:-1])
+        self.user.pris = "下载管理,我的媒体库"
         last = self.client.get(url + "&before=" + str(ids[1])).json
         self.assertFalse(last["more"])
+        self.assertNotIn("tmdbid", last["items"][0])
+        self.assertNotIn("type", last["items"][0])
         self.assertEqual([r["activity"] for r in last["items"]], [ids[0]])
         self.assertEqual(self.client.get(url + "&before=-1").status_code, 400)
         self.user.pris = "媒体整理"

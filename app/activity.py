@@ -10,7 +10,7 @@ from functools import wraps
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from sqlalchemy import func, or_, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 import log
@@ -290,7 +290,7 @@ class ActivityLog:
             tasks = tasks.filter(func.coalesce(func.json_extract(Task.media, "$.origin"), "") != "下载识别")
         return tasks
 
-    def inbox(self, owner, admin, *, count_only=False, tab="all", query="", limit=50, before=None,
+    def inbox(self, owner, admin, *, count_only=False, tab="all", query="", film_keys=(), queue=False, limit=50, before=None,
               files=False, item_id=None, film=None, plans=False, library=False, downloads=False):
         from app.activity_specs import declared_formats, library_formats
 
@@ -303,6 +303,15 @@ class ActivityLog:
                 return result
             result["issues"] = tasks.filter(Task.state.in_(ISSUES)).count()
             result["revision"] = tasks.with_entities(func.max(Task.latest)).scalar() or 0
+            # Match aliases inside this account's scope, before filtering and pagination.
+            # One bound value also handles searches larger than SQLite's variable limit.
+            by_title = None
+            if query and library and film_keys:
+                keys = func.json_each(json.dumps(film_keys)).table_valued("value")
+                identity = func.json_extract(Task.media, "$.type") + ":" + func.json_extract(Task.media, "$.tmdbid")
+                by_title = identity.in_(select(keys.c.value))
+                if queue and downloads:
+                    result["queueKeys"] = [key for key, in tasks.with_entities(identity).filter(by_title).distinct()]
             if item_id:
                 tasks = tasks.filter(Task.id == item_id)
             if film:
@@ -324,7 +333,10 @@ class ActivityLog:
             if query:
                 fields = [func.json_extract(Task.media, "$." + key)
                           for key in ("title", "original_title", "year", "episode", "resolution")]
-                tasks = tasks.filter(or_(*(field.contains(query, autoescape=True) for field in fields)))
+                matches = [field.contains(query, autoescape=True) for field in fields]
+                if by_title is not None:
+                    matches.append(by_title)
+                tasks = tasks.filter(or_(*matches))
             rows = tasks.order_by(Task.latest.desc()).limit(limit + 1).all()
             result["more"] = len(rows) > limit
             rows = rows[:limit]

@@ -92,6 +92,9 @@ export function reviewLabel(result: ReviewOutcome) {
 }
 export type Inbox = {
   items: Activity[]
+  queueKeys?: string[]
+  fallback?: boolean
+  partial?: boolean
   unread: number
   issues: number
   more: boolean

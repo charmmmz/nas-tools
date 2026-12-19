@@ -19,6 +19,7 @@ import {
   FileVideo,
 } from '@lucide/vue'
 import { allowed, request, session, type Film } from './api'
+import { searchNotice } from './filmLookup'
 import {
   day,
   time,
@@ -397,11 +398,14 @@ const reviewed = computed(() =>
             type="text"
             inputmode="search"
             maxlength="120"
-            placeholder="片名、年份、集数或画质"
+            :placeholder="allowed('我的媒体库') ? '片名、别名、年份、集数或画质' : '片名、年份、集数或画质'"
             aria-label="筛选动态"
           />
           <button @click="toggleSearch" aria-label="关闭搜索"><X /></button>
         </div>
+        <p v-if="finding && search === query.trim() && !results.error.value && searchNotice(summary)" role="status">
+          {{ searchNotice(summary) }}
+        </p>
         <div v-if="batchAvailable" class="batch-bar">
           <button class="link" :disabled="query.trim()!==search" @click="openBatch"><ListChecks/>批量核对未识别记录{{marked.length?' · '+marked.length:''}}</button>
           <button class="link" v-if="eligible.length" @click="checked=marked.length?[]:eligible.slice(0,80)">{{marked.length?'取消选择':eligible.length>80?'选前 80 条':'全选本页'}}</button>

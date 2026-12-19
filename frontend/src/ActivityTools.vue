@@ -21,6 +21,7 @@ import {
 import { allowed, request, type Film } from './api'
 import { activityFilm } from './filmCommands'
 import { task, type Inbox as Records } from './activity'
+import { searchNotice } from './filmLookup'
 import {
   description,
   jobTitle,
@@ -30,6 +31,7 @@ import {
   type Job,
 } from './queue'
 import {
+  matchesQueueJob,
   selectedRow,
   revealRow,
   queuePage,
@@ -99,13 +101,37 @@ function showHistory(legacy: boolean) {
     query: { tools: '1', view: 'history', history: legacy ? 'submitted' : undefined },
   })
 }
+const term = computed(() => word.value.trim())
+const canMatch = can && allowed('我的媒体库') && allowed('资源搜索')
+const searchPrompt = canMatch ? '搜索片名、别名或发布名' : '搜索片名或发布名'
+const settled = ref('')
+watch(term, (value, _, cleanup) => {
+  if (!canMatch || !value) {
+    settled.value = ''
+    return
+  }
+  const timer = window.setTimeout(() => { settled.value = value }, 230)
+  cleanup(() => clearTimeout(timer))
+})
 const problems = useQuery({
-  queryKey: ['queue-issues'],
+  queryKey: ['queue-issues', settled] as const,
   enabled: can,
-  queryFn: ({ signal }) => request<Records>('activity?tab=issues', signal),
+  queryFn: ({ signal, queryKey: [, q] }) => {
+    const params = new URLSearchParams({ tab: 'issues' })
+    if (q) {
+      params.set('queue', '1')
+      params.set('q', q)
+    }
+    return request<Records>('activity?' + params, signal)
+  },
+  gcTime: 30000,
   refetchInterval: 15000,
   staleTime: 0,
 })
+const queueSearch = computed(() => term.value && term.value === settled.value ? problems.data.value : undefined)
+const queueKeys = computed(() => new Set(queueSearch.value?.queueKeys))
+const searchingAliases = computed(() => canMatch && !!term.value &&
+  (term.value !== settled.value || problems.isLoading.value))
 const seeds = computed(() => rows.value.filter((t) => t.complete))
 const source = computed(() =>
   tab.value === 'history'
@@ -139,10 +165,7 @@ const matches = computed(() =>
   source.value.filter(
     (t) =>
       (!state.value || description(t) === state.value) &&
-      [jobTitle(t), t.name, t.site, t.year, t.episode, t.client]
-        .join(' ')
-        .toLowerCase()
-        .includes(word.value.trim().toLowerCase()),
+      matchesQueueJob(t, jobTitle(t), term.value, queueKeys.value),
   ),
 )
 const archived = computed(() => tab.value === 'history')
@@ -367,8 +390,8 @@ async function removed() {
           ref="search"
           v-model="word"
           type="search"
-          placeholder="搜索片名或发布名"
-          aria-label="搜索片名或发布名"
+          :placeholder="searchPrompt"
+          :aria-label="searchPrompt"
           @keydown.esc.stop="!$event.isComposing && searching()"
         />
         <button @click="searching" aria-label="关闭搜索"><X /></button>
@@ -410,6 +433,7 @@ async function removed() {
         </button>
       </div>
       <p v-if="message" role="status">{{ message }}</p>
+      <p v-if="searchNotice(queueSearch)" role="status">{{ searchNotice(queueSearch) }}</p>
       <div v-if="missing || (linked && !current)" class="dq-unavailable" role="status">
         <span v-if="linked">选中的任务不在当前筛选结果中。</span>
         <span v-else>{{
@@ -432,7 +456,7 @@ async function removed() {
       <Notice
         loading-label="正在读取下载任务"
         v-else-if="!archived || !history.isFetchingNextPage.value"
-        :busy="archived ? history.isFetching.value : isPending"
+        :busy="searchingAliases || (archived ? history.isFetching.value : isPending)"
         :error="archived ? history.error.value : error"
         :empty="word || state ? '没有匹配的任务' : archived ? '还没有下载记录' : '列表为空'"
         @retry="archived ? history.refetch() : refresh()"

@@ -328,11 +328,16 @@ class MediaDb:
         with _Engine.connect() as connection:
             return connection.execute(query).all()
 
-    def shelf_rows(self, server_type, types):
+    def shelf_rows(self, server_type, types, *, titles_only=False):
         row = MEDIASYNCITEMS
-        return self.session.query(row).filter(
-            row.SERVER == server_type, row.ITEM_TYPE.in_(types)
-        ).order_by(row.DATE_CREATED.desc(), row.ID.desc()).all()
+        filters = row.SERVER == server_type, row.ITEM_TYPE.in_(types)
+        order = row.DATE_CREATED.desc(), row.ID.desc()
+        if titles_only:
+            # Release the database connection before querying the remote title index.
+            fields = (row.ID, row.ITEM_ID, row.ITEM_TYPE, row.TMDBID, row.TITLE, row.ORGIN_TITLE, row.YEAR)
+            with _Engine.connect() as connection:
+                return connection.execute(select(*fields).where(*filters).order_by(*order)).all()
+        return self.session.query(row).filter(*filters).order_by(*order).all()
 
     def film_rows(self, server_type, types, tmdbid=None, item_id=None):
         """Scope file metadata to a synced item or exact provider id on the active server."""

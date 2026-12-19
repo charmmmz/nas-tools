@@ -102,8 +102,9 @@ def _matches(choice, args):
             and (not args.get("subtitles") or choice.get("chinese") is (args["subtitles"] == "yes")))
 
 
-def search_shelf(rows, server, movie_types, args, allow_path=False):
-    opts = search.settings()
+def search_shelf(rows, server, movie_types, args, allow_path=False, *, opts=None):
+    if opts is None:
+        opts = search.settings()
     word = args.get("q", "").strip()
     page = int(args.get("page", "1"))
     size = int(args.get("page_size", "30"))

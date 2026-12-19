@@ -44,12 +44,18 @@ struct ActivityInbox: View {
     private var downloads: Bool { session.can("下载管理") }
     private var organize: Bool { session.can("媒体整理") }
     private var searchTerm: String { term.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var searchPrompt: String {
+        let aliases = session.can("我的媒体库") && (section != .downloads || session.can("资源搜索"))
+        if section == .issues { return aliases ? "片名、别名或文件名" : "片名或文件名" }
+        return aliases ? "片名、别名、年份或集数" : "片名、年份或集数"
+    }
     private var query: [String] {
-        [section == .recent ? filter : section == .downloads ? "completed" : "issues", term]
+        [section == .recent ? filter : section == .downloads ? "completed" : "issues", searchTerm]
     }
     private var files: [ReviewFile] {
         guard organize else { return [] }
-        return review.files.filter { term.isEmpty || $0.path.localizedCaseInsensitiveContains(term) }
+        let word = searchTerm
+        return review.files.filter { word.isEmpty || $0.path.localizedCaseInsensitiveContains(word) }
     }
     private var issueCount: Int {
         issues + (organize ? review.files.count : 0) + (downloads ? queue.extraIssues.count : 0)
@@ -57,8 +63,9 @@ struct ActivityInbox: View {
     private var transfers: [QueueTransfer] {
         guard downloads, section != .recent else { return [] }
         let word = searchTerm
-        if section == .downloads { return queueFilter.apply(queue.entries, term: word) }
-        return queue.extraIssues.filter { $0.matches(word) }
+        let keys = page?.queueKeys ?? []
+        if section == .downloads { return queueFilter.apply(queue.entries, term: word, filmKeys: keys) }
+        return queue.extraIssues.filter { $0.matches(word, filmKeys: keys) }
     }
     private func entries(for transfers: [QueueTransfer]) -> [InboxEntry] {
         let jobs = transfers.map(InboxEntry.transfer)
@@ -76,6 +83,9 @@ struct ActivityInbox: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if section == .recent { recentFilter }
+                        if let notice = page?.searchNotice, !searchTerm.isEmpty, error == nil {
+                            Text(notice).font(.footnote).foregroundStyle(Cinema.quiet).padding(.horizontal, 14)
+                        }
                         if section != .recent && downloads { queueRows(jobs, current: current) }
                         records(current)
                         if section == .issues && organize { fileRows(current) }
@@ -103,7 +113,7 @@ struct ActivityInbox: View {
             error = nil
             requestID = UUID()
             loading = .initial
-            if !term.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+            if !searchTerm.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await load() }
         }
         .task(id: [phase == .active, downloads, organize, session.activityTools, section == .downloads, section == .issues]) {
@@ -200,8 +210,7 @@ struct ActivityInbox: View {
                 }.accessibilityLabel(find ? "取消搜索" : "搜索动态")
             }
             if find {
-                CompanionField(text: $term, placeholder: section == .issues ? "片名或文件名" : "片名、年份或集数",
-                               autofocus: true)
+                CompanionField(text: $term, placeholder: searchPrompt, autofocus: true)
             }
         }
         .onChange(of: term) {
@@ -433,7 +442,10 @@ struct ActivityInbox: View {
         let id = UUID()
         requestID = id
         let key = query
-        var fields = ["tab": key[0], "q": term]
+        var fields = ["tab": key[0], "q": key[1]]
+        if !key[1].isEmpty, section != .recent, downloads, session.can("我的媒体库"), session.can("资源搜索") {
+            fields["queue"] = "1"
+        }
         if next, let last = items.last { fields["before"] = String(last.revision) }
         loading = CinemaListLoad(next: next, refreshing: pulled || page != nil)
         defer { if requestID == id { loading = nil } }

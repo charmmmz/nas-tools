@@ -1,5 +1,10 @@
 import type { Job } from './queue'
 
+export function matchesQueueJob(job: Job, title: string, word: string, keys: ReadonlySet<string>) {
+  return !word || (!!job.type && !!job.tmdbid && keys.has(job.type + ':' + job.tmdbid)) ||
+    [title, job.name, job.site, job.year, job.episode, job.client].join(' ').toLowerCase().includes(word.toLowerCase())
+}
+
 type Transfer = Pick<Job, 'size' | 'progress' | 'noprogress'>
 
 export function queueProgress(running: Transfer[]) {

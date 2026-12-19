@@ -432,6 +432,14 @@ struct InboxPage: Decodable {
     let items: [InboxItem]
     let revision, issues, unread: Int
     let more: Bool
+    let queueKeys: Set<String>?
+    let fallback, partial: Bool?
+
+    var searchNotice: String? {
+        if fallback == true { return "多语言搜索暂不可用，已按本地记录查找" }
+        if partial == true { return "部分别名未能匹配，请尝试更完整的片名" }
+        return nil
+    }
 }
 
 struct CompanionReply: Decodable {

@@ -111,33 +111,20 @@ class Media:
         """
         if not mtype or not tmdb_id:
             return {}, []
-        ret_names = []
         tmdb_info = self.get_tmdb_info(mtype=mtype, tmdbid=tmdb_id)
+        return tmdb_info, self.alternative_names(mtype, tmdb_info)
+
+    @staticmethod
+    def alternative_names(mtype, tmdb_info):
+        """Extract alternate titles and translations from one TMDB response."""
         if not tmdb_info:
-            return tmdb_info, []
-        if mtype == MediaType.MOVIE:
-            alternative_titles = tmdb_info.get("alternative_titles", {}).get("titles", [])
-            for alternative_title in alternative_titles:
-                title = alternative_title.get("title")
-                if title and title not in ret_names:
-                    ret_names.append(title)
-            translations = tmdb_info.get("translations", {}).get("translations", [])
-            for translation in translations:
-                title = translation.get("data", {}).get("title")
-                if title and title not in ret_names:
-                    ret_names.append(title)
-        else:
-            alternative_titles = tmdb_info.get("alternative_titles", {}).get("results", [])
-            for alternative_title in alternative_titles:
-                name = alternative_title.get("title")
-                if name and name not in ret_names:
-                    ret_names.append(name)
-            translations = tmdb_info.get("translations", {}).get("translations", [])
-            for translation in translations:
-                name = translation.get("data", {}).get("name")
-                if name and name not in ret_names:
-                    ret_names.append(name)
-        return tmdb_info, ret_names
+            return []
+        movie = mtype == MediaType.MOVIE
+        alternatives = (tmdb_info.get("alternative_titles") or {}).get("titles" if movie else "results") or []
+        translations = (tmdb_info.get("translations") or {}).get("translations") or []
+        names = [row.get("title") for row in alternatives]
+        names.extend((row.get("data") or {}).get("title" if movie else "name") for row in translations)
+        return list(dict.fromkeys(name for name in names if isinstance(name, str) and name))
 
     def __search_tmdb(self, file_media_name,
                       search_type,

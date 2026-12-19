@@ -256,7 +256,13 @@ def queue(dl, name, owner, admin, include_media=False, *, transfers_only=False):
     }
 
 
-def task_history(store, owner, admin, before=None, limit=30):
+def history_identity(kind, mid, include_media):
+    if include_media and (key := tmdb_key(kind, mid)):
+        return {"type": key[0], "tmdbid": key[1]}
+    return {}
+
+
+def task_history(store, owner, admin, before=None, limit=30, *, include_media=False):
     """Stable creation cursor. Legacy title-based history is queried separately."""
     with Session(store.engine) as db:
         query = store.scope(db, owner, admin).filter(Task.client.isnot(None), Task.client != "")
@@ -268,6 +274,7 @@ def task_history(store, owner, admin, before=None, limit=30):
             media = json.loads(task.media)
             items.append({
                 "id": f"activity-{task.id}", "activity": task.id, "stage": task.state,
+                **history_identity(media.get("type"), media.get("tmdbid"), include_media),
                 "title": media.get("title"), "name": media.get("title") or "未识别影片",
                 "year": media.get("year"), "episode": media.get("episode"), "image": media.get("image"),
                 "backdrop": media.get("backdrop"), "resolution": media.get("resolution"),

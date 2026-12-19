@@ -14,6 +14,7 @@ from bencode import bencode
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
+from app import activity_titles, library_search
 from app.activity import ActivityLog, SHARED, Task, torrent_digest
 from app.activity_monitor import completed, confirm_library, monitor_client, transferred
 from app.db import ensure_account_schema
@@ -81,6 +82,119 @@ class ActivityTest(TestCase):
         self.assertFalse(self.feed("?film=TV:1")["items"])
         self.assertEqual(self.client.get("/api/web/activity?film=14").status_code, 400)
         self.assertEqual(self.feed("?count=1")["unread"], 2)
+
+    def multilingual_search(self):
+        from app.db.models import BaseMedia, MEDIASYNCITEMS
+        from web import ui
+
+        opts = dict(library_search.DEFAULTS, engine="meilisearch")
+        entries = create_engine("sqlite://")
+        self.addCleanup(entries.dispose)
+        BaseMedia.metadata.create_all(entries)
+        with Session(entries) as db, db.begin():
+            for i, kind, mid in [(1, "Movie", "213"), (2, "Series", "213"), (3, "Movie", "")]:
+                db.add(MEDIASYNCITEMS(SERVER="Jellyfin", ITEM_ID=f"{i:032x}", ITEM_TYPE=kind, TMDBID=mid,
+                                      TITLE="North by Northwest", ORGIN_TITLE="", YEAR="1959"))
+        for stub in (patch("app.library_search.settings", return_value=opts),
+                     patch("web.ui.MediaServer"), patch("app.db.media_db._Engine", entries),
+                     patch("app.library_search.lookup", return_value=([f"{1:032x}", f"{3:032x}", "f"*32], False))):
+            stub.start()
+            self.addCleanup(stub.stop)
+        ui.MediaServer.return_value.get_type.return_value = MediaServerType.JELLYFIN
+        return library_search.lookup
+
+    def test_aliases_respect_scope_kind_pagination_and_personal_token(self):
+        lookup = self.multilingual_search()
+        movie = dict(self.media, title="North by Northwest", tmdbid="213")
+        for owner in ("other", SHARED):
+            self.store.create(owner, movie)
+        self.store.create("viewer", dict(movie, type="TV"))
+        self.store.create("viewer", dict(movie, tmdbid=""))
+        older = self.store.create("viewer", movie)
+        literal = self.store.create("viewer", dict(movie, title="西北偏北", tmdbid=""))
+        newer = self.store.create("viewer", dict(movie, title="西北偏北", tmdbid=213))
+        for _ in range(51):
+            self.store.create("viewer", self.media)
+        page = self.feed("?q=西北偏北&tab=unread")
+        self.assertEqual([r["id"] for r in page["items"]], [newer, literal, older])
+        self.assertEqual(page["unread"], 56)
+        self.assertFalse(page["more"])
+        self.assertNotIn("keys", page)
+        self.assertEqual(lookup.call_args.args[1:3], ("西北偏北", False))
+        before = page["items"][1]["revision"]
+        self.assertEqual([r["id"] for r in self.feed(f"?q=西北偏北&before={before}")["items"]], [older])
+        with patch("web.security.token_user", return_value=self.user), patch(
+                "web.security.is_api_key_authorized", return_value=False):
+            response = self.client.get("/api/v1/mobile/companion/activity?q=西北偏北&tab=unread",
+                                       headers={"Authorization": "personal"})
+        self.assertEqual(response.json, page)
+        self.assertFalse(self.feed("?q=西北偏北&tab=issues")["items"])
+        self.assertFalse(self.feed("?q=西北偏北&film=TV:213")["items"])
+
+    def test_alias_permissions_outage_literal_fields_and_year(self):
+        lookup = self.multilingual_search()
+        self.media.update(title="North by Northwest", year="1959", episode="S01E03", tmdbid="213")
+        own = self.create()
+        self.feed("?q=  ")
+        self.feed("?q=西北偏北&count=1")
+        self.user.pris = "下载管理"
+        self.assertFalse(self.feed("?q=西北偏北")["items"])
+        self.assertEqual(self.feed("?q=4K")["items"][0]["id"], own)
+        lookup.assert_not_called()
+        self.user.pris = "下载管理,我的媒体库"
+        lookup.side_effect = library_search.SearchUnavailable
+        for q in ("1959", "s01e03", "north"):
+            page = self.feed("?q=" + q)
+            self.assertTrue(page["fallback"])
+            self.assertEqual([i["id"] for i in page["items"]], [own])
+        lookup.side_effect = None
+        lookup.return_value = ([], False)
+        self.assertFalse(self.feed("?q=西北偏北")["fallback"])
+        self.assertEqual(self.feed("?q=North")["items"][0]["id"], own)
+        lookup.side_effect = [([], False), ([f"{1:032x}"], True)]
+        year = self.feed("?q=西北偏北%201959")
+        self.assertTrue(year["partial"])
+        self.assertEqual([i["id"] for i in year["items"]], [own])
+
+    def test_queue_aliases_warm_by_id_only_and_do_not_disclose_other_accounts(self):
+        lookup = self.multilingual_search()
+        lookup.return_value = ([], False)
+        self.user.pris = "下载管理,我的媒体库,资源搜索"
+        self.media.update(title="Harry Potter and the Philosopher's Stone", tmdbid="671", year="2001")
+        own = self.create()
+        self.media.update(type="TV", title="Other series")
+        self.digest = "b" * 40
+        self.create("other")
+        self.media.update(tmdbid="not-an-id")
+        self.digest = "c" * 40
+        self.create()
+        movie = dict(id=671, release_date="2001-11-16",
+                     translations={"translations": [{"data": {"title": "哈利·波特与魔法石"}}]})
+        series = dict(id=671, first_air_date="2001-01-01",
+                      alternative_titles={"results": [{"title": "哈利波特剧集"}]})
+        with patch.object(activity_titles, "_titles", {}), patch("app.mediaserver.MediaServer") as server, \
+                patch("app.media.Media.tmdb", True), patch("app.media.Media.get_tmdb_info") as lookup_id:
+            server.return_value.get_type.return_value = MediaServerType.JELLYFIN
+            lookup_id.side_effect = lambda mtype, tmdbid, chinese: movie if mtype == MediaType.MOVIE else series
+            activity_titles.refresh_titles()
+            activity_titles.refresh_titles()
+            self.assertEqual(len(lookup_id.call_args_list), 2)
+            self.assertEqual({call.kwargs["tmdbid"] for call in lookup_id.call_args_list}, {"671"})
+            self.assertEqual(set(activity_titles.matching_titles("哈利波特", True)), {"MOV:671", "TV:671"})
+            self.assertEqual(activity_titles.matching_titles("哈利 · 波特 魔法石 2001", True), ["MOV:671"])
+            self.assertFalse(activity_titles.matching_titles("魔法石 2002", True))
+            self.assertFalse(activity_titles.matching_titles("··", True))
+            page = self.feed("?q=哈利波特%202001&tab=active")
+            self.assertEqual([r["id"] for r in page["items"]], [own])
+            self.assertNotIn("queueKeys", page)
+            jobs = self.feed("?q=哈利波特&tab=completed&queue=1")
+            self.assertEqual(jobs["queueKeys"], ["MOV:671"])
+            self.assertEqual(jobs["items"], [])
+            self.assertNotIn("剧集", str(jobs))
+            self.user.pris = "下载管理"
+            self.assertNotIn("queueKeys", self.feed("?q=哈利波特&tab=completed&queue=1"))
+            self.assertFalse(self.feed("?q=魔法石")["items"])
+            self.assertEqual(lookup_id.call_count, 2)
 
     def test_account_permissions_filters_and_undo_never_restore_over_new_events(self):
         own, other = self.create(), self.create("other")

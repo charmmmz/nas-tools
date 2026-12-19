@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectedRow, revealRow, ratePaths, queueProgress, sortJobs, scheduleActions } from '../src/queueModel.ts'
+import { matchesQueueJob, selectedRow, revealRow, ratePaths, queueProgress, sortJobs, scheduleActions } from '../src/queueModel.ts'
 
 test('scheduling requires a live, manageable task and explicit support from the downloader', () => {
   const job = { identity: 'one', state: 'Queued', controls: ['start-now', 'priority-up', 'remove'] }
@@ -18,6 +18,17 @@ test('queue sorting puts tasks without positions last in both directions', () =>
     const sorted = sortJobs(rows, { key: 'queuePosition', ascending })
     assert.deepEqual(sorted.map(t => t.queuePosition), ascending ? [1, 2, null, 0] : [2, 1, null, 0])
   }
+})
+
+test('alias matches require the same media type and ID, literal release and site search still work', () => {
+  const film = { type: 'MOV', tmdbid: '671', name: 'Harry.Potter.2001.REMUX', site: 'Example' }
+  const keys = new Set(['MOV:671'])
+  assert.equal(matchesQueueJob(film, 'Harry Potter', '魔法石', keys), true)
+  assert.equal(matchesQueueJob({ ...film, type: 'TV' }, 'Series', '魔法石', keys), false)
+  assert.equal(matchesQueueJob({ ...film, tmdbid: undefined }, 'Series', '魔法石', keys), false)
+  assert.equal(matchesQueueJob(film, 'Harry Potter', '魔法石', new Set()), false)
+  for (const word of ['remux', 'example', 'harry potter', '2001', ''])
+    assert.equal(matchesQueueJob(film, 'Harry Potter', word, new Set()), true)
 })
 
 test('the ring uses all measurable unfinished bytes even when the fastest task changes', () => {

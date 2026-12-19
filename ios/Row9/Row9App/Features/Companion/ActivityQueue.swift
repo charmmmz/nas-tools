@@ -71,9 +71,9 @@ struct QueueFilter {
         sort = key
     }
 
-    func apply(_ rows: [QueueTransfer], term: String) -> [QueueTransfer] {
+    func apply(_ rows: [QueueTransfer], term: String, filmKeys: Set<String> = []) -> [QueueTransfer] {
         let word = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = rows.filter { (state.isEmpty || $0.stateText == state) && $0.matches(word) }
+        let matches = rows.filter { (state.isEmpty || $0.stateText == state) && $0.matches(word, filmKeys: filmKeys) }
         guard sort != .original else { return matches }
         // Keep the downloader's order on ties. Missing values sort last in both directions.
         return matches.sorted { a, b in
@@ -199,9 +199,11 @@ struct QueueTransfer: Decodable, Identifiable {
         guard task.state == "Downloading", let speed = info?.down else { return stateText }
         return filmLine(Self.speed(speed), remaining.map { "剩余 " + $0 })
     }
-    func matches(_ text: String) -> Bool {
-        text.isEmpty || filmLine(title, task.name, task.year, info?.resolution, stateText)
-            .localizedCaseInsensitiveContains(text)
+    func matches(_ text: String, filmKeys: Set<String> = []) -> Bool {
+        if text.isEmpty || filmLine(title, task.name, task.year, info?.resolution, stateText, info?.client, info?.site)
+            .localizedCaseInsensitiveContains(text) { return true }
+        guard let kind = task.mediaType, let id = task.tmdbID else { return false }
+        return filmKeys.contains(kind + ":" + id)
     }
     var liveTask: DownloadTask {
         guard let info else { return task }
