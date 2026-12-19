@@ -12,6 +12,9 @@
   overflow-wrap: anywhere;
 }
 @media (min-width: 801px) {
+  .dq-detail .dq-mobile-message {
+    display: none;
+  }
   .dq-detail {
     max-height: calc(100dvh - 126px);
     overflow-y: auto;
@@ -19,7 +22,7 @@
     scrollbar-color: var(--line) transparent;
   }
 }
-.dq-detail > .dq-hero + .dq-line:not(.dq-progress) {
+.dq-detail > .dq-hero + .dq-line {
   margin-top: 18px;
 }
 .dq-page h1 {
@@ -260,37 +263,47 @@
 .dq-hero > div:last-child {
   z-index: 1;
   padding: clamp(18px, 2.2vw, 36px);
-  background: linear-gradient(0deg, #08090bbe, transparent);
+  background: linear-gradient(0deg, #08090be6, #08090b80 58%, transparent);
   width: 100%;
 }
 .dq-hero h2 {
+  font-family: var(--latin), var(--serif);
   font-size: clamp(25px, 3.2vw, 46px);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.dq-hero h2 button {
+  display: inline;
+  text-align: left;
+  font: inherit;
+}
+.dq-hero h2 button svg {
+  display: inline-block;
+  width: .55em;
+  height: .55em;
+}
 .dq-hero em {
-  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-style: normal;
+  font-weight: 600;
+  color: #ff956f;
+}
+.dq-hero em::after {
+  content: '';
+  width: 18px;
+  height: 1px;
+  background: currentColor;
 }
 .dq-marks {
-  font-size: 12px;
+  font-size: 13px;
+  gap: 6px 12px;
   --mark-ink: #f3f1e9;
   margin-top: 12px;
   flex-wrap: wrap;
-}
-.dq-progress {
-  padding: 18px 0 14px;
-  border-bottom: 1px solid var(--line);
-  color: var(--signal);
-}
-.dq-progress strong {
-  font-size: 25px;
-  color: var(--ink);
-  margin-right: 10px;
-}
-.dq-progress small {
-  display: block;
 }
 .dq-wave {
   width: 100%;
@@ -548,6 +561,9 @@
   }
 }
 @media (max-width: 800px) {
+  .activity-page > .r9-line:has(+ .dq-page.detail) {
+    display: none;
+  }
   .dq-page {
     display: block;
     margin: 12px auto;
@@ -624,9 +640,6 @@
 }
 .dq-row {
   scroll-margin-block: 120px;
-}
-.dq-range {
-  margin-left: auto;
 }
 .dq-wave path {
   fill: none;

@@ -11,30 +11,23 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   ChevronLeft,
-  ChevronRight,
+  ArrowUpRight,
   ArrowDown,
   ArrowUp,
-  Pause,
-  Play,
-  Trash2,
   Inbox,
   ListChecks,
   Folder,
 } from '@lucide/vue'
-import { allowed, request, progress } from './api'
-import { status, task, type Inbox as Records } from './activity'
+import { allowed, request, type Film } from './api'
+import { activityFilm } from './filmCommands'
+import { task, type Inbox as Records } from './activity'
 import {
-  act,
   description,
   jobTitle,
   queueFormats,
-  payload,
   useQueue,
   speed,
-  eta,
-  bytes,
   type Job,
-  type JobFile,
 } from './queue'
 import {
   selectedRow,
@@ -44,16 +37,19 @@ import {
   windowMs,
   sortJobs,
   type QueueOrder,
+  type ScheduleAction,
   type SortKey,
   type TransferSample,
 } from './queueModel'
 import ActivityTimeline from './ActivityTimeline.vue'
 import DeliveryInfo from './DeliveryInfo.vue'
 import QueueRow from './QueueRow.vue'
+import QueueTransfer from './QueueTransfer.vue'
 import QueueDialog from './QueueDialog.vue'
 import Notice from './Notice.vue'
 import Art from './Art.vue'
 import FilmListFormats from './FilmListFormats.vue'
+const emit = defineEmits<{ details: [film: Film] }>()
 const route = useRoute(),
   router = useRouter()
 const {
@@ -63,14 +59,12 @@ const {
   client,
   query: { data, error, isPending, dataUpdatedAt, errorUpdatedAt },
   control,
-  busy,
   refresh,
   message,
 } = useQueue()
 const can = allowed('下载管理'),
   files = allowed('媒体整理')
 const tab = ref('queue'),
-  pane = ref(0),
   picked = ref(''),
   limit = ref(queuePage)
 const list = ref<HTMLElement>()
@@ -127,13 +121,18 @@ const orders = ref<Record<'queue' | 'seed', QueueOrder>>({
   seed: { key: '', ascending: false },
 })
 const order = computed(() => orders.value[tab.value === 'seed' ? 'seed' : 'queue'])
-const sortLabels = { progress: '下载进度', down: '下载速度', up: '上传速度', size: '任务大小', added: '添加时间' }
-const shortLabels = { progress: '进度', down: '速度', up: '速度', size: '大小', added: '添加时间' }
+const sortLabels = { progress: '下载进度', down: '下载速度', up: '上传速度', size: '任务大小', added: '添加时间', queuePosition: '队列位置' }
+const shortLabels = { progress: '进度', down: '速度', up: '速度', size: '大小', added: '添加时间', queuePosition: '位置' }
 const sortKeys = computed<SortKey[]>(() =>
-  tab.value === 'seed' ? ['up', 'size', 'added'] : ['progress', 'down', 'size', 'added'],
+  tab.value === 'seed' ? ['up', 'size', 'added']
+    : running.value.some(job => job.queuePosition) || order.value.key === 'queuePosition'
+      ? ['progress', 'down', 'size', 'added', 'queuePosition'] : ['progress', 'down', 'size', 'added'],
 )
+function nextAscending(key: SortKey | '') {
+  return order.value.key === key ? !order.value.ascending : key === 'queuePosition'
+}
 function sortBy(key: SortKey | '') {
-  order.value.ascending = !!key && order.value.key === key && !order.value.ascending
+  order.value.ascending = !!key && nextAscending(key)
   order.value.key = key
 }
 const matches = computed(() =>
@@ -189,26 +188,16 @@ watch(
   { flush: 'post' },
 )
 const onPhone = computed(() => !!picked.value && current.value?.id === picked.value)
-const filesQuery = useQuery({
-  queryKey: computed(() => ['download-files', current.value?.identity] as const),
-  queryFn: ({ signal }) => act<{ items: JobFile[] }>('files', payload(current.value!), signal),
-  enabled: computed(() => pane.value === 1 && !!current.value?.identity && !current.value.nomenu && !archived.value),
-  staleTime: 0,
-})
+const formats = computed(() => current.value && queueFormats(current.value))
+const film = computed(() => current.value && allowed('资源搜索') ? activityFilm(current.value) : undefined)
 const log = useQuery({
   queryKey: computed(() => ['activity', 'queue-events', current.value?.activity] as const),
   queryFn: ({ signal, queryKey }) => request<Records>('activity?item=' + queryKey[2], signal),
-  enabled: computed(() => !!current.value?.activity && (archived.value || pane.value !== 1)),
+  enabled: computed(() => !!current.value?.activity),
   refetchInterval: 12000,
   staleTime: 0,
 })
 const record = computed(() => log.data.value?.items.find((item) => item.id === current.value?.activity))
-watch(
-  () => current.value?.activity,
-  (id) => {
-    if (!id && pane.value === 2) pane.value = 0
-  },
-)
 const samples = ref<TransferSample[]>([])
 const focusKey = computed(() => {
   const job = current.value
@@ -219,7 +208,6 @@ watch(
   [focusKey, dataUpdatedAt, errorUpdatedAt],
   ([key, at], [previous]) => {
     if (key !== previous) {
-      pane.value = 0
       samples.value = []
       interrupted = false
     }
@@ -232,12 +220,11 @@ watch(
   },
   { immediate: true },
 )
-const chart = computed(() => ratePaths(samples.value, dataUpdatedAt.value))
+const chart = computed(() => samples.value.length > 1 ? ratePaths(samples.value, dataUpdatedAt.value) : undefined)
 function change(key: string, id = '') {
   tab.value = key
   picked.value = id
   limit.value = queuePage
-  pane.value = 0
   find.value = false
   filters.value = false
   sorting.value = false
@@ -263,9 +250,13 @@ function backToList() {
   picked.value = ''
   router.replace({ path: '/activity', query: { ...route.query, id: undefined, added: undefined } })
 }
+function schedule(job: Job, op: ScheduleAction) {
+  // Pin the implicit first row before changing its queue position.
+  if (!picked.value) select(job)
+  void control(job, op)
+}
 function select(job: Job) {
   picked.value = job.id
-  pane.value = 0
   router.replace({
     path: '/activity',
     query: {
@@ -407,7 +398,7 @@ async function removed() {
           v-for="key in sortKeys"
           :key="key"
           :aria-pressed="order.key === key"
-          :title="sortLabels[key] + (order.key === key && !order.ascending ? '改为升序' : '按降序排列')"
+          :title="sortLabels[key] + (nextAscending(key) ? '按升序排列' : '按降序排列')"
           @click="sortBy(key)"
         >
           <span class="dq-sort-full">{{ sortLabels[key] }}</span>
@@ -469,14 +460,21 @@ async function removed() {
         >
       </div>
     </section>
-    <section class="dq-detail" v-if="current" :key="current.id">
+    <section class="dq-detail" v-if="current" :key="focusKey || current.id">
       <button class="dq-back link" @click="backToList"><ChevronLeft />返回列表</button>
+      <p v-if="message" class="dq-mobile-message" role="status">{{ message }}</p>
       <div class="dq-hero">
         <Art :key="current.id" :item="{ ...current, key: current.id, title: jobTitle(current) }" />
         <div>
-          <em v-if="current.episode || current.year">{{ current.episode || current.year }}</em>
-          <h2>{{ jobTitle(current) }}</h2>
-          <div v-if="queueFormats(current)" class="dq-marks"><FilmListFormats :formats="queueFormats(current)" />发布标注</div>
+          <h2>
+            <button v-if="film" @click="emit('details', film)">{{ film.title }} <ArrowUpRight /></button>
+            <template v-else>{{ jobTitle(current) }}</template>
+          </h2>
+          <div v-if="current.type || current.year || current.episode || formats" class="dq-marks">
+            <em v-if="current.type">{{ current.type === 'TV' ? '剧集' : '电影' }}</em>
+            <span v-if="current.year || current.episode">{{ [current.year, current.episode].filter(Boolean).join(' · ') }}</span>
+            <FilmListFormats :formats="formats" />
+          </div>
         </div>
       </div>
       <template v-if="archived">
@@ -513,146 +511,28 @@ async function removed() {
           <small>{{ current.site ? current.site + ' · ' : '' }}仅表示已提交下载，无法确认完成或入库。</small>
         </template>
       </template>
-      <template v-else>
-        <div class="dq-line dq-progress">
-          <div>
-            <strong v-if="current.complete || !current.noprogress">{{
-              current.complete ? current.ratio : progress(current.progress) + '%'
-            }}</strong
-            >{{
-              error
-                ? '上次状态'
-                : current.state === 'Error'
-                  ? '下载异常'
-                  : current.complete
-                    ? '分享率'
-                    : description(current)
-            }}
-            <small
-              >{{
-                current.complete
-                  ? '已上传 ' + bytes(current.uploaded)
-                  : current.size > 0
-                    ? bytes((current.size * (current.progress || 0)) / 100) + ' / ' + bytes(current.size)
-                    : '大小未知'
-              }}
-              {{ !error && current.state === 'Downloading' ? eta(current.eta) : '' }}</small
-            >
-          </div>
-          <button
-            v-if="!current.nomenu && !['Error', 'Checking', 'Queued'].includes(current.state)"
-            class="alternate"
-            :disabled="!!error || busy.has(current.id)"
-            @click="control(current)"
-          >
-            <Play v-if="current.state === 'Stoped'" /><Pause v-else />{{
-              current.state === 'Stoped' ? '继续' : '暂停'
-            }}{{ current.complete ? '做种' : '下载' }}
-          </button>
-        </div>
-        <div v-if="current.failure" class="dq-unavailable" role="status">
-          <span>{{ current.failure }}</span>
-          <button
-            v-if="current.retry && !current.nomenu"
-            class="link"
-            :disabled="!!error || busy.has(current.id)"
-            @click="control(current)"
-          >
-            重试下载
-          </button>
-        </div>
-        <RouterLink
-          v-if="current.issue"
-          :to="{ path: '/activity', query: { tab: 'issues', task: current.activity } }"
-          class="dq-line dq-call"
-          >{{ current.stage && status[current.stage]?.[0] }} <span>去处理 <ChevronRight /></span
-        ></RouterLink>
-        <div class="dq-tabs">
-          <button
-            v-for="(v, i) in current.nomenu ? ['概览'] : current.activity ? ['概览', '文件', '记录'] : ['概览', '文件']"
-            :key="v"
-            :aria-pressed="pane === i"
-            @click="pane = i"
-          >
-            {{ v }}
-          </button>
-        </div>
-        <div v-if="pane === 0">
-          <div v-if="!error && !current.nomenu" class="dq-rates">
-            <b><ArrowDown />{{ speed(current.down) }}</b
-            ><b><ArrowUp />{{ speed(current.up) }}</b>
-            <span class="dq-range">最近 60 秒</span>
-          </div>
-          <svg
-            v-if="samples.length > 1 && !error && !current.nomenu"
-            class="dq-wave"
-            viewBox="0 0 360 58"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="最近 60 秒下载与上传速度"
-          >
-            <path :d="chart.down" class="dq-incoming" />
-            <path :d="chart.up" class="dq-outgoing" />
-          </svg>
-          <div class="spec">
-            下载器
-            <span>{{ data?.clients.find((c) => c.id === current?.client)?.label || current.client }}</span>
-          </div>
-          <div v-if="current.seeds != null" class="spec">
-            连接 <span>{{ current.seeds }} 个种子 · {{ current.peers ?? '—' }} 个用户</span>
-          </div>
-          <div v-if="current.added" class="spec">
-            添加时间 <span>{{ new Date(current.added * 1000).toLocaleString('zh-CN') }}</span>
-          </div>
-          <div v-if="current.stage" class="spec">
-            个人动态
-            <span>{{ status[current.stage]?.[0] }}</span>
-          </div>
-          <DeliveryInfo v-if="record?.plan || current.plan" :plan="(record?.plan || current.plan)!" />
-          <small v-else class="dq-hint">保存位置与入库方式待核对</small>
-        </div>
-        <template v-if="pane === 1">
-          <p>{{ current.name }}</p>
-          <div v-for="f of filesQuery.data.value?.items" :key="f.name" class="spec">
-            {{ f.name }} <small>{{ bytes(f.size) }}</small>
-          </div>
-          <Notice
-            loading-label="正在读取文件"
-            v-if="current.identity && !filesQuery.data.value?.items.length"
-            :busy="filesQuery.isFetching.value"
-            :error="filesQuery.error.value"
-            empty="暂无文件信息"
-            @retry="filesQuery.refetch()"
-          />
-        </template>
-        <template v-if="pane === 2 && current.activity">
-          <ActivityTimeline
-            v-if="record?.events.length"
-            :events="record.events"
-            :live="!error && !current.complete ? current : undefined"
-          />
-          <Notice
-            loading-label="正在读取任务记录"
-            v-else
-            :busy="log.isFetching.value"
-            :error="log.error.value"
-            empty="暂无记录"
-            @retry="log.refetch()"
-          />
-        </template>
-        <div class="dq-line dq-links">
-          <RouterLink
-            v-if="current.activity"
-            :to="{ path: '/activity', query: { task: current.activity } }"
-            class="link"
-            ><Inbox />查看动态</RouterLink
-          ><small v-else>共享任务 · 无个人动态</small>
-          <small v-if="current.nomenu" class="dq-hint">仅可查看任务。请在 {{ current.client }} 客户端查看文件、暂停或移除任务。</small>
-          <button v-else class="link" :disabled="!!error" @click="remove = current">
-            <Trash2 />移除任务
-          </button>
-        </div>
-      </template>
+      <QueueTransfer
+        v-else
+        :job="current"
+        :record="record"
+        :chart="chart"
+        @remove="remove = current"
+        @schedule="schedule(current, $event)"
+      >
+        <ActivityTimeline
+          v-if="record?.events.length"
+          :events="record.events"
+          :live="!error && !current.complete ? current : undefined"
+        />
+        <Notice
+          v-else
+          loading-label="正在读取任务记录"
+          :busy="log.isFetching.value"
+          :error="log.error.value"
+          empty="暂无记录"
+          @retry="log.refetch()"
+        />
+      </QueueTransfer>
     </section>
     <QueueDialog
       v-if="adding || remove"

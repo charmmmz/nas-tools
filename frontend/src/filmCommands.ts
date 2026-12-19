@@ -1,18 +1,21 @@
 import type { Film } from './api'
 import type { Activity } from './activity'
+import type { Job } from './queue'
 
 export function validFilmId(id: unknown) {
   return (typeof id === 'string' || typeof id === 'number') && /^(DB:)?[1-9]\d{0,15}$/.test(String(id))
 }
 
-export function activityFilm(item: Activity): Film | undefined {
+export function activityFilm(item: Activity | Job): Film | undefined {
   if (item.type !== 'MOV' && item.type !== 'TV') return
-  const { id, type, title, tmdbid, original_title, year, image, backdrop } = item
+  const { id, type, title, tmdbid, year, image, backdrop } = item
   if (!validFilmId(tmdbid) || !title?.trim()) return
+  const original_title = 'original_title' in item ? item.original_title : undefined
+  const originTaskId = typeof id === 'number' ? id : 'activity' in item ? item.activity : undefined
   const episode = type === 'TV' ? item.episode : undefined
   const season = episode?.match(/^S(\d{1,3})(?:\s*E|$)/i)?.[1]
   return {
-    key: 'activity:' + id, originTaskId: id, type, title, tmdbid, original_title,
+    key: (typeof id === 'number' ? 'activity:' : 'queue:') + id, originTaskId, type, title, tmdbid, original_title,
     year, image, backdrop, episode, season,
   }
 }

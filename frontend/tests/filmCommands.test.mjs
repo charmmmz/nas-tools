@@ -18,6 +18,14 @@ test('a task cover opens the identified film, keeping artwork and the return pat
   assert.equal(filmTarget(series).episode, undefined)
 })
 
+test('queue details link to the personal task, never use a torrent hash as its ID', () => {
+  const job = { id: 'digest', activity: 35, type: 'TV', episode: 'S02E04', title: 'Example', tmdbid: '42' }
+  const film = activityFilm(job)
+  assert.equal(film.originTaskId, 35)
+  assert.equal(filmTarget(film).episode, 4)
+  assert.equal(activityFilm({ ...job, activity: undefined }).originTaskId, undefined)
+})
+
 test('unidentified task covers do not offer film details', () => {
   const item = { id: 8, type: 'MOV', title: 'Example', tmdbid: '42' }
   for (const tmdbid of [undefined, '', 0, '-1', '42/1', [42]]) {

@@ -33,7 +33,9 @@ const {
         <small v-else-if="item.nomenu">{{ item.client }} · 仅查看</small>
         <small v-else-if="item.state === 'Metadata'">等待元数据</small>
         <small v-else-if="item.state === 'Downloading'"
-          ><b><ArrowDown />{{ item.download_speed || speed(item.down) }}</b
+          ><span v-if="item.queuePosition">第 {{ item.queuePosition }} 位</span>
+          <span v-if="item.forced">强制下载中</span>
+          <b><ArrowDown />{{ item.download_speed || speed(item.down) }}</b
           >{{ item.eta_text || eta(item.eta) }}</small
         >
         <small v-else-if="item.state === 'Seeding'"
@@ -41,7 +43,8 @@ const {
           >分享率 {{ item.ratio }}</small
         >
         <small v-else
-          ><CircleAlert v-if="item.issue || item.state === 'Error'" />{{ description(item) }} ·
+          ><span v-if="item.queuePosition">第 {{ item.queuePosition }} 位</span>
+          <CircleAlert v-if="item.issue || item.state === 'Error'" />{{ description(item) }} ·
           {{ item.size > 0 ? bytes(item.size) : '大小未知' }}</small
         >
       </span>
@@ -51,7 +54,7 @@ const {
       <CircleAlert class="dq-issue" v-if="item.issue" />
     </button>
     <button
-      v-if="!item.nomenu && !item.date && !['Error', 'Checking', 'Queued'].includes(item.state)"
+      v-if="item.identity && !item.nomenu && !item.date && !['Error', 'Checking'].includes(item.state)"
       class="dq-toggle"
       :aria-label="
         (item.state === 'Stoped' ? '继续' : '暂停') +

@@ -14,14 +14,30 @@ export function queueProgress(running: Transfer[]) {
   return total ? Math.round((done / total) * 10) / 10 : undefined
 }
 
-export type SortKey = 'progress' | 'down' | 'up' | 'size' | 'added'
+export const scheduleLabels = {
+  'force-start': '强制开始',
+  'cancel-force': '取消强制开始',
+  'start-now': '立即开始（跳过排队）',
+  'priority-top': '移到队首',
+  'priority-up': '上移一位',
+  'priority-down': '下移一位',
+  'priority-bottom': '移到队尾',
+}
+export type ScheduleAction = keyof typeof scheduleLabels
+
+export function scheduleActions(job: Job) {
+  if (job.nomenu || !job.identity || job.complete || ['Error', 'Checking'].includes(job.state)) return []
+  return (Object.keys(scheduleLabels) as ScheduleAction[]).filter(key => job.controls?.includes(key))
+}
+
+export type SortKey = 'progress' | 'down' | 'up' | 'size' | 'added' | 'queuePosition'
 export type QueueOrder = { key: SortKey | ''; ascending: boolean }
 
 function sortValue(row: Job, key: SortKey) {
   const value = row[key]
   if (value == null || !Number.isFinite(value) || value < 0) return
   if (key === 'progress' && row.noprogress) return
-  if ((key === 'added' || key === 'size') && !value) return
+  if ((key === 'added' || key === 'size' || key === 'queuePosition') && !value) return
   return value
 }
 

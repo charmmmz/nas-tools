@@ -2,7 +2,8 @@ import { computed, inject, provide, ref, reactive, watch, type InjectionKey } fr
 import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { allowed, request, type Download } from './api'
-import { listFormats } from './library'
+import { listFormats, releaseFormats } from './library'
+import { scheduleActions, type ScheduleAction } from './queueModel'
 import type { Activity, Stage } from './activity'
 
 export type Job = Download & {
@@ -24,6 +25,10 @@ export type Job = Download & {
   seeds?: number
   peers?: number
   ratio: number
+  queuePosition?: number | null
+  forced?: boolean
+  controls?: string[]
+  specs?: { basis: string; res?: string; hdr?: string; audio?: string }
   eta?: number
   finished?: number
   resolution?: string
@@ -90,6 +95,10 @@ export const description = (t: Job) =>
                 : '下载中'
 // A download name can describe multiple streams. It cannot establish a default audio track.
 export function queueFormats(t: Job) {
+  if (t.specs?.basis === 'release') {
+    const { res, hdr, audio } = t.specs
+    return releaseFormats({ res: res || t.resolution, hdr, audio: audio?.includes('/') ? undefined : audio })
+  }
   const name = t.name || ''
   const resolution = t.resolution || name.match(/\b(2160p|1080p|720p|576p|480p|4k|uhd)\b/i)?.[1]
   const effect = /\b(DV|DoVi|Dolby[ .-]?Vision)\b/i.test(name) ? 'vision'
@@ -145,16 +154,17 @@ export function provideQueue() {
   watch([open, managing], ([a, b]) => {
     if (allowed('下载管理') && (a || b)) query.refetch({ cancelRefetch: false })
   })
-  async function control(task: Job) {
-    if (task.nomenu || busy.has(task.id) || query.error.value) return
+  async function control(task: Job, schedule?: ScheduleAction) {
+    if (!task.identity || task.nomenu || busy.has(task.id) || query.error.value) return
+    if (schedule && !scheduleActions(task).includes(schedule)) return
     if (task.state === 'Error' && !task.retry) return
-    const action = task.state === 'Error' ? 'retry' : task.state === 'Stoped' ? 'resume' : 'pause'
+    const action = schedule ?? (task.state === 'Error' ? 'retry' : task.state === 'Stoped' ? 'resume' : 'pause')
     busy.add(task.id)
     message.value = ''
     try {
       await act(action, payload(task))
       await refresh()
-      if (rows.value.find((t) => t.identity === task.identity)?.state === task.state)
+      if (!schedule && rows.value.find((t) => t.identity === task.identity)?.state === task.state)
         message.value = '已提交，等待下载器更新状态'
     } catch (e) {
       message.value = (e as Error).message

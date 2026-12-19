@@ -1,6 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectedRow, revealRow, ratePaths, queueProgress, sortJobs } from '../src/queueModel.ts'
+import { selectedRow, revealRow, ratePaths, queueProgress, sortJobs, scheduleActions } from '../src/queueModel.ts'
+
+test('scheduling requires a live, manageable task and explicit support from the downloader', () => {
+  const job = { identity: 'one', state: 'Queued', controls: ['start-now', 'priority-up', 'remove'] }
+  assert.deepEqual(scheduleActions(job), ['start-now', 'priority-up'])
+  assert.deepEqual(scheduleActions({ ...job, controls: ['cancel-force'] }), ['cancel-force'])
+  for (const change of [{ nomenu: true }, { identity: '' }, { complete: true }, { controls: undefined },
+    { state: 'Error' }, { state: 'Checking' }]) {
+    assert.deepEqual(scheduleActions({ ...job, ...change }), [])
+  }
+})
+
+test('queue sorting puts tasks without positions last in both directions', () => {
+  const rows = [2, null, 1, 0].map(queuePosition => ({ queuePosition }))
+  for (const ascending of [true, false]) {
+    const sorted = sortJobs(rows, { key: 'queuePosition', ascending })
+    assert.deepEqual(sorted.map(t => t.queuePosition), ascending ? [1, 2, null, 0] : [2, 1, null, 0])
+  }
+})
 
 test('the ring uses all measurable unfinished bytes even when the fastest task changes', () => {
   const rows = [

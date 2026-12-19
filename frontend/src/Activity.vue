@@ -340,7 +340,7 @@ const reviewed = computed(() =>
         <RouterLink class="link" to="/activity"><ChevronLeft />返回动态</RouterLink>
         <RouterLink v-if="session.admin&&allowed('媒体整理')" to="/files" class="link">文件与整理<ChevronRight/></RouterLink>
       </div>
-      <ActivityTools />
+      <ActivityTools @details="emit('details', $event)" />
     </template>
     <div
       v-else
