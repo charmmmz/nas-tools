@@ -24,35 +24,137 @@ enum InboxEntry: Identifiable {
     }
 }
 
+enum TransferControl: String {
+    case top = "priority-top", up = "priority-up", down = "priority-down", bottom = "priority-bottom"
+    case force = "force-start", cancelForce = "cancel-force", startNow = "start-now"
+
+    var label: (title: String, icon: String) {
+        switch self {
+        case .top: ("移到队首", "arrow.up.to.line")
+        case .up: ("上移一位", "arrow.up")
+        case .down: ("下移一位", "arrow.down")
+        case .bottom: ("移到队尾", "arrow.down.to.line")
+        case .force: ("强制开始", "bolt.fill")
+        case .cancelForce: ("取消强制开始", "bolt.slash")
+        case .startNow: ("立即开始（跳过排队）", "bolt.fill")
+        }
+    }
+}
+
+struct QueueFilter {
+    enum Sort: String, CaseIterable {
+        case original = "默认", position = "队列位置", progress = "下载进度", speed = "下载速度"
+        case size = "任务大小", added = "添加时间"
+
+        func value(_ row: QueueTransfer) -> Double? {
+            switch self {
+            case .original: nil
+            case .position: row.info?.queuePosition.flatMap { $0 > 0 ? Double($0) : nil }
+            case .progress: row.progress
+            case .speed: row.info?.down.flatMap { $0 >= 0 ? Double($0) : nil }
+            case .size: row.info?.size.flatMap { $0 > 0 ? Double($0) : nil }
+            case .added: row.info?.added.flatMap { $0 > 0 ? Double($0) : nil }
+            }
+        }
+    }
+
+    var state = ""
+    private(set) var sort = Sort.original
+    private(set) var ascending = false
+
+    var orderTitle: String? {
+        sort == .original ? nil : sort.rawValue + (ascending ? "升序" : "降序")
+    }
+
+    mutating func order(by key: Sort) {
+        ascending = key != .original && (sort == key ? !ascending : key == .position)
+        sort = key
+    }
+
+    func apply(_ rows: [QueueTransfer], term: String) -> [QueueTransfer] {
+        let word = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = rows.filter { (state.isEmpty || $0.stateText == state) && $0.matches(word) }
+        guard sort != .original else { return matches }
+        // Keep the downloader's order on ties. Missing values sort last in both directions.
+        return matches.sorted { a, b in
+            guard let left = sort.value(a) else { return false }
+            guard let right = sort.value(b) else { return true }
+            return ascending ? left < right : left > right
+        }
+    }
+}
+
 struct QueueTransfer: Decodable, Identifiable {
     struct Details: Decodable {
         let client, identity, episode, backdrop, resolution, failure, trackingID: String?
-        let activity, eta: Int?
+        let activity, eta, queuePosition: Int?
         let size, down, added: Int64?
-        let noprogress, retry, nomenu, issue: Bool?
+        let noprogress, retry, nomenu, issue, forced, complete: Bool?
+        let controls: [String]?
+        let site: String?
+        let specs: ServerSpecs?
     }
 
     let task: DownloadTask
     let info: Details?
+    private let hasProgress: Bool
     init(from decoder: Decoder) throws {
         task = try DownloadTask(from: decoder)
         info = try Details(from: decoder)
+        let fields = try decoder.container(keyedBy: DownloadTask.CodingKeys.self)
+        hasProgress = try fields.contains(.progress) && !fields.decodeNil(forKey: .progress)
     }
     init(legacy: DownloadTask) {
         task = legacy
         info = nil
+        hasProgress = true
     }
 
     // A re-added torrent may have the same hash but is a different transfer.
     var id: String { info?.identity ?? task.id }
     var trackingID: String { info?.trackingID ?? task.id }
     var title: String { filmLine(task.displayTitle, info?.episode) }
+    var releaseName: String? {
+        guard let name = task.name?.filmText, name != task.title, name != task.id else { return nil }
+        return name
+    }
+
+    func advertisedFormats(record: InboxItem?) -> FilmFormats {
+        // A task may also have an imported version. Only use the release's own claims here.
+        let specs = info?.specs?.basis == "release" ? info?.specs : nil
+        let audio = specs?.audio?.filmText ?? task.audioCodec?.filmText
+        return .release(
+            resolution: specs?.res?.filmText ?? info?.resolution?.filmText ?? task.resolutionText ?? record?.resolution,
+            range: specs?.hdr?.filmText ?? task.effectText?.filmText ?? record?.effect,
+            audio: audio?.contains("/") == true ? nil : audio)
+    }
+
+    var queueLabel: String {
+        let name = info?.client == "Qbittorrent" ? "qBittorrent" : info?.client
+        return filmLine(name, info?.queuePosition.map { "第 \($0) 位" })
+    }
+    var detailStatus: String {
+        info?.forced == true && task.state == "Downloading" ? "强制下载中" : stateText
+    }
+    var downloadSpeed: String? {
+        guard !paused, !failed else { return nil }
+        if info == nil { return task.speedText.filmText }
+        guard task.state == "Downloading", let down = info?.down, down >= 0 else { return nil }
+        return Self.speed(down)
+    }
     var failed: Bool { task.state == "Error" }
     var paused: Bool { !task.isDownloading }
     var manageable: Bool { info == nil || (info?.nomenu != true && info?.identity?.filmText != nil) }
+    var controls: [TransferControl] {
+        guard manageable, !failed, task.state != "Checking", info?.complete != true else { return [] }
+        return info?.controls?.compactMap(TransferControl.init(rawValue:)) ?? []
+    }
+    var queueStatus: String {
+        filmLine(info?.forced == true ? "强制开始" : nil, info?.queuePosition.map { "队列第 \($0) 位" })
+    }
     var progress: Double? {
-        guard info?.noprogress != true, task.progress.isFinite else { return nil }
-        return min(100, max(0, task.progress))
+        guard hasProgress, info?.noprogress != true, task.progress.isFinite, task.progress >= 0 else { return nil }
+        return min(100, task.progress)
     }
     var action: String? {
         guard manageable, task.state != "Checking" else { return nil }
@@ -74,7 +176,7 @@ struct QueueTransfer: Decodable, Identifiable {
         }
     }
     static func bytes(_ n: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
+        n == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
     }
     static func speed(_ n: Int64) -> String { bytes(n) + "/s" }
     var amount: String? {
@@ -113,15 +215,28 @@ struct QueueTransfer: Decodable, Identifiable {
 
 @MainActor @Observable
 final class ActivityQueue {
+    struct Client: Decodable, Identifiable { let id, label: String }
     struct Snapshot: Decodable {
         let items: [QueueTransfer]
+        let client: String?
+        let clients: [Client]?
+        let readOnly: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case items, client, clients
+            case readOnly = "read_only"
+        }
     }
     struct Receipt: Decodable { let ticket: String }
 
     private(set) var entries: [QueueTransfer] = []
+    private(set) var clients: [Client] = []
+    private(set) var client = ""
+    private(set) var readOnly = false
     private(set) var loaded = false
     private(set) var fetching = false
-    private(set) var busy: Set<String> = []
+    private(set) var pending: [String: String] = [:]
+    var busy: Dictionary<String, String>.Keys { pending.keys }
     private(set) var error: String?
     private(set) var operationErrors: [String: String] = [:]
     private var generation = 0
@@ -133,10 +248,24 @@ final class ActivityQueue {
     func clear() {
         generation += 1
         entries = []
+        client = ""
+        clients = []
+        readOnly = false
         loaded = false
         fetching = false
         error = nil
         operationErrors.removeAll()
+    }
+
+    func selectClient(_ id: String, session: CompanionSession) async {
+        guard id != client, clients.contains(where: { $0.id == id }), busy.isEmpty else { return }
+        client = id
+        readOnly = false
+        entries = []
+        operationErrors.removeAll()
+        loaded = false
+        error = nil
+        await refresh(session)
     }
 
     func refresh(_ session: CompanionSession) async {
@@ -148,9 +277,17 @@ final class ActivityQueue {
         do {
             let rows: [QueueTransfer]
             if session.activityTools {
-                let result: Snapshot = try await session.api.companion("downloads/manager")
+                let result: Snapshot = try await session.api.companion(
+                    "downloads/manager", query: client.isEmpty ? [:] : ["client": client])
+                guard !Task.isCancelled, generation == version, session.can("下载管理") else { return }
+                clients = result.clients ?? []
+                client = result.client ?? ""
+                readOnly = result.readOnly == true
                 rows = result.items
             } else {
+                clients = []
+                client = ""
+                readOnly = false
                 let response = try await session.api.fetchDownloading()
                 guard response.code == 0, response.success != false else {
                     throw NastoolAPIError.serverMessage(response.message ?? response.msg ?? "暂时无法读取队列")
@@ -159,9 +296,7 @@ final class ActivityQueue {
             }
             guard !Task.isCancelled, generation == version, session.can("下载管理") else { return }
             var seen = Set<String>()
-            entries = rows.filter { seen.insert($0.id).inserted }.sorted {
-                ($0.info?.added ?? 0) > ($1.info?.added ?? 0)
-            }
+            entries = rows.filter { seen.insert($0.id).inserted }
             operationErrors = operationErrors.filter { seen.contains($0.key) }
             loaded = true
             error = nil
@@ -179,7 +314,7 @@ final class ActivityQueue {
     }
 
     func removalTicket(_ job: QueueTransfer, session: CompanionSession) async throws -> String {
-        guard session.can("下载管理"), session.activityTools, job.manageable else {
+        guard session.can("下载管理"), session.activityTools, !readOnly, job.manageable else {
             throw NastoolAPIError.serverMessage("当前无法移除任务")
         }
         var body = try fields(job)
@@ -189,17 +324,27 @@ final class ActivityQueue {
     }
 
     @discardableResult
-    func perform(_ job: QueueTransfer, session: CompanionSession, ticket: String? = nil) async -> Bool {
-        guard session.can("下载管理"), let current = entries.first(where: { $0.id == job.id }),
+    func perform(_ job: QueueTransfer, session: CompanionSession,
+                 ticket: String? = nil, control: TransferControl? = nil) async -> Bool {
+        guard session.can("下载管理"), !readOnly, let current = entries.first(where: { $0.id == job.id }),
               current.manageable, !busy.contains(job.id) else { return false }
-        let operation = ticket == nil ? job.action : "remove"
-        guard let operation, ticket != nil || current.action == operation else { return false }
-        busy.insert(job.id)
+        let operation: String
+        if let control {
+            guard ticket == nil, session.activityTools, error == nil,
+                  job.controls.contains(control), current.controls.contains(control) else { return false }
+            operation = control.rawValue
+        } else if ticket != nil {
+            operation = "remove"
+        } else {
+            guard let action = job.action, current.action == action else { return false }
+            operation = action
+        }
+        pending[job.id] = operation
         operationErrors[job.id] = nil
-        defer { busy.remove(job.id) }
+        defer { pending[job.id] = nil }
         do {
             if session.activityTools {
-                var body = try fields(job)
+                var body = try fields(current)
                 if let ticket { body["ticket"] = ticket; body["erase"] = false }
                 let response: CompanionReply = try await session.api.companion("downloads/manager/" + operation, body: body)
                 guard response.submitted == true else { throw NastoolAPIError.serverMessage("下载器未确认操作") }

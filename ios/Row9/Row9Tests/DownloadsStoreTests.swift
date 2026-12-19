@@ -8,6 +8,40 @@ final class DownloadsStoreTests: XCTestCase {
         XCTAssertEqual(InboxSection.available(downloads: false), [.recent, .issues])
     }
 
+    func testTransferDetailUsesOnlyUnambiguousReleaseClaims() throws {
+        let jobs = try JSONDecoder().decode(ActivityQueue.Snapshot.self, from: Data("""
+        {"items":[
+            {"id":"a","name":"Interstellar.2160p.HDR10.DTS-HD.MA.5.1","title":"Interstellar","state":"Downloading",
+             "specs":{"basis":"release","res":"2160p","hdr":"HDR10","audio":"DTS-HD MA 5.1"},
+             "queuePosition":2,"client":"Qbittorrent","forced":true,"down":14800000,"progress":64.2},
+            {"id":"b","name":"Film","title":"Film","state":"Stoped","down":1250,
+             "specs":{"basis":"release","res":"1080p","hdr":"HDR","audio":"DD+ / TrueHD Atmos"}},
+            {"id":"c","state":"Queued","down":0,"specs":{"basis":"server","audio":"Dolby Atmos","hdr":"HDR10"}},
+            {"id":"d","state":"Downloading","resolution":"720p","down":0}
+        ]}
+        """.utf8)).items
+        let movie = jobs[0]
+        XCTAssertEqual(movie.queueLabel, "qBittorrent · 第 2 位")
+        XCTAssertEqual(movie.detailStatus, "强制下载中")
+        XCTAssertEqual(movie.releaseName, movie.task.name)
+        XCTAssertEqual(movie.progress, 64.2)
+        let formats = movie.advertisedFormats(record: nil)
+        XCTAssertEqual(formats.resolutionMark, .uhd)
+        XCTAssertEqual(formats.range, .logo(.hdr))
+        XCTAssertEqual(formats.audio, .ma)
+        XCTAssertEqual(formats.channels, "5.1")
+        let pack = jobs[1].advertisedFormats(record: nil)
+        XCTAssertEqual(pack.resolutionMark, .fhd)
+        XCTAssertEqual(pack.range, .text("HDR"))
+        XCTAssertFalse(pack.hasSound)
+        XCTAssertNil(jobs[1].releaseName)
+        XCTAssertNil(jobs[1].downloadSpeed)
+        XCTAssertTrue(jobs[2].advertisedFormats(record: nil).isEmpty)
+        XCTAssertNil(jobs[2].downloadSpeed)
+        XCTAssertEqual(jobs[3].advertisedFormats(record: nil).resolutionMark, .hd)
+        XCTAssertEqual(jobs[3].downloadSpeed, "0 B/s")
+    }
+
     func testTransferStatusAndTaskIdentity() throws {
         let page = try JSONDecoder().decode(ActivityQueue.Snapshot.self, from: Data("""
         {"items":[
@@ -37,6 +71,45 @@ final class DownloadsStoreTests: XCTestCase {
         XCTAssertEqual(jobs[4].progress, 100)
     }
 
+    func testQueueFiltersAndSortingKeepTiesAndUnknownValuesLast() throws {
+        let rows = try JSONDecoder().decode(ActivityQueue.Snapshot.self, from: Data("""
+        {"items":[
+            {"id":"a","identity":"a","title":"Arrival","state":"Downloading","progress":0,
+             "queuePosition":3,"down":220,"size":550,"added":60,"forced":true,"controls":["cancel-force","unknown"]},
+            {"id":"b","identity":"b","state":"Metadata","progress":0,"noprogress":true,"size":0,"added":0},
+            {"id":"c","identity":"c","title":"Arrival 2","state":"Stoped","progress":55,
+             "queuePosition":1,"down":0,"size":850,"added":10,"site":"Archive","nomenu":true,"controls":["priority-down"]},
+            {"id":"d","identity":"d","state":"Downloading","progress":55,"down":110,"size":550,"added":90},
+            {"id":"e","identity":"e","state":"Checking","controls":["force-start"]}
+        ]}
+        """.utf8)).items
+        var filter = QueueFilter()
+        func ids(_ term: String = "") -> [String] { filter.apply(rows, term: term).map(\.id) }
+        XCTAssertEqual(ids(), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(ids("  arrivaL  "), ["a", "c"])
+        filter.state = "已暂停"
+        XCTAssertEqual(ids("Arrival"), ["c"])
+        XCTAssertEqual(ids("arch"), ["c"])
+        filter.state = ""
+        filter.order(by: .progress)
+        XCTAssertEqual(ids(), ["c", "d", "a", "b", "e"])
+        filter.order(by: .progress)
+        XCTAssertEqual(ids(), ["a", "c", "d", "b", "e"])
+        filter.order(by: .speed)
+        XCTAssertEqual(ids(), ["a", "d", "c", "b", "e"])
+        filter.order(by: .size)
+        XCTAssertEqual(ids(), ["c", "a", "d", "b", "e"])
+        filter.order(by: .added)
+        XCTAssertEqual(ids(), ["d", "a", "c", "b", "e"])
+        filter.order(by: .position)
+        XCTAssertEqual(ids(), ["c", "a", "b", "d", "e"])
+        filter.order(by: .original)
+        XCTAssertEqual(ids(), rows.map(\.id))
+        XCTAssertEqual(rows[0].controls, [.cancelForce])
+        XCTAssertTrue(rows.dropFirst().allSatisfy { $0.controls.isEmpty })
+        XCTAssertTrue(rows[0].queueStatus.contains("强制开始"))
+    }
+
     func testManagedQueueJoinsByActivityAndRemovesWithoutFiles() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ActivityTestProtocol.self]
@@ -57,11 +130,24 @@ final class DownloadsStoreTests: XCTestCase {
         let linked = try XCTUnwrap(queue.entries.first(where: { $0.id == "linked" }))
         XCTAssertNil(linked.action)
         XCTAssertEqual(linked.info?.activity, 25)
+        let moving = try XCTUnwrap(queue.entries.first(where: { $0.id == "moving" }))
+        XCTAssertEqual(moving.controls, [.up, .top])
+        let unsupported = await queue.perform(moving, session: session, control: .force)
+        XCTAssertFalse(unsupported)
+        let moved = await queue.perform(moving, session: session, control: .up)
+        XCTAssertTrue(moved)
         let receipt = try await queue.removalTicket(retry, session: session)
         XCTAssertEqual(receipt, "signed")
         let success = await queue.perform(retry, session: session, ticket: receipt)
         XCTAssertTrue(success)
+        XCTAssertEqual(queue.client, "Transmission")
+        await queue.selectClient("ListOnly", session: session)
+        XCTAssertTrue(queue.readOnly)
+        XCTAssertTrue(queue.entries.isEmpty)
+        let stale = await queue.perform(moving, session: session, control: .up)
+        XCTAssertFalse(stale)
         queue.clear()
+        XCTAssertFalse(queue.readOnly)
         XCTAssertTrue(queue.entries.isEmpty)
         XCTAssertFalse(queue.loaded)
     }
@@ -182,15 +268,23 @@ private final class ActivityTestProtocol: URLProtocol {
         case "capabilities":
             json = #"{"permissions":["下载管理"],"activityTools":true}"#
         case "manager":
+            if URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
+                URLQueryItem(name: "client", value: "ListOnly")) == true {
+                json = #"{"client":"ListOnly","read_only":true,"items":[]}"#
+                break
+            }
             json = """
-            {"items":[
+            {"client":"Transmission","clients":[
+                {"id":"Transmission","label":"Transmission"},{"id":"ListOnly","label":"List only"}],
+             "items":[
                 {"id":"a","identity":"standalone","client":"Transmission","state":"Error","retry":true},
                 {"id":"b","identity":"linked","state":"Error","retry":false,"activity":25,"issue":true},
-                {"id":"c","identity":"moving","state":"Downloading","down":4000},
+                {"id":"c","identity":"moving","client":"Transmission","state":"Downloading","down":4000,
+                 "queuePosition":2,"controls":["priority-up","priority-top","future-action"]},
                 {"id":"d","identity":"paused","state":"Stoped","down":222}
             ]}
             """
-        case "review-remove", "remove":
+        case "review-remove", "remove", "priority-up":
             XCTAssertEqual(request.httpMethod, "POST")
             var data = request.httpBody ?? Data()
             if let stream = request.httpBodyStream {
@@ -204,6 +298,15 @@ private final class ActivityTestProtocol: URLProtocol {
                 }
             }
             let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if url.lastPathComponent == "priority-up" {
+                XCTAssertEqual(body?["id"] as? String, "c")
+                XCTAssertEqual(body?["identity"] as? String, "moving")
+                XCTAssertEqual(body?["client"] as? String, "Transmission")
+                XCTAssertNil(body?["erase"])
+                XCTAssertNil(body?["ticket"])
+                json = #"{"submitted":true}"#
+                break
+            }
             XCTAssertEqual(body?["id"] as? String, "a")
             XCTAssertEqual(body?["identity"] as? String, "standalone")
             XCTAssertEqual(body?["client"] as? String, "Transmission")

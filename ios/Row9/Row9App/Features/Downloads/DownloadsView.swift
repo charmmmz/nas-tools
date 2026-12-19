@@ -19,6 +19,7 @@ struct DownloadsView: View {
     @State private var tab = "queue"
     @State private var review: ReviewFile?
     @State private var pendingRemoval: DownloadTask?
+    @State private var queueFilter = QueueFilter()
     @State private var filter = ""
 
     init(api: DownloadsAPI, imageBaseURL: URL? = nil, inbox: ReviewInbox? = nil) {
@@ -113,8 +114,18 @@ struct DownloadsView: View {
             if store.isLoading && store.tasks.isEmpty && store.completedTasks.isEmpty {
                 CinemaLoading("正在读取下载队列")
             } else if tab == "queue" {
-                if store.tasks.isEmpty { ContentUnavailableView("下载队列为空", systemImage: "tray") }
-                ForEach(store.tasks) { task in
+                let rows = store.tasks.map(QueueTransfer.init(legacy:))
+                let visible = queueFilter.apply(rows, term: "")
+                HStack {
+                    Text(filmLine(queueFilter.state.filmText ?? "全部", queueFilter.orderTitle))
+                        .font(.subheadline).foregroundStyle(Cinema.quiet)
+                    Spacer()
+                    QueueMenus(filter: $queueFilter, rows: rows, managed: false)
+                }.buttonStyle(.borderless).listRowBackground(Color.clear)
+                if visible.isEmpty && store.errorMessage == nil {
+                    ContentUnavailableView(rows.isEmpty ? "下载队列为空" : "没有匹配的结果", systemImage: "tray")
+                }
+                ForEach(visible.map(\.task)) { task in
                     DownloadTaskRow(
                         task: task,
                         imageBaseURL: imageBaseURL,

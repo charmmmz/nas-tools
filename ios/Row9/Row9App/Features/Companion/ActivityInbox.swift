@@ -24,6 +24,7 @@ struct ActivityInbox: View {
     let session: CompanionSession
     let review: ReviewInbox
     @State private var queue = ActivityQueue()
+    @State private var queueFilter = QueueFilter()
     @State private var section = InboxSection.recent
     @State private var page: InboxPage?
     @State private var items: [InboxItem] = []
@@ -42,6 +43,7 @@ struct ActivityInbox: View {
 
     private var downloads: Bool { session.can("下载管理") }
     private var organize: Bool { session.can("媒体整理") }
+    private var searchTerm: String { term.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var query: [String] {
         [section == .recent ? filter : section == .downloads ? "completed" : "issues", term]
     }
@@ -54,15 +56,19 @@ struct ActivityInbox: View {
     }
     private var transfers: [QueueTransfer] {
         guard downloads, section != .recent else { return [] }
-        return (section == .downloads ? queue.entries : queue.extraIssues).filter { $0.matches(term) }
+        let word = searchTerm
+        if section == .downloads { return queueFilter.apply(queue.entries, term: word) }
+        return queue.extraIssues.filter { $0.matches(word) }
     }
-    private var entries: [InboxEntry] {
+    private func entries(for transfers: [QueueTransfer]) -> [InboxEntry] {
         let jobs = transfers.map(InboxEntry.transfer)
         let records = items.map(InboxEntry.record)
         return jobs + records + (section == .issues ? files.map(InboxEntry.file) : [])
     }
 
     var body: some View {
+        let jobs = transfers
+        let entries = entries(for: jobs)
         CompanionColumns(items: entries, selected: $selected, compactSheet: true) { current in
             VStack(spacing: 0) {
                 header
@@ -70,10 +76,10 @@ struct ActivityInbox: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if section == .recent { recentFilter }
-                        if section != .recent && downloads { queueRows(current) }
+                        if section != .recent && downloads { queueRows(jobs, current: current) }
                         records(current)
                         if section == .issues && organize { fileRows(current) }
-                        feedback
+                        if entries.isEmpty { feedback }
                     }.padding(.horizontal, 6).padding(.bottom, 16)
                 }
                 .id(section)
@@ -132,6 +138,11 @@ struct ActivityInbox: View {
         .onChange(of: selected) { old, new in
             if case .record = old, new == nil { Task { await load() } }
         }
+        .onChange(of: queueFilter.state) {
+            if section == .downloads, case .transfer(let id) = selected, !jobs.contains(where: { $0.id == id }) {
+                selected = nil
+            }
+        }
         .onChange(of: queue.entries.map(\.id)) { old, new in
             if case .transfer(let id) = selected, !new.contains(id) { selected = nil }
             // Only the server can say whether a vanished transfer actually finished.
@@ -158,7 +169,7 @@ struct ActivityInbox: View {
             ) { selected = nil }
         case .transfer(let task):
             if downloads {
-                TransferDetail(session: session, queue: queue, id: task.id, wide: wide) { selected = nil }
+                TransferDetail(session: session, queue: queue, id: task.id) { selected = nil }
             }
         case .file(let file):
             if organize { ReviewFileSheet(file: file, baseURL: session.api.baseURL, embedded: wide) }
@@ -168,6 +179,10 @@ struct ActivityInbox: View {
     private var header: some View {
         VStack(spacing: 0) {
             CompanionHeader(title: "动态") {
+                if section == .downloads && downloads {
+                    QueueMenus(filter: $queueFilter, rows: queue.entries, managed: session.activityTools,
+                               sortable: !queue.readOnly)
+                }
                 if section == .recent, undo != nil || (page?.unread ?? 0) > 0 {
                     Button { Task { await markAll() } } label: {
                         Image(systemName: undo == nil ? "checkmark.circle" : "arrow.uturn.backward")
@@ -207,6 +222,7 @@ struct ActivityInbox: View {
 
     private func switchTo(_ value: InboxSection, job: QueueTransfer? = nil) {
         guard section != value || job != nil else { return }
+        if job != nil { queueFilter.state = "" }
         selected = job.map { .transfer($0.id) }
         selectedByCover = false
         section = value
@@ -248,22 +264,49 @@ struct ActivityInbox: View {
             .padding(.leading, 14).padding(.top, 17).padding(.bottom, 5)
     }
 
-    @ViewBuilder private func queueRows(_ current: InboxEntry.ID?) -> some View {
-        let jobs = transfers
+    @ViewBuilder private func queueRows(_ jobs: [QueueTransfer], current: InboxEntry.ID?) -> some View {
         if section == .downloads {
-            HStack(alignment: .firstTextBaseline) {
-                heading("下载队列")
-                Spacer()
-                if queue.totalSpeed > 0 && term.isEmpty {
-                    Label(QueueTransfer.speed(queue.totalSpeed), systemImage: "arrow.down")
-                        .font(.subheadline.monospacedDigit()).foregroundStyle(Color.blue).padding(.trailing, 14)
+            HStack {
+                if queue.clients.count > 1 {
+                    Menu {
+                        Picker("下载器", selection: Binding(get: { queue.client }, set: { id in
+                            selected = nil
+                            queueFilter = QueueFilter()
+                            Task { await queue.selectClient(id, session: session) }
+                        })) {
+                            ForEach(queue.clients) { Text($0.label).tag($0.id) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(queue.clients.first { $0.id == queue.client }?.label ?? "下载队列")
+                                .font(Cinema.heading(21))
+                            Image(systemName: "chevron.down").font(.caption)
+                        }.frame(minHeight: 44)
+                    }.disabled(!queue.busy.isEmpty).accessibilityLabel("切换下载器")
+                } else {
+                    Text("下载队列").font(Cinema.heading(21)).accessibilityAddTraits(.isHeader)
                 }
+                Spacer()
+                if queue.totalSpeed > 0 && searchTerm.isEmpty && queueFilter.state.isEmpty {
+                    Label(QueueTransfer.speed(queue.totalSpeed), systemImage: "arrow.down")
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(Cinema.accent)
+                }
+            }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 5)
+            if !queueFilter.state.isEmpty || queueFilter.sort != .original {
+                HStack {
+                    Text(filmLine(queueFilter.state, queueFilter.orderTitle, "\(jobs.count) 项"))
+                        .foregroundStyle(Cinema.quiet)
+                    Spacer()
+                    Button("重置") { queueFilter = QueueFilter() }
+                        .foregroundStyle(Cinema.accent).frame(minHeight: 44)
+                }.font(.subheadline).padding(.horizontal, 14)
             }
         } else if !jobs.isEmpty { heading("下载异常") }
         if let message = queue.error, !queue.fetching {
             retry(message) { await queue.refresh(session) }
-        } else if jobs.isEmpty && section == .downloads && queue.loaded && term.isEmpty && !items.isEmpty {
-            Text("暂无下载任务").font(.subheadline).foregroundStyle(Cinema.quiet).padding()
+        } else if jobs.isEmpty && section == .downloads && queue.loaded && !items.isEmpty {
+            Text(queueFilter.state.isEmpty && searchTerm.isEmpty ? "暂无下载任务" : "没有匹配的下载任务")
+                .font(.subheadline).foregroundStyle(Cinema.quiet).padding()
         }
         ForEach(jobs) { job in
             TransferRow(job: job, session: session, queue: queue, selected: current == .transfer(job.id)) {
@@ -339,13 +382,14 @@ struct ActivityInbox: View {
         let showQueue = section != .recent && downloads
         let showFiles = section == .issues && organize
         let failed = error != nil || (showQueue && queue.error != nil) || (showFiles && review.error != nil)
-        if entries.isEmpty && !failed {
+        if !failed {
             if loading == .initial || (showQueue && !queue.loaded) || (showFiles && review.loading) {
                 CinemaLoading(section == .downloads ? "正在读取下载队列" : "正在加载动态")
                     .frame(maxWidth: .infinity).padding()
             } else if loading == nil {
                 let empty = section == .issues ? "没有待处理事项" : section == .downloads ? "暂无下载任务" : "暂无相关动态"
-                ContentUnavailableView(term.isEmpty ? empty : "没有匹配的结果", systemImage: "tray")
+                let filtered = !searchTerm.isEmpty || (section == .downloads && !queueFilter.state.isEmpty)
+                ContentUnavailableView(filtered ? "没有匹配的结果" : empty, systemImage: "tray")
             }
         }
     }
@@ -412,6 +456,62 @@ struct ActivityInbox: View {
         } catch {
             if !Task.isCancelled && requestID == id { self.error = error.localizedDescription }
         }
+    }
+}
+
+struct QueueMenus: View {
+    @Binding var filter: QueueFilter
+    let rows: [QueueTransfer]
+    let managed: Bool
+    var sortable = true
+
+    private var states: [String] {
+        var values = Set(rows.map(\.stateText))
+        if !filter.state.isEmpty { values.insert(filter.state) }
+        return values.sorted()
+    }
+
+    private var keys: [QueueFilter.Sort] {
+        guard managed else { return [.original, .progress] }
+        return QueueFilter.Sort.allCases.filter { key in
+            key != .position || filter.sort == key || rows.contains { $0.info?.queuePosition != nil }
+        }
+    }
+
+    var body: some View {
+        Menu {
+            Picker("筛选状态", selection: $filter.state) {
+                Text("全部").tag("")
+                ForEach(states, id: \.self) { Text($0).tag($0) }
+            }
+        } label: {
+            icon("line.3.horizontal.decrease", active: !filter.state.isEmpty)
+        }.accessibilityLabel("筛选状态").accessibilityValue(filter.state.filmText ?? "全部")
+            .accessibilityIdentifier("queue.filter")
+        if sortable { sortMenu }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(keys, id: \.self) { key in
+                Button { filter.order(by: key) } label: {
+                    if key == filter.sort {
+                        Label(key.rawValue, systemImage: key == .original ? "checkmark" :
+                                filter.ascending ? "arrow.up" : "arrow.down")
+                    } else { Text(key.rawValue) }
+                }
+            }
+        } label: {
+            icon("arrow.up.arrow.down", active: filter.sort != .original)
+        }.accessibilityLabel("任务排序").accessibilityValue(filter.orderTitle ?? "默认")
+            .accessibilityHint("再次选择同一项可切换升序或降序")
+            .accessibilityIdentifier("queue.sort")
+    }
+
+    private func icon(_ name: String, active: Bool) -> some View {
+        Image(systemName: name).foregroundStyle(active ? Cinema.accent : Cinema.quiet)
+            .frame(width: 36, height: 36).background(Cinema.wash, in: Circle())
+            .frame(width: 44, height: 44).contentShape(Rectangle())
     }
 }
 

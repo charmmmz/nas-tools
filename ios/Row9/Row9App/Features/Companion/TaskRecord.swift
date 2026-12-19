@@ -259,6 +259,7 @@ struct TaskRecord: View {
 
 struct ActivityTimeline: View {
     let item: InboxItem
+    var showsHeading = true
     private struct Step: Identifiable {
         let id: String
         let value: InboxItem.Event
@@ -275,12 +276,14 @@ struct ActivityTimeline: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("任务记录").font(.headline)
-                Spacer()
-                Text(item.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
-                    .font(.caption).foregroundStyle(Cinema.quiet)
-            }.padding(.vertical, 16)
+            if showsHeading {
+                HStack {
+                    Text("任务记录").font(.headline)
+                    Spacer()
+                    Text(item.date, format: .dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+                        .font(.caption).foregroundStyle(Cinema.quiet)
+                }.padding(.vertical, 16)
+            }
             ForEach(steps) { step in
                 let event = step.value
                 HStack(alignment: .top, spacing: 12) {

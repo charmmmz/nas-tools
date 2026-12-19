@@ -187,7 +187,7 @@ private struct StreamList<Content: View>: View {
     }
 }
 
-private struct StreamHeader: View {
+struct StreamHeader: View {
     let title: String
     let icon: String
     let summary: String?
