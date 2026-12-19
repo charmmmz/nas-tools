@@ -5,8 +5,9 @@ from unittest.mock import Mock
 
 from app.library_specs import index_tracks, source_specs
 from app.version_specs import release_specs
+from web.backend.companion import shelf_spec
 from web.backend.film_detail import _versions
-from web.backend.library import search_shelf
+from web.backend.library import search_shelf, shelf
 
 
 def audio(codec, **fields):
@@ -40,9 +41,61 @@ class StreamSpecsTest(TestCase):
         best, default = spec["audio_tracks"]
         self.assertTrue(default["is_default"] and best["is_best"])
         self.assertFalse(best["is_default"] or default["is_best"])
-        self.assertEqual((spec["sound"], spec["carrier"]), ("", ""))
+        self.assertEqual((spec["sound"], spec["carrier"]), ("atmos", "thd"))
         self.assertTrue(spec["lossless_surround"])
         self.assertIn("range", spec["inferred"])
+
+    def test_poster_matches_best_main_track_without_changing_mono_default(self):
+        streams = [audio("flac", Index=1, ChannelLayout="mono", IsDefault=True, Language="eng"),
+                   audio("flac", Index=2, ChannelLayout="mono", Language="eng"),
+                   audio("truehd", Index=3, Profile="Dolby TrueHD + Dolby Atmos", ChannelLayout="7.1"),
+                   audio("ac3", Index=4, Channels=6),
+                   audio("ac3", Index=5, Title="Commentary by screenwriter", Channels=2),
+                   audio("ac3", Index=6, Title="Isolated Score", Channels=6)]
+        version = next(_versions({"MediaStreams": streams}, "", "", False))
+        self.assertEqual((version["sound"], version["carrier"]), ("atmos", "thd"))
+        self.assertEqual([t["index"] for t in version["audio_tracks"] if t["is_default"]], [1])
+        self.assertEqual([t["index"] for t in version["audio_tracks"] if t["is_best"]], [3])
+        self.assertIn("FLAC · 1.0", version["default_audio"])
+        self.assertIn("TrueHD · Dolby Atmos · 7.1", version["best_audio"])
+        snapshot = {"film": {"type": "Movie"}}
+        item = dict(Type="Movie", Id="film", MediaStreams=streams)
+        index_tracks(snapshot, Mock(return_value={"Items": [item], "TotalRecordCount": 1}), Mock())
+        cached, = json.loads(snapshot["film"]["shelf_specs"])
+        for field in ("sound", "carrier", "default_audio", "best_audio"):
+            self.assertEqual(cached[field], version[field])
+
+    def test_extras_never_supply_a_poster_mark_or_qualify_for_surround(self):
+        extras = [audio("truehd", Channels=8, Title="Isolated Music", IsDefault=True),
+                  audio("dtsma", Channels=6, Title="独立配乐"),
+                  audio("ac3", Channels=6, IsCommentary=True)]
+        for main in ([], [audio("flac", Channels=1)]):
+            spec = source_specs({}, extras + main, "Film.TrueHD.Atmos.mkv")
+            self.assertEqual((spec["sound"], spec["carrier"]), ("", ""))
+            self.assertEqual([t["codec"] for t in spec["audio_tracks"] if t["is_best"]],
+                             ["FLAC"] if main else [])
+            self.assertTrue(spec["audio_tracks"][0]["is_default"])
+            self.assertFalse(spec["lossless_surround"])
+
+    def test_old_shelf_uses_only_the_selected_versions_best_track(self):
+        cached = [
+            dict(resolution="4K", effect="hdr", sound="", carrier="", default_audio="英语 · FLAC · 1.0",
+                 best_audio="英语 · TrueHD · Dolby Atmos · 7.1 · 无损 · 2.71 Mbps"),
+            dict(resolution="1080p", sound="atmos", carrier="ddp", default_audio="DD+ · Dolby Atmos",
+                 best_audio="英语 · TrueHD · 7.1"),
+            dict(resolution="720p", sound="dd", carrier="dd", default_audio="Dolby Digital",
+                 best_audio="FLAC · 5.1"),
+        ]
+        row = SimpleNamespace(ITEM_ID="film", ID=1, TMDBID="213", ITEM_TYPE="Movie", TITLE="North by Northwest",
+                              ORGIN_TITLE="", YEAR="1959", SHELF_SPECS=json.dumps(cached))
+        choices = shelf([row], "Jellyfin", ["Movie"])["items"][0]["choices"]
+        self.assertEqual([(c["sound"], c["carrier"]) for c in choices],
+                         [("atmos", "thd"), ("thd", "thd"), ("", "")])
+        self.assertEqual(shelf_spec(row), dict(resolution="4K", effect="HDR10", sound="atmos", carrier="thd"))
+        item = search_shelf([row], "Jellyfin", ["Movie"], dict(resolution="1080p"))["items"][0]
+        self.assertEqual((item["sound"], item["carrier"]), ("thd", "thd"))
+        self.assertEqual(item["default_audio"], cached[1]["default_audio"])
+        self.assertEqual(json.loads(row.SHELF_SPECS), cached)
 
     def test_lossless_and_channel_count_must_belong_to_one_main_track(self):
         streams = [audio("flac", Channels=2), audio("eac3", AudioSpatialFormat="DolbyAtmos", Channels=6),

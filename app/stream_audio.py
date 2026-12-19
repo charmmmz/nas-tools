@@ -124,12 +124,12 @@ def _audio_track(stream, position):
     if type(lossless) is not bool:
         lossless = True if codec in _LOSSLESS else False if codec in _LOSSY else None
     surround = channels >= 6 if channels else None
-    commentary = stream.get("IsCommentary")
-    if type(commentary) is not bool:
-        text = " ".join(str(stream.get(k) or "") for k in ("Title", "DisplayTitle"))
-        commentary = bool(re.search(r"(?i)\bcommentary\b|评论音轨|解说音轨|講評", text))
-    fields = [_LANG.get(language, language), "评论音轨" if commentary else "", codec, spatial,
-              channel_label,
+    text = " ".join(str(stream.get(k) or "") for k in ("Title", "DisplayTitle"))
+    commentary = stream.get("IsCommentary") is True or bool(re.search(
+        r"(?i)\bcommentary\b|评论音轨|解说音轨|講評", text))
+    score = not commentary and bool(re.search(r"(?i)\bisolated (?:score|music)\b|独立配乐", text))
+    role = "评论音轨" if commentary else "独立配乐" if score else ""
+    fields = [_LANG.get(language, language), role, codec, spatial, channel_label,
               "无损" if lossless else "", bitrate_text(rate)]
     index = stream.get("Index")
     return {
@@ -137,7 +137,8 @@ def _audio_track(stream, position):
         "language": language, "codec": codec, "spatial": spatial,
         "channels": channels, "layout": layout, "channel_label": channel_label,
         "bitrate": rate, "lossless": lossless,
-        "commentary": commentary, "surround": surround, "is_default": False, "is_best": False,
+        "commentary": commentary, "isolated_score": score, "surround": surround,
+        "is_default": False, "is_best": False,
         "file_default": stream.get("IsDefault") is True,
         "label": " · ".join(filter(None, fields)) or f"音轨 {position + 1}",
     }
@@ -149,6 +150,14 @@ def _rank(track):
             track["bitrate"] or 0, track["is_default"])
 
 
+def audio_marks(fields):
+    """Use exact fields of one normalized track, including older shelf labels."""
+    if "评论音轨" in fields or "独立配乐" in fields:
+        return "", ""
+    carrier = next((_MARKS[f] for f in fields if f in _MARKS), "")
+    return next((_SPATIAL[f] for f in fields if f in _SPATIAL), carrier), carrier
+
+
 def audio_specs(source, audios, filename):
     tracks = [_audio_track(stream, i) for i, stream in enumerate(audios)]
     preferred = source.get("DefaultAudioStreamIndex")
@@ -158,17 +167,17 @@ def audio_specs(source, audios, filename):
         default = marked[0] if len(marked) == 1 else None
     if default:
         default["is_default"] = True
-    candidates = [t for t in tracks if not t["commentary"] and (t["codec"] or t["spatial"] or t["channels"])]
+    candidates = [t for t in tracks if not t["commentary"] and not t["isolated_score"]
+                  and (t["codec"] or t["spatial"] or t["channels"])]
     best = max(candidates, key=_rank, default=None)
     if best:
         best["is_best"] = True
 
-    # The card represents the default track. Never mix attributes across tracks.
-    primary = default or best
+    # All main tracks with a known format participate in ranking.
+    primary = best
     if not tracks and filename:
         primary = _audio_track({"DisplayTitle": filename}, 0)
-    carrier = _MARKS.get(primary["codec"], "") if primary else ""
-    sound = _SPATIAL.get(primary["spatial"], carrier) if primary else ""
+    sound, carrier = audio_marks((primary["codec"], primary["spatial"])) if primary else ("", "")
     return {
         "audio_tracks": tracks, "sound": sound, "carrier": carrier,
         "default_audio": default["label"] if default else None,

@@ -20,7 +20,7 @@ from app.db.media_db import MediaDb
 from app.db.models import CONFIGSYNCPATHS, TRANSFERHISTORY, TRANSFERUNKNOWN
 from app.filetransfer import FileTransfer
 from app.helper import ThreadHelper
-from app.library_specs import resolution, source_specs
+from app.library_specs import resolution, source_specs, synced_specs
 from app.library_subtitle import LibrarySubtitleService
 from app.media.meta import MetaInfo
 from app.subtitle_files import local_video
@@ -70,7 +70,7 @@ def _spec(path, size, mid=None):
             rows = MediaDb().film_rows(server.capitalize(), ["Movie", "movie"], tmdbid=mid)
             for row in rows:
                 if row.PATH and local_video(row.PATH, "MOV") == path:
-                    specs = json.loads(row.SHELF_SPECS or "[]")
+                    specs = synced_specs(row)
                     if len(specs) == 1:
                         spec.update({k: specs[0][k] for k in spec if specs[0].get(k)})
                     break

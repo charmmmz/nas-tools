@@ -30,7 +30,7 @@ extension FilmHoldings.Version {
 
     var videoFormats: FilmFormats {
         FilmFormats(resolution: resolution, effect: effect?.filmText ?? range, enhanced: enhanced,
-                    sound: nil, carrier: nil, audioLabel: nil)
+                    sound: nil, carrier: nil)
     }
 
     func videoFields(_ measured: StreamDetails? = nil) -> [StreamField] {

@@ -5,7 +5,7 @@ import json
 import re
 from collections import defaultdict
 
-from app.stream_audio import audio_specs, bitrate_text, display_label, number
+from app.stream_audio import audio_marks, audio_specs, bitrate_text, display_label, number
 from app.version_specs import depth_hint, dynamic_range, medium, pixels, resolution_hint, video_codec
 
 
@@ -38,9 +38,25 @@ def verified_resolution(spec):
     return None
 
 
+def synced_specs(row):
+    """Read existing snapshots without rewriting the index or probing media files."""
+    specs = json.loads(getattr(row, "SHELF_SPECS", None) or "[]")
+    for spec in specs:
+        if not isinstance(spec, dict) or "audio" in (spec.get("inferred") or []):
+            continue
+        # Older snapshots stored the playback default's marks alongside both labels.
+        # Replace the pair even if the best track has no corresponding logo.
+        best, default = spec.get("best_audio"), spec.get("default_audio")
+        label = best or default
+        has_mark = spec.get("sound") or spec.get("carrier")
+        if isinstance(label, str) and (not has_mark or (default and best != default)):
+            spec["sound"], spec["carrier"] = audio_marks(label.split(" · "))
+    return specs
+
+
 def synced_movie_spec(row):
     """Use the first version on the shelf, falling back to the filename before the first scan."""
-    specs = json.loads(getattr(row, "SHELF_SPECS", None) or "[]")
+    specs = synced_specs(row)
     return specs[0] if specs else source_specs({}, None, row.PATH)
 
 

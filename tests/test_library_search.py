@@ -154,10 +154,13 @@ class LibrarySearchTest(TestCase):
         self.assertNotIn("spec_episode", item)
 
     def test_list_does_not_treat_a_filename_as_an_audio_track(self):
-        self.rows = [row(1, specs=[dict(resolution="4K", sound="atmos", carrier="thd", inferred=["audio"])])]
+        self.rows = [row(1, specs=[dict(resolution="4K", sound="atmos", carrier="thd", inferred=["audio"],
+                                       best_audio="TrueHD · Dolby Atmos", default_audio="DD+")])]
         self.post.return_value = reply(hit(1))
         item = self.shelf()["items"][0]
         self.assertEqual((item["sound"], item["carrier"]), ("", ""))
+        self.assertIsNone(item["best_audio"])
+        self.assertIsNone(item["default_audio"])
 
     def test_successful_empty_does_not_fall_back(self):
         self.post.return_value = reply()

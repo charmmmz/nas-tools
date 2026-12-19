@@ -1,11 +1,10 @@
 """Group the current server's shelf without returning paths, stream IDs or user data."""
 
-import json
 import re
 from collections import defaultdict
 
 from app import library_search as search
-from app.library_specs import source_specs
+from app.library_specs import source_specs, synced_specs
 
 
 def identity(row, movie_types):
@@ -33,7 +32,7 @@ def shelf(rows, server, movie_types):
                 "image": f"/mediaserver/image?item_id={item_id}&image_type=Primary"
                 if item_id and server in ("Jellyfin", "Emby") else "",
             }
-        specs = json.loads(row.SHELF_SPECS or "[]")
+        specs = synced_specs(row)
         if not specs and kind == "MOV":
             specs = [source_specs({}, None, row.PATH)]
         if server in ("Jellyfin", "Emby") and (
@@ -58,7 +57,7 @@ def shelf(rows, server, movie_types):
                 entry.update(count=len(versions), season=season, episode=episode)
                 # List rows cannot explain a filename-only audio guess like the file inspector does.
                 if "audio" in (spec.get("inferred") or []):
-                    entry.update(sound="", carrier="")
+                    entry.update(sound="", carrier="", default_audio=None, best_audio=None)
                 group = (season, spec.get("resolution"), spec.get("effect"), spec.get("chinese"), len(versions),
                          spec.get("lossless_surround"), entry["sound"], entry["carrier"], entry["enhanced"])
                 if not season:

@@ -134,7 +134,7 @@ struct FilmFormats: Equatable {
     }
 
     init(resolution: String?, effect: String?, enhanced: Bool?, sound: String?, carrier: String?,
-         audioLabel: String? = nil, episode: Int? = nil) {
+         bestAudio: String? = nil, defaultAudio: String? = nil, episode: Int? = nil) {
         let raw = resolution?.trimmingCharacters(in: .whitespacesAndNewlines).filmText
         switch raw?.lowercased() {
         case "4k", "2160p": resolutionMark = .uhd
@@ -152,7 +152,7 @@ struct FilmFormats: Equatable {
         default: range = effect?.filmText.map(Picture.text)
         }
         self.enhanced = enhanced == true
-        audio = Self.audio(sound, carrier, audioLabel)
+        audio = Self.audio(sound, carrier, best: bestAudio?.filmText, playback: defaultAudio?.filmText)
         self.episode = episode.map { String(format: "E%02d", $0) }
     }
 
@@ -196,13 +196,15 @@ struct FilmFormats: Equatable {
         return atmos ? .atmos : nil
     }
 
-    private static func audio(_ sound: String?, _ carrier: String?, _ label: String?) -> FilmFormat? {
-        // Older search responses carry a normalized, dot-separated single-track label.
-        // Never search the title, file path or a different track for a matching codec.
-        guard let code = sound?.filmText ?? carrier?.filmText else {
-            guard let label else { return nil }
+    private static func audio(_ sound: String?, _ carrier: String?, best: String?, playback: String?) -> FilmFormat? {
+        let code = sound?.filmText ?? carrier?.filmText
+        // Older servers sent the playback track's codes. If the tracks differ,
+        // take both fields from the best label, even when it has no logo.
+        if let label = best ?? playback, code == nil || (playback != nil && best != playback) {
+            guard !label.contains("评论音轨"), !label.contains("独立配乐") else { return nil }
             return audioMark(fields: label.components(separatedBy: " · "))
         }
+        guard let code else { return nil }
         switch (code, carrier) {
         case ("atmos", "thd"): return .thdatmos
         case ("atmos", "ddp"): return .ddpatmos
@@ -219,7 +221,7 @@ extension CompanionFilm {
         guard local == true, !isTV || spec_episode != nil else { return nil }
         let formats = FilmFormats(
             resolution: resolution, effect: effect, enhanced: enhanced, sound: sound, carrier: carrier,
-            audioLabel: default_audio?.filmText ?? best_audio, episode: isTV ? spec_episode : nil)
+            bestAudio: best_audio, defaultAudio: default_audio, episode: isTV ? spec_episode : nil)
         return formats.isEmpty ? nil : formats
     }
 }
@@ -247,7 +249,7 @@ extension FilmHoldings.Version {
         let omitAudio = inferredAudio && forList
         var result = FilmFormats(resolution: resolution, effect: effect?.filmText ?? range, enhanced: enhanced,
                                  sound: omitAudio ? nil : sound, carrier: omitAudio ? nil : carrier,
-                                 audioLabel: omitAudio ? nil : (default_audio?.filmText ?? best_audio),
+                                 bestAudio: omitAudio ? nil : best_audio, defaultAudio: omitAudio ? nil : default_audio,
                                  episode: episode)
         if let tracks = audio_tracks, !tracks.isEmpty {
             let track = inferredAudio ? nil : FilmAudioGroups(self).primary

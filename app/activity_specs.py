@@ -1,10 +1,9 @@
 """Display the advertised picture until import, then only the matching library files."""
-import json
 import re
 from collections import defaultdict
 
 from app.db.media_db import MediaDb
-from app.library_specs import file_match, resolution, verified_resolution
+from app.library_specs import file_match, resolution, synced_specs, verified_resolution
 from app.version_specs import dynamic_range
 
 
@@ -63,7 +62,7 @@ def library_formats(items, destinations):
     episodes = defaultdict(list)
     for row in MediaDb.activity_specs(server.value, {str(item["tmdbid"]) for item in ready}):
         try:
-            specs = json.loads(row.SHELF_SPECS)
+            specs = synced_specs(row)
         except (TypeError, ValueError):
             continue
         if not isinstance(specs, list) or row.ITEM_TYPE not in ("Movie", "Series"):

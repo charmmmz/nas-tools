@@ -174,12 +174,33 @@ struct CompanionTests {
             ]
             """.utf8)
         let rows = try JSONDecoder().decode([CompanionFilm].self, from: data)
-        #expect(rows[0].listFormats?.marks == [.plus, .ddpatmos])
+        #expect(rows[0].listFormats?.marks == [.plus, .thd])
         #expect(rows[0].listFormats?.text == "1080p")
-        #expect(rows[1].listFormats?.marks == [.vision])
+        #expect(rows[1].listFormats?.marks == [.vision, .thd])
         #expect(rows[2].listFormats?.marks == [.dtsx])
         #expect(rows[3].listFormats?.marks == [])
         #expect(rows[3].listFormats?.text == "720p · SDR")
+    }
+
+    @Test(arguments: [
+        (#""sound":"","carrier":"","default_audio":"英语 · FLAC · 1.0","best_audio":"英语 · TrueHD · Dolby Atmos · 7.1""#, FilmFormat.thdatmos),
+        (#""sound":"atmos","carrier":"ddp","default_audio":"DD+ · Dolby Atmos","best_audio":"TrueHD · 7.1""#, .thd),
+        (#""sound":"dd","carrier":"dd","default_audio":"Dolby Digital","best_audio":"FLAC · 5.1""#, nil),
+        (#""default_audio":"英语 · Dolby Digital · 5.1""#, .dd),
+        (#""sound":"dd","carrier":"dd","default_audio":"英语 · 评论音轨 · Dolby Digital""#, nil),
+    ] as [(String, FilmFormat?)])
+    func posterAndVersionUseOneMainTrack(_ fields: String, expected: FilmFormat?) throws {
+        let data = Data("""
+            {"key":"MOV:213","title":"North by Northwest","type":"MOV","local":true,
+             "resolution":"4K","effect":"hdr",\(fields)}
+            """.utf8)
+        let film = try JSONDecoder().decode(CompanionFilm.self, from: data)
+        let version = try JSONDecoder().decode(FilmHoldings.Version.self, from: data)
+        let poster = try #require(film.listFormats)
+        #expect(poster.resolutionMark == .uhd)
+        #expect(poster.posterEffect == .hdr)
+        #expect(poster.audio == expected)
+        #expect(poster == version.formats(forList: true))
     }
 
     @Test func episodeBadgesIdentifyTheMatchedFile() throws {
