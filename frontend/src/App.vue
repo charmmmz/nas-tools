@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onErrorCaptured } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search, Dice5, Heart, SlidersHorizontal, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
+import { Search, SlidersHorizontal, RotateCcw, CloudOff, LockKeyhole } from '@lucide/vue'
 import { allowed, session, validFilmId, type Film } from './api'
 import { pages } from './pages'
 import { useActivityCount } from './data'
@@ -13,6 +13,8 @@ import { appearance, applyAppearance, setTheme } from './appearance'
 import { provideQueue } from './queue'
 import DownloadFloat from './DownloadFloat.vue'
 import TonightDraw from './TonightDraw.vue'
+import DiscoverMenu from './DiscoverMenu.vue'
+import Row9Lettering from './Row9Lettering.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -77,6 +79,7 @@ const selected = ref<Film>()
 const origin = ref('')
 const context = ref<Film>()
 const active = computed(() => route.path)
+const discovering = computed(() => active.value === '/discover' && allowed('探索'))
 const observer = new ResizeObserver(positionPill)
 function positionPill() {
   const el = nav.value
@@ -118,7 +121,7 @@ function openTonight() {
   tonight.value = true
 }
 function openFilm(film: Film, section = '') {
-  tonight.value = false
+  // A ticket stays behind the native detail dialog so closing it returns to the same draw.
   closeNested()
   detailContext.value=film
   selected.value = film
@@ -213,8 +216,9 @@ onUnmounted(() => {
   <template v-else>
     <header class="mast">
       <div class="frame mast-inner">
-        <RouterLink class="brand" :to="pages[0].path" aria-label="Row 9 首页">
-          <img :src="`/static/img/row9/wordmark-${mode}.webp`" width="672" height="204" alt="Row 9" />
+        <RouterLink :class="discovering ? 'discovery-brand' : 'brand'" :to="pages[0].path" aria-label="Row 9 首页">
+          <Row9Lettering v-if="discovering" :theme="mode" />
+          <img v-else :src="`/static/img/row9/wordmark-${mode}.webp`" width="672" height="204" alt="Row 9" />
         </RouterLink>
         <nav ref="nav" aria-label="主导航">
           <template v-for="(page, n) in pages" :key="page.path">
@@ -240,26 +244,10 @@ onUnmounted(() => {
           <button class="find" @click="show('search')"><Search />搜索 <kbd>⌘ K</kbd></button>
           <span id="library-tools"></span>
           <DownloadFloat v-if="allowed('下载管理')" />
-          <div class="r9-actions" role="group" aria-label="快捷操作">
-            <button
-              v-if="active === '/discover' && allowed('探索')"
-              class="small"
-              aria-label="今晚放映"
-              title="今晚放映"
-              aria-haspopup="dialog"
-              @click="openTonight"
-            ><Dice5 /></button>
-            <RouterLink
-              v-if="active === '/discover' && allowed('探索')"
-              to="/discover?list=saved" custom v-slot="{ href, navigate }"
-            >
-              <a :href="href" class="small" aria-label="我的收藏" title="我的收藏"
-                :aria-current="route.query.list === 'saved' ? 'page' : undefined" @click="navigate"><Heart /></a>
-            </RouterLink>
-            <RouterLink class="small" to="/profile" aria-label="设置" title="设置">
-              <SlidersHorizontal />
-            </RouterLink>
-          </div>
+          <DiscoverMenu v-if="discovering" @draw="openTonight" @open="queueOpen = false" />
+          <RouterLink v-else class="small" to="/profile" aria-label="设置" title="设置">
+            <SlidersHorizontal />
+          </RouterLink>
         </div>
       </div>
     </header>

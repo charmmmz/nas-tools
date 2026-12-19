@@ -1,15 +1,19 @@
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { ArrowUpRight, Info, RotateCcw, SlidersHorizontal, X } from '@lucide/vue'
+import { playLink, request, serverName, subtitle, title, validFilmId, type Discovery, type Film } from './api'
+import { previewBackdrop } from './artwork'
+import type { Catalog } from './filmDetail'
+import { assignSeats, drawThree, tonightDeck, type DrawPreferences } from './tonight'
+import { showWatchLater } from './watchLater'
 import FramedStill from './FramedStill.vue'
 import LoadingStatus from './LoadingStatus.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { ArrowUpRight, ChevronsUpDown, Clock, Film as FilmIcon, RefreshCw, RotateCcw, Theater, X } from '@lucide/vue'
-import { playLink, request, serverName, subtitle, title, type Discovery, type Film } from './api'
-import { appearance } from './appearance'
-import { drawThree, genres, lengths, moods, tonightDeck, type DrawPreferences } from './tonight'
-import { previewBackdrop } from './artwork'
-import ProviderMark from './ProviderMark.vue'
-import { isVisibleRating } from './providerMarks'
+import ResourceModal from './ResourceModal.vue'
+import Row9Lettering from './Row9Lettering.vue'
+import TicketPreferences from './TicketPreferences.vue'
+import TicketStub from './TicketStub.vue'
+import WatchLaterButton from './WatchLaterButton.vue'
 
 const emit = defineEmits<{ close: []; details: [film: Film] }>()
 const { data, isFetching, error, refetch } = useQuery({
@@ -17,12 +21,9 @@ const { data, isFetching, error, refetch } = useQuery({
   queryFn: ({ signal }) => request<Discovery>('discover', signal),
 })
 const deck = computed(() => tonightDeck(data.value?.sections ?? []))
-const preferences = reactive<DrawPreferences>({ duration: '不限', genre: '不限', mood: '不限' })
-const filters = [
-  { key: 'genre', label: '类型', icon: FilmIcon, options: Object.keys(genres) },
-  { key: 'duration', label: '片长', icon: Clock, options: lengths },
-  { key: 'mood', label: '氛围', icon: Theater, options: Object.keys(moods) },
-] as const
+const preferences = ref<DrawPreferences>({ duration: '不限', genre: '不限', mood: '不限' })
+const editing = ref(false)
+const options = ref(false)
 const panel = ref<HTMLDialogElement>()
 const heading = ref<HTMLElement>()
 const hand = shallowRef<Film[]>([])
@@ -30,435 +31,313 @@ const round = ref(0)
 const canShuffle = ref(false)
 const selection = ref<number>()
 const pick = computed(() => selection.value == null ? undefined : hand.value[selection.value])
-const theme = computed(() => appearance.dark ? 'dark' : 'light')
-const today = new Date()
-const date = today.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
-const weekday = today.toLocaleDateString('zh-CN', { weekday: 'long' })
-const facts = computed(() => {
-  const film = pick.value
-  if (!film) return ''
-  return [
-    film.year,
-    film.runtime_minutes && film.runtime_minutes + ' 分钟',
-    film.genres?.slice(0, 2).join(' / '),
-    isVisibleRating(film.rating) && film.rating.display,
-  ].filter(Boolean).join(' · ')
+const seats = [8, 9, 10]
+const horizon = '/static/img/row9/horizon-dark.webp'
+const seatLabel = (seat: number) => '第 9 排，' + seat + ' 座'
+const id = computed(() => String(pick.value?.tmdbid || ''))
+const { data: catalog } = useQuery({
+  queryKey: computed(() => ['film-info', 'MOV:' + id.value] as const),
+  enabled: computed(() => validFilmId(id.value)),
+  queryFn: ({ signal }) => request<Catalog>('films/MOV/' + id.value + '/info', signal),
+  staleTime: 600000,
+  retry: false,
 })
-
+const note = computed(() => {
+  if (selection.value == null) return hand.value.length ? '选一张电影票，揭晓片名' : '该类型的影片不足三部'
+  const director = catalog.value?.directors?.[0]
+  return director ? '导演 · ' + director : seatLabel(seats[selection.value])
+})
 function deal(previous: Film[] = []) {
-  const { cards, canShuffle: more } = drawThree(deck.value, preferences, previous)
-  // Preferences choose the three films. Seat numbers carry no ranking information.
-  for (let i = cards.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[cards[i], cards[j]] = [cards[j], cards[i]]
-  }
-  hand.value = cards
+  const { cards, canShuffle: more } = drawThree(deck.value, preferences.value, previous)
+  selection.value = undefined
+  hand.value = assignSeats(cards)
   canShuffle.value = more
   round.value++
 }
-
-watch([deck, preferences], () => {
-  if (!pick.value) deal()
-}, { immediate: true })
-
-function select(index?: number) {
-  if (index == null && pick.value) deal([pick.value])
-  selection.value = index
-  nextTick(() => {
-    panel.value?.scrollTo(0, 0)
-    heading.value?.focus({ preventScroll: true })
-  })
+watch(deck, () => { if (!pick.value) deal() }, { immediate: true })
+watch(selection, () => nextTick(() => {
+  panel.value?.scrollTo(0, 0)
+  heading.value?.focus({ preventScroll: true })
+}))
+function apply(choice: DrawPreferences) {
+  editing.value = false
+  preferences.value = choice
+  deal()
+}
+function details() {
+  options.value = false
+  if (pick.value) emit('details', pick.value)
 }
 
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+let start: { x: number; y: number } | undefined
+function cancelPress() {
+  clearTimeout(holdTimer)
+  start = undefined
+}
+function menu() {
+  cancelPress()
+  if (pick.value && playLink(pick.value)) options.value = true
+}
+function press(e: PointerEvent) {
+  if (e.pointerType === 'mouse' || !e.isPrimary) return
+  cancelPress()
+  start = { x: e.clientX, y: e.clientY }
+  holdTimer = setTimeout(menu, 500)
+}
+function move(e: PointerEvent) {
+  if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) > 10) cancelPress()
+}
 onMounted(() => panel.value?.showModal())
-onBeforeUnmount(() => panel.value?.close())
+onBeforeUnmount(() => {
+  cancelPress()
+  panel.value?.close()
+})
 </script>
 
 <template>
-  <dialog
-    ref="panel"
-    class="screening"
-    aria-label="今晚放映"
-    @cancel.prevent="emit('close')"
-    @keydown.stop
-    @click.self="emit('close')"
-  >
-    <div class="program">
+  <dialog ref="panel" class="screening" aria-label="今晚放映" @cancel.prevent="emit('close')"
+    @keydown.stop @click.self="emit('close')">
+    <div class="program" :class="{ ready: pick || deck.length >= 3 }">
       <header>
-        <img :src="'/static/img/row9/wordmark-' + theme + '.webp'" alt="Row 9" />
-        <button v-if="!pick && canShuffle" aria-label="换一组" title="换一组" @click="deal(hand)">
-          <RefreshCw />
-        </button>
+        <div ref="heading" tabindex="-1" autofocus>
+          <h2>{{ pick ? '今晚放映' : '今晚看什么' }}</h2>
+          <p v-if="pick || deck.length >= 3">{{ note }}</p>
+        </div>
         <button aria-label="关闭" title="关闭" @click="emit('close')"><X /></button>
       </header>
-      <div v-if="pick" class="result">
-        <div class="ticket" aria-hidden="true">
-          <div class="still">
-            <img :src="'/static/img/row9/horizon-' + theme + '.webp'" alt="" />
-            <FramedStill v-if="previewBackdrop(pick)" :src="previewBackdrop(pick)" mode="ticket" />
-          </div>
-          <div class="stub">ROW 9 <i>0{{ (selection ?? 0) + 1 }}</i></div>
-        </div>
-        <div class="info">
-          <h2 ref="heading" tabindex="-1">{{ title(pick) }}</h2>
-          <p v-if="subtitle(pick)" class="original">{{ subtitle(pick) }}</p>
-          <p v-if="facts" class="facts-line">{{ facts }}</p>
-          <p v-if="pick.overview" class="synopsis">{{ pick.overview }}</p>
-          <progress v-if="pick.progress_percent" aria-label="观看进度" :value="pick.progress_percent" max="100" />
-          <a v-if="playLink(pick)" class="primary" :href="playLink(pick)" target="_blank" rel="noopener noreferrer">
-            <ProviderMark :name="serverName(pick)" />打开 {{ serverName(pick) }} <ArrowUpRight />
-          </a>
-          <div class="actions">
-            <button @click="select()"><RotateCcw />再选一张</button>
-            <button @click="emit('details', pick)">影片详情</button>
-          </div>
-        </div>
-      </div>
-      <div v-else-if="deck.length < 3" class="empty">
+      <div v-if="!pick && deck.length < 3" class="empty">
         <LoadingStatus v-if="isFetching" label="正在加载影片" />
         <template v-else>
           <p role="status">{{ error ? '暂时无法加载影片' : '推荐影片不足三部' }}</p>
           <button @click="refetch()">重试</button>
         </template>
       </div>
-      <div v-else class="selection">
-        <div class="heading">
-          <p>{{ date }}<span></span>{{ weekday }}</p>
-          <h2 ref="heading" tabindex="-1" autofocus>今晚放映</h2>
-        </div>
-        <div class="seats">
-          <div class="hand" :key="round">
-            <button
-              v-for="n in 3" :key="n"
-              class="ticket"
-              :aria-label="'第 9 排，' + n + ' 座，查看电影'"
-              :disabled="!hand.length"
-              @click="select(n - 1)"
-            >
-              <span class="print">
-                <img :src="'/static/img/row9/horizon-' + theme + '.webp'" alt="" :style="{ left: (1 - n) * 100 + '%' }" />
+      <template v-else>
+        <div class="stage">
+          <div class="hand" :key="round" :class="{ revealed: pick, shortage: !hand.length }"
+            :inert="!!pick || !hand.length" :aria-hidden="!!pick || !hand.length">
+            <button v-for="(seat, i) in seats" :key="seat" class="paper back"
+              :class="{ chosen: selection === i }" :style="{ '--index': i }"
+              :aria-label="seatLabel(seat) + '，揭晓电影'" :disabled="!!pick || !hand[i]"
+              @click="selection = i">
+              <span class="landscape">
+                <img :src="horizon" alt="" />
+                <Row9Lettering theme="dark" />
               </span>
-              <span class="stub">ROW 9 <i>0{{ n }}</i></span>
+              <TicketStub :seat="seat" />
             </button>
           </div>
-          <div v-if="!hand.length" class="shortage" role="status">
-            该类型的影片不足三部
-            <button @click="preferences.genre = '不限'">查看全部类型</button>
-          </div>
-          <span v-else class="sr-only" role="status">第 {{ round }} 组，选一张票查看电影</span>
+          <!-- Keep only this hand's three framed stills warm. Hidden titles cannot spoil the draw. -->
+          <button v-for="(film, i) in hand" :key="film.key" class="paper face"
+            :class="{ shown: i === selection }" :inert="i !== selection"
+            :aria-label="title(film) + '，' + seatLabel(seats[i]) + '，查看影片详情'"
+            :title="playLink(film) ? '查看影片详情 · 右键或长按打开播放器' : '影片详情'"
+            @click="!options && details()" @contextmenu.prevent="menu" @keydown.shift.f10.prevent="menu"
+            @pointerdown="press" @pointermove="move" @pointerup="cancelPress"
+            @pointercancel="cancelPress" @pointerleave="cancelPress">
+            <span class="face-main">
+              <span class="scene" :style="{ backgroundImage: 'url(' + horizon + ')' }">
+                <FramedStill v-if="previewBackdrop(film)" :src="previewBackdrop(film)" mode="ticket" priority="low" />
+                <Row9Lettering theme="dark" />
+              </span>
+              <span class="caption">
+                <strong>{{ title(film) }}</strong>
+                <em v-if="subtitle(film)">{{ subtitle(film) }}</em>
+                <span>{{ [film.year, film.runtime_minutes && film.runtime_minutes + ' 分钟', film.genres?.[0]].filter(Boolean).join(' · ') }}</span>
+                <progress v-if="film.progress_percent" :value="film.progress_percent" max="100" aria-label="观看进度" />
+              </span>
+            </span>
+            <TicketStub :seat="seats[i]" vertical />
+          </button>
         </div>
-        <div class="preferences">
-          <label v-for="filter in filters" :key="filter.key">
-            <component :is="filter.icon" />
-            {{ filter.label }}
-            <span aria-hidden="true">{{ preferences[filter.key] }}</span>
-            <ChevronsUpDown />
-            <select v-model="preferences[filter.key]" :aria-label="filter.label">
-              <option v-for="option in filter.options" :key="option" :value="option">{{ option }}</option>
-            </select>
-          </label>
+        <div v-if="!pick" class="buttons">
+          <button @click="editing = true"><SlidersHorizontal />调整偏好</button>
+          <button v-if="!hand.length" class="accent" @click="apply({ ...preferences, genre: '不限' })">查看全部类型</button>
+          <button v-else-if="canShuffle" class="shuffle" @click="deal(hand)"><RotateCcw />换一批</button>
         </div>
-      </div>
+        <div v-else class="buttons">
+          <button @click="deal([pick])"><RotateCcw />再抽一次</button>
+          <WatchLaterButton v-if="showWatchLater(pick) && pick.item_id" :key="pick.key" :film="pick" on-ticket />
+          <a v-else-if="playLink(pick)" class="action" :href="playLink(pick)" target="_blank" rel="noopener noreferrer">
+            <ArrowUpRight />打开 {{ serverName(pick) }}
+          </a>
+          <button v-else class="action" @click="details">影片详情</button>
+        </div>
+      </template>
     </div>
+    <TicketPreferences v-if="editing" :initial="preferences" @close="editing = false" @apply="apply" />
+    <ResourceModal v-if="options && pick" :title="title(pick)" @close="options = false">
+      <div class="choices">
+        <button @click="details"><Info />影片详情</button>
+        <a :href="playLink(pick)" target="_blank" rel="noopener noreferrer" @click="options = false">
+          <ArrowUpRight />打开 {{ serverName(pick) }}
+        </a>
+      </div>
+    </ResourceModal>
   </dialog>
 </template>
-
 <style scoped>
 .screening {
-  width: min(914px, calc(100% - 36px));
+  width: min(576px, calc(100% - 24px));
   max-height: 94dvh;
+  border-radius: 30px;
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--paper);
+  background: var(--panel);
 }
-.program {
-  padding: 20px 32px 40px;
-  font-size: 15px;
-}
-header,
-.heading p,
-.preferences label,
-.stub,
-.actions,
-.shortage {
-  display: flex;
-  align-items: center;
-}
-header {
-  margin-bottom: 24px;
-}
-header img {
-  height: 30px;
-  margin-right: auto;
-}
-button {
-  min-height: 44px;
-}
-header button {
-  width: 44px;
-  border-radius: 50%;
-}
-header button:last-child {
-  margin-right: -10px;
-}
-svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.75;
-}
-header svg {
-  width: 21px;
-  height: 21px;
-}
-.selection {
+.program { display: grid; grid-template-columns: minmax(0, 1fr); padding: clamp(16px, 4vw, 28px); gap: 24px }
+header, .buttons { display: flex; justify-content: space-between; gap: 8px }
+header div { outline: none }
+h2 { font-size: clamp(26px, 5vw, 30px) }
+header p { margin-top: 6px; font-size: 14px; color: var(--quiet); overflow-wrap: anywhere }
+header button { width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--wash) }
+.empty { min-height: 180px; display: grid; justify-items: center; align-content: center; gap: 10px }
+.empty button { min-height: 44px; color: var(--signal) }
+.stage {
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: minmax(240px, 31%) 1fr;
-  grid-template-areas: 'title seats' 'preferences seats';
-  grid-template-rows: auto auto;
-  gap: 28px 48px;
   align-items: center;
-}
-.heading {
-  grid-area: title;
-  align-self: end;
-}
-.heading p {
-  gap: 10px;
-  font-weight: 600;
-  color: var(--signal);
-  font-size: 12px;
-  letter-spacing: 0.09em;
-  margin-bottom: 7px;
-}
-.heading p span {
-  width: 25px;
-  height: 1px;
-  background: currentColor;
-}
-h2 {
-  font: 650 clamp(29px, 3vw, 36px)/1.22 var(--serif);
-  outline: none;
-  overflow-wrap: anywhere;
-}
-.preferences {
-  grid-area: preferences;
-  align-self: start;
-  border-top: 1px solid var(--line);
-}
-.preferences label {
   position: relative;
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  min-height: 56px;
-}
-.preferences label span {
-  margin-left: auto;
-}
-.preferences svg,
-.preferences label span,
-.facts-line,
-.shortage {
-  color: var(--quiet);
-}
-.preferences svg:last-of-type {
-  width: 15px;
-}
-select {
-  position: absolute;
-  inset: 0;
-  cursor: pointer;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  font-size: 16px;
-}
-.preferences label:focus-within {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
-.seats {
-  grid-area: seats;
   min-width: 0;
+  filter: drop-shadow(0 3px 5px #0003);
 }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
-}
+.hand, .face { grid-area: 1 / 1; min-width: 0 }
 .hand {
+  --gap: 10px;
+  --leaf: calc((100cqw - 2 * var(--gap)) / 3);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(8px, 1.3vw, 12px);
-}
-.ticket {
-  display: block;
-  overflow: hidden;
-  border-radius: 7px;
-}
-.hand .ticket {
-  touch-action: manipulation;
-}
-.ticket:disabled {
-  opacity: 0.48;
-  cursor: default;
-}
-.print {
-  display: block;
-  position: relative;
-  aspect-ratio: 5/9;
-  overflow: hidden;
-}
-.print img {
-  position: absolute;
-  top: 0;
-  display: block;
-  width: 300%;
-  max-width: none;
-  height: 100%;
-}
-.print::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-}
-.stub {
-  position: relative;
-  justify-content: space-between;
-  height: 55px;
-  padding: 5px 12px 0;
-  font: 600 10px/1 var(--mono);
-  letter-spacing: 0.05em;
-  color: #26241f;
-  background: radial-gradient(circle at 0 6px, var(--paper) 5.5px, transparent 6px),
-    radial-gradient(circle at 100% 6px, var(--paper) 5.5px, transparent 6px), #f0ebdb;
-}
-.stub::before {
-  content: '';
-  position: absolute;
-  inset: 6px 8px auto;
-  border-top: 1px dashed #0004;
-}
-.stub i {
-  font: italic 29px/1 var(--latin);
-}
-.shortage,
-.actions {
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 14px;
-}
-.empty {
-  min-height: 220px;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 12px;
-}
-.empty button,
-.shortage button {
-  color: var(--signal);
-}
-.result {
-  display: grid;
-  grid-template-columns: minmax(260px, 48%) 1fr;
   align-items: center;
-  gap: 46px;
+  min-height: 64.23cqw;
+  gap: var(--gap);
 }
-.still {
+.paper {
+  display: grid;
   position: relative;
-  aspect-ratio: 2.6;
+  gap: 0;
   overflow: hidden;
-  background: var(--wash);
+  border-radius: var(--cut);
+  background: linear-gradient(135deg, #f7ebd1, #ebdec4);
+  color: #261f1a;
+  backface-visibility: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.still img {
-  display: block;
+.paper:focus-visible { outline: 3px solid var(--red); outline-offset: -4px }
+.paper::after { content: ''; position: absolute; pointer-events: none }
+.back {
+  --cut: calc(var(--leaf) * .061);
+  --fold: calc(var(--leaf) * 1.225);
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--fold) calc(var(--leaf) * .63);
+  mask-image: radial-gradient(circle at 0 var(--fold), transparent calc(var(--cut) - .5px), black var(--cut)),
+    radial-gradient(circle at 100% var(--fold), transparent calc(var(--cut) - .5px), black var(--cut));
+  mask-composite: intersect;
 }
-.info {
-  min-width: 0;
+.back::after { top: var(--fold); inset-inline: 0; border-top: 1px dashed #261f1a73 }
+.landscape {
+  --lettering-height: calc(var(--leaf) * .18);
+  display: flex;
+  position: relative;
+  align-self: start;
+  justify-content: center;
+  height: calc(var(--leaf) * 1.16);
+  padding-top: calc(var(--leaf) * .09);
+  overflow: hidden;
+}
+.landscape img {
+  position: absolute;
+  width: 100cqw;
+  max-width: none;
+  left: calc(-1 * var(--index) * (var(--leaf) + var(--gap)));
+  top: calc(-.035 * var(--leaf));
+}
+.lettering { filter: drop-shadow(0 1px 3px #0008) }
+.shortage { opacity: .4 }
+.revealed .back { opacity: 0 }
+.face {
+  --cut: 2.4cqw;
+  position: absolute;
+  visibility: hidden;
+  width: 100%;
+  grid-template-columns: 76% 24%;
+  mask-image: radial-gradient(circle at 76% 0, transparent calc(var(--cut) - .5px), black var(--cut)),
+    radial-gradient(circle at 76% 100%, transparent calc(var(--cut) - .5px), black var(--cut));
+  mask-composite: intersect;
+}
+.face::after { left: 76%; inset-block: 0; border-left: 1px dashed #261f1a73 }
+.face.shown { position: relative; visibility: visible }
+.face-main { min-width: 0; display: flex; flex-direction: column; align-self: stretch }
+.scene {
+  --lettering-height: min(27px, 6.3cqw);
+  position: relative;
+  display: block;
+  aspect-ratio: 2.6;
+  background: center / cover;
+}
+.scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(145deg, #0008, transparent 48%) }
+.scene .lettering { position: absolute; top: 3.4cqw; left: 3.4cqw; z-index: 1 }
+.caption {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: left;
+  gap: 3px;
+  padding: 4.4cqw;
+  min-height: 35cqw;
   overflow-wrap: anywhere;
 }
-.info p {
-  margin-top: 12px;
-  line-height: 1.55;
-}
-.info .original {
-  font: italic 20px/1.2 var(--latin);
-}
-.facts-line {
-  font-size: 14px;
-}
-.synopsis {
+.caption strong, .caption em {
   display: -webkit-box;
-  -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
-progress {
-  display: block;
-  margin-top: 10px;
-  width: 100%;
-  height: 4px;
-  accent-color: var(--signal);
+.caption strong { font: 650 clamp(20px, 6cqw, 28px)/1.16 var(--latin), var(--serif) }
+.caption em { font-size: clamp(15px, 4.2cqw, 18px); line-height: 1.2; color: #261f1acc }
+.caption span { margin-top: 12px; font-size: 13px; font-weight: 520 }
+progress { width: 100%; height: 5px; accent-color: #a64224; margin-top: 4px }
+.buttons { position: relative; align-items: center; font-size: 14px; flex-wrap: wrap; font-weight: 530 }
+.buttons > button:first-child { color: var(--quiet) }
+.buttons > button, .buttons > a, .buttons :deep(.film-queue), .choices > * { min-height: 44px }
+.shuffle, .action, .buttons :deep(.film-queue) { border-radius: 24px; padding-inline: 18px }
+.shuffle { border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent) }
+.action, .buttons :deep(.film-queue) { color: var(--paper); background: var(--ink) }
+.buttons :deep(.film-queue[aria-pressed=true]) { background: var(--signal) }
+.buttons :deep(.film-queue:disabled) { opacity: .56 }
+.buttons :deep(.queue-toast), .buttons :deep(.fd-warning) {
+  position: static; transform: none; width: 100%; justify-content: center; text-align: center;
 }
-.primary {
-  --mark-ink: currentColor;
-  width: 100%;
-  min-height: 48px;
-  margin-top: 20px;
-  font-size: 16px;
-}
+.choices { display: grid }
+.choices > * { justify-content: flex-start; gap: 12px }
 @media (hover: hover) {
-  header button:hover,
-  .preferences label:hover {
-    background: var(--wash);
-  }
-  .hand button:enabled:hover {
-    transform: translateY(-4px);
-  }
-  .actions button:hover {
-    color: var(--signal);
-  }
+  .buttons > button:first-child:hover, .choices > :hover, header button:hover { color: var(--signal) }
+  .shuffle:hover { background: var(--wash) }
+  .hand:not(.revealed) button:enabled:hover { transform: translateY(-4px) }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hand button:enabled,
-  .result {
-    animation: issue 240ms var(--ease) backwards;
-  }
-  .hand button:nth-child(2) { animation-delay: 40ms; }
-  .hand button:nth-child(3) { animation-delay: 80ms; }
+  .hand { animation: deal 280ms ease-in-out }
+  .revealed .back { transition: opacity .24s }
+  .revealed .chosen { opacity: 1; animation: turn 480ms ease-in-out forwards }
+  .shown { animation: reveal 480ms ease-in-out }
 }
-@keyframes issue {
-  from { opacity: 0; transform: translateY(7px); }
+@keyframes deal { 50% { transform: translateY(-6px) } }
+@keyframes turn {
+  to { transform: translateX(calc((1 - var(--index)) * (100% + var(--gap)))) perspective(900px) rotateY(-180deg) }
 }
-@media (max-width: 780px), (orientation: portrait) {
-  .screening {
-    width: min(560px, calc(100% - 20px));
-  }
-  .program { padding: 14px 20px 26px; }
-  .selection {
-    grid-template-areas: 'title' 'seats' 'preferences';
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
-  .result {
-    grid-template-columns: 1fr;
-    gap: 22px;
-  }
-  .result .ticket {
-    width: min(100%, 430px);
-    justify-self: center;
-  }
+@keyframes reveal { from { transform: perspective(900px) rotateY(180deg) } }
+@media (max-height: 550px) and (min-width: 600px) {
+  .screening:has(.ready) { width: min(720px, calc(100% - 24px)) }
+  .ready { grid-template-columns: minmax(0, 1fr) 210px; padding-block: 16px; align-items: end }
+  .stage { grid-area: 1 / 1 / 3 }
+  .buttons { flex-direction: column; align-self: start }
 }
-@media (max-width: 370px) {
-  .program { padding-inline: 14px; }
-  .hand .stub { padding-inline: 8px; font-size: 9px; }
-  .hand .stub i { font-size: 25px; }
+@media (max-width: 375px) {
+  .program { gap: 16px }
+  .buttons { font-size: 13px }
+  .buttons :deep(.film-queue), .action, .shuffle { padding-inline: 11px }
 }
 </style>

@@ -37,6 +37,16 @@ export function tonightDeck(sections: Section[]) {
   return films
 }
 
+// Seat position should not reveal which movie scored highest.
+export function assignSeats(cards: Film[], random = Math.random) {
+  const seats = [...cards]
+  for (let i = seats.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    ;[seats[i], seats[j]] = [seats[j], seats[i]]
+  }
+  return seats
+}
+
 export function drawThree(films: Film[], preferences: DrawPreferences, previous: Film[] = []) {
   const seen = new Set(previous.map(item => item.key))
   const wanted = genres[preferences.genre]

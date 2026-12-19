@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { CircleCheck, CirclePlay, ListVideo, RefreshCw } from '@lucide/vue'
+import { Check, CircleCheck, CirclePlay, ListVideo, Plus, RefreshCw } from '@lucide/vue'
 import type { Film } from './api'
 import { useWatchLater } from './watchLater'
 import {
@@ -14,12 +14,13 @@ import {
 } from './watchLaterModel'
 import WatchLaterDialog from './WatchLaterDialog.vue'
 
-const props = defineProps<{ film: Film; season?: number; number?: number }>()
+const props = defineProps<{ film: Film; season?: number; number?: number; onTicket?: boolean }>()
 const { state, busy, submit, refresh, error, readError, loading } = useWatchLater()
 const entries = computed(() => (state.value?.enabled ? queuedFor(state.value.items, props.film) : []))
 const playing = computed(() => !!props.film.progress_percent && props.film.type !== 'TV')
 const label = computed(() =>
-  readError.value ? '重试' : entries.value.length ? '已加入' : playing.value ? '续播中' : '待播',
+  readError.value ? '重试' : entries.value.length ? (props.onTicket ? '已加入待播' : '已加入')
+    : playing.value ? '续播中' : props.onTicket ? '加入待播' : '待播',
 )
 const hint = computed(() => {
   if (readError.value) return '重新读取待播'
@@ -169,8 +170,10 @@ onBeforeUnmount(() => {
     @keydown="keyboard"
   >
     <RefreshCw v-if="readError" aria-hidden="true" />
+    <Check v-else-if="onTicket && entries.length" aria-hidden="true" />
     <CircleCheck v-else-if="entries.length" aria-hidden="true" />
     <CirclePlay v-else-if="playing" aria-hidden="true" />
+    <Plus v-else-if="onTicket" aria-hidden="true" />
     <ListVideo v-else aria-hidden="true" />
     {{ label }}
   </button>

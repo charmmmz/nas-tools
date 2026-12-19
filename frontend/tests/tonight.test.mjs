@@ -1,11 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { drawThree, tonightDeck } from '../src/tonight.ts'
+import { assignSeats, drawThree, tonightDeck } from '../src/tonight.ts'
 
 function film(key, runtime_minutes, ...genres) {
   return { key, item_id: key, local: true, runtime_minutes, genres }
 }
 const prefs = { duration: '不限', genre: '不限', mood: '不限' }
+
+test('all six seat orders are possible without changing the ranked movies or inventing a short hand', () => {
+  const ranked = ['a', 'b', 'c'].map(key => film(key, 100))
+  const orders = new Set()
+  for (const first of [0, 0.5, 0.99]) {
+    for (const second of [0, 0.99]) {
+      const rolls = [first, second]
+      orders.add(assignSeats(ranked, () => rolls.shift()).map(item => item.key).join(''))
+    }
+  }
+  assert.deepEqual(orders, new Set(['abc', 'acb', 'bac', 'bca', 'cab', 'cba']))
+  assert.deepEqual(ranked.map(item => item.key), ['a', 'b', 'c'])
+  assert.deepEqual(assignSeats([]), [])
+})
 
 test('the draw uses distinct local movies outside the continue rail', () => {
   const first = film('a')
